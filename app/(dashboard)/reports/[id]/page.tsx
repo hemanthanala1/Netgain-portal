@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, Suspense } from 'react'
 import Link from 'next/link'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -24,7 +24,7 @@ import type { AdsReportRecord } from '@/lib/ads/types'
 import { formatters } from '@/lib/ads/aggregator'
 import { supabase } from '@/lib/supabase'
 
-export default function PerformanceReportDetailPage({ params }: { params: { id: string } }) {
+function PerformanceReportDetailContent({ id }: { id: string }) {
   const { hasPermission } = usePermissions()
   const { toast } = useToast()
 
@@ -44,7 +44,7 @@ export default function PerformanceReportDetailPage({ params }: { params: { id: 
       if (session?.access_token) {
         headers['Authorization'] = `Bearer ${session.access_token}`
       }
-      const res = await fetch(`/api/ads/reports/${params.id}`, {
+      const res = await fetch(`/api/ads/reports/${id}`, {
         headers,
         credentials: 'include'
       })
@@ -61,10 +61,10 @@ export default function PerformanceReportDetailPage({ params }: { params: { id: 
   }
 
   useEffect(() => {
-    if (params.id) {
+    if (id) {
       fetchDetail()
     }
-  }, [params.id])
+  }, [id])
 
   const handleTogglePublish = async () => {
     if (!report) return
@@ -247,3 +247,19 @@ export default function PerformanceReportDetailPage({ params }: { params: { id: 
     </div>
   )
 }
+
+export default function PerformanceReportDetailPage({ params }: { params: { id: string } }) {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-16 text-center">
+          <Loader2 className="h-8 w-8 animate-spin text-primary mx-auto mb-2" />
+          <p className="text-xs text-muted-foreground font-medium">Loading report showcase...</p>
+        </div>
+      }
+    >
+      <PerformanceReportDetailContent id={params?.id} />
+    </Suspense>
+  )
+}
+

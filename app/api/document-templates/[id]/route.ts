@@ -1,0 +1,95 @@
+import { NextRequest, NextResponse } from 'next/server'
+export const dynamic = 'force-dynamic'
+
+import {
+  getTemplateById,
+  loadStoredTemplates,
+  saveStoredTemplates,
+  setDefaultTemplate,
+  toggleTemplateActive,
+  duplicateTemplate,
+  removeTemplate
+} from '@/lib/document-templates/store'
+
+export async function GET(
+  request: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const template = getTemplateById(params.id)
+    return NextResponse.json(template)
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message || 'Template not found' }, { status: 404 })
+  }
+}
+
+export async function PUT(
+  request: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const body = await request.json()
+    const { action } = body
+
+    if (action === 'set-default') {
+      const updated = setDefaultTemplate(params.id)
+      return NextResponse.json({ success: true, template: updated })
+    }
+
+    if (action === 'toggle-active') {
+      const updated = toggleTemplateActive(params.id, Boolean(body.isActive))
+      return NextResponse.json({ success: true, template: updated })
+    }
+
+    if (action === 'duplicate') {
+      const copy = duplicateTemplate(params.id, body.name)
+      return NextResponse.json({ success: true, template: copy })
+    }
+
+    // Direct edit of custom template details
+    const all = loadStoredTemplates()
+    const target = all.find(t => t.id === params.id)
+    if (!target) {
+      return NextResponse.json({ error: 'Template not found' }, { status: 404 })
+    }
+
+    if (target.isSystem && (body.name || body.htmlContent)) {
+      return NextResponse.json({ error: 'System templates core definitions cannot be modified.' }, { status: 400 })
+    }
+
+    const updatedList = all.map(t => {
+      if (t.id === params.id) {
+        return {
+          ...t,
+          name: body.name ? body.name.trim() : t.name,
+          description: body.description !== undefined ? body.description.trim() : t.description,
+          htmlContent: body.htmlContent !== undefined ? body.htmlContent : t.htmlContent,
+          updatedAt: new Date().toISOString()
+        }
+      }
+      return t
+    })
+
+    saveStoredTemplates(updatedList)
+    return NextResponse.json({
+      success: true,
+      template: updatedList.find(t => t.id === params.id)
+    })
+  } catch (err: any) {
+    console.error('[Document Template PUT]', err)
+    return NextResponse.json({ error: err.message || 'Failed to update template' }, { status: 400 })
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const result = removeTemplate(params.id)
+    return NextResponse.json(result)
+  } catch (err: any) {
+    console.error('[Document Template DELETE]', err)
+    return NextResponse.json({ error: err.message || 'Failed to remove template' }, { status: 400 })
+  }
+}

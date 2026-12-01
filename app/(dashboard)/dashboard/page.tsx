@@ -86,7 +86,8 @@ export default function DashboardPage() {
 
   const [loading, setLoading] = React.useState(true)
   const [roleOverride, setRoleOverride] = React.useState<string | null>(null)
-  const currentRole = roleOverride || user?.role || 'Founder'
+  const isFounder = user?.role === 'Founder'
+  const currentRole = isFounder && roleOverride ? roleOverride : (user?.role || 'Employee')
 
   // Personalization Config States
   const [isCustomizing, setIsCustomizing] = React.useState(false)
@@ -171,7 +172,11 @@ export default function DashboardPage() {
     toast({ title: 'Dashboard layout reset to defaults.' })
   }
 
-    const loadData = React.useCallback(async () => {
+  const loadData = React.useCallback(async () => {
+    if (!user) {
+      setLoading(false)
+      return
+    }
     setLoading(true)
     if (isSupabaseConfigured()) {
       try {
@@ -454,8 +459,13 @@ export default function DashboardPage() {
   }, [toast])
 
   React.useEffect(() => {
-    loadData()
-  }, [loadData])
+    if (userLoading) return
+    if (user) {
+      loadData()
+    } else {
+      setLoading(false)
+    }
+  }, [userLoading, user, loadData])
 
   if (userLoading || loading) {
     return (
@@ -659,24 +669,26 @@ export default function DashboardPage() {
           variant: 'outline'
         }}
         secondaryActions={
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider flex items-center gap-1 shrink-0">
-              <Sparkles className="h-3.5 w-3.5 text-gold" />
-              Role View:
-            </span>
-            <Select value={currentRole} onValueChange={(val) => setRoleOverride(val)}>
-              <SelectTrigger className="h-8 text-[11px] w-40 bg-gold/10 border-gold/30 hover:border-gold/60 text-gold font-bold">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="Founder">Founder Command</SelectItem>
-                <SelectItem value="Admin">Admin Overview</SelectItem>
-                <SelectItem value="Project Manager">Project Manager</SelectItem>
-                <SelectItem value="Sales Executive">Sales Executive</SelectItem>
-                <SelectItem value="Employee">Team Employee</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          isFounder ? (
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider flex items-center gap-1 shrink-0">
+                <Sparkles className="h-3.5 w-3.5 text-gold" />
+                Role View:
+              </span>
+              <Select value={currentRole} onValueChange={(val) => setRoleOverride(val)}>
+                <SelectTrigger className="h-8 text-[11px] w-40 bg-gold/10 border-gold/30 hover:border-gold/60 text-gold font-bold">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Founder">Founder Command</SelectItem>
+                  <SelectItem value="Admin">Admin Overview</SelectItem>
+                  <SelectItem value="Project Manager">Project Manager</SelectItem>
+                  <SelectItem value="Sales Executive">Sales Executive</SelectItem>
+                  <SelectItem value="Employee">Team Employee</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          ) : undefined
         }
       />
 

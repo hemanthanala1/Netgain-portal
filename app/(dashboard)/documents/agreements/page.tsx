@@ -1042,6 +1042,7 @@ function AgreementsPageContent() {
             <div className="mb-5 pb-5 border-b border-border">
               <p className="text-xs font-bold uppercase tracking-wider text-gold mb-3">Document Template</p>
               <TemplateSelector
+                category="Agreement"
                 value={templateId}
                 onChange={setTemplateId}
                 onPreview={async (id) => {

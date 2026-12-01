@@ -90,6 +90,10 @@ export async function buildPdfPayload(
   // Base payload fields
   const basePayload: Partial<PdfPayload> = {
     docType: docType as any,
+    docNumber: doc.doc_id || doc.invoice_number || doc.quotation_number || doc.sow_number || doc.agreement_number || doc.number || doc.id,
+    date: doc.created_at || doc.created || doc.date,
+    validUntil: doc.valid_until || doc.due || (doc.validity_days ? `${doc.validity_days} Days` : undefined),
+    status: doc.status,
     templateId: doc.template_id || 'modern',
     clientName: doc.contact || doc.client || 'Client',
     companyName: doc.client || undefined,
@@ -98,7 +102,9 @@ export async function buildPdfPayload(
       business: doc.business_type || doc.type || undefined,
       industry: doc.industry || undefined,
       mobile: doc.phone || undefined,
-      gst: doc.gst || undefined
+      gst: doc.gst || undefined,
+      address: doc.address || doc.client_address || undefined,
+      email: doc.email || doc.client_email || undefined,
     },
     companySettings,
     bankSettings,

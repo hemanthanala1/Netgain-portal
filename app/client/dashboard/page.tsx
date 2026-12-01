@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 import { AdsDashboard } from '@/components/ads/ads-dashboard'
 import useSWR from 'swr'
+import { calculateProjectProgress } from '@/lib/project-execution-types'
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { GlobalSearch } from '@/components/ui/global-search'
@@ -389,13 +390,13 @@ function ClientDashboardContent() {
     })
 
     // 3. Pending requirements
-    workspaceRequirements.filter(r => r.status === 'open' || r.status === 'needs revision').forEach(r => {
+    workspaceRequirements.filter(r => r.status === 'pending' || r.status === 'open' || r.status === 'needs revision').forEach(r => {
       actions.push({
         label: `Information Needed: Project Requirement`,
         actionText: `Please submit details/files for: "${r.title}".`,
         type: 'requirement',
         onClick: () => {
-          setActiveTab('projects')
+          setActiveTab('workspace-reqs')
           setSelectedProjectId(r.project_id)
         }
       })
@@ -777,9 +778,9 @@ function ClientDashboardContent() {
         const [reqs, pFiles, pLinks, pReps, pTime, pApprovals] = await Promise.all([
           supabase.from('project_requirements').select('*').in('project_id', projIds).order('created_at', { ascending: false }),
           supabase.from('project_files').select('*').in('project_id', projIds).eq('visibility', 'Published to Client').order('uploaded_at', { ascending: false }),
-          supabase.from('project_links').select('*').in('project_id', projIds).order('published_at', { ascending: false }),
+          supabase.from('project_links').select('*').in('project_id', projIds).eq('visibility', 'Published to Client').order('published_at', { ascending: false }),
           supabase.from('project_reports').select('*').in('project_id', projIds).eq('visibility', 'Published to Client').order('uploaded_at', { ascending: false }),
-          supabase.from('project_activity_timeline').select('*').in('project_id', projIds).eq('is_client_visible', true).order('created_at', { ascending: false }),
+          supabase.from('project_activity_timeline').select('*').in('project_id', projIds).order('created_at', { ascending: false }),
           supabase.from('project_approvals').select('*').in('project_id', projIds).order('requested_at', { ascending: false })
         ])
 
@@ -787,12 +788,23 @@ function ClientDashboardContent() {
         pFilesList = pFiles.data || []
         pLinksList = pLinks.data || []
         pRepsList = pReps.data || []
-        pTimeList = pTime.data || []
+        // Redact internal-only notes, risks, dependencies, and internal labor cost entries from client timeline
+        pTimeList = (pTime.data || []).filter((item: any) => {
+          const act = (item.action || '').toLowerCase()
+          const notes = (item.notes || '').toLowerCase()
+          if (act.includes('internal note') || act.includes('risk') || act.includes('dependency') || act.includes('work log')) return false
+          if (notes.includes('cost ₹') || notes.includes('internal only')) return false
+          return true
+        })
         pApprovalsList = pApprovals.data || []
 
         if (reqList.length > 0) {
           const reqIds = reqList.map((r: any) => r.id)
-          const { data: subs } = await supabase.from('project_requirement_submissions').select('*').in('requirement_id', reqIds)
+          const { data: subs } = await supabase
+            .from('project_requirement_submissions')
+            .select('*')
+            .in('requirement_id', reqIds)
+            .order('submitted_at', { ascending: false })
           subsList = subs || []
         }
       }
@@ -806,7 +818,7 @@ function ClientDashboardContent() {
         const [milRes, taskRes, annRes] = await Promise.all([
           supabase.from('project_milestones').select('*').in('project_id', projIds).order('order_index'),
           supabase.from('project_tasks').select('*').in('project_id', projIds).order('created_at'),
-          supabase.from('project_announcements').select('*').in('project_id', projIds).eq('is_published', true).order('created_at', { ascending: false })
+          supabase.from('project_announcements').select('*').in('project_id', projIds).eq('visibility', 'Published to Client').order('created_at', { ascending: false })
         ])
         milestonesList = milRes.data || []
         tasksList = taskRes.data || []
@@ -928,14 +940,27 @@ function ClientDashboardContent() {
     if (!session || !isSupabaseConfigured()) return
 
     const clientCompany = (session.company || '').toLowerCase().trim()
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null
     const refreshClientData = () => {
-      fetchClientData(true)
+      if (refreshTimer) clearTimeout(refreshTimer)
+      refreshTimer = setTimeout(() => {
+        fetchClientData(true)
+      }, 150)
     }
 
-    // Subscribe to projects changes
+    // Subscribe to projects & workspace changes
     const projectChannel = supabase
       .channel('client-projects-realtime')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, () => {
+        refreshClientData()
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_milestones' }, () => {
+        refreshClientData()
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_tasks' }, () => {
+        refreshClientData()
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_announcements' }, () => {
         refreshClientData()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_requirements' }, () => {
@@ -957,6 +982,9 @@ function ClientDashboardContent() {
         refreshClientData()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_approvals' }, () => {
+        refreshClientData()
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'ads_reports' }, () => {
         refreshClientData()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meetings' }, () => {
@@ -993,6 +1021,7 @@ function ClientDashboardContent() {
       })
 
     return () => {
+      if (refreshTimer) clearTimeout(refreshTimer)
       supabase.removeChannel(projectChannel)
     }
   }, [session])
@@ -2229,8 +2258,9 @@ function ClientDashboardContent() {
                   {projects.slice(0, 4).map(proj => {
                     const pMils = workspaceMilestones.filter(m => m.project_id === proj.id)
                     const pTs = workspaceTasks.filter(t => t.project_id === proj.id)
-                    const completedTs = pTs.filter(t => t.status === 'Completed' || t.progress >= 100).length
-                    const pct = pTs.length > 0 ? Math.round((completedTs / pTs.length) * 100) : proj.progress || 0
+                    const pct = (pTs.length > 0 || pMils.length > 0)
+                      ? calculateProjectProgress(pTs, pMils)
+                      : (proj.progress || 0)
                     
                     const completed = pMils.length > 0 
                       ? pMils.filter(m => m.status === 'Completed').length 
@@ -2499,8 +2529,9 @@ function ClientDashboardContent() {
               const projTimeline = workspaceTimeline.filter(t => t.project_id === proj.id)
               const projFiles = [...workspaceFiles.filter(f => f.project_id === proj.id), ...workspaceLinks.filter(l => l.project_id === proj.id)]
               const projAnnouncements = workspaceAnnouncements.filter(a => a.project_id === proj.id)
-              const completedTasks = projTasks.filter(t => t.status === 'Completed' || t.progress >= 100).length
-              const overallProgress = proj.progress || (projTasks.length > 0 ? Math.round((completedTasks / projTasks.length) * 100) : 0)
+              const overallProgress = (projTasks.length > 0 || projMilestones.length > 0)
+                ? calculateProjectProgress(projTasks, projMilestones)
+                : (proj.progress || 0)
 
               return (
                 <div className="space-y-5">
@@ -2731,7 +2762,7 @@ function ClientDashboardContent() {
                       ) : (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           {projFiles.map((f: any, i: number) => (
-                            <a key={i} href={f.file_url || f.url} target="_blank" rel="noopener noreferrer" className="bg-card border border-border rounded-xl p-3.5 flex items-center gap-3 hover:border-gold/30 transition-colors group">
+                            <a key={i} href={f.file_path || f.file_url || f.url} target="_blank" rel="noopener noreferrer" className="bg-card border border-border rounded-xl p-3.5 flex items-center gap-3 hover:border-gold/30 transition-colors group">
                               <div className="h-9 w-9 bg-gold/10 border border-gold/20 rounded-lg flex items-center justify-center shrink-0">
                                 {f.url ? <ExternalLink className="h-4 w-4 text-gold" /> : <FileText className="h-4 w-4 text-gold" />}
                               </div>
@@ -2826,6 +2857,7 @@ function ClientDashboardContent() {
                       <Label className="text-primary font-bold mb-1.5 block">Drag & Drop or Select Files</Label>
                       <Input 
                         type="file" 
+                        multiple={!!activeSubmittingReq.allow_multiple}
                         onChange={e => setClientUploadFiles(e.target.files ? Array.from(e.target.files) : [])} 
                         className="bg-transparent border-none file:bg-primary file:text-primary-foreground file:text-xs file:font-bold file:px-3 file:py-1 file:rounded file:border-none file:cursor-pointer"
                       />
@@ -2933,8 +2965,9 @@ function ClientDashboardContent() {
               }
               const projMilestones = workspaceMilestones.filter(m => m.project_id === currentProj.id)
               const projTasks = workspaceTasks.filter(t => t.project_id === currentProj.id)
-              const completedTasks = projTasks.filter(t => t.status === 'Completed' || t.progress >= 100).length
-              const calculatedProgress = projTasks.length > 0 ? Math.round((completedTasks / projTasks.length) * 100) : currentProj.progress || 0
+              const calculatedProgress = (projTasks.length > 0 || projMilestones.length > 0)
+                ? calculateProjectProgress(projTasks, projMilestones)
+                : (currentProj.progress || 0)
               const stage = currentProj.currentStage || (currentProj.status === 'active' ? 'Development & Sprints' : currentProj.status === 'completed' ? 'Completed & Deployed' : 'Planned / Backlog')
 
               return (
@@ -3292,6 +3325,8 @@ function ClientDashboardContent() {
                               className="h-8 text-xs border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/10"
                               onClick={async () => {
                                 await supabase.from('project_approvals').update({ status: 'Approved', approved_at: new Date().toISOString(), approved_by: session?.name || 'Client' }).eq('id', approval.id)
+                                await logWorkspaceActivityClient(selectedProjectId, 'Client Approval Granted', `Client approved: ${approval.title}`)
+                                await notifyAdmin(selectedProjectId, 'Approval Granted by Client', `${session?.name || session?.company || 'Client'} approved "${approval.title}"`)
                                 toast({ title: 'Approval Granted' })
                                 fetchClientData(true)
                               }}
@@ -3303,7 +3338,9 @@ function ClientDashboardContent() {
                               variant="outline" 
                               className="h-8 text-xs border-red-500/20 text-red-400 hover:bg-red-500/10"
                               onClick={async () => {
-                                await supabase.from('project_approvals').update({ status: 'Rejected' }).eq('id', approval.id)
+                                await supabase.from('project_approvals').update({ status: 'Rejected', approved_at: new Date().toISOString(), approved_by: session?.name || 'Client' }).eq('id', approval.id)
+                                await logWorkspaceActivityClient(selectedProjectId, 'Client Approval Declined', `Client declined: ${approval.title}`)
+                                await notifyAdmin(selectedProjectId, 'Approval Declined by Client', `${session?.name || session?.company || 'Client'} declined "${approval.title}"`)
                                 toast({ title: 'Approval Declined' })
                                 fetchClientData(true)
                               }}

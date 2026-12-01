@@ -37,7 +37,8 @@ const breadcrumbMap: Record<string, { module: string, page: string }> = {
   '/ai-hub/prompts': { module: 'AI Hub', page: 'Prompt Library' },
   '/ai-hub/knowledge': { module: 'AI Hub', page: 'Knowledge Base' },
   '/ai-hub/providers': { module: 'AI Hub', page: 'AI Providers' },
-  '/projects': { module: 'Intelligence', page: 'Campaign Strategy' },
+  '/projects': { module: 'Intelligence', page: 'Project Workspace' },
+  '/campaign-strategy': { module: 'Intelligence', page: 'Campaign Strategy' },
   '/prd': { module: 'Intelligence', page: 'Dev Blueprint' },
   '/marketing': { module: 'Intelligence', page: 'Marketing Intelligence' },
   '/communications': { module: 'Operations', page: 'Communications' },
@@ -384,8 +385,8 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
                 </AvatarFallback>
               </Avatar>
               <div className="hidden lg:flex flex-col items-start text-left mr-1">
-                <span className="text-sm font-semibold leading-tight text-foreground">{user?.name || 'User'}</span>
-                <span className="text-[10px] text-muted-foreground">{user?.email || 'email@example.com'}</span>
+                <span className="text-sm font-semibold leading-tight text-foreground">{user?.name || 'Staff Member'}</span>
+                <span className="text-[10px] text-muted-foreground">{user?.email || ''}</span>
               </div>
             </button>
           </DropdownMenuTrigger>

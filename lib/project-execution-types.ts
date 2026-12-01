@@ -196,16 +196,18 @@ export function calculateProjectAnalytics(
   milestones: Milestone[],
   approvedLogs: WorkLog[]
 ): ProjectAnalytics {
-  const internal_cost = approvedLogs.reduce((sum, log) => sum + (log.calculated_cost || (log.hours_spent * (log.hourly_rate || 500))), 0);
-  const remaining_budget = Math.max(0, budget - internal_cost);
-  const profitability_margin = budget > 0 ? Math.round(((budget - internal_cost) / budget) * 100) : 0;
+  const rawInternalCost = approvedLogs.reduce((sum, log) => sum + (Number(log.calculated_cost) || ((Number(log.hours_spent) || 0) * (Number(log.hourly_rate) || 500))), 0);
+  const internal_cost = Math.round(rawInternalCost * 100) / 100;
+  const remaining_budget = Math.max(0, Math.round((budget - internal_cost) * 100) / 100);
+  const profitability_margin = budget > 0 ? Math.round(((budget - internal_cost) / budget) * 100) : (internal_cost > 0 ? -100 : 0);
   
-  const estimated_hours = tasks.reduce((sum, t) => sum + (t.estimated_hours || 0), 0);
-  const logged_hours = approvedLogs.reduce((sum, l) => sum + (l.hours_spent || 0), 0);
+  const estimated_hours = Math.round(tasks.reduce((sum, t) => sum + (Number(t.estimated_hours) || 0), 0) * 100) / 100;
+  const logged_hours = Math.round(approvedLogs.reduce((sum, l) => sum + (Number(l.hours_spent) || 0), 0) * 100) / 100;
   
-  const completed_tasks = tasks.filter(t => t.status === 'Completed' || t.progress >= 100).length;
-  const pending_tasks = tasks.filter(t => t.status === 'Pending' || t.status === 'In Progress' || t.status === 'Review').length;
-  const blocked_tasks = tasks.filter(t => t.status === 'Blocked').length;
+  const isCompleted = (t: TaskItem) => t.status === 'Completed' || (t.progress || 0) >= 100;
+  const completed_tasks = tasks.filter(isCompleted).length;
+  const blocked_tasks = tasks.filter(t => !isCompleted(t) && t.status === 'Blocked').length;
+  const pending_tasks = tasks.filter(t => !isCompleted(t) && t.status !== 'Blocked' && t.status !== 'Cancelled').length;
   
   const completed_milestones = milestones.filter(m => m.status === 'Completed').length;
   const overall_completion_pct = calculateProjectProgress(tasks, milestones);

@@ -27,19 +27,24 @@ export interface PdfItem {
 
 export interface PdfPayload {
   docType: 'Quotation' | 'Invoice' | 'SOW' | 'Agreement' | 'PRD' | 'ProjectPlan' | 'MarketingReport'
-  templateId?: 'modern' | 'corporate' | 'minimal' | 'elegant'
+  templateId?: 'modern' | 'corporate' | 'minimal' | 'elegant' | string
+  docNumber?: string
+  date?: string
+  validUntil?: string
+  status?: string
   clientName: string
   companyName?: string
   projectTitle?: string
-  clientInfo?: { business?: string; industry?: string; mobile?: string; gst?: string }
+  clientInfo?: { business?: string; industry?: string; mobile?: string; gst?: string; address?: string; email?: string }
   companySettings?: { name?: string; email?: string; phone?: string; website?: string; gst?: string; address?: string; panNumber?: string; logo?: string; primaryColor?: string; secondaryColor?: string; accentColor?: string; signature?: string; stamp?: string; sigQuotation?: boolean; sigInvoice?: boolean; sigSow?: boolean; sigAgreement?: boolean }
-  bankSettings?: { accountName?: string; accountNumber?: string; ifsc?: string; bank?: string; upiId?: string }
+  bankSettings?: { accountName?: string; accountNumber?: string; ifsc?: string; bank?: string; upiId?: string; qrCodeDataUrl?: string }
   founderSettings?: { name?: string; designation?: string; email?: string; phone?: string }
   docsSettings?: {
     tagline?: string
     quotationValidity?: string
     paymentTermsOneTime?: string
     paymentTermsMonthly?: string
+    paymentSchedule?: string
     gstRate?: string
     extraTerms?: string
     invoiceTerms?: string
@@ -74,6 +79,7 @@ export interface PdfPayload {
     verificationId: string
   }
   paidAt?: string | null
+  amountInWords?: string
 }
 
 // Formatters
@@ -162,27 +168,803 @@ function PaidStamp({ paidAt }: { paidAt: string }) {
   )
 }
 
-// Default Fallback Colors
-const fallbackTheme = {
-  primary: '#0F172A',
-  secondary: '#64748B',
-  accent: '#3B82F6'
+function toAmountWords(num?: number, currency = 'INR'): string {
+  if (num === undefined || isNaN(num) || !Number.isFinite(num)) return ''
+  const n = Math.round(num)
+  if (n === 0) return 'Zero Only'
+  const ones = [
+    '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
+    'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen',
+    'Seventeen', 'Eighteen', 'Nineteen'
+  ]
+  const tens = [
+    '', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'
+  ]
+  function under1000(x: number): string {
+    let s = ''
+    if (x >= 100) {
+      s += ones[Math.floor(x / 100)] + ' Hundred '
+      x %= 100
+    }
+    if (x >= 20) {
+      s += tens[Math.floor(x / 10)] + ' '
+      x %= 10
+    }
+    if (x > 0) {
+      s += ones[x] + ' '
+    }
+    return s.trim()
+  }
+  let rem = n
+  let out = ''
+  const scales: [number, string][] = [
+    [10000000, 'Crore'],
+    [100000, 'Lakh'],
+    [1000, 'Thousand'],
+    [1, '']
+  ]
+  for (const [v, label] of scales) {
+    const q = Math.floor(rem / v)
+    if (q) {
+      out += under1000(q) + (label ? ' ' + label : '') + ' '
+      rem %= v
+    }
+  }
+  const currLabel = currency === 'INR' ? 'Rupees' : currency
+  return `${currLabel} ${out.trim()} Only`
+}
+
+const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.create({
+  page: {
+    backgroundColor: '#FFFFFF',
+    fontFamily: 'Helvetica',
+    fontSize: 8,
+    color: '#1F2937',
+    paddingBottom: 38
+  },
+  docTop: {
+    backgroundColor: bannerBg,
+    borderBottomWidth: 3.5,
+    borderBottomColor: brandColor,
+    paddingHorizontal: 30,
+    paddingVertical: 18,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start'
+  },
+  topLeft: {
+    width: '52%'
+  },
+  topRight: {
+    width: '45%'
+  },
+  logoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8
+  },
+  companyMark: {
+    width: 36,
+    height: 36,
+    borderRadius: 6,
+    backgroundColor: brandColor,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 9
+  },
+  companyMarkText: {
+    color: '#FFFFFF',
+    fontWeight: 'bold',
+    fontSize: 18
+  },
+  companyLogoImg: {
+    height: 36,
+    maxWidth: 90,
+    objectFit: 'contain',
+    marginRight: 9
+  },
+  companyName: {
+    fontSize: 15,
+    fontWeight: 'bold',
+    color: '#111827'
+  },
+  companyTagline: {
+    fontSize: 7.5,
+    color: '#64748B',
+    marginTop: 1
+  },
+  headerText: {
+    fontSize: 7.5,
+    color: '#475569',
+    lineHeight: 1.35,
+    marginTop: 1.5
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 2
+  },
+  docTitle: {
+    fontSize: 17,
+    fontWeight: 'bold',
+    color: '#111827'
+  },
+  statusBadge: {
+    fontSize: 6.5,
+    fontWeight: 'bold',
+    paddingHorizontal: 6,
+    paddingVertical: 2.5,
+    borderRadius: 8,
+    textTransform: 'uppercase'
+  },
+  statusPending: {
+    backgroundColor: '#DCFCE7',
+    color: '#166534'
+  },
+  statusPaid: {
+    backgroundColor: '#FEE2E2',
+    color: '#991B1B',
+    borderWidth: 1,
+    borderColor: '#F87171'
+  },
+  docSubtitle: {
+    fontSize: 8,
+    color: '#64748B',
+    marginBottom: 6
+  },
+  docLabel: {
+    fontSize: 6.5,
+    fontWeight: 'bold',
+    color: '#64748B',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 2
+  },
+  clientName: {
+    fontSize: 10,
+    fontWeight: 'bold',
+    color: '#111827',
+    marginBottom: 1.5
+  },
+  clientDetail: {
+    fontSize: 7.5,
+    color: '#475569',
+    lineHeight: 1.3
+  },
+  metaGrid: {
+    flexDirection: 'row',
+    marginHorizontal: 30,
+    marginTop: 12,
+    marginBottom: 14,
+    justifyContent: 'space-between'
+  },
+  metaBox: {
+    width: '23.5%',
+    borderLeftWidth: 2.5,
+    borderLeftColor: brandColor,
+    paddingLeft: 6
+  },
+  metaLabel: {
+    fontSize: 6.5,
+    color: '#7B8798',
+    textTransform: 'uppercase',
+    fontWeight: 'bold',
+    marginBottom: 2
+  },
+  metaValue: {
+    fontSize: 8.5,
+    fontWeight: 'bold',
+    color: '#111827'
+  },
+  partiesRow: {
+    flexDirection: 'row',
+    marginHorizontal: 30,
+    marginBottom: 14,
+    justifyContent: 'space-between'
+  },
+  partyBox: {
+    width: '48.5%',
+    borderWidth: 1,
+    borderColor: '#E5EAF0',
+    borderRadius: 6,
+    padding: 8,
+    backgroundColor: '#FAFCFF'
+  },
+  partyLabel: {
+    fontSize: 6.5,
+    fontWeight: 'bold',
+    color: brandColor,
+    textTransform: 'uppercase',
+    marginBottom: 4
+  },
+  partyName: {
+    fontSize: 9,
+    fontWeight: 'bold',
+    color: '#111827',
+    marginBottom: 2
+  },
+  partyDetail: {
+    fontSize: 7.5,
+    color: '#64748B',
+    lineHeight: 1.3
+  },
+  projectHeader: {
+    marginHorizontal: 30,
+    marginBottom: 8
+  },
+  projectHeaderTitle: {
+    fontSize: 11,
+    fontWeight: 'bold',
+    color: '#111827'
+  },
+  projectHeaderSub: {
+    fontSize: 7.5,
+    color: '#64748B',
+    marginTop: 1
+  },
+  table: {
+    marginHorizontal: 30,
+    marginBottom: 12
+  },
+  thRow: {
+    flexDirection: 'row',
+    backgroundColor: brandColor,
+    paddingVertical: 5,
+    paddingHorizontal: 6,
+    borderRadius: 3
+  },
+  th: {
+    fontSize: 7,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
+    textTransform: 'uppercase'
+  },
+  tr: {
+    flexDirection: 'row',
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5EAF0'
+  },
+  colNum: { width: '6%', textAlign: 'center' },
+  colDesc: { width: '48%' },
+  colQty: { width: '12%', textAlign: 'center' },
+  colPrice: { width: '16%', textAlign: 'right' },
+  colAmount: { width: '18%', textAlign: 'right' },
+  itemName: {
+    fontSize: 8,
+    fontWeight: 'bold',
+    color: '#1F2937'
+  },
+  itemDesc: {
+    fontSize: 6.5,
+    color: '#64748B',
+    marginTop: 2,
+    lineHeight: 1.3
+  },
+  bottomGrid: {
+    flexDirection: 'row',
+    marginHorizontal: 30,
+    justifyContent: 'space-between',
+    marginTop: 4
+  },
+  bottomLeft: {
+    width: '53%'
+  },
+  bottomRight: {
+    width: '44%'
+  },
+  sectionTitle: {
+    fontSize: 7,
+    fontWeight: 'bold',
+    color: brandColor,
+    textTransform: 'uppercase',
+    marginBottom: 3
+  },
+  sectionBody: {
+    fontSize: 7,
+    color: '#586578',
+    lineHeight: 1.35,
+    marginBottom: 8
+  },
+  totalsTable: {
+    width: '100%'
+  },
+  totalsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 2
+  },
+  totalsLabel: {
+    fontSize: 7.5,
+    color: '#64748B'
+  },
+  totalsVal: {
+    fontSize: 7.5,
+    color: '#202938',
+    fontWeight: 'bold'
+  },
+  totalsGrandRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingTop: 4,
+    marginTop: 2,
+    borderTopWidth: 1.5,
+    borderTopColor: '#AEB8C5'
+  },
+  totalsGrandLabel: {
+    fontSize: 8.5,
+    fontWeight: 'bold',
+    color: '#111827'
+  },
+  totalsGrandVal: {
+    fontSize: 9,
+    fontWeight: 'bold',
+    color: '#111827'
+  },
+  totalBanner: {
+    backgroundColor: brandColor,
+    borderRadius: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 5,
+    marginBottom: 7
+  },
+  totalBannerLabel: {
+    fontSize: 7.5,
+    fontWeight: 'bold',
+    color: '#FFFFFF'
+  },
+  totalBannerVal: {
+    fontSize: 10.5,
+    fontWeight: 'bold',
+    color: '#FFFFFF'
+  },
+  qrCard: {
+    borderWidth: 1,
+    borderColor: '#DCE5EF',
+    borderRadius: 5,
+    padding: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FCFDFE',
+    marginBottom: 7
+  },
+  qrImg: {
+    width: 62,
+    height: 62
+  },
+  qrTitle: {
+    fontSize: 7.5,
+    fontWeight: 'bold',
+    color: '#1F2937',
+    marginBottom: 2
+  },
+  qrText: {
+    fontSize: 6.5,
+    color: '#4B5563',
+    lineHeight: 1.2
+  },
+  qrUpiHighlight: {
+    fontSize: 6.5,
+    fontWeight: 'bold',
+    color: '#15945B'
+  },
+  signatureArea: {
+    marginTop: 8
+  },
+  signatureLine: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#AAB4C2',
+    height: 22,
+    marginBottom: 2,
+    justifyContent: 'flex-end',
+    alignItems: 'center'
+  },
+  signatureImg: {
+    height: 20,
+    maxWidth: 90,
+    objectFit: 'contain'
+  },
+  signatureLabel: {
+    fontSize: 6.5,
+    color: '#64748B',
+    textAlign: 'center'
+  },
+  footerNote: {
+    position: 'absolute',
+    bottom: 14,
+    left: 30,
+    right: 30,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    borderTopColor: '#E5EAF0',
+    paddingTop: 5
+  },
+  footerText: {
+    fontSize: 6.5,
+    color: '#8792A2'
+  }
+})
+
+export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
+  const isInvoice = payload.docType === 'Invoice'
+  const isQuotation = payload.docType === 'Quotation'
+  const isSow = payload.docType === 'SOW'
+  const isAgreement = payload.docType === 'Agreement'
+  const isGreen = isInvoice || isAgreement
+  const isMinimal = payload.templateId === 'quotation-minimal'
+
+  const brandColor = isMinimal ? '#1E293B' : (payload.companySettings?.accentColor || (isGreen ? '#15945B' : '#2478ED'))
+  const bannerBg = isMinimal ? '#F8FAFC' : (isGreen ? '#EAF8F0' : '#EAF3FF')
+  const st = netgainStyles(brandColor, bannerBg)
+
+  const titleMap: Record<string, string> = {
+    Quotation: 'QUOTATION',
+    Invoice: 'TAX INVOICE',
+    SOW: 'SCOPE OF WORK',
+    Agreement: 'SERVICE AGREEMENT',
+    PRD: 'PRODUCT REQUIREMENTS',
+    MarketingReport: 'MARKETING REPORT'
+  }
+  const docTitle = titleMap[payload.docType] || (payload.docType || 'DOCUMENT').toUpperCase()
+
+  const docNumber = payload.docNumber || (() => {
+    if (payload.content && typeof payload.content === 'string') {
+      const m = payload.content.match(/\*\*(?:Invoice Ref|Document Reference):\*\*\s*([^\n|*]+)/i)
+      if (m && m[1]) return m[1].trim()
+    }
+    const cat = (payload.docType || 'DOC').substring(0, 3).toUpperCase()
+    const client = (payload.clientName || 'CLIENT').replace(/\s+/g, '-').toUpperCase().substring(0, 8)
+    return `${cat}-${new Date().getFullYear()}-${client}`
+  })()
+
+  const formatDocDate = (val?: string) => {
+    if (!val) return new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+    const d = new Date(val)
+    if (!isNaN(d.getTime()) && (val.includes('-') || val.includes('/') || val.includes(','))) {
+      return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+    }
+    return val
+  }
+
+  const issueDateStr = formatDocDate(payload.date)
+
+  const subtotal = payload.subtotal || (payload.items || []).reduce((acc, it) => acc + (it.finalPrice * (it.quantity || 1)), 0)
+  const discountTotal = payload.discountTotal || 0
+  const taxableAmount = Math.max(0, subtotal - discountTotal)
+  const gstRate = Number(payload.docsSettings?.gstRate) || 18
+  const gstAmount = Math.round((taxableAmount * gstRate / 100) * 100) / 100
+  const grandTotal = payload.grandTotal || (taxableAmount + gstAmount)
+  const advanceAmount = isQuotation ? Math.round(grandTotal * 0.3) : 0
+  const amountWords = payload.amountInWords || toAmountWords(grandTotal, 'INR')
+
+  // Extract UPI QR code if available
+  const qrCodeUrl = payload.bankSettings?.qrCodeDataUrl || (() => {
+    if (typeof payload.content === 'string' && payload.content.includes('__QR_CODE__')) {
+      const m = payload.content.match(/__QR_CODE__([^_]+)__/)
+      if (m && m[1]) return m[1]
+    }
+    return ''
+  })()
+
+  const rawValidity = payload.validUntil || (isInvoice ? (payload.docsSettings?.invoiceTerms?.match(/\d+\s*days/i)?.[0] || '10 Days') : (payload.docsSettings?.quotationValidity || '14 Days'))
+
+  const validityStr = isInvoice
+    ? formatDocDate(rawValidity)
+    : isQuotation
+      ? (payload.validUntil ? formatDocDate(payload.validUntil) : (/days/i.test(String(rawValidity)) ? String(rawValidity) : `${rawValidity} Days`))
+      : (payload.validUntil || 'As agreed')
+
+  const items = payload.items || []
+  const company = payload.companySettings || {}
+  const bank = payload.bankSettings || {}
+  const founder = payload.founderSettings || {}
+  const docs = payload.docsSettings || {}
+
+  return (
+    <Document>
+      <Page size="A4" style={st.page}>
+        {/* Top Header Banner */}
+        <View style={st.docTop}>
+          <View style={st.topLeft}>
+            <View style={st.logoRow}>
+              {company.logo ? (
+                <Image src={company.logo} style={st.companyLogoImg} />
+              ) : (
+                <View style={st.companyMark}>
+                  <Text style={st.companyMarkText}>{(company.name || 'N').charAt(0).toUpperCase()}</Text>
+                </View>
+              )}
+              <View>
+                <Text style={st.companyName}>{company.name || 'Netgain Studio'}</Text>
+                <Text style={st.companyTagline}>{docs.tagline || 'Digital experiences · Technology · Growth'}</Text>
+              </View>
+            </View>
+            <Text style={st.headerText}>{company.address || 'Vijayawada, Andhra Pradesh, India'}</Text>
+            <Text style={st.headerText}>{company.email || 'hello@netgainstudio.com'}{company.phone ? ` · ${company.phone}` : ''}</Text>
+            {company.gst ? <Text style={st.headerText}>GSTIN: {company.gst}</Text> : null}
+            {company.panNumber ? <Text style={st.headerText}>PAN: {company.panNumber}</Text> : null}
+          </View>
+
+          <View style={st.topRight}>
+            <View style={st.titleRow}>
+              <Text style={st.docTitle}>{docTitle}</Text>
+              {isInvoice && (
+                <Text style={[st.statusBadge, payload.paidAt ? st.statusPaid : st.statusPending]}>
+                  {payload.paidAt ? 'PAID' : 'PAYMENT REQUEST'}
+                </Text>
+              )}
+            </View>
+            <Text style={st.docSubtitle}>{payload.projectTitle || ''}</Text>
+            <Text style={st.clientName}>{payload.companyName || payload.clientName || 'Client'}</Text>
+            {payload.companyName && payload.clientName && payload.companyName !== payload.clientName ? (
+              <Text style={st.clientDetail}>Attn: {payload.clientName}</Text>
+            ) : null}
+            {payload.clientInfo?.address ? <Text style={st.clientDetail}>{payload.clientInfo.address}</Text> : null}
+            {payload.clientInfo?.business ? <Text style={st.clientDetail}>{payload.clientInfo.business}</Text> : null}
+            {payload.clientInfo?.email || payload.clientInfo?.mobile ? (
+              <Text style={st.clientDetail}>
+                {payload.clientInfo?.email || ''}
+                {payload.clientInfo?.email && payload.clientInfo?.mobile ? ' · ' : ''}
+                {payload.clientInfo?.mobile || ''}
+              </Text>
+            ) : null}
+            {payload.clientInfo?.gst ? <Text style={st.clientDetail}>GSTIN: {payload.clientInfo.gst}</Text> : null}
+          </View>
+        </View>
+
+        {/* Metadata 4-Column Grid */}
+        <View style={st.metaGrid}>
+          <View style={st.metaBox}>
+            <Text style={st.metaLabel}>{isSow || isAgreement ? 'Document No.' : `${payload.docType} No.`}</Text>
+            <Text style={st.metaValue}>{docNumber}</Text>
+          </View>
+          <View style={st.metaBox}>
+            <Text style={st.metaLabel}>Issue Date</Text>
+            <Text style={st.metaValue}>{issueDateStr}</Text>
+          </View>
+          <View style={st.metaBox}>
+            <Text style={st.metaLabel}>{isInvoice ? 'Due Date' : isQuotation ? 'Valid Until' : 'Timeline'}</Text>
+            <Text style={st.metaValue}>{validityStr}</Text>
+          </View>
+          <View style={st.metaBox}>
+            <Text style={st.metaLabel}>Total Amount</Text>
+            <Text style={[st.metaValue, { color: brandColor }]}>{formatCurrency(grandTotal)}</Text>
+          </View>
+        </View>
+
+        {/* Parties Cards */}
+        <View style={st.partiesRow}>
+          <View style={st.partyBox}>
+            <Text style={st.partyLabel}>Prepared by</Text>
+            <Text style={st.partyName}>{company.name || 'Netgain Studio'}</Text>
+            <Text style={st.partyDetail}>{company.address || 'Vijayawada, Andhra Pradesh, India'}</Text>
+            <Text style={st.partyDetail}>{company.email || 'hello@netgainstudio.com'}{company.phone ? ` · ${company.phone}` : ''}</Text>
+            {company.gst ? <Text style={st.partyDetail}>GSTIN: {company.gst}</Text> : null}
+          </View>
+          <View style={st.partyBox}>
+            <Text style={st.partyLabel}>{isInvoice ? 'Billed to / Client' : 'Prepared for'}</Text>
+            <Text style={st.partyName}>{payload.companyName || payload.clientName || 'Client'}</Text>
+            {payload.companyName && payload.clientName && payload.companyName !== payload.clientName ? (
+              <Text style={st.partyDetail}>Attn: {payload.clientName}</Text>
+            ) : null}
+            {payload.clientInfo?.address ? <Text style={st.partyDetail}>{payload.clientInfo.address}</Text> : null}
+            {payload.clientInfo?.business ? <Text style={st.partyDetail}>{payload.clientInfo.business}</Text> : null}
+            {payload.clientInfo?.email || payload.clientInfo?.mobile ? (
+              <Text style={st.partyDetail}>
+                {payload.clientInfo?.email || ''}
+                {payload.clientInfo?.email && payload.clientInfo?.mobile ? ' · ' : ''}
+                {payload.clientInfo?.mobile || ''}
+              </Text>
+            ) : null}
+            {payload.clientInfo?.gst ? <Text style={st.partyDetail}>GSTIN: {payload.clientInfo.gst}</Text> : null}
+          </View>
+        </View>
+
+        {/* Project Header */}
+        <View style={st.projectHeader}>
+          <Text style={st.projectHeaderTitle}>{payload.projectTitle || 'Digital Engineering & Growth Services'}</Text>
+          <Text style={st.projectHeaderSub}>
+            {isQuotation ? 'Proposed services and investment' : isInvoice ? 'Services delivered / billed' : isSow ? 'Deliverables and project responsibilities' : 'Terms of engagement'}
+          </Text>
+        </View>
+
+        {/* Line Items Table */}
+        {items.length > 0 ? (
+          <View style={st.table}>
+            <View style={st.thRow}>
+              <Text style={[st.th, st.colNum]}>#</Text>
+              <Text style={[st.th, st.colDesc]}>Item name & description</Text>
+              <Text style={[st.th, st.colQty]}>Qty</Text>
+              <Text style={[st.th, st.colPrice]}>Unit price</Text>
+              <Text style={[st.th, st.colAmount]}>Amount</Text>
+            </View>
+            {items.map((item, idx) => (
+              <View key={idx} style={st.tr} wrap={false}>
+                <Text style={[st.colNum, { fontSize: 7, color: '#64748B' }]}>{String(idx + 1).padStart(2, '0')}</Text>
+                <View style={st.colDesc}>
+                  <Text style={st.itemName}>{item.serviceName}</Text>
+                  {item.deliverables && item.deliverables.length > 0 ? (
+                    <Text style={st.itemDesc}>{item.deliverables.join(' · ')}</Text>
+                  ) : null}
+                </View>
+                <Text style={[st.colQty, { fontSize: 7.5 }]}>{item.quantity || 1}</Text>
+                <Text style={[st.colPrice, { fontSize: 7.5 }]}>{formatCurrency(item.finalPrice)}</Text>
+                <Text style={[st.colAmount, { fontSize: 8, fontWeight: 'bold' }]}>
+                  {formatCurrency((item.finalPrice) * (item.quantity || 1))}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {/* Content markdown for SOW / Agreement if items are minimal */}
+        {items.length === 0 && payload.content ? (
+          <View style={{ marginHorizontal: 30, marginBottom: 14 }}>
+            <MarkdownRenderer content={payload.content} style={{ fontSize: 7.5, lineHeight: 1.45, color: '#334155' }} />
+          </View>
+        ) : null}
+
+        {/* Bottom Grid */}
+        <View style={st.bottomGrid} wrap={false}>
+          {/* Left Column: Terms, Bank Wire, Notes */}
+          <View style={st.bottomLeft}>
+            {/* Payment terms */}
+            <Text style={st.sectionTitle}>Payment Terms</Text>
+            <Text style={st.sectionBody}>
+              {docs.paymentTermsOneTime || docs.paymentSchedule || '30% advance to begin. Remaining balance payable before final handover.'}
+            </Text>
+            {isQuotation && advanceAmount > 0 ? (
+              <Text style={[st.sectionBody, { fontWeight: 'bold', color: '#111827', marginTop: -4 }]}>
+                Suggested advance (30%): {formatCurrency(advanceAmount)}
+              </Text>
+            ) : null}
+
+            {/* Direct Bank Wire Details for Invoices */}
+            {isInvoice && bank.accountNumber ? (
+              <View style={{ marginBottom: 8 }}>
+                <Text style={st.sectionTitle}>Direct Bank Wire / NEFT Transfer</Text>
+                <Text style={st.sectionBody}>
+                  Bank: {bank.bank || 'HDFC Bank'}{'\n'}
+                  Account Name: {bank.accountName || company.name || 'Netgain Studio'}{'\n'}
+                  Account Number: {bank.accountNumber}{'\n'}
+                  IFSC Code: {bank.ifsc || ''}
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Terms and conditions */}
+            <Text style={st.sectionTitle}>Terms & Conditions</Text>
+            <Text style={st.sectionBody}>
+              {docs.customTerms || docs.extraTerms || 'Quotation validity: 15 days from issue date.\nWork outside the agreed scope will be quoted separately.\nThird-party services, hosting and paid plugins are billed at actuals.\nFinal source files / handover after full payment.'}
+            </Text>
+
+            {/* Notes */}
+            {docs.invoiceNotes ? (
+              <View>
+                <Text style={st.sectionTitle}>Additional Notes</Text>
+                <Text style={st.sectionBody}>{docs.invoiceNotes}</Text>
+              </View>
+            ) : null}
+          </View>
+
+          {/* Right Column: Totals, Total Banner, UPI QR Code, Words, Signature */}
+          <View style={st.bottomRight}>
+            <View style={st.totalsTable}>
+              <View style={st.totalsRow}>
+                <Text style={st.totalsLabel}>Subtotal</Text>
+                <Text style={st.totalsVal}>{formatCurrency(subtotal)}</Text>
+              </View>
+              {discountTotal > 0 ? (
+                <View style={st.totalsRow}>
+                  <Text style={st.totalsLabel}>Discount</Text>
+                  <Text style={[st.totalsVal, { color: '#DC2626' }]}>- {formatCurrency(discountTotal)}</Text>
+                </View>
+              ) : null}
+              <View style={st.totalsRow}>
+                <Text style={st.totalsLabel}>Taxable Amount</Text>
+                <Text style={st.totalsVal}>{formatCurrency(taxableAmount)}</Text>
+              </View>
+              <View style={st.totalsRow}>
+                <Text style={st.totalsLabel}>GST ({gstRate}%)</Text>
+                <Text style={st.totalsVal}>{formatCurrency(gstAmount)}</Text>
+              </View>
+              <View style={st.totalsGrandRow}>
+                <Text style={st.totalsGrandLabel}>Total Payable (INR)</Text>
+                <Text style={st.totalsGrandVal}>{formatCurrency(grandTotal)}</Text>
+              </View>
+            </View>
+
+            {/* Total Banner */}
+            <View style={st.totalBanner}>
+              <Text style={st.totalBannerLabel}>
+                {isInvoice ? 'Total Due Amount' : isQuotation ? 'Quotation Total' : isSow ? 'Contract Value' : 'Agreement Value'}
+              </Text>
+              <Text style={st.totalBannerVal}>{formatCurrency(grandTotal)}</Text>
+            </View>
+
+            {/* UPI QR Payment Box (for Invoices) */}
+            {isInvoice && bank.upiId ? (
+              <View style={st.qrCard}>
+                {qrCodeUrl ? (
+                  <Image src={qrCodeUrl} style={st.qrImg} />
+                ) : (
+                  <View style={[st.qrImg, { backgroundColor: '#F3F4F6', justifyContent: 'center', alignItems: 'center' }]}>
+                    <Text style={{ fontSize: 6, color: '#64748B' }}>QR</Text>
+                  </View>
+                )}
+                <View style={{ flex: 1 }}>
+                  <Text style={st.qrTitle}>Scan to pay via UPI</Text>
+                  <Text style={st.qrText}>Payee: {bank.accountName || company.name}</Text>
+                  <Text style={[st.qrText, st.qrUpiHighlight]}>UPI ID: {bank.upiId}</Text>
+                  <Text style={st.qrText}>Amount: {formatCurrency(grandTotal)}</Text>
+                  <Text style={st.qrText}>Invoice: {docNumber}</Text>
+                </View>
+              </View>
+            ) : null}
+
+            {/* Amount in words */}
+            <View style={{ marginTop: 4, marginBottom: 8 }}>
+              <Text style={st.sectionTitle}>Amount in words</Text>
+              <Text style={{ fontSize: 7.5, fontWeight: 'bold', color: '#111827' }}>{amountWords}</Text>
+            </View>
+
+            {/* Signature Area */}
+            <View style={st.signatureArea}>
+              <View style={st.signatureLine}>
+                {company.signature ? (
+                  <Image src={company.signature} style={st.signatureImg} />
+                ) : null}
+              </View>
+              <Text style={st.signatureLabel}>
+                {founder.name ? `${founder.name} (${founder.designation || 'Authorised Signatory'})` : 'For Netgain Studio'} · Authorised Signatory
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {/* Fixed Footer Note */}
+        <View style={st.footerNote} fixed>
+          <Text style={st.footerText}>{company.name || 'Netgain Studio'} · {company.email || 'hello@netgainstudio.com'}</Text>
+          <Text style={st.footerText} render={({ pageNumber, totalPages }) => `${docNumber} · Page ${pageNumber} of ${totalPages} · Netgain Studio`} />
+        </View>
+
+        {payload.paidAt ? <PaidStamp paidAt={payload.paidAt} /> : null}
+      </Page>
+    </Document>
+  )
 }
 
 // Base Layout Switcher
 export function NbosDocument({ payload }: { payload: PdfPayload }) {
   const tid = payload.templateId || 'modern'
   
+  // If user explicitly picked an old theme name that is not a Netgain system template, preserve it:
   if (tid === 'corporate') return <CorporateTemplate payload={payload} />
   if (tid === 'minimal') return <MinimalTemplate payload={payload} />
   if (tid === 'elegant') return <LuxuryTemplate payload={payload} />
   
-  return <ModernTemplate payload={payload} />
+  // Otherwise, all standard Netgain templates (quotation-classic-blue, invoice-upi-payment, sow-professional, agreement-standard, quotation-minimal, modern, default)
+  // render the exact Netgain Document Builder template!
+  return <NetgainDocumentPdf payload={payload} />
 }
 
 // -----------------------------------------------------------------------------
 // TEMPLATE 1: MODERN PROFESSIONAL (Stripe / Linear inspired)
 // -----------------------------------------------------------------------------
+const fallbackTheme = {
+  primary: '#1E293B',
+  secondary: '#64748B',
+  accent: '#2563EB',
+}
+
 const modernStyles = (primary: string, secondary: string, accent: string) => StyleSheet.create({
   page: { backgroundColor: '#FFFFFF', paddingTop: 40, paddingLeft: 40, paddingRight: 40, paddingBottom: 100, fontFamily: 'Helvetica', color: '#1E293B' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 40 },

@@ -1,25 +1,26 @@
 'use client'
-import React from 'react'
+
+import React, { useState, useEffect } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Eye, CheckCircle2 } from 'lucide-react'
+import { Eye, CheckCircle2, Star } from 'lucide-react'
 
-export type TemplateId = 'modern' | 'corporate' | 'minimal' | 'elegant'
+export type TemplateId = 'modern' | 'corporate' | 'minimal' | 'elegant' | string
 
-interface Template {
+interface TemplateItem {
   id: TemplateId
   name: string
   description: string
-  // Visual palette preview
   bg: string
   accent: string
   text: string
   cardBg: string
   border: string
   badge: string
+  isDefault?: boolean
 }
 
-const TEMPLATES: Template[] = [
+const FALLBACK_TEMPLATES: TemplateItem[] = [
   {
     id: 'modern',
     name: 'Professional Modern',
@@ -33,7 +34,7 @@ const TEMPLATES: Template[] = [
   },
   {
     id: 'corporate',
-    name: 'Corporate',
+    name: 'Corporate Blue',
     description: 'Clean white & navy blue. Formal, trust-building layout for enterprises.',
     bg: '#FFFFFF',
     accent: '#1E3A5F',
@@ -44,7 +45,7 @@ const TEMPLATES: Template[] = [
   },
   {
     id: 'minimal',
-    name: 'Minimal',
+    name: 'Minimal Clean',
     description: 'Pure white with subtle grey tones. Clean, distraction-free presentation.',
     bg: '#FFFFFF',
     accent: '#111827',
@@ -55,7 +56,7 @@ const TEMPLATES: Template[] = [
   },
   {
     id: 'elegant',
-    name: 'Elegant',
+    name: 'Executive Agreement',
     description: 'Warm cream with deep forest green. Sophisticated, boutique-agency feel.',
     bg: '#FEFDF8',
     accent: '#1A3D2B',
@@ -71,14 +72,71 @@ interface TemplateSelectorProps {
   onChange: (id: TemplateId) => void
   onPreview?: (id: TemplateId) => void
   disabled?: boolean
+  category?: 'Quotation' | 'Invoice' | 'SOW' | 'Agreement'
 }
 
-export function TemplateSelector({ value, onChange, onPreview, disabled }: TemplateSelectorProps) {
+export function TemplateSelector({ value, onChange, onPreview, disabled, category }: TemplateSelectorProps) {
+  const [items, setItems] = useState<TemplateItem[]>(FALLBACK_TEMPLATES)
+  const [defaultId, setDefaultId] = useState<string | null>(null)
+
+  useEffect(() => {
+    let isMounted = true
+    const fetchTemplates = async () => {
+      try {
+        const url = category ? `/api/document-templates?category=${category}` : '/api/document-templates'
+        const res = await fetch(url)
+        if (!res.ok) return
+        const data = await res.json()
+        if (data.templates && Array.isArray(data.templates) && data.templates.length > 0 && isMounted) {
+          const categoryDefault = category && data.defaults ? data.defaults[category] : null
+          setDefaultId(categoryDefault)
+
+          const mapped: TemplateItem[] = data.templates
+            .filter((t: any) => t.isActive)
+            .map((t: any) => {
+              const isGreen = t.category === 'Invoice' || t.category === 'Agreement'
+              const accent = t.accentColor || (isGreen ? '#15945b' : '#2478ed')
+              const bg = t.bgBannerColor || (isGreen ? '#eaf8f0' : '#eaf3ff')
+
+              return {
+                id: t.id,
+                name: t.name,
+                description: t.description || 'Configured document template.',
+                bg,
+                accent,
+                text: '#1e293b',
+                cardBg: '#ffffff',
+                border: '#dce3ec',
+                badge: isGreen ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' : 'bg-blue-500/15 text-blue-400 border-blue-500/30',
+                isDefault: Boolean(t.isDefault)
+              }
+            })
+
+          if (mapped.length > 0) {
+            setItems(mapped)
+            // If current value is generic 'modern' or empty, auto-sync to category default if available
+            if ((!value || value === 'modern') && categoryDefault) {
+              onChange(categoryDefault)
+            }
+          }
+        }
+      } catch (e) {
+        // Fallback gracefully to default items
+      }
+    }
+
+    fetchTemplates()
+    return () => { isMounted = false }
+  }, [category])
+
   return (
     <div className="space-y-2.5">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-        {TEMPLATES.map((t) => {
+        {items.map((t) => {
           const isSelected = value === t.id
+            || (t.isDefault && (!value || value === 'default'))
+            || (t.id === defaultId && (!value || value === 'default'))
+
           return (
             <button
               key={t.id}
@@ -96,34 +154,28 @@ export function TemplateSelector({ value, onChange, onPreview, disabled }: Templ
             >
               {/* Mini document preview thumbnail */}
               <div
-                className="w-full h-20 relative flex-shrink-0"
+                className="w-full h-16 relative flex-shrink-0"
                 style={{ backgroundColor: t.bg, borderBottom: `2px solid ${t.accent}` }}
               >
                 {/* Header bar */}
                 <div
-                  className="absolute top-0 left-0 right-0 h-6 flex items-center justify-between px-2.5"
+                  className="absolute top-0 left-0 right-0 h-5 flex items-center justify-between px-2.5"
                   style={{ backgroundColor: t.bg, borderBottom: `1px solid ${t.border}` }}
                 >
                   <div className="h-2 w-12 rounded" style={{ backgroundColor: t.accent, opacity: 0.9 }} />
                   <div className="h-1.5 w-8 rounded" style={{ backgroundColor: t.accent, opacity: 0.4 }} />
                 </div>
                 {/* Content rows */}
-                <div className="absolute top-8 left-2.5 right-2.5 space-y-1.5">
+                <div className="absolute top-7 left-2.5 right-2.5 space-y-1">
                   <div className="flex gap-1.5">
-                    <div className="h-1.5 rounded" style={{ width: '55%', backgroundColor: t.accent, opacity: 0.25 }} />
-                    <div className="h-1.5 rounded" style={{ width: '30%', backgroundColor: t.accent, opacity: 0.15 }} />
+                    <div className="h-1 rounded" style={{ width: '55%', backgroundColor: t.accent, opacity: 0.3 }} />
+                    <div className="h-1 rounded" style={{ width: '30%', backgroundColor: t.accent, opacity: 0.15 }} />
                   </div>
-                  <div className="h-1.5 rounded" style={{ width: '80%', backgroundColor: t.text, opacity: 0.1 }} />
-                  <div className="h-1.5 rounded" style={{ width: '65%', backgroundColor: t.text, opacity: 0.07 }} />
+                  <div className="h-1 rounded" style={{ width: '75%', backgroundColor: t.text, opacity: 0.15 }} />
                 </div>
-                {/* Card block */}
-                <div
-                  className="absolute bottom-1.5 left-2.5 right-2.5 h-5 rounded"
-                  style={{ backgroundColor: t.cardBg, border: `1px solid ${t.border}` }}
-                />
                 {/* Selected checkmark */}
                 {isSelected && (
-                  <div className="absolute top-1.5 right-1.5 bg-[#D4AF37] text-black rounded-full p-0.5">
+                  <div className="absolute top-1.5 right-1.5 bg-[#D4AF37] text-black rounded-full p-0.5 shadow-sm">
                     <CheckCircle2 className="h-3 w-3" />
                   </div>
                 )}
@@ -132,14 +184,21 @@ export function TemplateSelector({ value, onChange, onPreview, disabled }: Templ
               {/* Info section */}
               <div className="p-2.5 bg-card flex flex-col gap-1 flex-1">
                 <div className="flex items-center justify-between gap-1">
-                  <p className="text-[11px] font-semibold text-foreground leading-tight">{t.name}</p>
-                  {isSelected && (
-                    <Badge className="text-[8px] px-1.5 py-0 h-4 bg-[#D4AF37]/15 text-[#D4AF37] border border-[#D4AF37]/30">
-                      Active
-                    </Badge>
-                  )}
+                  <p className="text-[11px] font-semibold text-foreground leading-tight truncate">{t.name}</p>
+                  <div className="flex items-center gap-1 flex-shrink-0">
+                    {t.isDefault && (
+                      <Badge className="text-[8px] px-1 py-0 h-3.5 bg-gold text-black font-extrabold border-0">
+                        DEFAULT
+                      </Badge>
+                    )}
+                    {isSelected && (
+                      <Badge className="text-[8px] px-1.5 py-0 h-4 bg-[#D4AF37]/15 text-[#D4AF37] border border-[#D4AF37]/30">
+                        Active
+                      </Badge>
+                    )}
+                  </div>
                 </div>
-                <p className="text-[10px] text-muted-foreground leading-tight">{t.description}</p>
+                <p className="text-[10px] text-muted-foreground leading-tight line-clamp-2">{t.description}</p>
                 {onPreview && (
                   <Button
                     type="button"
@@ -162,4 +221,4 @@ export function TemplateSelector({ value, onChange, onPreview, disabled }: Templ
   )
 }
 
-export { TEMPLATES }
+export { FALLBACK_TEMPLATES as TEMPLATES }

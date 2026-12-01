@@ -1,10 +1,11 @@
 /**
  * Netgain Ads — File Parser & Header Detection Service
  * Ported and enhanced from Meta Ads Performance Dashboard artifact.
- * Supports CSV, TSV, TXT, XLSX, XLS, and XLSM formats.
+ * Supports CSV, TSV, TXT, and parsed row ingestion.
  */
 
-import * as XLSX from 'xlsx'
+import { META_FIELDS, MEASURES, type MetaFieldDef } from './fields'
+export { META_FIELDS, MEASURES, type MetaFieldDef }
 import type {
   CustomColumnMeta,
   MeasureKey,
@@ -15,70 +16,6 @@ import type {
   TextColumnMeta
 } from './types'
 
-export interface MetaFieldDef {
-  k: string
-  label: string
-  g: string
-  re: RegExp[]
-  derived?: boolean
-  text?: boolean
-}
-
-export const META_FIELDS: MetaFieldDef[] = [
-  { k: 'date', label: 'Date (day or reporting starts)', g: 'Where and when', re: [/^(day|date|reporting starts?|start date|date start)$/] },
-  { k: 'date_end', label: 'Reporting ends', g: 'Where and when', re: [/^(reporting ends?|end date|date stop)$/] },
-  { k: 'campaign', label: 'Campaign name', g: 'Structure', re: [/^campaign( name)?$/] },
-  { k: 'adset', label: 'Ad set name', g: 'Structure', re: [/^ad ?set( name)?$/] },
-  { k: 'ad', label: 'Ad name', g: 'Structure', re: [/^ad( name)?$/] },
-  { k: 'objective', label: 'Objective', g: 'Structure', re: [/^(campaign )?objective$/] },
-  { k: 'age', label: 'Age', g: 'Audience', re: [/^age( range| group)?$/] },
-  { k: 'gender', label: 'Gender', g: 'Audience', re: [/^gender$/] },
-  { k: 'placement', label: 'Placement or platform', g: 'Audience', re: [/^(placement|platform|publisher platform|platform placement)$/] },
-  { k: 'region', label: 'Region', g: 'Audience', re: [/^(region|state|city|country|dma region)$/] },
-  { k: 'cplpv', label: 'Cost per landing page view', g: 'Results', derived: true, re: [/cost per (landing page view|lpv)/] },
-  { k: 'cpl', label: 'Cost per lead', g: 'Results', derived: true, re: [/cost per (lead|website lead|on facebook lead)/, /^cpl( |$)/] },
-  { k: 'cpr', label: 'Cost per result', g: 'Results', derived: true, re: [/cost per result/] },
-  { k: 'cpp', label: 'Cost per purchase', g: 'Results', derived: true, re: [/cost per (purchase|website purchase)/] },
-  { k: 'roas', label: 'ROAS', g: 'Results', derived: true, re: [/roas|return on ad spend/] },
-  { k: 'revenue', label: 'Conversion value', g: 'Results', re: [/purchases? conversion value|purchase value|^revenue$/] },
-  { k: 'spend', label: 'Amount spent', g: 'Delivery and cost', re: [/^(amount spent|spend)/, /^cost$/] },
-  { k: 'impr', label: 'Impressions', g: 'Delivery and cost', re: [/^impressions?/] },
-  { k: 'reach', label: 'Reach', g: 'Delivery and cost', re: [/^reach/] },
-  { k: 'freq', label: 'Frequency', g: 'Delivery and cost', derived: true, re: [/^frequency/] },
-  { k: 'clicksLink', label: 'Link clicks', g: 'Delivery and cost', re: [/^link clicks?$/] },
-  { k: 'clicksOut', label: 'Outbound clicks', g: 'Delivery and cost', re: [/^outbound clicks?/] },
-  { k: 'clicksAll', label: 'Clicks (all)', g: 'Delivery and cost', re: [/^clicks( all)?$/] },
-  { k: 'ctrLink', label: 'CTR (link click-through rate)', g: 'Delivery and cost', derived: true, re: [/^ctr.*link|link click through rate/] },
-  { k: 'ctrAll', label: 'CTR (all)', g: 'Delivery and cost', derived: true, re: [/^ctr/] },
-  { k: 'cpcLink', label: 'CPC (cost per link click)', g: 'Delivery and cost', derived: true, re: [/^cpc.*link|cost per link click/] },
-  { k: 'cpcAll', label: 'CPC (all)', g: 'Delivery and cost', derived: true, re: [/^cpc/, /^cost per click/] },
-  { k: 'cpmCol', label: 'CPM (cost per 1,000 impressions)', g: 'Delivery and cost', derived: true, re: [/^cpm/, /cost per 1 ?000 impressions/] },
-  { k: 'lpv', label: 'Landing page views', g: 'Results', re: [/^(website )?landing page views?$/] },
-  { k: 'leads', label: 'Leads', g: 'Results', re: [/^(website |on facebook |meta )?leads?( (form|meta|all))?$/] },
-  { k: 'results', label: 'Results', g: 'Results', re: [/^results$/] },
-  { k: 'resultType', label: 'Result indicator', g: 'Results', text: true, re: [/^result (indicator|type)$/] },
-  { k: 'purchases', label: 'Purchases', g: 'Results', re: [/^(website )?purchases?( all)?$/] },
-  { k: 'engagements', label: 'Post or page engagements', g: 'Delivery and cost', re: [/^(post|page) engagements?$/] },
-  { k: 'video', label: 'ThruPlays or video plays', g: 'Delivery and cost', re: [/^(thruplays?|video plays?)$/] },
-  { k: 'messages', label: 'Messaging conversations started', g: 'Results', re: [/^messaging conversations started$/] }
-]
-
-export const MEASURES: MeasureKey[] = [
-  'spend',
-  'impr',
-  'reach',
-  'clicksLink',
-  'clicksAll',
-  'clicksOut',
-  'lpv',
-  'leads',
-  'results',
-  'purchases',
-  'revenue',
-  'engagements',
-  'video',
-  'messages'
-]
 
 export function normHeader(h: any): string {
   return String(h == null ? '' : h)
@@ -225,56 +162,6 @@ export function findHeaderRow(rows: any[][]): number {
   return best
 }
 
-export interface WorkbookSheetChoice {
-  name: string
-  rowCount: number
-}
-
-export function inspectWorkbookSheets(buffer: ArrayBuffer | Buffer): {
-  sheets: WorkbookSheetChoice[]
-  recommendedSheet: string
-} {
-  const wb = XLSX.read(buffer, { type: 'buffer' })
-  const sheets: WorkbookSheetChoice[] = wb.SheetNames.map((name) => {
-    const ws = wb.Sheets[name]
-    const ref = ws['!ref']
-    let rowCount = 0
-    if (ref) {
-      const range = XLSX.utils.decode_range(ref)
-      rowCount = range.e.r - range.s.r + 1
-    }
-    return { name, rowCount }
-  })
-
-  // Recommend sheet with keywords or highest row count
-  const match = wb.SheetNames.find((n) => /raw|data|export|ad|campaign/i.test(n))
-  const recommendedSheet = match || wb.SheetNames[0] || 'Sheet1'
-
-  return { sheets, recommendedSheet }
-}
-
-export function parseExcelWorkbook(
-  buffer: ArrayBuffer | Buffer,
-  selectedSheet?: string
-): { sheetName: string; rows: (string | number)[][] } {
-  const wb = XLSX.read(buffer, { type: 'buffer', cellDates: true })
-  const sheetName =
-    selectedSheet && wb.SheetNames.includes(selectedSheet)
-      ? selectedSheet
-      : wb.SheetNames.find((n) => /raw|data|export/i.test(n)) || wb.SheetNames[0]
-
-  if (!sheetName || !wb.Sheets[sheetName]) {
-    throw new Error('No readable worksheets found in this Excel workbook.')
-  }
-
-  const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], {
-    header: 1,
-    raw: true,
-    defval: ''
-  }) as (string | number)[][]
-
-  return { sheetName, rows }
-}
 
 export function ingestAdsReport(
   headers: string[],

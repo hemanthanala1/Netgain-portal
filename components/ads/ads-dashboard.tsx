@@ -53,7 +53,7 @@ import {
   LEVEL_DEFS,
   parseTargetRange
 } from '@/lib/ads/aggregator'
-import { META_FIELDS } from '@/lib/ads/parser'
+import { META_FIELDS } from '@/lib/ads/fields'
 
 interface AdsDashboardProps {
   reportData: ParsedAdsReportData

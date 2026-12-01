@@ -24,6 +24,9 @@ import { formatCurrency, formatDate } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import { usePermissions } from '@/hooks/use-permissions'
 import { useCRMClients } from '@/hooks/use-crm-clients'
+import { UploadReportModal } from '@/components/ads/upload-report-modal'
+import type { AdsReportRecord } from '@/lib/ads/types'
+import { formatters } from '@/lib/ads/aggregator'
 
 import {
   BarChart, Bar, LineChart, Line, PieChart, Pie, Cell,
@@ -107,6 +110,177 @@ function ReportsPageContent() {
     }
     setLoading(false)
   }
+
+  // ── CRM Clients & Permissions ──
+  const { clients: crmClients, loading: loadingCrmClients } = useCRMClients()
+  const { hasPermission } = usePermissions()
+  const canManageAds = hasPermission('ads', 'create')
+
+  // ── Performance & Ads Reports States ──
+  const [perfReports, setPerfReports] = useState<AdsReportRecord[]>([])
+  const [loadingPerf, setLoadingPerf] = useState(false)
+  const [perfSearch, setPerfSearch] = useState('')
+  const [perfClientFilter, setPerfClientFilter] = useState('all')
+  const [perfPlatformFilter, setPerfPlatformFilter] = useState('all')
+  const [perfStatusFilter, setPerfStatusFilter] = useState('all')
+  const [showUploadModal, setShowUploadModal] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<AdsReportRecord | null>(null)
+  const [deletingReport, setDeletingReport] = useState(false)
+  const [togglingReportId, setTogglingReportId] = useState<string | null>(null)
+
+  async function loadPerformanceReports() {
+    setLoadingPerf(true)
+    try {
+      const session = (await supabase.auth.getSession()).data.session
+      const headers: Record<string, string> = {}
+      if (session?.access_token) {
+        headers['Authorization'] = `Bearer ${session.access_token}`
+      }
+      const res = await fetch('/api/ads/reports', {
+        headers,
+        credentials: 'include'
+      })
+      if (res.ok) {
+        const json = await res.json()
+        setPerfReports(json.reports || [])
+      } else {
+        const errJson = await res.json().catch(() => ({}))
+        console.error('Failed to load performance reports:', res.status, errJson)
+      }
+    } catch (e: any) {
+      console.error('Error fetching performance reports:', e)
+    } finally {
+      setLoadingPerf(false)
+    }
+  }
+
+  useEffect(() => {
+    loadPerformanceReports()
+  }, [])
+
+  useEffect(() => {
+    if (activeTab === 'performance') {
+      loadPerformanceReports()
+    }
+  }, [activeTab])
+
+  const handleTogglePublish = async (reportId: string, currentPublished: boolean, reportName: string) => {
+    setTogglingReportId(reportId)
+    try {
+      const nextPublished = !currentPublished
+      const session = (await supabase.auth.getSession()).data.session
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (session?.access_token) {
+        headers['Authorization'] = `Bearer ${session.access_token}`
+      }
+      const res = await fetch(`/api/ads/reports/${reportId}`, {
+        method: 'PATCH',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify({ published: nextPublished })
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Failed to update publication status')
+
+      toast({
+        title: nextPublished ? '🚀 Published to Client' : '🔒 Unpublished from Client',
+        description: `"${reportName}" publication status updated.`
+      })
+      setPerfReports(prev => prev.map(r => r.id === reportId ? { ...r, published_to_client: nextPublished } : r))
+    } catch (err: any) {
+      toast({
+        title: 'Action Failed',
+        description: err.message,
+        variant: 'destructive'
+      })
+    } finally {
+      setTogglingReportId(null)
+    }
+  }
+
+  const handleDeleteReport = async () => {
+    if (!deleteTarget) return
+    setDeletingReport(true)
+    try {
+      const session = (await supabase.auth.getSession()).data.session
+      const headers: Record<string, string> = {}
+      if (session?.access_token) {
+        headers['Authorization'] = `Bearer ${session.access_token}`
+      }
+      const res = await fetch(`/api/ads/reports/${deleteTarget.id}`, {
+        method: 'DELETE',
+        headers,
+        credentials: 'include'
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Failed to delete report')
+
+      toast({
+        title: '🗑️ Report Deleted',
+        description: `Successfully removed ${deleteTarget.report_name}`
+      })
+      setPerfReports(prev => prev.filter(r => r.id !== deleteTarget.id))
+      setDeleteTarget(null)
+    } catch (err: any) {
+      toast({
+        title: 'Delete Failed',
+        description: err.message,
+        variant: 'destructive'
+      })
+    } finally {
+      setDeletingReport(false)
+    }
+  }
+
+  const filteredPerfReports = useMemo(() => {
+    return perfReports.filter(r => {
+      if (perfSearch.trim()) {
+        const q = perfSearch.trim().toLowerCase()
+        const matchesName = r.report_name?.toLowerCase().includes(q)
+        const matchesClient = r.client?.name?.toLowerCase().includes(q) || r.client?.business?.toLowerCase().includes(q)
+        if (!matchesName && !matchesClient) return false
+      }
+      if (perfClientFilter !== 'all' && r.client_id !== perfClientFilter) {
+        return false
+      }
+      if (perfPlatformFilter !== 'all' && r.platform !== perfPlatformFilter) {
+        return false
+      }
+      if (perfStatusFilter === 'published' && !r.published_to_client) return false
+      if (perfStatusFilter === 'draft' && r.published_to_client) return false
+
+      return true
+    })
+  }, [perfReports, perfSearch, perfClientFilter, perfPlatformFilter, perfStatusFilter])
+
+  const perfTotals = useMemo(() => {
+    let totalSpend = 0
+    let totalImpr = 0
+    let totalClicks = 0
+    let totalResults = 0
+    let publishedCount = 0
+
+    perfReports.forEach(r => {
+      const sm = r.summary_metrics || {}
+      totalSpend += Number(sm.spend || 0)
+      totalImpr += Number(sm.impressions || 0)
+      totalClicks += Number(sm.clicks || 0)
+      totalResults += Number(sm.results || sm.leads || sm.purchases || 0)
+      if (r.published_to_client) publishedCount++
+    })
+
+    const overallCtr = totalImpr > 0 ? (totalClicks / totalImpr) * 100 : 0
+
+    return {
+      totalReports: perfReports.length,
+      totalSpend,
+      totalImpr,
+      totalClicks,
+      totalResults,
+      publishedCount,
+      overallCtr
+    }
+  }, [perfReports])
 
   // ── Derived metrics ──────────────────────────────────────────────────────────
   const derived = useMemo(() => {
@@ -254,7 +428,7 @@ function ReportsPageContent() {
         </div>
       ) : (
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-          <TabsList className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 h-auto gap-1 bg-muted/20 p-1 rounded-xl">
+          <TabsList className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 h-auto gap-1 bg-muted/20 p-1 rounded-xl">
             <TabsTrigger value="revenue" className="text-xs gap-1.5"><DollarSign className="h-3.5 w-3.5" />Revenue</TabsTrigger>
             <TabsTrigger value="sales" className="text-xs gap-1.5"><TrendingUp className="h-3.5 w-3.5" />Sales</TabsTrigger>
             <TabsTrigger value="projects" className="text-xs gap-1.5"><Briefcase className="h-3.5 w-3.5" />Projects</TabsTrigger>
@@ -264,6 +438,15 @@ function ReportsPageContent() {
             <TabsTrigger value="team" className="text-xs gap-1.5"><Users className="h-3.5 w-3.5" />Team</TabsTrigger>
             <TabsTrigger value="services" className="text-xs gap-1.5"><FileText className="h-3.5 w-3.5" />Services</TabsTrigger>
             <TabsTrigger value="marketing" className="text-xs gap-1.5"><TrendingUp className="h-3.5 w-3.5" />Marketing</TabsTrigger>
+            <TabsTrigger value="performance" className="text-xs gap-1.5 text-cyan-400 data-[state=active]:text-cyan-300 data-[state=active]:bg-cyan-500/15 data-[state=active]:border-cyan-500/30">
+              <BarChart3 className="h-3.5 w-3.5 text-cyan-400" />
+              Performance
+              {perfReports.length > 0 && (
+                <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                  {perfReports.length}
+                </span>
+              )}
+            </TabsTrigger>
           </TabsList>
 
           {/* ── REVENUE ── */}
@@ -862,8 +1045,348 @@ function ReportsPageContent() {
               </Card>
             </div>
           </TabsContent>
+
+          {/* ── PERFORMANCE & ADS REPORTS ── */}
+          <TabsContent value="performance" className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
+                  <BarChart3 className="h-5 w-5 text-cyan-400" />
+                  Performance & Ads Reports
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Meta Ads & Google Ads campaign reports, KPI summaries, client publication, and interactive showcases.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => loadPerformanceReports()}
+                  disabled={loadingPerf}
+                  className="h-8 text-xs gap-1.5 border-border"
+                  title="Sync reports"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loadingPerf ? 'animate-spin text-cyan-400' : ''}`} />
+                  Sync
+                </Button>
+                {canManageAds && (
+                  <Button
+                    variant="gold"
+                    size="sm"
+                    onClick={() => setShowUploadModal(true)}
+                    className="h-8 text-xs font-bold gap-1.5 shadow-sm"
+                  >
+                    <Upload className="h-3.5 w-3.5" /> Upload Performance Report
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {/* Performance KPI Cards */}
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+              <KPICard title="Total Reports" value={perfTotals.totalReports} />
+              <KPICard title="Total Ad Spend" value={formatCurrency(perfTotals.totalSpend)} />
+              <KPICard title="Impressions" value={formatters.compact(perfTotals.totalImpr)} />
+              <KPICard title="Total Clicks" value={formatters.int(perfTotals.totalClicks)} />
+              <KPICard title="Avg CTR" value={`${perfTotals.overallCtr.toFixed(2)}%`} />
+              <KPICard title="Published to Clients" value={perfTotals.publishedCount} />
+            </div>
+
+            {/* Filters Bar */}
+            <Card className="bg-card border-border/50 p-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                  <Input
+                    placeholder="Search reports by name or client..."
+                    value={perfSearch}
+                    onChange={(e) => setPerfSearch(e.target.value)}
+                    className="pl-8 text-xs h-8 bg-background/50 border-border/60"
+                  />
+                </div>
+
+                <Select value={perfClientFilter} onValueChange={setPerfClientFilter}>
+                  <SelectTrigger className="w-48 text-xs h-8 bg-background/50 border-border/60">
+                    <SelectValue placeholder="All Clients" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Clients</SelectItem>
+                    {crmClients.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name} {c.business ? `(${c.business})` : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                <Select value={perfPlatformFilter} onValueChange={setPerfPlatformFilter}>
+                  <SelectTrigger className="w-36 text-xs h-8 bg-background/50 border-border/60">
+                    <SelectValue placeholder="All Platforms" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Platforms</SelectItem>
+                    <SelectItem value="meta">Meta Ads</SelectItem>
+                    <SelectItem value="google">Google Ads</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <Select value={perfStatusFilter} onValueChange={setPerfStatusFilter}>
+                  <SelectTrigger className="w-36 text-xs h-8 bg-background/50 border-border/60">
+                    <SelectValue placeholder="All Status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Statuses</SelectItem>
+                    <SelectItem value="published">Published</SelectItem>
+                    <SelectItem value="draft">Draft Only</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                {(perfSearch || perfClientFilter !== 'all' || perfPlatformFilter !== 'all' || perfStatusFilter !== 'all') && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setPerfSearch('')
+                      setPerfClientFilter('all')
+                      setPerfPlatformFilter('all')
+                      setPerfStatusFilter('all')
+                    }}
+                    className="h-8 text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    Reset Filters
+                  </Button>
+                )}
+              </div>
+            </Card>
+
+            {/* Reports List Table */}
+            <Card className="bg-card border-border/50">
+              <CardHeader className="pb-3 flex flex-row items-center justify-between">
+                <div>
+                  <CardTitle className="text-sm font-semibold text-gold">Uploaded Campaign Reports Register</CardTitle>
+                  <CardDescription className="text-xs">
+                    Showing {filteredPerfReports.length} of {perfReports.length} total reports
+                  </CardDescription>
+                </div>
+              </CardHeader>
+              <CardContent className="p-0">
+                {loadingPerf ? (
+                  <div className="p-12 text-center flex flex-col items-center justify-center gap-2">
+                    <Loader2 className="h-6 w-6 animate-spin text-gold" />
+                    <p className="text-xs text-muted-foreground">Loading performance reports...</p>
+                  </div>
+                ) : filteredPerfReports.length === 0 ? (
+                  <div className="p-12 text-center space-y-3">
+                    <div className="inline-flex p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400">
+                      <BarChart3 className="h-8 w-8" />
+                    </div>
+                    <div className="max-w-md mx-auto space-y-1">
+                      <h4 className="text-sm font-bold text-foreground">No Performance Reports Found</h4>
+                      <p className="text-xs text-muted-foreground">
+                        {perfReports.length === 0
+                          ? 'Upload your first Meta Ads or Google Ads CSV / Excel report to generate rich KPI summaries and interactive recalculating funnels.'
+                          : 'No reports match your active search or filter criteria. Try clearing filters.'}
+                      </p>
+                    </div>
+                    {canManageAds && (
+                      <Button
+                        variant="gold"
+                        size="sm"
+                        onClick={() => setShowUploadModal(true)}
+                        className="text-xs font-bold gap-1.5"
+                      >
+                        <Upload className="h-3.5 w-3.5" /> Upload Performance Report
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs min-w-[850px]">
+                      <thead>
+                        <tr className="border-b border-border/60 text-muted-foreground bg-muted/10">
+                          <th className="py-2.5 px-4 text-left font-semibold">Report Name</th>
+                          <th className="py-2.5 px-4 text-left font-semibold">Assigned Client</th>
+                          <th className="py-2.5 px-4 text-right font-semibold">Spend</th>
+                          <th className="py-2.5 px-4 text-right font-semibold">Impressions</th>
+                          <th className="py-2.5 px-4 text-right font-semibold">Clicks / CTR</th>
+                          <th className="py-2.5 px-4 text-right font-semibold">ROAS</th>
+                          <th className="py-2.5 px-4 text-center font-semibold">Client Visibility</th>
+                          <th className="py-2.5 px-4 text-right font-semibold">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/30">
+                        {filteredPerfReports.map((r) => {
+                          const sm = r.summary_metrics || {}
+                          const clientTitle = r.client?.name || 'Unassigned'
+                          const clientBiz = r.client?.business
+                          return (
+                            <tr key={r.id} className="hover:bg-muted/10 transition-colors">
+                              <td className="py-3 px-4">
+                                <div className="space-y-0.5">
+                                  <div className="flex items-center gap-1.5">
+                                    <Badge className="text-[9px] uppercase px-1.5 py-0 bg-cyan-500/10 text-cyan-400 border-cyan-500/20 font-bold">
+                                      {r.platform || 'meta'}
+                                    </Badge>
+                                    <Link
+                                      href={`/reports/${r.id}`}
+                                      className="font-semibold text-foreground hover:text-gold transition-colors"
+                                    >
+                                      {r.report_name}
+                                    </Link>
+                                  </div>
+                                  <p className="text-[10px] text-muted-foreground">
+                                    {r.period_start && r.period_end ? (
+                                      <span>{r.period_start} → {r.period_end}</span>
+                                    ) : (
+                                      <span>Uploaded {formatDate(r.created_at)}</span>
+                                    )}
+                                    {r.file_name && <span className="ml-1 opacity-75">({r.file_name})</span>}
+                                  </p>
+                                </div>
+                              </td>
+                              <td className="py-3 px-4">
+                                <div className="space-y-0.5">
+                                  <p className="font-medium text-foreground">{clientTitle}</p>
+                                  {clientBiz && <p className="text-[10px] text-muted-foreground">{clientBiz}</p>}
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 text-right font-semibold text-gold">
+                                {formatCurrency(Number(sm.spend) || 0)}
+                              </td>
+                              <td className="py-3 px-4 text-right text-muted-foreground font-mono text-[11px]">
+                                {formatters.int(Number(sm.impressions) || 0)}
+                              </td>
+                              <td className="py-3 px-4 text-right">
+                                <span className="font-semibold text-foreground font-mono text-[11px]">
+                                  {formatters.int(Number(sm.clicks) || 0)}
+                                </span>
+                                <span className="text-[10px] text-cyan-400 ml-1">
+                                  ({Number(sm.ctr || 0).toFixed(2)}%)
+                                </span>
+                              </td>
+                              <td className="py-3 px-4 text-right font-semibold text-foreground font-mono text-[11px]">
+                                {sm.roas ? `${Number(sm.roas).toFixed(2)}x` : '—'}
+                              </td>
+                              <td className="py-3 px-4 text-center">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={togglingReportId === r.id}
+                                  onClick={() => handleTogglePublish(r.id, r.published_to_client, r.report_name)}
+                                  className="h-6 px-2 text-[10px] gap-1 rounded-full font-semibold"
+                                  title="Click to toggle publication in Client Portal"
+                                >
+                                  {togglingReportId === r.id ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : r.published_to_client ? (
+                                    <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20 text-[9px] gap-1 cursor-pointer hover:bg-emerald-500/20">
+                                      <CheckCircle2 className="h-2.5 w-2.5" /> Published
+                                    </Badge>
+                                  ) : (
+                                    <Badge className="bg-muted text-muted-foreground border-border text-[9px] gap-1 cursor-pointer hover:bg-muted/80">
+                                      <XCircle className="h-2.5 w-2.5" /> Draft
+                                    </Badge>
+                                  )}
+                                </Button>
+                              </td>
+                              <td className="py-3 px-4 text-right">
+                                <div className="flex items-center justify-end gap-1">
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    asChild
+                                    className="h-7 text-xs px-2 gap-1 text-cyan-400 hover:text-cyan-300 hover:bg-cyan-500/10"
+                                    title="View interactive report dashboard"
+                                  >
+                                    <Link href={`/reports/${r.id}`}>
+                                      <Eye className="h-3.5 w-3.5" />
+                                      <span>Showcase</span>
+                                    </Link>
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    asChild
+                                    className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                                    title="Download raw file"
+                                  >
+                                    <a href={`/api/ads/reports/${r.id}/download`} download>
+                                      <Download className="h-3.5 w-3.5" />
+                                    </a>
+                                  </Button>
+                                  {canManageAds && (
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      onClick={() => setDeleteTarget(r)}
+                                      className="h-7 w-7 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
+                                      title="Delete report"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </Button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
         </Tabs>
       )}
+
+      {/* Performance Report Upload Modal */}
+      <UploadReportModal
+        open={showUploadModal}
+        onOpenChange={setShowUploadModal}
+        onSuccess={(newReport) => {
+          if (newReport) {
+            setPerfReports(prev => [newReport, ...prev.filter(r => r.id !== newReport.id)])
+          }
+          loadPerformanceReports()
+        }}
+      />
+
+      {/* Delete Report Confirmation Dialog */}
+      <Dialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold flex items-center gap-2 text-destructive">
+              <Trash2 className="h-4 w-4" /> Delete Performance Report
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Are you sure you want to delete <span className="font-semibold text-foreground">{deleteTarget?.report_name}</span>? This will permanently remove all parsed metrics and original files.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-0 pt-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deletingReport}
+              className="text-xs"
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={handleDeleteReport}
+              disabled={deletingReport}
+              className="text-xs font-bold gap-1.5"
+            >
+              {deletingReport ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+              Confirm Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
     </div>
   )

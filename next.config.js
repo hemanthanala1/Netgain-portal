@@ -33,4 +33,6 @@ const nextConfig = {
   },
 }
 
+// Restart triggered after installing missing dependencies
 module.exports = nextConfig
+

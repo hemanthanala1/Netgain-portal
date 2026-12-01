@@ -21,14 +21,14 @@
     "notifyOnInvoice": true,
     "notifyOnProject": true,
     "notifyOnSupport": true,
-    "sigQuotation": true,
+    "sigQuotation": false,
     "sigInvoice": false,
     "sigSow": true,
     "sigAgreement": true
   },
   "founder": {
     "name": "Hemanth Anala",
-    "designation": "Founder & CEO",
+    "designation": "Team Lead",
     "email": "hemanthanala@gmail.com",
     "phone": "9347102347",
     "signature": ""
@@ -64,17 +64,19 @@
     "textlocalApiKey": "",
     "twilioAuthToken": "",
     "twilioAccountSid": "",
-    "googleAccessToken": "6deb0499b3069e9174e6aab411870b91:5a011a2d6a1e1dc71d2a544b059df8b089dfec1111b5190b7114c1ab2a35fd2ed62751b8dfe7cbcad733146accbc45748b2f3abeeba1d2994c7922bd8f70b9c2d957ecc4ae4a753732b2d22715f456a3237fa1977ee33faecd1d3be7ce4d7b41aed0996eee964beb83d267015ed950eccb58e9731bcc7e75ce209972a74cfcf586cacbb8887201b2872639f6ce4928db63e15617d1d4c85fa002fe637f02a2a122be5ae10ffe5733b92909253a4b00fc6c3f30a6b4eb470d2891f797dda206a4f957eb808c1bee1a9d12dec4d5e8fda3c896732d935c669b7d5f9fd975d07c2897be698845898e3bfdff779d28c064001202103ed565b3773a187756c14c73eb",
+    "googleAccessToken": "a7c3dd84ffd19ffe5854bad8d139ce71:d6f48a83f04f988016ab4fe9571bd7a3d8b9980d84e3b668cb4ef2a6be62da8f02ec16ff92e101c826cc47fce1e0a4468348a523521b11d5e59f4efd3a4cecccb917ceba8fd49d81b593f118c4e6126f7bf35c2f34a3a79f39c68c4a9d25287e02571cadafbd89df22ac9d93ff67a3f3dc3af4357cffc9c77a147c68c506424bff0b642329780c704406cabf6efab6b0b8e5d323a44eafa0c7355e3db3c851f450736e6f73fcc02837851232f91d243bd3786dd39331961134a2622473c6ccd478cd860005f03bf283edcd55ecd5037e57f84177a34affade0bf8782ab112b0e3f5deed4ad4102ef422adf479d6d26e4e59ad094d0facac776289f72292ff352d6df32b84ac7ab0503170f8de46a34c0",
     "googleConnectedAt": "2026-06-26T16:42:43.377Z",
     "googleRefreshToken": "967569cc3aabe11e73684307e72d1c26:dcab4522f7b8d345c97e0f06ce82245b8333a293cabe76dfcad31ba1c97495a7e459e7636f6e6f7dea83473af8472385516131f5271f85cde360961d441d79463be93529f1fbf22c863229ddd0e04fa0e5176c760c2ed0234fdd4c29e61e0f8a0203f77d9639a2021fec4fcc410a8b4e",
     "supabaseServiceKey": "",
-    "googleTokenExpiresAt": "2026-07-14T05:11:24.523Z"
+    "googleTokenExpiresAt": "2026-07-29T19:04:29.154Z"
   },
   "ai": {
     "claudeKey": "",
     "geminiKey": "",
     "openaiKey": "",
-    "defaultProvider": "claude"
+    "openrouterKey": "f6c4aa3f92cdac1ce784ac87519a009c:815b4ae1db93a4821ea9478db1b55646dc25981b23321cabd89e7d018b08c9356d8667f016fe3118bba1c78871053ed0294e1b8a41bbbb60712c6883479558c6f0441e2b9cc6d0f6b310ed3959ac98f1",
+    "defaultProvider": "claude",
+    "openrouterModel": "nvidia/nemotron-3.5-content-safety:free"
   },
   "payment": {
     "currency": "INR",
@@ -175,5 +177,5 @@
       "Website"
     ]
   },
-  "updatedAt": "2026-07-14T09:34:15.393Z"
+  "updatedAt": "2026-12-01T15:18:31.510Z"
 }

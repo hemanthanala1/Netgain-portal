@@ -3,10 +3,12 @@ import { authenticateStaffRequest } from '@/lib/ads/server-guard'
 import {
   findHeaderRow,
   ingestAdsReport,
-  inspectWorkbookSheets,
-  parseDelimitedText,
-  parseExcelWorkbook
+  parseDelimitedText
 } from '@/lib/ads/parser'
+import {
+  inspectWorkbookSheets,
+  parseExcelWorkbook
+} from '@/lib/ads/excel-parser'
 import { aggregateRows, getEfficiencyMetric } from '@/lib/ads/aggregator'
 
 export const dynamic = 'force-dynamic'

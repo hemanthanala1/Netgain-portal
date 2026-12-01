@@ -59,7 +59,7 @@ import {
 } from '@/components/projects/ProjectExecutionSystem'
 import {
   Milestone, TaskItem, WorkLog, ActivityTimelineItem, ProjectAnnouncement,
-  calculateProjectAnalytics, calculateProjectProgress, TaskStatus
+  calculateProjectAnalytics, calculateProjectProgress, TaskStatus, parseAssignees
 } from '@/lib/project-execution-types'
 
 type Project = {
@@ -101,297 +101,453 @@ function CampaignStrategyPageContent() {
   const [executionTimeline, setExecutionTimeline] = useState<ActivityTimelineItem[]>([])
   const [executionAnnouncements, setExecutionAnnouncements] = useState<ProjectAnnouncement[]>([])
   const [workLogTaskToSubmit, setWorkLogTaskToSubmit] = useState<TaskItem | null>(null)
+  const [teamMembersList, setTeamMembersList] = useState<any[]>([])
 
-  // Sync currentEmployee with the logged-in user's name once auth loads
+  // Sync currentEmployee with the logged-in user's name (or first team member fallback) once auth/team loads
   useEffect(() => {
     if (user?.name && !currentEmployee) {
       setCurrentEmployee(user.name)
+    } else if (!currentEmployee && teamMembersList.length > 0) {
+      setCurrentEmployee(teamMembersList[0].name)
     }
-  }, [user?.name])
+  }, [user?.name, teamMembersList])
+
+  const buildProjectStackJson = (proj: Project, overrides: Partial<Project> = {}) => {
+    const merged = { ...proj, ...overrides }
+    return JSON.stringify({
+      type: merged.type,
+      budget: merged.budget,
+      spent: merged.spent,
+      timeline: merged.timeline,
+      progress: merged.progress,
+      milestones: merged.milestones,
+      startDate: merged.startDate,
+      pm: merged.pm,
+      currentStage: merged.currentStage || '',
+      sprintGoal: merged.sprintGoal || '',
+      prompt: merged.prompt,
+      approvalStatus: merged.approvalStatus,
+      businessDetails: merged.businessDetails
+    })
+  }
+
+  const persistProjectProgressAndSpent = async (proj: Project, newProgress: number, newSpent?: number) => {
+    const updatedProj: Project = {
+      ...proj,
+      progress: newProgress,
+      ...(newSpent !== undefined ? { spent: newSpent } : {})
+    }
+    setDetailProject(prev => (prev && prev.id === proj.id ? updatedProj : prev))
+    setProjects(prev => {
+      const next = prev.map(p => (p.id === proj.id ? updatedProj : p))
+      setCachedData('projects', next)
+      return next
+    })
+
+    if (isSupabaseConfigured()) {
+      const { error } = await supabase
+        .from('projects')
+        .update({ stack: buildProjectStackJson(updatedProj) })
+        .eq('id', proj.id)
+      if (error) console.error('Error persisting project stack:', error)
+    }
+    return updatedProj
+  }
 
   // Handlers for Work Log Approvals & Progress recalculation
   const handleApproveWorkLog = async (logId: string) => {
     const log = executionWorkLogs.find(w => w.id === logId)
-    if (!log) return
+    if (!log || log.status === 'Approved') return
 
     const now = new Date()
-    const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
-
-    const updatedLogs = executionWorkLogs.map(w => w.id === logId ? {
-      ...w,
-      status: 'Approved' as const,
-      reviewed_by: 'Admin Manager',
-      reviewed_at: now.toISOString()
-    } : w)
-    setExecutionWorkLogs(updatedLogs)
-
-    const updatedTasks = executionTasks.map(t => {
-      if (t.id === log.task_id) {
-        const newProgress = log.progress_after
-        const newStatus: TaskStatus = newProgress >= 100 ? 'Completed' : 'In Progress'
-        return {
-          ...t,
-          progress: newProgress,
-          logged_hours: (t.logged_hours || 0) + log.hours_spent,
-          status: newStatus,
-          updated_at: now.toISOString()
-        }
-      }
-      return t
-    })
-    setExecutionTasks(updatedTasks)
-
-    const newProjectProgress = calculateProjectProgress(updatedTasks, executionMilestones)
-
-    if (detailProject) {
-      const updatedProj = {
-        ...detailProject,
-        progress: newProjectProgress,
-        spent: (detailProject.spent || 0) + (log.calculated_cost || (log.hours_spent * 500))
-      }
-      setDetailProject(updatedProj)
-      setProjects(prev => prev.map(p => p.id === detailProject.id ? updatedProj : p))
-    }
-
-    const newActivity: ActivityTimelineItem = {
-      id: `act-${Date.now()}`,
-      project_id: log.project_id || detailProject?.id || '1',
-      task_id: log.task_id,
-      task_title: log.task_title,
-      user_name: 'Admin Manager',
-      action: 'Admin Approved Work Log',
-      notes: `Approved ${log.employee_name}'s work log (${log.hours_spent} hrs, progress ${log.progress_before}% → ${log.progress_after}%). Cost ${formatCurrency(log.calculated_cost)} added.`,
-      timestamp_text: timeStr,
-      created_at: now.toISOString()
-    }
-    setExecutionTimeline(prev => [newActivity, ...prev])
+    const reviewerName = user?.name || 'Admin Manager'
 
     if (isSupabaseConfigured()) {
       try {
-        await supabase.from('project_work_logs').update({
+        const { error: logErr } = await supabase.from('project_work_logs').update({
           status: 'Approved',
-          reviewed_by: 'Admin Manager',
+          reviewed_by: reviewerName,
           reviewed_at: now.toISOString()
         }).eq('id', logId)
+        if (logErr) throw logErr
 
-        const taskToUpdate = updatedTasks.find(t => t.id === log.task_id)
-        if (taskToUpdate) {
-          await supabase.from('project_tasks').update({
-            progress: taskToUpdate.progress,
-            logged_hours: taskToUpdate.logged_hours,
-            status: taskToUpdate.status,
+        const taskObj = executionTasks.find(t => t.id === log.task_id)
+        const nextProgress = Math.max(taskObj?.progress || 0, log.progress_after || 0)
+        const nextHours = Math.round(((taskObj?.logged_hours || 0) + (log.hours_spent || 0)) * 100) / 100
+        const nextStatus: TaskStatus = nextProgress >= 100 ? 'Completed' : 'In Progress'
+
+        if (taskObj) {
+          const { error: taskErr } = await supabase.from('project_tasks').update({
+            progress: nextProgress,
+            logged_hours: nextHours,
+            status: nextStatus,
             updated_at: now.toISOString()
           }).eq('id', log.task_id)
+          if (taskErr) throw taskErr
         }
 
-        if (detailProject?.id) {
-          await supabase.from('projects').update({
-            progress: newProjectProgress,
-            spent: (detailProject.spent || 0) + (log.calculated_cost || (log.hours_spent * 500))
-          }).eq('id', detailProject.id)
+        const updatedTasks = executionTasks.map(t =>
+          t.id === log.task_id
+            ? { ...t, progress: nextProgress, logged_hours: nextHours, status: nextStatus, updated_at: now.toISOString() }
+            : t
+        )
+        const updatedLogs = executionWorkLogs.map(w =>
+          w.id === logId ? { ...w, status: 'Approved' as const, reviewed_by: reviewerName, reviewed_at: now.toISOString() } : w
+        )
+        setExecutionWorkLogs(updatedLogs)
+        setExecutionTasks(updatedTasks)
+
+        const newProjectProgress = calculateProjectProgress(updatedTasks, executionMilestones)
+        const logCost = log.calculated_cost || ((log.hours_spent || 0) * (log.hourly_rate || 500))
+        const totalApprovedSpent = Math.round(
+          updatedLogs
+            .filter(w => w.status === 'Approved')
+            .reduce((sum, w) => sum + (Number(w.calculated_cost) || ((Number(w.hours_spent) || 0) * (Number(w.hourly_rate) || 500))), 0) * 100
+        ) / 100
+
+        if (detailProject) {
+          await persistProjectProgressAndSpent(detailProject, newProjectProgress, totalApprovedSpent)
         }
 
+        const noteText = `Approved ${log.employee_name}'s work log (${log.hours_spent} hrs, progress ${log.progress_before}% → ${log.progress_after}%). Cost ${formatCurrency(logCost)} added.`
         await supabase.from('project_activity_timeline').insert({
           project_id: detailProject?.id || log.project_id,
-          task_id: log.task_id,
-          user_name: 'Admin Manager',
+          user_name: reviewerName,
           action: 'Admin Approved Work Log',
-          notes: newActivity.notes,
-          timestamp_text: timeStr
+          notes: noteText
         })
-      } catch (e) {
+        toast({ title: '✅ Work Log Approved!', description: `Task progress updated to ${nextProgress}%. Internal cost added.` })
+      } catch (e: any) {
         console.error('Error persisting approval to DB:', e)
+        toast({ title: 'Approval Failed', description: e.message || 'Could not persist approval.', variant: 'destructive' })
       }
     }
   }
 
   const handleRequestChangesWorkLog = async (logId: string, feedback: string) => {
+    const log = executionWorkLogs.find(w => w.id === logId)
+    const reviewerName = user?.name || 'Admin Manager'
     setExecutionWorkLogs(prev => prev.map(w => w.id === logId ? {
       ...w,
       status: 'Changes Requested' as const,
       reviewer_feedback: feedback,
-      reviewed_by: 'Admin Manager',
+      reviewed_by: reviewerName,
       reviewed_at: new Date().toISOString()
     } : w))
 
     if (isSupabaseConfigured()) {
       try {
-        await supabase.from('project_work_logs').update({
+        const { error } = await supabase.from('project_work_logs').update({
           status: 'Changes Requested',
           reviewer_feedback: feedback,
-          reviewed_by: 'Admin Manager',
+          reviewed_by: reviewerName,
           reviewed_at: new Date().toISOString()
         }).eq('id', logId)
-      } catch (e) {
+        if (error) throw error
+
+        if (detailProject?.id) {
+          await supabase.from('project_activity_timeline').insert({
+            project_id: detailProject.id,
+            user_name: reviewerName,
+            action: 'Work Log Changes Requested',
+            notes: `Requested changes for ${log?.employee_name || 'employee'}: "${feedback}"`
+          })
+        }
+      } catch (e: any) {
         console.error(e)
+        toast({ title: 'Error updating work log', description: e.message, variant: 'destructive' })
       }
     }
   }
 
   const handleRejectWorkLog = async (logId: string) => {
+    const log = executionWorkLogs.find(w => w.id === logId)
+    const reviewerName = user?.name || 'Admin Manager'
     setExecutionWorkLogs(prev => prev.map(w => w.id === logId ? {
       ...w,
       status: 'Rejected' as const,
-      reviewed_by: 'Admin Manager',
+      reviewed_by: reviewerName,
       reviewed_at: new Date().toISOString()
     } : w))
 
     if (isSupabaseConfigured()) {
       try {
-        await supabase.from('project_work_logs').update({
+        const { error } = await supabase.from('project_work_logs').update({
           status: 'Rejected',
-          reviewed_by: 'Admin Manager',
+          reviewed_by: reviewerName,
           reviewed_at: new Date().toISOString()
         }).eq('id', logId)
-      } catch (e) {
+        if (error) throw error
+
+        if (detailProject?.id) {
+          await supabase.from('project_activity_timeline').insert({
+            project_id: detailProject.id,
+            user_name: reviewerName,
+            action: 'Work Log Rejected',
+            notes: `Rejected ${log?.employee_name || 'employee'}'s work log (${log?.hours_spent || 0} hrs)`
+          })
+        }
+        toast({ title: 'Work log rejected' })
+      } catch (e: any) {
         console.error(e)
+        toast({ title: 'Error rejecting work log', description: e.message, variant: 'destructive' })
       }
     }
   }
 
   const handleSubmitWorkLog = async (logData: Partial<WorkLog>) => {
-    const now = new Date()
-    const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+    if (!detailProject?.id || !isSupabaseConfigured()) return
+    const actorName = logData.employee_name || currentEmployee || user?.name || 'Team Member'
+    try {
+      const { data: inserted, error } = await supabase.from('project_work_logs').insert({
+        project_id: detailProject.id,
+        task_id: logData.task_id,
+        milestone_id: logData.milestone_id || null,
+        employee_id: logData.employee_id || null,
+        employee_name: actorName,
+        work_completed: logData.work_completed,
+        progress_before: logData.progress_before || 0,
+        progress_after: logData.progress_after || 0,
+        hours_spent: logData.hours_spent || 0,
+        hourly_rate: logData.hourly_rate || 500,
+        calculated_cost: logData.calculated_cost || (logData.hours_spent || 0) * (logData.hourly_rate || 500),
+        files_modified: logData.files_modified || [],
+        blockers: logData.blockers || null,
+        attachments: logData.attachments || [],
+        status: 'Pending'
+      }).select().single()
 
-    const newLog: WorkLog = {
-      id: `wl-${Date.now()}`,
-      project_id: detailProject?.id || logData.project_id || '1',
-      project_title: detailProject?.title || 'Netgain Business OS ERP',
-      task_id: logData.task_id!,
-      task_title: logData.task_title || 'Task',
-      milestone_id: logData.milestone_id,
-      milestone_title: logData.milestone_title || 'Frontend Development',
-      employee_name: logData.employee_name || currentEmployee,
-      work_completed: logData.work_completed || '',
-      progress_before: logData.progress_before || 0,
-      progress_after: logData.progress_after || 50,
-      hours_spent: logData.hours_spent || 4,
-      hourly_rate: logData.hourly_rate || 500,
-      calculated_cost: logData.calculated_cost || (logData.hours_spent || 4) * 500,
-      files_modified: logData.files_modified || [],
-      blockers: logData.blockers,
-      attachments: logData.attachments || [],
-      status: 'Pending',
-      created_at: now.toISOString()
-    }
+      if (error) throw error
 
-    setExecutionWorkLogs(prev => [newLog, ...prev])
-
-    const newActivity: ActivityTimelineItem = {
-      id: `act-${Date.now()}`,
-      project_id: detailProject?.id || '1',
-      task_id: logData.task_id,
-      task_title: logData.task_title,
-      user_name: logData.employee_name || currentEmployee,
-      action: 'Work Log Submitted',
-      notes: `Submitted work log for ${logData.task_title} (${logData.hours_spent} hrs logged, progress ${logData.progress_before}% → ${logData.progress_after}%)`,
-      timestamp_text: timeStr,
-      created_at: now.toISOString()
-    }
-    setExecutionTimeline(prev => [newActivity, ...prev])
-    toast({ title: 'Work log submitted!', description: 'Awaiting manager approval.' })
-
-    if (isSupabaseConfigured() && detailProject?.id) {
-      try {
-        await supabase.from('project_work_logs').insert({
-          project_id: detailProject.id,
-          task_id: logData.task_id,
-          milestone_id: logData.milestone_id,
-          employee_name: logData.employee_name || currentEmployee,
-          work_completed: logData.work_completed,
-          progress_before: logData.progress_before || 0,
-          progress_after: logData.progress_after || 50,
-          hours_spent: logData.hours_spent || 4,
-          hourly_rate: logData.hourly_rate || 500,
-          calculated_cost: logData.calculated_cost || (logData.hours_spent || 4) * 500,
-          files_modified: logData.files_modified || [],
-          blockers: logData.blockers,
-          attachments: logData.attachments || [],
-          status: 'Pending'
-        })
-
-        await supabase.from('project_activity_timeline').insert({
-          project_id: detailProject.id,
-          task_id: logData.task_id,
-          user_name: logData.employee_name || currentEmployee,
-          action: 'Work Log Submitted',
-          notes: newActivity.notes,
-          timestamp_text: timeStr
-        })
-      } catch (e) {
-        console.error(e)
+      const hydratedLog: WorkLog = {
+        ...(inserted as WorkLog),
+        task_title: logData.task_title,
+        milestone_title: logData.milestone_title
       }
+      setExecutionWorkLogs(prev => [hydratedLog, ...prev])
+
+      const noteText = `Submitted work log for ${logData.task_title} (${logData.hours_spent} hrs logged, progress ${logData.progress_before}% → ${logData.progress_after}%)`
+      await supabase.from('project_activity_timeline').insert({
+        project_id: detailProject.id,
+        user_name: actorName,
+        action: 'Work Log Submitted',
+        notes: noteText
+      })
+      toast({ title: 'Work log submitted!', description: 'Awaiting manager approval.' })
+    } catch (e: any) {
+      console.error(e)
+      toast({ title: 'Error submitting work log', description: e.message, variant: 'destructive' })
+    }
+  }
+
+  const handleAddExecutionMilestone = async (milestoneData: Partial<Milestone>) => {
+    if (!detailProject?.id || !isSupabaseConfigured()) return
+    const actorName = user?.name || 'Admin Manager'
+    try {
+      const { data: inserted, error } = await supabase.from('project_milestones').insert({
+        project_id: detailProject.id,
+        title: milestoneData.title,
+        description: milestoneData.description || null,
+        status: milestoneData.status || 'Pending',
+        order_index: milestoneData.order_index || (executionMilestones.length + 1)
+      }).select().single()
+      if (error) throw error
+
+      const nextMilestones = [...executionMilestones, inserted as Milestone]
+      setExecutionMilestones(nextMilestones)
+      const newProgress = calculateProjectProgress(executionTasks, nextMilestones)
+      await persistProjectProgressAndSpent(detailProject, newProgress)
+
+      await supabase.from('project_activity_timeline').insert({
+        project_id: detailProject.id,
+        user_name: actorName,
+        action: 'Milestone Created',
+        notes: `Created milestone "${inserted.title}"`
+      })
+      toast({ title: 'Milestone Created', description: inserted.title })
+    } catch (e: any) {
+      toast({ title: 'Error creating milestone', description: e.message, variant: 'destructive' })
+    }
+  }
+
+  const handleUpdateMilestoneStatus = async (milestoneId: string, status: Milestone['status']) => {
+    if (!detailProject?.id || !isSupabaseConfigured()) return
+    const actorName = user?.name || 'Admin Manager'
+    try {
+      const { error } = await supabase.from('project_milestones').update({ status }).eq('id', milestoneId)
+      if (error) throw error
+
+      const nextMilestones = executionMilestones.map(m => m.id === milestoneId ? { ...m, status } : m)
+      setExecutionMilestones(nextMilestones)
+      const newProgress = calculateProjectProgress(executionTasks, nextMilestones)
+      await persistProjectProgressAndSpent(detailProject, newProgress)
+
+      const mObj = executionMilestones.find(m => m.id === milestoneId)
+      await supabase.from('project_activity_timeline').insert({
+        project_id: detailProject.id,
+        user_name: actorName,
+        action: 'Milestone Updated',
+        notes: `Milestone "${mObj?.title || ''}" marked as ${status}`
+      })
+      toast({ title: 'Milestone Updated', description: `${mObj?.title} → ${status}` })
+    } catch (e: any) {
+      toast({ title: 'Error updating milestone', description: e.message, variant: 'destructive' })
+    }
+  }
+
+  const handleDeleteExecutionMilestone = async (milestoneId: string) => {
+    if (!detailProject?.id || !isSupabaseConfigured()) return
+    if (!confirm('Delete this milestone? Tasks inside will become General Tasks.')) return
+    const actorName = user?.name || 'Admin Manager'
+    try {
+      const mObj = executionMilestones.find(m => m.id === milestoneId)
+      const { error } = await supabase.from('project_milestones').delete().eq('id', milestoneId)
+      if (error) throw error
+
+      const nextMilestones = executionMilestones.filter(m => m.id !== milestoneId)
+      const nextTasks = executionTasks.map(t => t.milestone_id === milestoneId ? { ...t, milestone_id: undefined, milestone_title: 'General' } : t)
+      setExecutionMilestones(nextMilestones)
+      setExecutionTasks(nextTasks)
+
+      const newProgress = calculateProjectProgress(nextTasks, nextMilestones)
+      await persistProjectProgressAndSpent(detailProject, newProgress)
+
+      await supabase.from('project_activity_timeline').insert({
+        project_id: detailProject.id,
+        user_name: actorName,
+        action: 'Milestone Deleted',
+        notes: `Deleted milestone "${mObj?.title || milestoneId}"`
+      })
+      toast({ title: 'Milestone Deleted' })
+    } catch (e: any) {
+      toast({ title: 'Error deleting milestone', description: e.message, variant: 'destructive' })
     }
   }
 
   const handleAddTask = async (newTask: Partial<TaskItem>) => {
-    const now = new Date()
-    const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+    if (!detailProject?.id || !isSupabaseConfigured()) return
+    const actorName = user?.name || 'Admin Manager'
+    const assigneesList = parseAssignees(newTask.assigned_to || '')
+    const matchedSingleMember = assigneesList.length === 1
+      ? teamMembersList.find(m => m.name?.toLowerCase() === assigneesList[0].toLowerCase())
+      : null
 
-    const createdTask: TaskItem = {
-      id: `t-${Date.now()}`,
-      project_id: detailProject?.id || newTask.project_id || '1',
-      milestone_id: newTask.milestone_id,
-      milestone_title: newTask.milestone_title || 'Frontend Development',
-      title: newTask.title || 'New Task',
-      description: newTask.description || '',
-      assigned_to: newTask.assigned_to || (teamMembersList[0]?.name || 'Unassigned'),
-      due_date: newTask.due_date || '2026-07-20',
-      priority: newTask.priority || 'High',
-      estimated_hours: newTask.estimated_hours || 16,
-      logged_hours: 0,
-      status: 'Pending',
-      progress: 0,
-      created_at: now.toISOString()
+    try {
+      const { data: inserted, error } = await supabase.from('project_tasks').insert({
+        project_id: detailProject.id,
+        milestone_id: newTask.milestone_id || null,
+        title: newTask.title || 'New Task',
+        description: newTask.description || '',
+        assigned_to: newTask.assigned_to || (teamMembersList[0]?.name || 'Unassigned'),
+        assigned_employee_id: matchedSingleMember?.id || null,
+        due_date: newTask.due_date || null,
+        priority: newTask.priority || 'Medium',
+        estimated_hours: newTask.estimated_hours || 0,
+        status: 'Pending',
+        progress: 0
+      }).select().single()
+
+      if (error) throw error
+
+      const milestoneTitle = executionMilestones.find(m => m.id === inserted.milestone_id)?.title || newTask.milestone_title || 'General'
+      const createdTask: TaskItem = { ...(inserted as TaskItem), milestone_title: milestoneTitle }
+      const nextTasks = [createdTask, ...executionTasks]
+      setExecutionTasks(nextTasks)
+
+      const newProgress = calculateProjectProgress(nextTasks, executionMilestones)
+      await persistProjectProgressAndSpent(detailProject, newProgress)
+
+      const noteText = `Assigned task "${createdTask.title}" to ${createdTask.assigned_to} with ${createdTask.priority} Priority (${createdTask.estimated_hours} hrs est.)`
+      await supabase.from('project_activity_timeline').insert({
+        project_id: detailProject.id,
+        user_name: actorName,
+        action: 'Task Assigned',
+        notes: noteText
+      })
+      toast({ title: 'Task Created & Assigned', description: `Assigned to ${createdTask.assigned_to}` })
+    } catch (e: any) {
+      console.error(e)
+      toast({ title: 'Error creating task', description: e.message, variant: 'destructive' })
     }
+  }
 
-    setExecutionTasks(prev => [...prev, createdTask])
+  const handleEditTask = async (taskId: string, updates: Partial<TaskItem>) => {
+    if (!detailProject?.id || !isSupabaseConfigured()) return
+    const actorName = user?.name || 'Admin Manager'
+    const assigneesList = parseAssignees(updates.assigned_to || '')
+    const matchedSingleMember = assigneesList.length === 1
+      ? teamMembersList.find(m => m.name?.toLowerCase() === assigneesList[0].toLowerCase())
+      : null
 
-    const newActivity: ActivityTimelineItem = {
-      id: `act-${Date.now()}`,
-      project_id: detailProject?.id || '1',
-      task_id: createdTask.id,
-      task_title: createdTask.title,
-      user_name: 'Admin Manager',
-      action: 'Task Assigned',
-      notes: `Assigned task "${createdTask.title}" to ${createdTask.assigned_to} with ${createdTask.priority} Priority (${createdTask.estimated_hours} hrs est.)`,
-      timestamp_text: timeStr,
-      created_at: now.toISOString()
+    try {
+      const { data: updatedRow, error } = await supabase.from('project_tasks').update({
+        title: updates.title,
+        description: updates.description || '',
+        assigned_to: updates.assigned_to,
+        assigned_employee_id: matchedSingleMember?.id || null,
+        milestone_id: updates.milestone_id || null,
+        due_date: updates.due_date || null,
+        priority: updates.priority,
+        estimated_hours: updates.estimated_hours,
+        updated_at: new Date().toISOString()
+      }).eq('id', taskId).select().single()
+
+      if (error) throw error
+
+      const milestoneTitle = executionMilestones.find(m => m.id === updatedRow.milestone_id)?.title || 'General'
+      const nextTasks = executionTasks.map(t => t.id === taskId ? { ...(updatedRow as TaskItem), milestone_title: milestoneTitle } : t)
+      setExecutionTasks(nextTasks)
+
+      await supabase.from('project_activity_timeline').insert({
+        project_id: detailProject.id,
+        user_name: actorName,
+        action: 'Task Updated',
+        notes: `Updated task "${updatedRow.title}"`
+      })
+      toast({ title: 'Task Updated' })
+    } catch (e: any) {
+      toast({ title: 'Error updating task', description: e.message, variant: 'destructive' })
     }
-    setExecutionTimeline(prev => [newActivity, ...prev])
-    toast({ title: 'Task Created & Assigned', description: `Assigned to ${createdTask.assigned_to}` })
+  }
 
-    if (isSupabaseConfigured() && detailProject?.id) {
-      try {
-        await supabase.from('project_tasks').insert({
-          project_id: detailProject.id,
-          milestone_id: newTask.milestone_id,
-          title: createdTask.title,
-          description: createdTask.description,
-          assigned_to: createdTask.assigned_to,
-          due_date: createdTask.due_date,
-          priority: createdTask.priority,
-          estimated_hours: createdTask.estimated_hours,
-          status: 'Pending',
-          progress: 0
-        })
+  const handleDeleteTask = async (taskId: string) => {
+    if (!detailProject?.id || !isSupabaseConfigured()) return
+    if (!confirm('Delete this task and its associated work logs?')) return
+    const actorName = user?.name || 'Admin Manager'
+    try {
+      const taskObj = executionTasks.find(t => t.id === taskId)
+      const { error } = await supabase.from('project_tasks').delete().eq('id', taskId)
+      if (error) throw error
 
-        await supabase.from('project_activity_timeline').insert({
-          project_id: detailProject.id,
-          user_name: 'Admin Manager',
-          action: 'Task Assigned',
-          notes: newActivity.notes,
-          timestamp_text: timeStr
-        })
-      } catch (e) {
-        console.error(e)
-      }
+      const nextTasks = executionTasks.filter(t => t.id !== taskId)
+      const nextLogs = executionWorkLogs.filter(w => w.task_id !== taskId)
+      setExecutionTasks(nextTasks)
+      setExecutionWorkLogs(nextLogs)
+
+      const newProgress = calculateProjectProgress(nextTasks, executionMilestones)
+      const recalculatedSpent = Math.round(
+        nextLogs
+          .filter(w => w.status === 'Approved')
+          .reduce((sum, w) => sum + (Number(w.calculated_cost) || ((Number(w.hours_spent) || 0) * (Number(w.hourly_rate) || 500))), 0) * 100
+      ) / 100
+      await persistProjectProgressAndSpent(detailProject, newProgress, recalculatedSpent)
+
+      await supabase.from('project_activity_timeline').insert({
+        project_id: detailProject.id,
+        user_name: actorName,
+        action: 'Task Deleted',
+        notes: `Deleted task "${taskObj?.title || taskId}"`
+      })
+      toast({ title: 'Task Deleted' })
+    } catch (e: any) {
+      toast({ title: 'Error deleting task', description: e.message, variant: 'destructive' })
     }
   }
 
   const handleUpdateTaskStatus = async (taskId: string, newStatus: TaskStatus, newProgress: number) => {
+    if (!detailProject?.id || !isSupabaseConfigured()) return
     const now = new Date()
-    const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+    const actorName = user?.name || 'Admin Manager'
 
     const updatedTasks = executionTasks.map(t => t.id === taskId ? {
       ...t,
@@ -399,54 +555,84 @@ function CampaignStrategyPageContent() {
       progress: newProgress,
       updated_at: now.toISOString()
     } : t)
-
     setExecutionTasks(updatedTasks)
 
     const updatedProgress = calculateProjectProgress(updatedTasks, executionMilestones)
-    if (detailProject) {
-      const updatedProj = { ...detailProject, progress: updatedProgress }
-      setDetailProject(updatedProj)
-      setProjects(prev => prev.map(p => p.id === detailProject.id ? updatedProj : p))
-    }
-
     const taskObj = executionTasks.find(t => t.id === taskId)
-    const newActivity: ActivityTimelineItem = {
-      id: `act-${Date.now()}`,
-      project_id: detailProject?.id || '1',
-      task_id: taskId,
-      task_title: taskObj?.title,
-      user_name: 'Admin Manager',
-      action: 'Status Updated',
-      notes: `Updated task "${taskObj?.title}" status to ${newStatus} (${newProgress}%)`,
-      timestamp_text: timeStr,
-      created_at: now.toISOString()
+
+    try {
+      const { error: tErr } = await supabase.from('project_tasks').update({
+        status: newStatus,
+        progress: newProgress,
+        updated_at: now.toISOString()
+      }).eq('id', taskId)
+      if (tErr) throw tErr
+
+      await persistProjectProgressAndSpent(detailProject, updatedProgress)
+
+      await supabase.from('project_activity_timeline').insert({
+        project_id: detailProject.id,
+        user_name: actorName,
+        action: 'Status Updated',
+        notes: `Updated task "${taskObj?.title}" status to ${newStatus} (${newProgress}%)`
+      })
+      toast({ title: 'Task Status Updated', description: `Set to ${newStatus} (${newProgress}%)` })
+    } catch (e: any) {
+      console.error(e)
+      toast({ title: 'Error updating task status', description: e.message, variant: 'destructive' })
     }
-    setExecutionTimeline(prev => [newActivity, ...prev])
-    toast({ title: 'Task Status Updated', description: `Set to ${newStatus} (${newProgress}%)` })
+  }
 
-    if (isSupabaseConfigured() && detailProject?.id) {
-      try {
-        await supabase.from('project_tasks').update({
-          status: newStatus,
-          progress: newProgress,
-          updated_at: now.toISOString()
-        }).eq('id', taskId)
+  const handleAddAnnouncement = async (data: { title: string; content: string; visibility: 'Published to Client' | 'Internal Only' }) => {
+    if (!detailProject?.id || !isSupabaseConfigured()) return
+    const actorName = user?.name || 'Admin Team'
+    try {
+      const { data: inserted, error } = await supabase.from('project_announcements').insert({
+        project_id: detailProject.id,
+        title: data.title,
+        content: data.content,
+        created_by: actorName,
+        visibility: data.visibility
+      }).select().single()
+      if (error) throw error
 
-        await supabase.from('projects').update({
-          progress: updatedProgress
-        }).eq('id', detailProject.id)
-
-        await supabase.from('project_activity_timeline').insert({
-          project_id: detailProject.id,
-          task_id: taskId,
-          user_name: 'Admin Manager',
-          action: 'Status Updated',
-          notes: newActivity.notes,
-          timestamp_text: timeStr
-        })
-      } catch (e) {
-        console.error(e)
+      setExecutionAnnouncements(prev => [inserted as ProjectAnnouncement, ...prev])
+      await supabase.from('project_activity_timeline').insert({
+        project_id: detailProject.id,
+        user_name: actorName,
+        action: 'Announcement Posted',
+        notes: `Posted "${data.title}" (${data.visibility})`
+      })
+      if (data.visibility === 'Published to Client') {
+        await notifyClient(detailProject.client, `Project Announcement: ${data.title}`, data.content)
       }
+      toast({ title: 'Announcement Posted' })
+    } catch (e: any) {
+      toast({ title: 'Error posting announcement', description: e.message, variant: 'destructive' })
+    }
+  }
+
+  const handleToggleAnnouncementVisibility = async (id: string, nextVisibility: 'Published to Client' | 'Internal Only') => {
+    if (!isSupabaseConfigured()) return
+    try {
+      const { error } = await supabase.from('project_announcements').update({ visibility: nextVisibility }).eq('id', id)
+      if (error) throw error
+      setExecutionAnnouncements(prev => prev.map(a => a.id === id ? { ...a, visibility: nextVisibility } : a))
+      toast({ title: `Announcement set to ${nextVisibility}` })
+    } catch (e: any) {
+      toast({ title: 'Error updating announcement', description: e.message, variant: 'destructive' })
+    }
+  }
+
+  const handleDeleteAnnouncement = async (id: string) => {
+    if (!isSupabaseConfigured()) return
+    try {
+      const { error } = await supabase.from('project_announcements').delete().eq('id', id)
+      if (error) throw error
+      setExecutionAnnouncements(prev => prev.filter(a => a.id !== id))
+      toast({ title: 'Announcement Deleted' })
+    } catch (e: any) {
+      toast({ title: 'Error deleting announcement', description: e.message, variant: 'destructive' })
     }
   }
 
@@ -456,7 +642,6 @@ function CampaignStrategyPageContent() {
     return calculateProjectAnalytics(budget, executionTasks, executionMilestones, approvedLogs)
   }, [detailProject, executionTasks, executionMilestones, executionWorkLogs])
 
-  const [teamMembersList, setTeamMembersList] = useState<any[]>([])
   const [newRiskAssignee, setNewRiskAssignee] = useState('')
   const [newDepAssignee, setNewDepAssignee] = useState('')
   const [newNoteAssignee, setNewNoteAssignee] = useState('')
@@ -567,7 +752,7 @@ function CampaignStrategyPageContent() {
         </div>
       )
     }
-  ], [])
+  ], [viewRoleMode])
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
   const [realtimeConnected, setRealtimeConnected] = useState(false)
 
@@ -679,7 +864,29 @@ function CampaignStrategyPageContent() {
   const [workspaceReports, setWorkspaceReports] = useState<any[]>([])
   const [workspaceTimeline, setWorkspaceTimeline] = useState<any[]>([])
   const [workspaceApprovals, setWorkspaceApprovals] = useState<any[]>([])
+  const [workspaceRisks, setWorkspaceRisks] = useState<any[]>([])
+  const [workspaceDependencies, setWorkspaceDependencies] = useState<any[]>([])
+  const [workspaceNotes, setWorkspaceNotes] = useState<any[]>([])
   const [loadingWorkspace, setLoadingWorkspace] = useState(false)
+
+  // Risks, Dependencies & Notes Form States
+  const [riskTitle, setRiskTitle] = useState('')
+  const [riskImpact, setRiskImpact] = useState('Medium')
+  const [riskProbability, setRiskProbability] = useState('Medium')
+  const [riskMitigation, setRiskMitigation] = useState('')
+  const [riskVisibility, setRiskVisibility] = useState('Internal Only')
+
+  const [depDependentOn, setDepDependentOn] = useState('')
+  const [depDescription, setDepDescription] = useState('')
+  const [depStatus, setDepStatus] = useState('Pending')
+  const [depVisibility, setDepVisibility] = useState('Internal Only')
+
+  const [noteContent, setNoteContent] = useState('')
+  const [noteVisibility, setNoteVisibility] = useState('Internal Only')
+
+  const detailProjectIdRef = useRef<string | null>(null)
+  detailProjectIdRef.current = detailProject?.id || null
+  const workspaceRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Requirements Request Form States
   const [reqTitle, setReqTitle] = useState('')
@@ -731,7 +938,7 @@ function CampaignStrategyPageContent() {
   const [replacePerfTarget, setReplacePerfTarget] = useState<{ id: string; name: string; clientId: string } | null>(null)
   const [deletePerfTarget, setDeletePerfTarget] = useState<AdsReportRecord | null>(null)
   const [deletingPerfReport, setDeletingPerfReport] = useState(false)
-  const [perfReportScope, setPerfReportScope] = useState<'all' | 'client'>('all')
+  const [perfReportScope, setPerfReportScope] = useState<'all' | 'client'>('client')
 
   // Demo sample mode
   const [showSampleMode, setShowSampleMode] = useState(false)
@@ -749,6 +956,7 @@ function CampaignStrategyPageContent() {
 
   // Approvals Form States
   const [approvalTitle, setApprovalTitle] = useState('')
+  const [approvalDescription, setApprovalDescription] = useState('')
   const [showApprovalForm, setShowApprovalForm] = useState(false)
   const [creatingApproval, setCreatingApproval] = useState(false)
 
@@ -767,16 +975,32 @@ function CampaignStrategyPageContent() {
   const [editedTimeline, setEditedTimeline] = useState('')
   const [editedProgress, setEditedProgress] = useState(0)
   const [editedStatus, setEditedStatus] = useState('')
+  const [editedCurrentStage, setEditedCurrentStage] = useState('')
+  const [editedSprintGoal, setEditedSprintGoal] = useState('')
   const [newMilestoneText, setNewMilestoneText] = useState('')
 
+  // Keep Overview editor fields synchronized when detailProject updates externally (e.g. approvals, task changes, realtime)
+  useEffect(() => {
+    if (!detailProject || editingOverview) return
+    setEditedPm(detailProject.pm || '')
+    setEditedBudget(detailProject.budget || 0)
+    setEditedSpent(detailProject.spent || 0)
+    setEditedTimeline(detailProject.timeline || '')
+    setEditedCurrentStage(detailProject.currentStage || '')
+    setEditedSprintGoal(detailProject.sprintGoal || '')
+    setEditedProgress(detailProject.progress || 0)
+    setEditedStatus(detailProject.status || 'planned')
+  }, [detailProject, editingOverview])
+
   // ─── PROJECT WORKSPACE HANDLERS ───
-  const fetchProjectWorkspaceData = async (projectId: string) => {
+  const fetchProjectWorkspaceData = async (projectId: string, options: { silent?: boolean } = {}) => {
     if (!isSupabaseConfigured()) return
-    setLoadingWorkspace(true)
+    if (!options.silent) setLoadingWorkspace(true)
     try {
       const [
         reqs, files, links, reps, timeline, approvalsRes,
-        milestonesRes, tasksRes, workLogsRes, announcementsRes
+        milestonesRes, tasksRes, workLogsRes, announcementsRes,
+        risksRes, depsRes, notesRes
       ] = await Promise.all([
         supabase.from('project_requirements').select('*').eq('project_id', projectId).order('created_at', { ascending: false }),
         supabase.from('project_files').select('*').eq('project_id', projectId).order('uploaded_at', { ascending: false }),
@@ -787,39 +1011,73 @@ function CampaignStrategyPageContent() {
         supabase.from('project_milestones').select('*').eq('project_id', projectId).order('order_index', { ascending: true }),
         supabase.from('project_tasks').select('*').eq('project_id', projectId).order('created_at', { ascending: false }),
         supabase.from('project_work_logs').select('*').eq('project_id', projectId).order('created_at', { ascending: false }),
-        supabase.from('project_announcements').select('*').eq('project_id', projectId).order('created_at', { ascending: false })
+        supabase.from('project_announcements').select('*').eq('project_id', projectId).order('created_at', { ascending: false }),
+        supabase.from('project_risks').select('*').eq('project_id', projectId).order('created_at', { ascending: false }),
+        supabase.from('project_dependencies').select('*').eq('project_id', projectId).order('created_at', { ascending: false }),
+        supabase.from('project_notes').select('*').eq('project_id', projectId).order('created_at', { ascending: false })
       ])
 
       const reqList = reqs.data || []
+      const milestonesList = (milestonesRes.data || []) as Milestone[]
+      const milestoneMap = new Map(milestonesList.map(m => [m.id, m.title]))
+      const hydratedTasks = ((tasksRes.data || []) as TaskItem[]).map(t => ({
+        ...t,
+        milestone_title: t.milestone_id ? (milestoneMap.get(t.milestone_id) || 'General') : 'General'
+      }))
+      const taskMap = new Map(hydratedTasks.map(t => [t.id, t.title]))
+      const hydratedLogs = ((workLogsRes.data || []) as WorkLog[]).map(w => ({
+        ...w,
+        task_title: taskMap.get(w.task_id) || w.task_title || 'Task',
+        milestone_title: w.milestone_id ? (milestoneMap.get(w.milestone_id) || 'General') : (w.milestone_title || 'General')
+      }))
+
       setWorkspaceRequirements(reqList)
       setWorkspaceFiles(files.data || [])
       setWorkspaceLinks(links.data || [])
       setWorkspaceReports(reps.data || [])
       setWorkspaceTimeline(timeline.data || [])
       setWorkspaceApprovals(approvalsRes.data || [])
-      fetchPerfReports()
-      setSelectedPerfReport(null)
+      setWorkspaceRisks(risksRes.data || [])
+      setWorkspaceDependencies(depsRes.data || [])
+      setWorkspaceNotes(notesRes.data || [])
+
+      if (!options.silent) {
+        fetchPerfReports()
+      }
 
       if (reqList.length > 0) {
         const reqIds = reqList.map((r: any) => r.id)
-        const { data: subs } = await supabase.from('project_requirement_submissions').select('*').in('requirement_id', reqIds)
+        const { data: subs } = await supabase
+          .from('project_requirement_submissions')
+          .select('*')
+          .in('requirement_id', reqIds)
+          .order('submitted_at', { ascending: false })
         setWorkspaceSubmissions(subs || [])
       } else {
         setWorkspaceSubmissions([])
       }
 
       // Populate Realtime Execution Data from Database
-      setExecutionMilestones(milestonesRes.data || [])
-      setExecutionTasks(tasksRes.data || [])
-      setExecutionWorkLogs(workLogsRes.data || [])
+      setExecutionMilestones(milestonesList)
+      setExecutionTasks(hydratedTasks)
+      setExecutionWorkLogs(hydratedLogs)
       setExecutionTimeline(timeline.data || [])
-      setExecutionAnnouncements(announcementsRes.data || [])
+      setExecutionAnnouncements((announcementsRes.data || []) as ProjectAnnouncement[])
 
     } catch (e) {
       console.error('Error fetching workspace data:', e)
     } finally {
-      setLoadingWorkspace(false)
+      if (!options.silent) setLoadingWorkspace(false)
     }
+  }
+
+  const scheduleWorkspaceRefresh = (projectId: string) => {
+    if (workspaceRefreshTimerRef.current) {
+      clearTimeout(workspaceRefreshTimerRef.current)
+    }
+    workspaceRefreshTimerRef.current = setTimeout(() => {
+      fetchProjectWorkspaceData(projectId, { silent: true })
+    }, 150)
   }
 
   // ─── PERFORMANCE SHOWCASE REPORTS SYNC ───
@@ -836,30 +1094,33 @@ function CampaignStrategyPageContent() {
   // ─── REALTIME SUPABASE WORKSPACE SUBSCRIPTION ───
   useEffect(() => {
     if (!detailProject?.id || !isSupabaseConfigured()) return
+    const pid = detailProject.id
 
     const channel = supabase
-      .channel(`project-realtime-${detailProject.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_tasks', filter: `project_id=eq.${detailProject.id}` }, () => {
-        fetchProjectWorkspaceData(detailProject.id)
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_work_logs', filter: `project_id=eq.${detailProject.id}` }, () => {
-        fetchProjectWorkspaceData(detailProject.id)
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_activity_timeline', filter: `project_id=eq.${detailProject.id}` }, () => {
-        fetchProjectWorkspaceData(detailProject.id)
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_milestones', filter: `project_id=eq.${detailProject.id}` }, () => {
-        fetchProjectWorkspaceData(detailProject.id)
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_announcements', filter: `project_id=eq.${detailProject.id}` }, () => {
-        fetchProjectWorkspaceData(detailProject.id)
-      })
+      .channel(`project-realtime-${pid}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_tasks', filter: `project_id=eq.${pid}` }, () => scheduleWorkspaceRefresh(pid))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_work_logs', filter: `project_id=eq.${pid}` }, () => scheduleWorkspaceRefresh(pid))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_activity_timeline', filter: `project_id=eq.${pid}` }, () => scheduleWorkspaceRefresh(pid))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_milestones', filter: `project_id=eq.${pid}` }, () => scheduleWorkspaceRefresh(pid))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_announcements', filter: `project_id=eq.${pid}` }, () => scheduleWorkspaceRefresh(pid))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_requirements', filter: `project_id=eq.${pid}` }, () => scheduleWorkspaceRefresh(pid))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_requirement_submissions' }, () => scheduleWorkspaceRefresh(pid))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_files', filter: `project_id=eq.${pid}` }, () => scheduleWorkspaceRefresh(pid))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_links', filter: `project_id=eq.${pid}` }, () => scheduleWorkspaceRefresh(pid))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_reports', filter: `project_id=eq.${pid}` }, () => scheduleWorkspaceRefresh(pid))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_risks', filter: `project_id=eq.${pid}` }, () => scheduleWorkspaceRefresh(pid))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_dependencies', filter: `project_id=eq.${pid}` }, () => scheduleWorkspaceRefresh(pid))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_notes', filter: `project_id=eq.${pid}` }, () => scheduleWorkspaceRefresh(pid))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_approvals', filter: `project_id=eq.${pid}` }, () => scheduleWorkspaceRefresh(pid))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ads_reports' }, () => {
         fetchPerfReports()
       })
       .subscribe()
 
     return () => {
+      if (workspaceRefreshTimerRef.current) {
+        clearTimeout(workspaceRefreshTimerRef.current)
+      }
       supabase.removeChannel(channel)
     }
   }, [detailProject?.id])
@@ -869,13 +1130,13 @@ function CampaignStrategyPageContent() {
     try {
       await supabase.from('project_activity_timeline').insert({
         project_id: projectId,
-        user_name: 'Admin Team',
+        user_name: user?.name || 'Admin Team',
         action,
         notes
       })
-      // Refresh timeline locally
       const { data } = await supabase.from('project_activity_timeline').select('*').eq('project_id', projectId).order('created_at', { ascending: false })
       setWorkspaceTimeline(data || [])
+      setExecutionTimeline(data || [])
     } catch (e) {
       console.error(e)
     }
@@ -899,30 +1160,22 @@ function CampaignStrategyPageContent() {
   const saveProjectDetails = async (updated: Project) => {
     if (isSupabaseConfigured()) {
       try {
-        const extraJson = JSON.stringify({ 
-          type: updated.type, 
-          budget: updated.budget, 
-          spent: updated.spent, 
-          timeline: updated.timeline, 
-          progress: updated.progress, 
-          milestones: updated.milestones, 
-          startDate: updated.startDate, 
-          pm: updated.pm, 
-          prompt: updated.prompt, 
-          approvalStatus: updated.approvalStatus, 
-          businessDetails: updated.businessDetails 
-        })
-        const { error } = await supabase.from('projects').update({ 
-          status: updated.status, 
-          stack: extraJson 
+        const extraJson = buildProjectStackJson(updated)
+        const { error } = await supabase.from('projects').update({
+          status: updated.status,
+          stack: extraJson
         }).eq('id', updated.id)
 
-        if (!error) {
-          setProjects(prev => prev.map(p => p.id === updated.id ? updated : p))
-          setDetailProject(updated)
-          toast({ title: 'Project details updated' })
-          await logWorkspaceActivity(updated.id, 'Project Details Updated', `Status: ${updated.status}, Progress: ${updated.progress}%`)
-        }
+        if (error) throw error
+
+        setProjects(prev => {
+          const next = prev.map(p => p.id === updated.id ? updated : p)
+          setCachedData('projects', next)
+          return next
+        })
+        setDetailProject(updated)
+        toast({ title: 'Project details updated' })
+        await logWorkspaceActivity(updated.id, 'Project Details Updated', `Status: ${updated.status}, Progress: ${updated.progress}%`)
       } catch (e: any) {
         toast({ title: 'Error updating project', description: e.message, variant: 'destructive' })
       }
@@ -939,9 +1192,9 @@ function CampaignStrategyPageContent() {
     } else {
       updatedMilestones[index] = m + ' ✅'
     }
-    
+
     const completedCount = updatedMilestones.filter(m => m.endsWith(' ✅')).length
-    const progress = Math.round((completedCount / updatedMilestones.length) * 100) || 0
+    const progress = updatedMilestones.length > 0 ? Math.round((completedCount / updatedMilestones.length) * 100) : 0
 
     const updated = { ...project, milestones: updatedMilestones, progress }
     await saveProjectDetails(updated)
@@ -951,7 +1204,7 @@ function CampaignStrategyPageContent() {
     if (!newMilestoneText.trim()) return
     const updatedMilestones = [...project.milestones, `${newMilestoneText.trim()} ⏳`]
     const completedCount = updatedMilestones.filter(m => m.endsWith(' ✅')).length
-    const progress = Math.round((completedCount / updatedMilestones.length) * 100) || 0
+    const progress = updatedMilestones.length > 0 ? Math.round((completedCount / updatedMilestones.length) * 100) : 0
 
     const updated = { ...project, milestones: updatedMilestones, progress }
     await saveProjectDetails(updated)
@@ -961,7 +1214,7 @@ function CampaignStrategyPageContent() {
   const handleDeleteMilestone = async (project: Project, index: number) => {
     const updatedMilestones = project.milestones.filter((_, i) => i !== index)
     const completedCount = updatedMilestones.filter(m => m.endsWith(' ✅')).length
-    const progress = Math.round((completedCount / updatedMilestones.length) * 100) || 0
+    const progress = updatedMilestones.length > 0 ? Math.round((completedCount / updatedMilestones.length) * 100) : 0
 
     const updated = { ...project, milestones: updatedMilestones, progress }
     await saveProjectDetails(updated)
@@ -972,8 +1225,8 @@ function CampaignStrategyPageContent() {
     try {
       const { error } = await supabase.from('project_requirements').insert({
         project_id: projectId,
-        title: reqTitle,
-        description: reqDesc,
+        title: reqTitle.trim(),
+        description: reqDesc.trim(),
         category: reqCategory,
         priority: reqPriority,
         due_date: reqDueDate || null,
@@ -992,31 +1245,47 @@ function CampaignStrategyPageContent() {
       setReqDesc('')
       setReqDueDate('')
       setShowReqForm(false)
-      
-      fetchProjectWorkspaceData(projectId)
-      await logWorkspaceActivity(projectId, 'Requirement Requested', `Requested: ${reqTitle} (${reqCategory})`)
-      await notifyClient(clientName, `New Requirement Requested: ${reqTitle}`, `Please provide the requested ${reqCategory} details for your project.`)
+
+      fetchProjectWorkspaceData(projectId, { silent: true })
+      await logWorkspaceActivity(projectId, 'Requirement Requested', `Requested: ${reqTitle.trim()} (${reqCategory})`)
+      await notifyClient(clientName, `New Requirement Requested: ${reqTitle.trim()}`, `Please provide the requested ${reqCategory} details for your project.`)
     } catch (e: any) {
       toast({ title: 'Error', description: e.message, variant: 'destructive' })
+    }
+  }
+
+  const handleDeleteRequirement = async (projectId: string, reqId: string, title: string) => {
+    if (!confirm(`Delete requirement "${title}"?`)) return
+    try {
+      const { error } = await supabase.from('project_requirements').delete().eq('id', reqId)
+      if (error) throw error
+      setWorkspaceRequirements(prev => prev.filter(r => r.id !== reqId))
+      toast({ title: 'Requirement Deleted' })
+      await logWorkspaceActivity(projectId, 'Requirement Deleted', `Deleted requirement: ${title}`)
+    } catch (e: any) {
+      toast({ title: 'Error deleting requirement', description: e.message, variant: 'destructive' })
     }
   }
 
   const handleReviewSubmission = async (projectId: string, clientName: string, subId: string, reqId: string, action: 'Approve' | 'Decline') => {
     try {
       const status = action === 'Approve' ? 'completed' : 'needs revision'
-      
-      await supabase.from('project_requirements').update({ status }).eq('id', reqId)
-      await supabase.from('project_requirement_submissions').update({
+      const reviewer = user?.name || 'Admin Team'
+
+      const { error: reqErr } = await supabase.from('project_requirements').update({ status }).eq('id', reqId)
+      if (reqErr) throw reqErr
+      const { error: subErr } = await supabase.from('project_requirement_submissions').update({
         feedback: reviewComment,
-        feedback_by: 'Admin Team',
+        feedback_by: reviewer,
         feedback_at: new Date().toISOString()
       }).eq('id', subId)
+      if (subErr) throw subErr
 
       toast({ title: `Submission ${action}d` })
       setReviewComment('')
       setReviewingSub(null)
 
-      fetchProjectWorkspaceData(projectId)
+      fetchProjectWorkspaceData(projectId, { silent: true })
       await logWorkspaceActivity(projectId, `Requirement ${action}d`, `Requirement status set to ${status}. Feedback: "${reviewComment}"`)
       await notifyClient(clientName, `Requirement ${action}d`, `Your submission has been ${action.toLowerCase()}d by our team. Feedback: "${reviewComment}"`)
     } catch (e: any) {
@@ -1190,28 +1459,29 @@ function CampaignStrategyPageContent() {
     const cName = detailProject.client.trim().toLowerCase()
     return crmClients.find(c =>
       c.id === detailProject.client ||
-      c.name?.toLowerCase() === cName ||
-      (c.business && c.business.toLowerCase() === cName)
+      (c.name && c.name.trim().toLowerCase() === cName) ||
+      (c.business && c.business.trim().toLowerCase() === cName)
     ) || null
   }, [detailProject?.client, crmClients])
 
   // Filtered performance reports for the current workspace project's CRM client
   const clientMatchedReports = useMemo(() => {
     if (!perfReports || perfReports.length === 0) return []
-    if (!detailProject) return perfReports
+    if (!detailProject) return []
     const clientId = matchedClient?.id
     const clientName = (detailProject.client || '').trim().toLowerCase()
     return perfReports.filter(r => {
       if (clientId && r.client_id === clientId) return true
-      if (r.client?.name && r.client.name.toLowerCase() === clientName) return true
-      if (r.client?.business && r.client.business.toLowerCase() === clientName) return true
+      if (r.client_id === detailProject.client) return true
+      if (r.client?.name && r.client.name.trim().toLowerCase() === clientName) return true
+      if (r.client?.business && r.client.business.trim().toLowerCase() === clientName) return true
       return false
     })
   }, [perfReports, detailProject, matchedClient])
 
   // Active performance reports list displayed in Project Workspace based on selected scope
   const projectPerfReports = useMemo(() => {
-    if (perfReportScope === 'client' && clientMatchedReports.length > 0) {
+    if (perfReportScope === 'client') {
       return clientMatchedReports
     }
     return perfReports
@@ -1360,19 +1630,20 @@ function CampaignStrategyPageContent() {
       try {
         const { data, error } = await supabase.from('project_approvals').insert([{
           project_id: projectId,
-          title: approvalTitle,
-          description: '',
+          title: approvalTitle.trim(),
+          description: approvalDescription.trim(),
           status: 'Pending',
           requested_at: new Date().toISOString()
         }]).select()
         
         if (!error && data) {
           setWorkspaceApprovals(prev => [data[0], ...prev])
-          await logWorkspaceActivity(projectId, 'Approval Requested', `Requested: ${approvalTitle}`)
-          await notifyClient(clientName, 'Action Required: Approval Needed', `A new approval has been requested for your project: ${approvalTitle}`)
+          await logWorkspaceActivity(projectId, 'Approval Requested', `Requested: ${approvalTitle.trim()}`)
+          await notifyClient(clientName, 'Action Required: Approval Needed', `A new approval has been requested for your project: ${approvalTitle.trim()}`)
           toast({ title: 'Approval Requested', description: 'The approval has been added to the queue.' })
           setShowApprovalForm(false)
           setApprovalTitle('')
+          setApprovalDescription('')
         } else if (error) {
           toast({ title: 'Error', description: error.message, variant: 'destructive' })
         }
@@ -1396,31 +1667,53 @@ function CampaignStrategyPageContent() {
     }
   }
 
+  const normalizeExternalUrl = (rawUrl: string) => {
+    const trimmed = rawUrl.trim()
+    if (!trimmed) return ''
+    if (/^https?:\/\//i.test(trimmed)) return trimmed
+    return `https://${trimmed}`
+  }
+
   const handleAddLink = async (projectId: string, clientName: string) => {
     if (!linkTitle.trim() || !linkUrl.trim()) return
+    const normalizedUrl = normalizeExternalUrl(linkUrl)
     try {
-      await supabase.from('project_links').insert({
+      const { error } = await supabase.from('project_links').insert({
         project_id: projectId,
-        title: linkTitle,
+        title: linkTitle.trim(),
         category: linkCategory,
-        description: linkDesc,
-        url: linkUrl,
+        description: linkDesc.trim(),
+        url: normalizedUrl,
         visibility: linkVisibility
       })
+      if (error) throw error
 
       toast({ title: 'Resource Link Published' })
       setLinkTitle('')
       setLinkUrl('')
       setLinkDesc('')
 
-      fetchProjectWorkspaceData(projectId)
-      await logWorkspaceActivity(projectId, 'Link Added', `Added resource link: ${linkTitle} (${linkCategory}) - Visibility: ${linkVisibility}`)
+      fetchProjectWorkspaceData(projectId, { silent: true })
+      await logWorkspaceActivity(projectId, 'Link Added', `Added resource link: ${linkTitle.trim()} (${linkCategory}) - Visibility: ${linkVisibility}`)
 
       if (linkVisibility === 'Published to Client') {
-        await notifyClient(clientName, 'New Resource Link Added', `A new link has been shared with you: ${linkTitle}`)
+        await notifyClient(clientName, 'New Resource Link Added', `A new link has been shared with you: ${linkTitle.trim()}`)
       }
     } catch (e: any) {
       toast({ title: 'Error adding link', description: e.message, variant: 'destructive' })
+    }
+  }
+
+  const handleDeleteLink = async (projectId: string, linkId: string, title: string) => {
+    if (!confirm(`Delete link "${title}"?`)) return
+    try {
+      const { error } = await supabase.from('project_links').delete().eq('id', linkId)
+      if (error) throw error
+      setWorkspaceLinks(prev => prev.filter(l => l.id !== linkId))
+      toast({ title: 'Resource Link Deleted' })
+      await logWorkspaceActivity(projectId, 'Link Deleted', `Deleted resource link: ${title}`)
+    } catch (e: any) {
+      toast({ title: 'Error deleting link', description: e.message, variant: 'destructive' })
     }
   }
 
@@ -1428,7 +1721,7 @@ function CampaignStrategyPageContent() {
     try {
       await supabase.from('project_files').update({ visibility }).eq('id', fileId)
       toast({ title: 'File visibility updated' })
-      fetchProjectWorkspaceData(projectId)
+      fetchProjectWorkspaceData(projectId, { silent: true })
       await logWorkspaceActivity(projectId, 'File Visibility Updated', `Set visibility of ${fileName} to ${visibility}`)
     } catch (e: any) {
       toast({ title: 'Error', description: e.message, variant: 'destructive' })
@@ -1439,7 +1732,7 @@ function CampaignStrategyPageContent() {
     try {
       await supabase.from('project_reports').update({ visibility }).eq('id', reportId)
       toast({ title: 'Report visibility updated' })
-      fetchProjectWorkspaceData(projectId)
+      fetchProjectWorkspaceData(projectId, { silent: true })
       await logWorkspaceActivity(projectId, 'Report Visibility Updated', `Set visibility of report "${reportTitle}" to ${visibility}`)
     } catch (e: any) {
       toast({ title: 'Error', description: e.message, variant: 'destructive' })
@@ -1450,7 +1743,7 @@ function CampaignStrategyPageContent() {
     try {
       await supabase.from('project_links').update({ visibility }).eq('id', linkId)
       toast({ title: 'Link visibility updated' })
-      fetchProjectWorkspaceData(projectId)
+      fetchProjectWorkspaceData(projectId, { silent: true })
       await logWorkspaceActivity(projectId, 'Link Visibility Updated', `Set visibility of link "${linkTitle}" to ${visibility}`)
     } catch (e: any) {
       toast({ title: 'Error', description: e.message, variant: 'destructive' })
@@ -1540,24 +1833,18 @@ function CampaignStrategyPageContent() {
         })
         setProjects(mapped)
         setCachedData('projects', mapped)
+        if (detailProjectIdRef.current) {
+          const updatedDetail = mapped.find((p: Project) => p.id === detailProjectIdRef.current)
+          if (updatedDetail) {
+            setDetailProject(updatedDetail)
+          }
+        }
       }
     }
 
     const channel = supabase
       .channel('admin-projects-realtime')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, () => reloadProjects())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_requirements' }, () => {
-        if (detailProject) fetchProjectWorkspaceData(detailProject.id)
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_files' }, () => {
-        if (detailProject) fetchProjectWorkspaceData(detailProject.id)
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_activity_timeline' }, () => {
-        if (detailProject) fetchProjectWorkspaceData(detailProject.id)
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_requirement_submissions' }, () => {
-        if (detailProject) fetchProjectWorkspaceData(detailProject.id)
-      })
       .subscribe((status) => {
         setRealtimeConnected(status === 'SUBSCRIBED')
       })
@@ -1565,7 +1852,7 @@ function CampaignStrategyPageContent() {
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [detailProject])
+  }, [])
 
   const saveCategories = async (updatedCats: string[]) => {
     setCategories(updatedCats)
@@ -1696,6 +1983,17 @@ function CampaignStrategyPageContent() {
 
       if (error) throw error
 
+      // Seed structured milestones in project_milestones table for the Project Workspace
+      const cleanMilestones = taskList.map((t, idx) => ({
+        project_id: targetId,
+        title: t.replace(/\s*[⏳✅]$/, '').trim(),
+        status: 'Pending',
+        order_index: idx + 1
+      }))
+      if (cleanMilestones.length > 0) {
+        await supabase.from('project_milestones').insert(cleanMilestones)
+      }
+
       await logSystemActivity(
         'Staff',
         `Created new project: ${quickTitle.trim()}`,
@@ -1703,6 +2001,32 @@ function CampaignStrategyPageContent() {
         targetId,
         `/projects?projectId=${targetId}`
       )
+
+      if (data) {
+        const createdProj: Project = {
+          id: data.id,
+          title: data.title,
+          client: data.client,
+          type: quickType,
+          budget: Number(quickBudget) || 0,
+          spent: 0,
+          timeline: quickTimeline,
+          status: quickStatus,
+          progress: 0,
+          milestones: taskList,
+          startDate: now,
+          pm: quickPm || 'Netgain Team',
+          currentStage: quickCurrentStage,
+          sprintGoal: quickSprintGoal,
+          history: data.history || [],
+          approvalStatus: 'draft'
+        }
+        setProjects(prev => {
+          const next = [createdProj, ...prev.filter(p => p.id !== createdProj.id)]
+          setCachedData('projects', next)
+          return next
+        })
+      }
 
       toast({ title: '✅ Project Created!', description: `${quickTitle} — ${docId}` })
       setShowQuickCreate(false)
@@ -1795,14 +2119,20 @@ function CampaignStrategyPageContent() {
     setExecutionWorkLogs([])
     setExecutionTimeline([])
     setExecutionAnnouncements([])
+    setWorkspaceRisks([])
+    setWorkspaceDependencies([])
+    setWorkspaceNotes([])
+    setPerfReportScope('client')
+    setSelectedPerfReport(null)
+    setShowSampleMode(false)
 
     // Initialize workspace editing states
     setEditedPm(p.pm || '')
     setEditedBudget(p.budget || 0)
     setEditedSpent(p.spent || 0)
     setEditedTimeline(p.timeline || '')
-    setQuickCurrentStage(p.currentStage || '')
-    setQuickSprintGoal(p.sprintGoal || '')
+    setEditedCurrentStage(p.currentStage || '')
+    setEditedSprintGoal(p.sprintGoal || '')
     setEditedProgress(p.progress || 0)
     setEditedStatus(p.status || 'planned')
 
@@ -1838,15 +2168,19 @@ function CampaignStrategyPageContent() {
       />
 
       {/* Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { label: 'Total Projects', value: projects.length },
           { label: 'Active', value: projects.filter(p => p.status === 'active').length },
           { label: 'Total Budget', value: formatCurrency(projects.reduce((s, p) => s + p.budget, 0)) },
           { label: 'Planned', value: projects.filter(p => p.status === 'planned').length },
         ].map(s => (
-
-          <Card key={s.label}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{s.label}</p><p className="text-xl font-bold mt-1">{s.value}</p></CardContent></Card>
+          <Card key={s.label} className="min-w-0">
+            <CardContent className="p-4">
+              <p className="text-xs text-muted-foreground">{s.label}</p>
+              <p className="text-xl font-bold mt-1 truncate">{s.value}</p>
+            </CardContent>
+          </Card>
         ))}
       </div>
 
@@ -1959,19 +2293,19 @@ function CampaignStrategyPageContent() {
 
       {/* ── DETAIL DIALOG ──────────────────────────────────────────────── */}
       <Dialog open={!!detailProject} onOpenChange={open => { if (!open) { setDetailProject(null); setGeneratedPrompt('') } }}>
-        <DialogContent className="max-w-6xl w-full max-h-[92vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <TrendingUp className="h-5 w-5 text-gold" />
-              {detailProject?.title}
+        <DialogContent className="w-[calc(100%-2rem)] max-w-6xl max-h-[92vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6">
+          <DialogHeader className="min-w-0">
+            <DialogTitle className="flex items-center gap-2 min-w-0 pr-6">
+              <TrendingUp className="h-5 w-5 text-gold shrink-0" />
+              <span className="truncate">{detailProject?.title}</span>
             </DialogTitle>
-            <div className="flex items-center gap-2 mt-1">
-              {detailProject?.approvalStatus && detailProject.approvalStatus !== 'draft' && (
+            {detailProject?.approvalStatus && detailProject.approvalStatus !== 'draft' && (
+              <div className="flex items-center gap-2 mt-1">
                 <ApprovalBadge status={detailProject.approvalStatus} />
-              )}
-            </div>
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2 mt-2 pt-2 border-t border-border">
-              <div className="flex items-center gap-1 bg-black/40 p-1 rounded-lg border border-border">
+              <div className="flex flex-wrap items-center gap-1 bg-black/40 p-1 rounded-lg border border-border">
                 <span className="text-[10px] text-muted-foreground uppercase px-2 font-bold font-mono">Role View:</span>
                 <button
                   type="button"
@@ -2000,8 +2334,8 @@ function CampaignStrategyPageContent() {
             </div>
           </DialogHeader>
 
-          <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="w-full flex flex-wrap h-auto gap-1 bg-[#11241c]/40 border border-border p-1 rounded-lg">
+          <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full min-w-0">
+            <TabsList className="w-full flex flex-wrap justify-start h-auto gap-1 bg-[#11241c]/40 border border-border p-1 rounded-lg">
               {viewRoleMode === 'client' ? (
                 <>
                   <TabsTrigger value="workspace-client-portal" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Client Portal Summary</TabsTrigger>
@@ -2009,6 +2343,7 @@ function CampaignStrategyPageContent() {
                   <TabsTrigger value="workspace-files" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Files & Docs</TabsTrigger>
                   <TabsTrigger value="workspace-reports" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Reports</TabsTrigger>
                   <TabsTrigger value="workspace-links" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Links</TabsTrigger>
+                  <TabsTrigger value="workspace-client-approvals" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Approvals</TabsTrigger>
                 </>
               ) : viewRoleMode === 'employee' ? (
                 <>
@@ -2016,6 +2351,9 @@ function CampaignStrategyPageContent() {
                   <TabsTrigger value="workspace-tasks" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">All Tasks</TabsTrigger>
                   <TabsTrigger value="workspace-files" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Files</TabsTrigger>
                   <TabsTrigger value="workspace-timeline" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Timeline</TabsTrigger>
+                  <TabsTrigger value="workspace-risks" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Risks</TabsTrigger>
+                  <TabsTrigger value="workspace-dependencies" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Dependencies</TabsTrigger>
+                  <TabsTrigger value="workspace-notes" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Internal Notes</TabsTrigger>
                 </>
               ) : (
                 <>
@@ -2037,6 +2375,17 @@ function CampaignStrategyPageContent() {
                   <TabsTrigger value="workspace-files" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Files & Docs</TabsTrigger>
                   <TabsTrigger value="workspace-reports" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Reports</TabsTrigger>
                   <TabsTrigger value="workspace-links" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Links</TabsTrigger>
+                  <TabsTrigger value="workspace-risks" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Risks</TabsTrigger>
+                  <TabsTrigger value="workspace-dependencies" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Dependencies</TabsTrigger>
+                  <TabsTrigger value="workspace-notes" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Internal Notes</TabsTrigger>
+                  <TabsTrigger value="workspace-client-approvals" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black relative">
+                    Client Approvals
+                    {workspaceApprovals.filter(a => a.status === 'Pending').length > 0 && (
+                      <span className="ml-1.5 px-1.5 py-0.2 rounded-full bg-gold text-black font-bold text-[9px]">
+                        {workspaceApprovals.filter(a => a.status === 'Pending').length}
+                      </span>
+                    )}
+                  </TabsTrigger>
                   <TabsTrigger value="workspace-future" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Future Integrations</TabsTrigger>
                 </>
               )}
@@ -2044,166 +2393,232 @@ function CampaignStrategyPageContent() {
 
             {/* ── OVERVIEW TAB ── */}
             <TabsContent value="overview" className="mt-4 space-y-4">
-              {detailProject && (
-                <>
-                  <div className="grid grid-cols-1 md:grid-cols-2 sm:grid-cols-4 gap-3">
-                    <Card className="bg-card border-border"><CardContent className="p-3"><p className="text-[10px] text-muted-foreground uppercase">Budget</p><p className="text-sm font-bold text-gold">{formatCurrency(detailProject.budget || 0)}</p></CardContent></Card>
-                    <Card className="bg-card border-border"><CardContent className="p-3"><p className="text-[10px] text-muted-foreground uppercase">Spent</p><p className="text-sm font-bold text-muted-foreground">{formatCurrency(detailProject.spent || 0)}</p></CardContent></Card>
-                    <Card className="bg-card border-border"><CardContent className="p-3"><p className="text-[10px] text-muted-foreground uppercase">Progress</p><p className="text-sm font-bold text-emerald-400">{detailProject.progress}%</p></CardContent></Card>
-                    <Card className="bg-card border-border"><CardContent className="p-3"><p className="text-[10px] text-muted-foreground uppercase">PM Assignee</p><p className="text-sm font-bold text-muted-foreground">{detailProject.pm || 'N/A'}</p></CardContent></Card>
-                  </div>
-                  {/* Cross-module quick links */}
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <a href={`/documents/invoices?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-gold/25 bg-gold/5 text-gold hover:bg-gold/15 transition-colors font-medium">
-                      <ExternalLink className="h-2.5 w-2.5" />View Invoices
-                    </a>
-                    <a href={`/meetings?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-blue-500/25 bg-blue-500/5 text-blue-400 hover:bg-blue-500/15 transition-colors font-medium">
-                      <ExternalLink className="h-2.5 w-2.5" />View Meetings
-                    </a>
-                    <a href={`/documents/vault?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-purple-500/25 bg-purple-500/5 text-purple-400 hover:bg-purple-500/15 transition-colors font-medium">
-                      <ExternalLink className="h-2.5 w-2.5" />View Documents
-                    </a>
-                    <a href={`/crm?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/5 text-emerald-400 hover:bg-emerald-500/15 transition-colors font-medium">
-                      <ExternalLink className="h-2.5 w-2.5" />View in CRM
-                    </a>
-                  </div>
+              {detailProject && (() => {
+                const approvedLogs = executionWorkLogs.filter(w => w.status === 'Approved')
+                const totalLoggedHrs = Math.round(approvedLogs.reduce((sum, l) => sum + (Number(l.hours_spent) || 0), 0) * 100) / 100
+                const totalEstHrs = Math.round(executionTasks.reduce((sum, t) => sum + (Number(t.estimated_hours) || 0), 0) * 100) / 100
+                const totalBillableCost = projectAnalytics.internal_cost
+                const liveProgress = (executionTasks.length > 0 || executionMilestones.length > 0)
+                  ? projectAnalytics.overall_completion_pct
+                  : (detailProject.progress || 0)
+                const liveSpent = approvedLogs.length > 0
+                  ? totalBillableCost
+                  : (detailProject.spent || 0)
+                const projBudget = detailProject.budget ?? 0
+                const burnRatePct = projBudget > 0
+                  ? Math.round((liveSpent / projBudget) * 100)
+                  : (totalEstHrs > 0 ? Math.round((totalLoggedHrs / totalEstHrs) * 100) : 0)
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* Left Column: Placeholder for Overview or Additional Details */}
-                    <div className="space-y-4">
-                      {/* You can add any extra overview details here if needed */}
+                return (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <Card className="bg-card border-border min-w-0">
+                        <CardContent className="p-3.5">
+                          <p className="text-[10px] text-muted-foreground uppercase">Budget</p>
+                          <p className="text-base font-bold text-gold mt-0.5 truncate">{formatCurrency(projBudget)}</p>
+                        </CardContent>
+                      </Card>
+                      <Card className="bg-card border-border min-w-0">
+                        <CardContent className="p-3.5">
+                          <p className="text-[10px] text-muted-foreground uppercase">Spent</p>
+                          <p className={`text-base font-bold mt-0.5 truncate ${projBudget > 0 && liveSpent > projBudget ? 'text-red-400' : 'text-foreground'}`}>
+                            {formatCurrency(liveSpent)}
+                          </p>
+                        </CardContent>
+                      </Card>
+                      <Card className="bg-card border-border min-w-0">
+                        <CardContent className="p-3.5">
+                          <p className="text-[10px] text-muted-foreground uppercase">Progress</p>
+                          <p className="text-base font-bold text-emerald-400 mt-0.5">{liveProgress}%</p>
+                        </CardContent>
+                      </Card>
+                      <Card className="bg-card border-border min-w-0">
+                        <CardContent className="p-3.5">
+                          <p className="text-[10px] text-muted-foreground uppercase">PM Assignee</p>
+                          <p className="text-base font-bold text-foreground mt-0.5 truncate">{detailProject.pm || 'N/A'}</p>
+                        </CardContent>
+                      </Card>
                     </div>
 
-                    {/* Right Column: Quick Stats Editor */}
-                    <div className="space-y-4 bg-card border border-border rounded-xl p-4 md:col-span-2 max-w-2xl">
-                      <div className="flex justify-between items-center border-b border-border pb-2">
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Edit Details</h4>
-                        <Button variant="ghost" size="sm" onClick={() => setEditingOverview(!editingOverview)} className="text-gold h-6 text-[10px]">
-                          {editingOverview ? 'Cancel' : 'Edit'}
-                        </Button>
-                      </div>
+                    {/* Cross-module quick links */}
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <a href={`/documents/invoices?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-gold/25 bg-gold/5 text-gold hover:bg-gold/15 transition-colors font-medium">
+                        <ExternalLink className="h-2.5 w-2.5" />View Invoices
+                      </a>
+                      <a href={`/meetings?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-blue-500/25 bg-blue-500/5 text-blue-400 hover:bg-blue-500/15 transition-colors font-medium">
+                        <ExternalLink className="h-2.5 w-2.5" />View Meetings
+                      </a>
+                      <a href={`/documents/vault?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-purple-500/25 bg-purple-500/5 text-purple-400 hover:bg-purple-500/15 transition-colors font-medium">
+                        <ExternalLink className="h-2.5 w-2.5" />View Documents
+                      </a>
+                      <a href={`/crm?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/5 text-emerald-400 hover:bg-emerald-500/15 transition-colors font-medium">
+                        <ExternalLink className="h-2.5 w-2.5" />View in CRM
+                      </a>
+                    </div>
 
-                      {editingOverview ? (
-                        <div className="space-y-3 text-xs">
-                          <div className="space-y-1">
-                            <Label className="text-[10px]">Status</Label>
-                            <Select value={editedStatus} onValueChange={setEditedStatus}>
-                              <SelectTrigger className="h-7 text-xs"><SelectValue /></SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="active" className="text-xs">Active</SelectItem>
-                                <SelectItem value="planned" className="text-xs">Planned</SelectItem>
-                                <SelectItem value="completed" className="text-xs">Completed</SelectItem>
-                                <SelectItem value="paused" className="text-xs">Paused</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </div>
-                          <div className="space-y-1">
-                            <Label className="text-[10px]">Budget (₹)</Label>
-                            <Input type="number" value={editedBudget} onChange={e => setEditedBudget(Number(e.target.value))} className="h-7 text-xs bg-muted/30" />
-                          </div>
-                          <div className="space-y-1">
-                            <Label className="text-[10px]">Spent (₹)</Label>
-                            <Input type="number" value={editedSpent} onChange={e => setEditedSpent(Number(e.target.value))} className="h-7 text-xs bg-muted/30" />
-                          </div>
-                          <div className="space-y-1">
-                            <Label className="text-[10px]">Timeline (e.g. 8 Weeks)</Label>
-                            <Input value={editedTimeline} onChange={e => setEditedTimeline(e.target.value)} className="h-7 text-xs bg-muted/30" />
-                          </div>
-                          <div className="space-y-1">
-                            <Label className="text-[10px]">Project Manager</Label>
-                            <ProjectManagerAutocomplete
-                              value={editedPm}
-                              onChange={setEditedPm}
-                              onSelect={(manager) => setEditedPm(manager.name)}
-                              placeholder="Search project managers..."
-                              className="text-xs"
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <Label className="text-[10px] flex justify-between">Progress <span>{editedProgress}%</span></Label>
-                            <input 
-                              type="range" 
-                              min="0" 
-                              max="100" 
-                              value={editedProgress} 
-                              onChange={e => setEditedProgress(Number(e.target.value))}
-                              className="w-full accent-gold bg-muted/30" 
-                            />
-                          </div>
-                          <Button 
-                            variant="gold" 
-                            size="sm" 
-                            className="w-full h-8 text-xs mt-2"
-                            onClick={() => {
-                              const updated = { 
-                                ...detailProject, 
-                                pm: editedPm, 
-                                budget: editedBudget, 
-                                spent: editedSpent, 
-                                timeline: editedTimeline, 
-                                progress: editedProgress,
-                                status: editedStatus
-                              }
-                              saveProjectDetails(updated)
-                              setEditingOverview(false)
-                            }}
-                          >
-                            Save Workspace Changes
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+                      {/* Quick Stats Editor */}
+                      <div className="space-y-4 bg-card border border-border rounded-xl p-4 min-w-0">
+                        <div className="flex justify-between items-center border-b border-border pb-2">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Project Details</h4>
+                          <Button variant="ghost" size="sm" onClick={() => setEditingOverview(!editingOverview)} className="text-gold h-6 text-[10px]">
+                            {editingOverview ? 'Cancel' : 'Edit'}
                           </Button>
                         </div>
-                      ) : (
-                        <div className="space-y-2.5 text-xs font-sans">
-                          <div className="flex justify-between border-b border-border pb-1"><span className="text-muted-foreground">Status</span><span className="capitalize text-emerald-400 font-semibold">{detailProject.status}</span></div>
-                          <div className="flex justify-between border-b border-border pb-1"><span className="text-muted-foreground">Timeline</span><span className="font-semibold">{detailProject.timeline || 'Not set'}</span></div>
-                          <div className="flex justify-between border-b border-border pb-1"><span className="text-muted-foreground">Type</span><span className="font-semibold text-muted-foreground">{detailProject.type}</span></div>
-                          <div className="flex justify-between border-b border-border pb-1"><span className="text-muted-foreground">Date Created</span><span className="font-semibold text-muted-foreground">{formatDate(detailProject.startDate)}</span></div>
+
+                        {editingOverview ? (
+                          <div className="space-y-3 text-xs">
+                            <div className="space-y-1">
+                              <Label className="text-[10px]">Status</Label>
+                              <Select value={editedStatus} onValueChange={setEditedStatus}>
+                                <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="active" className="text-xs">Active</SelectItem>
+                                  <SelectItem value="planned" className="text-xs">Planned</SelectItem>
+                                  <SelectItem value="completed" className="text-xs">Completed</SelectItem>
+                                  <SelectItem value="paused" className="text-xs">Paused</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="space-y-1">
+                                <Label className="text-[10px]">Budget (₹)</Label>
+                                <Input type="number" value={editedBudget} onChange={e => setEditedBudget(Number(e.target.value))} className="h-8 text-xs bg-muted/30" />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-[10px]">Spent (₹)</Label>
+                                <Input type="number" value={editedSpent} onChange={e => setEditedSpent(Number(e.target.value))} className="h-8 text-xs bg-muted/30" />
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="space-y-1">
+                                <Label className="text-[10px]">Timeline (e.g. 8 Weeks)</Label>
+                                <Input value={editedTimeline} onChange={e => setEditedTimeline(e.target.value)} className="h-8 text-xs bg-muted/30" />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-[10px]">Current Stage</Label>
+                                <Input placeholder="e.g. Development & QA" value={editedCurrentStage} onChange={e => setEditedCurrentStage(e.target.value)} className="h-8 text-xs bg-muted/30" />
+                              </div>
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[10px]">Sprint Goal</Label>
+                              <Input placeholder="e.g. Complete checkout & client signoff" value={editedSprintGoal} onChange={e => setEditedSprintGoal(e.target.value)} className="h-8 text-xs bg-muted/30" />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[10px]">Project Manager</Label>
+                              <ProjectManagerAutocomplete
+                                value={editedPm}
+                                onChange={setEditedPm}
+                                onSelect={(manager) => setEditedPm(manager.name)}
+                                placeholder="Search project managers..."
+                                className="text-xs"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[10px] flex justify-between">Progress <span>{editedProgress}%</span></Label>
+                              <input
+                                type="range"
+                                min="0"
+                                max="100"
+                                value={editedProgress}
+                                onChange={e => setEditedProgress(Number(e.target.value))}
+                                className="w-full accent-gold bg-muted/30"
+                              />
+                            </div>
+                            <Button
+                              variant="gold"
+                              size="sm"
+                              className="w-full h-8 text-xs mt-2"
+                              onClick={() => {
+                                const updated = {
+                                  ...detailProject,
+                                  pm: editedPm,
+                                  budget: editedBudget,
+                                  spent: editedSpent,
+                                  timeline: editedTimeline,
+                                  currentStage: editedCurrentStage,
+                                  sprintGoal: editedSprintGoal,
+                                  progress: editedProgress,
+                                  status: editedStatus
+                                }
+                                saveProjectDetails(updated)
+                                setEditingOverview(false)
+                              }}
+                            >
+                              Save Workspace Changes
+                            </Button>
+                          </div>
+                        ) : (
+                          <div className="space-y-2.5 text-xs font-sans">
+                            <div className="flex justify-between gap-4 border-b border-border pb-1.5"><span className="text-muted-foreground shrink-0">Status</span><span className="capitalize text-emerald-400 font-semibold">{detailProject.status}</span></div>
+                            <div className="flex justify-between gap-4 border-b border-border pb-1.5"><span className="text-muted-foreground shrink-0">Timeline</span><span className="font-semibold text-right">{detailProject.timeline || 'Not set'}</span></div>
+                            <div className="flex justify-between gap-4 border-b border-border pb-1.5"><span className="text-muted-foreground shrink-0">Current Stage</span><span className="font-semibold text-right">{detailProject.currentStage || 'Not set'}</span></div>
+                            <div className="flex justify-between gap-4 border-b border-border pb-1.5"><span className="text-muted-foreground shrink-0">Sprint Goal</span><span className="font-semibold text-right break-words max-w-xs">{detailProject.sprintGoal || 'Not set'}</span></div>
+                            <div className="flex justify-between gap-4 border-b border-border pb-1.5"><span className="text-muted-foreground shrink-0">Type</span><span className="font-semibold text-muted-foreground text-right">{detailProject.type}</span></div>
+                            <div className="flex justify-between gap-4 border-b border-border pb-1.5"><span className="text-muted-foreground shrink-0">Date Created</span><span className="font-semibold text-muted-foreground text-right">{formatDate(detailProject.startDate)}</span></div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Time Tracking & Execution Snapshot */}
+                      <div className="space-y-4 bg-card border border-border rounded-xl p-4 min-w-0">
+                        <div className="flex justify-between items-center border-b border-border pb-2">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Time Tracking & Timesheets</h4>
+                          <span className="text-[10px] text-muted-foreground font-mono">
+                            {projectAnalytics.completed_tasks}/{projectAnalytics.total_tasks} Tasks Done
+                          </span>
                         </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Time Tracking Panel */}
-                  {(() => {
-                    const approvedLogs = executionWorkLogs.filter(w => w.status === 'Approved')
-                    const totalLoggedHrs = approvedLogs.reduce((sum, l) => sum + (l.hours_spent || 0), 0)
-                    const totalEstHrs = executionTasks.reduce((sum, t) => sum + (t.estimated_hours || 0), 0)
-                    const totalBillableCost = approvedLogs.reduce((sum, l) => sum + (l.calculated_cost || (l.hours_spent * l.hourly_rate)), 0)
-                    const projBudget = detailProject?.budget ?? 0
-                    const burnRatePct = projBudget > 0 
-                      ? Math.round((totalBillableCost / projBudget) * 100)
-                      : (totalEstHrs > 0 ? Math.round((totalLoggedHrs / totalEstHrs) * 100) : 0)
-
-                    return (
-                      <div className="mt-6 border-t border-border pt-5">
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-gold mb-3">Time Tracking & Timesheets</h4>
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                          <Card className="bg-card border-border">
-                            <CardContent className="p-3.5 space-y-1">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <Card className="bg-black/20 border-border min-w-0">
+                            <CardContent className="p-3 space-y-1">
                               <p className="text-[10px] text-muted-foreground uppercase">Logged Hours</p>
-                              <p className="text-xl font-bold text-foreground">{totalLoggedHrs} hrs</p>
-                              <p className="text-[9px] text-muted-foreground">Estimated: {totalEstHrs} hrs</p>
+                              <p className="text-lg font-bold text-foreground">{totalLoggedHrs} hrs</p>
+                              <p className="text-[9px] text-muted-foreground">Est: {totalEstHrs} hrs</p>
                             </CardContent>
                           </Card>
-                          <Card className="bg-card border-border">
-                            <CardContent className="p-3.5 space-y-1">
+                          <Card className="bg-black/20 border-border min-w-0">
+                            <CardContent className="p-3 space-y-1">
                               <p className="text-[10px] text-muted-foreground uppercase">Burn Rate</p>
-                              <p className="text-xl font-bold text-amber-400">{burnRatePct}%</p>
+                              <p className={`text-lg font-bold ${burnRatePct > 100 ? 'text-red-400' : 'text-amber-400'}`}>{burnRatePct}%</p>
                               <p className="text-[9px] text-muted-foreground">Budget utilisation</p>
                             </CardContent>
                           </Card>
-                          <Card className="bg-card border-border">
-                            <CardContent className="p-3.5 space-y-1">
-                              <p className="text-[10px] text-muted-foreground uppercase">Billable Amount</p>
-                              <p className="text-xl font-bold text-emerald-400">{formatCurrency(totalBillableCost)}</p>
-                              <p className="text-[9px] text-muted-foreground">Based on employee rates</p>
+                          <Card className="bg-black/20 border-border min-w-0">
+                            <CardContent className="p-3 space-y-1">
+                              <p className="text-[10px] text-muted-foreground uppercase">Billable Cost</p>
+                              <p className="text-lg font-bold text-emerald-400 truncate">{formatCurrency(totalBillableCost)}</p>
+                              <p className="text-[9px] text-muted-foreground">Approved timesheets</p>
                             </CardContent>
                           </Card>
                         </div>
+                        <div className="space-y-1.5 pt-1">
+                          <div className="flex justify-between text-[11px]">
+                            <span className="text-muted-foreground">Overall Delivery Progress</span>
+                            <span className="text-gold font-bold">{liveProgress}%</span>
+                          </div>
+                          <Progress value={liveProgress} className="h-2 bg-black/40" />
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 pt-1 text-center font-mono text-[10px]">
+                          <div className="p-2 rounded-lg bg-black/20 border border-border">
+                            <span className="text-muted-foreground block uppercase">Milestones</span>
+                            <span className="text-xs font-bold text-foreground">{projectAnalytics.completed_milestones}/{projectAnalytics.total_milestones}</span>
+                          </div>
+                          <div className="p-2 rounded-lg bg-black/20 border border-border">
+                            <span className="text-muted-foreground block uppercase">Pending Logs</span>
+                            <span className="text-xs font-bold text-amber-400">{executionWorkLogs.filter(w => w.status === 'Pending').length}</span>
+                          </div>
+                          <div className="p-2 rounded-lg bg-black/20 border border-border">
+                            <span className="text-muted-foreground block uppercase">Remaining</span>
+                            <span className={`text-xs font-bold truncate block ${projBudget > 0 && liveSpent > projBudget ? 'text-red-400' : 'text-emerald-400'}`}>
+                              {formatCurrency(Math.max(0, projBudget - liveSpent))}
+                            </span>
+                          </div>
+                        </div>
                       </div>
-                    )
-                  })()}
-                </>
-              )}
+                    </div>
+                  </>
+                )
+              })()}
             </TabsContent>
 
             {/* ── TASKS TAB (Milestones & Deliverables Breakdown) ── */}
@@ -2212,7 +2627,12 @@ function CampaignStrategyPageContent() {
                 milestones={executionMilestones}
                 tasks={executionTasks}
                 teamMembers={teamMembersList}
+                onAddMilestone={handleAddExecutionMilestone}
+                onUpdateMilestoneStatus={handleUpdateMilestoneStatus}
+                onDeleteMilestone={handleDeleteExecutionMilestone}
                 onAddTask={handleAddTask}
+                onEditTask={handleEditTask}
+                onDeleteTask={handleDeleteTask}
                 onUpdateTaskStatus={handleUpdateTaskStatus}
               />
             </TabsContent>
@@ -2221,6 +2641,8 @@ function CampaignStrategyPageContent() {
             <TabsContent value="workspace-approvals" className="mt-4 space-y-4">
               <ManagerApprovalsQueue
                 workLogs={executionWorkLogs}
+                tasks={executionTasks}
+                milestones={executionMilestones}
                 onApprove={handleApproveWorkLog}
                 onRequestChanges={handleRequestChangesWorkLog}
                 onReject={handleRejectWorkLog}
@@ -2234,7 +2656,11 @@ function CampaignStrategyPageContent() {
                 tasks={executionTasks}
                 milestones={executionMilestones}
                 workLogs={executionWorkLogs}
+                teamMembers={teamMembersList}
+                canSwitchEmployee={user?.permissions?.includes('all') || ['Founder', 'Admin', 'Project Manager'].includes(user?.role || '')}
+                onChangeEmployee={setCurrentEmployee}
                 onSubmitWorkLog={(task) => setWorkLogTaskToSubmit(task)}
+                onUpdateTaskStatus={handleUpdateTaskStatus}
               />
             </TabsContent>
 
@@ -2251,10 +2677,15 @@ function CampaignStrategyPageContent() {
             {/* ── CLIENT PORTAL VIEW TAB ── */}
             <TabsContent value="workspace-client-portal" className="mt-4 space-y-4">
               <ClientPortalView
+                projectTitle={detailProject?.title}
                 projectProgress={projectAnalytics.overall_completion_pct}
                 milestones={executionMilestones}
                 tasks={executionTasks}
                 announcements={executionAnnouncements}
+                canManageAnnouncements={viewRoleMode === 'admin'}
+                onAddAnnouncement={handleAddAnnouncement}
+                onToggleAnnouncementVisibility={handleToggleAnnouncementVisibility}
+                onDeleteAnnouncement={handleDeleteAnnouncement}
               />
             </TabsContent>
 
@@ -2268,12 +2699,12 @@ function CampaignStrategyPageContent() {
               {detailProject && (
                 <div className="space-y-4">
                   {/* Top Header and Toggle Request Form */}
-                  <div className="flex justify-between items-center bg-card border border-border p-3 rounded-xl">
+                  <div className="flex flex-wrap justify-between items-center gap-3 bg-card border border-border p-3 rounded-xl">
                     <div>
                       <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Requirements Request System</h4>
                       <p className="text-[10px] text-muted-foreground mt-0.5">Request guidelines, brand details, logos, or hosting details from the client.</p>
                     </div>
-                    <Button variant="gold" size="sm" onClick={() => setShowReqForm(!showReqForm)} className="h-8 text-xs gap-1">
+                    <Button variant="gold" size="sm" onClick={() => setShowReqForm(!showReqForm)} className="h-8 text-xs gap-1 shrink-0">
                       <Plus className="h-3.5 w-3.5" /> {showReqForm ? 'Close Form' : 'Request Info'}
                     </Button>
                   </div>
@@ -2285,12 +2716,12 @@ function CampaignStrategyPageContent() {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                         <div className="space-y-1">
                           <Label>Requirement Title *</Label>
-                          <Input placeholder="e.g. Brand Guidelines PDF" value={reqTitle} onChange={e => setReqTitle(e.target.value)} />
+                          <Input placeholder="e.g. Brand Guidelines PDF" value={reqTitle} onChange={e => setReqTitle(e.target.value)} className="h-8 text-xs" />
                         </div>
                         <div className="space-y-1">
                           <Label>Category</Label>
                           <Select value={reqCategory} onValueChange={setReqCategory}>
-                            <SelectTrigger><SelectValue /></SelectTrigger>
+                            <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                             <SelectContent>
                               {['Logo', 'Brand Guidelines', 'Brand Colors', 'Fonts', 'Business Description', 'Competitor Websites', 'Social Media Links', 'Hosting Details', 'Domain Details', 'Google Analytics Access', 'Meta Business Access', 'Google Ads Access', 'Images', 'Videos', 'PDFs', 'Documents', 'Custom Request'].map(cat => (
                                 <SelectItem key={cat} value={cat}>{cat}</SelectItem>
@@ -2300,12 +2731,12 @@ function CampaignStrategyPageContent() {
                         </div>
                         <div className="space-y-1 sm:col-span-2">
                           <Label>Instructions / Description</Label>
-                          <Textarea placeholder="Explain what guidelines or files are needed..." value={reqDesc} onChange={e => setReqDesc(e.target.value)} className="h-16" />
+                          <Textarea placeholder="Explain what guidelines or files are needed..." value={reqDesc} onChange={e => setReqDesc(e.target.value)} className="h-16 text-xs" />
                         </div>
                         <div className="space-y-1">
                           <Label>Priority</Label>
                           <Select value={reqPriority} onValueChange={setReqPriority}>
-                            <SelectTrigger><SelectValue /></SelectTrigger>
+                            <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                             <SelectContent>
                               <SelectItem value="low">Low</SelectItem>
                               <SelectItem value="medium">Medium</SelectItem>
@@ -2315,11 +2746,11 @@ function CampaignStrategyPageContent() {
                         </div>
                         <div className="space-y-1">
                           <Label>Due Date</Label>
-                          <Input type="date" value={reqDueDate} onChange={e => setReqDueDate(e.target.value)} />
+                          <Input type="date" value={reqDueDate} onChange={e => setReqDueDate(e.target.value)} className="h-8 text-xs" />
                         </div>
                         
                         {/* Checkboxes */}
-                        <div className="sm:col-span-2 grid grid-cols-1 md:grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-border">
+                        <div className="sm:col-span-2 grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-border">
                           <label className="flex items-center gap-1.5 cursor-pointer">
                             <input type="checkbox" checked={reqAllowFile} onChange={e => setReqAllowFile(e.target.checked)} className="rounded text-gold accent-gold focus:ring-gold" />
                             <span>Allow File Upload</span>
@@ -2331,6 +2762,10 @@ function CampaignStrategyPageContent() {
                           <label className="flex items-center gap-1.5 cursor-pointer">
                             <input type="checkbox" checked={reqAllowText} onChange={e => setReqAllowText(e.target.checked)} className="rounded text-gold accent-gold focus:ring-gold" />
                             <span>Allow Text Note</span>
+                          </label>
+                          <label className="flex items-center gap-1.5 cursor-pointer">
+                            <input type="checkbox" checked={reqAllowMultiple} onChange={e => setReqAllowMultiple(e.target.checked)} className="rounded text-gold accent-gold focus:ring-gold" />
+                            <span>Allow Multiple Files</span>
                           </label>
                           <label className="flex items-center gap-1.5 cursor-pointer">
                             <input type="checkbox" checked={reqIsRequired} onChange={e => setReqIsRequired(e.target.checked)} className="rounded text-gold accent-gold focus:ring-gold" />
@@ -2426,11 +2861,22 @@ function CampaignStrategyPageContent() {
                                   <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize ${req.status === 'completed' || req.status === 'approved' ? 'text-emerald-400 bg-emerald-500/10' : req.status === 'needs revision' ? 'text-red-400 bg-red-500/10' : req.status === 'submitted' ? 'text-purple-400 bg-purple-500/10' : 'text-muted-foreground bg-slate-500/10'}`}>{req.status}</span>
                                 </td>
                                 <td className="py-2.5 px-3 text-right">
-                                  {sub ? (
-                                    <Button variant="outline" size="sm" onClick={() => setReviewingSub(sub)} className="h-7 text-[10px] border-gold/20 text-gold hover:bg-gold/15">Review Submission</Button>
-                                  ) : (
-                                    <span className="text-[10px] text-muted-foreground italic pr-2">Awaiting client response</span>
-                                  )}
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    {sub ? (
+                                      <Button variant="outline" size="sm" onClick={() => setReviewingSub(sub)} className="h-7 text-[10px] border-gold/20 text-gold hover:bg-gold/15">Review Submission</Button>
+                                    ) : (
+                                      <span className="text-[10px] text-muted-foreground italic pr-1">Awaiting response</span>
+                                    )}
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7 text-red-400 hover:bg-red-500/10"
+                                      onClick={() => handleDeleteRequirement(detailProject.id, req.id, req.title)}
+                                      title="Delete Requirement"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </Button>
+                                  </div>
                                 </td>
                               </tr>
                             )
@@ -2699,17 +3145,6 @@ function CampaignStrategyPageContent() {
                               <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#0d1829] border border-border/60 shadow-inner">
                                 <button
                                   type="button"
-                                  onClick={() => setPerfReportScope('all')}
-                                  className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
-                                    perfReportScope === 'all'
-                                      ? 'bg-[#15233b] text-cyan-300 border border-cyan-500/30 shadow-sm'
-                                      : 'text-muted-foreground hover:text-foreground'
-                                  }`}
-                                >
-                                  All Reports ({perfReports.length})
-                                </button>
-                                <button
-                                  type="button"
                                   onClick={() => setPerfReportScope('client')}
                                   className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
                                     perfReportScope === 'client'
@@ -2718,6 +3153,17 @@ function CampaignStrategyPageContent() {
                                   }`}
                                 >
                                   This Client ({clientMatchedReports.length})
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPerfReportScope('all')}
+                                  className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                                    perfReportScope === 'all'
+                                      ? 'bg-[#15233b] text-cyan-300 border border-cyan-500/30 shadow-sm'
+                                      : 'text-muted-foreground hover:text-foreground'
+                                  }`}
+                                >
+                                  All System Reports ({perfReports.length})
                                 </button>
                               </div>
                             </div>
@@ -2950,7 +3396,7 @@ function CampaignStrategyPageContent() {
                     <div className="space-y-4">
                       {/* Upload Reports form */}
                       <Card className="bg-card border-border p-4 space-y-3">
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <h4 className="text-xs font-bold text-gold uppercase">Upload Audit / Manual Excel & PDF Report</h4>
                           <Button
                             variant="outline"
@@ -2962,10 +3408,10 @@ function CampaignStrategyPageContent() {
                           </Button>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                           <div className="space-y-1">
                             <Label>Report Title *</Label>
-                            <Input placeholder="e.g. SEO Audit Report - June 2026" value={reportTitle} onChange={e => setReportTitle(e.target.value)} />
+                            <Input placeholder="e.g. SEO Audit Report - June 2026" value={reportTitle} onChange={e => setReportTitle(e.target.value)} className="h-8 text-xs" />
                           </div>
                           <div className="space-y-1">
                             <Label>Report Type</Label>
@@ -3181,12 +3627,12 @@ function CampaignStrategyPageContent() {
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                       <div className="space-y-1">
                         <Label>Link Title *</Label>
-                        <Input placeholder="e.g. Figma UI Designs" value={linkTitle} onChange={e => setLinkTitle(e.target.value)} />
+                        <Input placeholder="e.g. Figma UI Designs" value={linkTitle} onChange={e => setLinkTitle(e.target.value)} className="h-8 text-xs" />
                       </div>
                       <div className="space-y-1">
                         <Label>Category</Label>
                         <Select value={linkCategory} onValueChange={setLinkCategory}>
-                          <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                          <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                           <SelectContent>
                             {['Live Website', 'Staging Website', 'Figma', 'Canva', 'Google Drive', 'GitHub Repository', 'Hosting', 'Analytics', 'Search Console', 'Google Ads', 'Meta Ads', 'Meeting Recordings', 'Training Videos', 'Other'].map(t => (
                               <SelectItem key={t} value={t}>{t}</SelectItem>
@@ -3196,16 +3642,16 @@ function CampaignStrategyPageContent() {
                       </div>
                       <div className="space-y-1">
                         <Label>URL Address *</Label>
-                        <Input placeholder="https://..." value={linkUrl} onChange={e => setLinkUrl(e.target.value)} />
+                        <Input placeholder="https://..." value={linkUrl} onChange={e => setLinkUrl(e.target.value)} className="h-8 text-xs" />
                       </div>
                       <div className="space-y-1 sm:col-span-2">
                         <Label>Description</Label>
-                        <Input placeholder="Optional brief details about the resource link..." value={linkDesc} onChange={e => setLinkDesc(e.target.value)} />
+                        <Input placeholder="Optional brief details about the resource link..." value={linkDesc} onChange={e => setLinkDesc(e.target.value)} className="h-8 text-xs" />
                       </div>
                       <div className="space-y-1">
                         <Label>Visibility</Label>
                         <Select value={linkVisibility} onValueChange={setLinkVisibility}>
-                          <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                          <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="Internal Only">Internal Only</SelectItem>
                             <SelectItem value="Published to Client">Published to Client</SelectItem>
@@ -3261,9 +3707,20 @@ function CampaignStrategyPageContent() {
                                 </Select>
                               </td>
                               <td className="py-2 px-3 text-right">
-                                <a href={link.url} target="_blank" rel="noopener noreferrer">
-                                  <Button variant="ghost" size="icon" aria-label="External Link" className="h-7 w-7 text-muted-foreground hover:text-foreground"><ExternalLink className="h-3.5 w-3.5" /></Button>
-                                </a>
+                                <div className="flex items-center justify-end gap-1">
+                                  <a href={link.url} target="_blank" rel="noopener noreferrer">
+                                    <Button variant="ghost" size="icon" aria-label="External Link" className="h-7 w-7 text-muted-foreground hover:text-foreground"><ExternalLink className="h-3.5 w-3.5" /></Button>
+                                  </a>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label="Delete Link"
+                                    className="h-7 w-7 text-red-400 hover:bg-red-500/10"
+                                    onClick={() => handleDeleteLink(detailProject.id, link.id, link.title)}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -3302,47 +3759,47 @@ function CampaignStrategyPageContent() {
             <TabsContent value="workspace-risks" className="mt-4 space-y-4">
               {detailProject && (
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Risk Register</h4>
                     <p className="text-[10px] text-muted-foreground">Track project risks, blockers and mitigation strategies</p>
                   </div>
                   {/* Risk input form */}
                   <Card className="bg-card border-border">
                     <CardContent className="p-4 space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                         <div className="sm:col-span-2 space-y-1">
-                          <label className="text-[10px] text-muted-foreground uppercase font-semibold">Risk Description</label>
+                          <label className="text-[10px] text-muted-foreground uppercase font-semibold">Risk Description *</label>
                           <Input
                             placeholder="Describe the risk or blocker..."
+                            value={riskTitle}
+                            onChange={e => setRiskTitle(e.target.value)}
                             className="h-8 text-xs bg-black/20 border-border"
-                            id={`risk-title-${detailProject.id}`}
                           />
                         </div>
                         <div className="space-y-1">
-                          <label className="text-[10px] text-muted-foreground uppercase font-semibold">Impact Level</label>
-                          <Select defaultValue="medium" onValueChange={() => {}} >
-                            <SelectTrigger className="h-8 text-xs bg-black/20 border-border" id={`risk-impact-${detailProject.id}`}>
-                              <SelectValue />
-                            </SelectTrigger>
+                          <label className="text-[10px] text-muted-foreground uppercase font-semibold">Impact</label>
+                          <Select value={riskImpact} onValueChange={setRiskImpact}>
+                            <SelectTrigger className="h-8 text-xs bg-black/20 border-border"><SelectValue /></SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="low">Low</SelectItem>
-                              <SelectItem value="medium">Medium</SelectItem>
-                              <SelectItem value="high">High</SelectItem>
-                              <SelectItem value="critical">Critical</SelectItem>
+                              <SelectItem value="Low">Low</SelectItem>
+                              <SelectItem value="Medium">Medium</SelectItem>
+                              <SelectItem value="High">High</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[10px] text-muted-foreground uppercase font-semibold">Probability</label>
+                          <Select value={riskProbability} onValueChange={setRiskProbability}>
+                            <SelectTrigger className="h-8 text-xs bg-black/20 border-border"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Low">Low</SelectItem>
+                              <SelectItem value="Medium">Medium</SelectItem>
+                              <SelectItem value="High">High</SelectItem>
                             </SelectContent>
                           </Select>
                         </div>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="space-y-1">
-                          <label className="text-[10px] text-muted-foreground uppercase font-semibold">Mitigation Plan</label>
-                          <textarea
-                            rows={2}
-                            id={`risk-mitigation-${detailProject.id}`}
-                            placeholder="How will this risk be mitigated?"
-                            className="w-full h-16 text-xs bg-black/20 border border-border rounded-lg px-3 py-2 text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-gold/50"
-                          />
-                        </div>
                         <div className="space-y-1">
                           <label className="text-[10px] text-muted-foreground uppercase font-semibold">Assign To</label>
                           <Select value={newRiskAssignee} onValueChange={setNewRiskAssignee}>
@@ -3355,24 +3812,46 @@ function CampaignStrategyPageContent() {
                             </SelectContent>
                           </Select>
                         </div>
+                        <div className="space-y-1">
+                          <label className="text-[10px] text-muted-foreground uppercase font-semibold">Visibility</label>
+                          <Select value={riskVisibility} onValueChange={setRiskVisibility}>
+                            <SelectTrigger className="h-8 text-xs bg-black/20 border-border"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Internal Only">Internal Only</SelectItem>
+                              <SelectItem value="Published to Client">Published to Client</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] text-muted-foreground uppercase font-semibold">Mitigation Plan</label>
+                        <textarea
+                          rows={2}
+                          value={riskMitigation}
+                          onChange={e => setRiskMitigation(e.target.value)}
+                          placeholder="How will this risk be mitigated?"
+                          className="w-full h-16 text-xs bg-black/20 border border-border rounded-lg px-3 py-2 text-foreground resize-none focus:outline-none focus:ring-1 focus:ring-gold/50"
+                        />
                       </div>
                       <div className="flex justify-end">
-                        <Button variant="gold" size="sm" className="h-7 text-xs" onClick={async () => {
-                          const titleEl = document.getElementById(`risk-title-${detailProject.id}`) as HTMLInputElement
-                          const mitigationEl = document.getElementById(`risk-mitigation-${detailProject.id}`) as HTMLTextAreaElement
-                          if (!titleEl?.value?.trim()) return
+                        <Button variant="gold" size="sm" className="h-8 text-xs" disabled={!riskTitle.trim()} onClick={async () => {
+                          if (!riskTitle.trim()) return
                           try {
-                            await supabase.from('project_risks').insert({
+                            const { data: inserted, error } = await supabase.from('project_risks').insert({
                               project_id: detailProject.id,
-                              title: titleEl.value.trim(),
-                              impact: 'medium',
-                              mitigation: mitigationEl?.value?.trim() || '',
+                              title: riskTitle.trim(),
+                              impact: riskImpact,
+                              probability: riskProbability,
+                              status: 'Identified',
+                              mitigation: riskMitigation.trim(),
                               assignee_id: newRiskAssignee && newRiskAssignee !== 'none' ? newRiskAssignee : null,
-                              visibility: 'Internal Only'
-                            })
-                            await logWorkspaceActivity(detailProject.id, 'Risk Logged', `Risk: ${titleEl.value.trim()}${newRiskAssignee && newRiskAssignee !== 'none' ? ` — Assigned to team member` : ''}`)
-                            titleEl.value = ''
-                            if (mitigationEl) mitigationEl.value = ''
+                              visibility: riskVisibility
+                            }).select().single()
+                            if (error) throw error
+                            setWorkspaceRisks(prev => [inserted, ...prev])
+                            await logWorkspaceActivity(detailProject.id, 'Risk Logged', `Risk: ${riskTitle.trim()} (${riskImpact} Impact / ${riskProbability} Prob)`)
+                            setRiskTitle('')
+                            setRiskMitigation('')
                             setNewRiskAssignee('')
                             toast({ title: 'Risk logged successfully' })
                           } catch (e: any) {
@@ -3384,22 +3863,55 @@ function CampaignStrategyPageContent() {
                       </div>
                     </CardContent>
                   </Card>
-                  {/* Risk timeline from activity log */}
+
+                  {/* Real Risks List from project_risks table */}
                   <div className="space-y-2">
-                    <p className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wider">Logged Risks from Timeline</p>
-                    <UniversalTimeline
-                      entries={workspaceTimeline
-                        .filter((t: any) => t.action?.toLowerCase().includes('risk'))
-                        .map((t: any) => ({
-                          action: t.action,
-                          actionType: 'note' as const,
-                          by: t.user_name,
-                          date: t.created_at,
-                          comment: t.notes
-                        }))}
-                      compact
-                    />
-                    {workspaceTimeline.filter((t: any) => t.action?.toLowerCase().includes('risk')).length === 0 && (
+                    <p className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wider">Active Project Risks ({workspaceRisks.length})</p>
+                    {workspaceRisks.map((r: any) => {
+                      const assigneeName = r.assignee_id ? (teamMembersList.find(m => m.id === r.assignee_id)?.name || 'Assigned') : 'Unassigned'
+                      return (
+                        <Card key={r.id} className="bg-card border-border p-3.5">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="space-y-1 flex-1 min-w-[200px]">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-bold text-foreground">{r.title}</span>
+                                <Badge className={`text-[9px] ${r.impact === 'High' ? 'bg-red-500/10 text-red-400 border-red-500/20' : r.impact === 'Medium' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-slate-500/10 text-slate-300 border-slate-500/20'}`}>Impact: {r.impact}</Badge>
+                                <Badge className="text-[9px] bg-black/40 border-border text-muted-foreground">Prob: {r.probability || 'Medium'}</Badge>
+                                <Badge className="text-[9px] bg-black/40 border-border text-gold">{assigneeName}</Badge>
+                              </div>
+                              {r.mitigation && <p className="text-[11px] text-muted-foreground">Mitigation: {r.mitigation}</p>}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Select value={r.status || 'Identified'} onValueChange={async (val) => {
+                                const { error } = await supabase.from('project_risks').update({ status: val }).eq('id', r.id)
+                                if (!error) {
+                                  setWorkspaceRisks(prev => prev.map(x => x.id === r.id ? { ...x, status: val } : x))
+                                  await logWorkspaceActivity(detailProject.id, 'Risk Status Updated', `Risk "${r.title}" marked as ${val}`)
+                                  toast({ title: 'Risk status updated' })
+                                }
+                              }}>
+                                <SelectTrigger className="h-7 w-28 text-[10px] bg-black/30 border-border"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="Identified" className="text-[10px]">Identified</SelectItem>
+                                  <SelectItem value="Mitigated" className="text-[10px]">Mitigated</SelectItem>
+                                  <SelectItem value="Occurred" className="text-[10px]">Occurred</SelectItem>
+                                </SelectContent>
+                              </Select>
+                              <Button variant="ghost" size="icon" className="h-7 w-7 text-red-400 hover:bg-red-500/10" onClick={async () => {
+                                const { error } = await supabase.from('project_risks').delete().eq('id', r.id)
+                                if (!error) {
+                                  setWorkspaceRisks(prev => prev.filter(x => x.id !== r.id))
+                                  toast({ title: 'Risk deleted' })
+                                }
+                              }}>
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </div>
+                        </Card>
+                      )
+                    })}
+                    {workspaceRisks.length === 0 && (
                       <p className="text-xs text-muted-foreground italic text-center py-4">No risks logged yet. Use the form above to log risks.</p>
                     )}
                   </div>
@@ -3420,11 +3932,12 @@ function CampaignStrategyPageContent() {
                       <textarea
                         rows={4}
                         placeholder="Add an internal note for your team... (e.g. client prefers dark theme, PM confirmed budget extension)"
-                        id={`note-text-${detailProject.id}`}
-                        className="w-full text-xs bg-black/20 border border-border rounded-lg px-3 py-2 text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-gold/50"
+                        value={noteContent}
+                        onChange={e => setNoteContent(e.target.value)}
+                        className="w-full text-xs bg-black/20 border border-border rounded-lg px-3 py-2 text-foreground resize-none focus:outline-none focus:ring-1 focus:ring-gold/50"
                       />
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="space-y-1 flex-1">
+                      <div className="flex flex-wrap items-end justify-between gap-3">
+                        <div className="space-y-1 flex-1 min-w-[180px]">
                           <label className="text-[10px] text-muted-foreground uppercase font-semibold">Assign To</label>
                           <Select value={newNoteAssignee} onValueChange={setNewNoteAssignee}>
                             <SelectTrigger className="h-8 text-xs bg-black/20 border-border"><SelectValue placeholder="Unassigned" /></SelectTrigger>
@@ -3436,25 +3949,24 @@ function CampaignStrategyPageContent() {
                             </SelectContent>
                           </Select>
                         </div>
-                        <Button variant="gold" size="sm" className="h-7 text-xs mt-4" onClick={async () => {
-                          const el = document.getElementById(`note-text-${detailProject.id}`) as HTMLTextAreaElement
-                          if (!el?.value?.trim()) return
+                        <Button variant="gold" size="sm" className="h-8 text-xs shrink-0" disabled={!noteContent.trim()} onClick={async () => {
+                          if (!noteContent.trim()) return
                           try {
-                            await supabase.from('project_notes').insert({
+                            const { data: inserted, error } = await supabase.from('project_notes').insert({
                               project_id: detailProject.id,
-                              content: el.value.trim(),
-                              assignee_id: newNoteAssignee && newNoteAssignee !== 'none' ? newNoteAssignee : null,
-                              created_by: user?.name || 'Admin Team'
-                            })
-                            await logWorkspaceActivity(detailProject.id, 'Internal Note Added', el.value.trim())
-                            el.value = ''
+                              author: user?.name || 'Admin Team',
+                              content: noteContent.trim(),
+                              visibility: noteVisibility,
+                              assignee_id: newNoteAssignee && newNoteAssignee !== 'none' ? newNoteAssignee : null
+                            }).select().single()
+                            if (error) throw error
+                            setWorkspaceNotes(prev => [inserted, ...prev])
+                            await logWorkspaceActivity(detailProject.id, 'Internal Note Added', noteContent.trim())
+                            setNoteContent('')
                             setNewNoteAssignee('')
                             toast({ title: 'Note saved successfully' })
                           } catch (e: any) {
-                            await logWorkspaceActivity(detailProject.id, 'Internal Note Added', el.value.trim())
-                            el.value = ''
-                            setNewNoteAssignee('')
-                            toast({ title: 'Note saved to project timeline' })
+                            toast({ title: 'Error saving note', description: e.message, variant: 'destructive' })
                           }
                         }}>
                           Save Note
@@ -3462,22 +3974,37 @@ function CampaignStrategyPageContent() {
                       </div>
                     </CardContent>
                   </Card>
-                  {/* Notes from timeline */}
+
+                  {/* Saved Notes from project_notes table */}
                   <div className="space-y-2">
-                    <p className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wider">Saved Notes</p>
-                    <UniversalTimeline
-                      entries={workspaceTimeline
-                        .filter((t: any) => t.action?.includes('Internal Note'))
-                        .map((t: any) => ({
-                          action: t.action,
-                          actionType: 'note' as const,
-                          by: t.user_name,
-                          date: t.created_at,
-                          comment: t.notes
-                        }))}
-                      compact
-                    />
-                    {workspaceTimeline.filter((t: any) => t.action?.includes('Internal Note')).length === 0 && (
+                    <p className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wider">Saved Notes ({workspaceNotes.length})</p>
+                    {workspaceNotes.map((n: any) => {
+                      const assigneeName = n.assignee_id ? (teamMembersList.find(m => m.id === n.assignee_id)?.name || 'Assigned') : null
+                      return (
+                        <Card key={n.id} className="bg-card border-border p-3.5">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="space-y-1 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap text-[10px] text-muted-foreground">
+                                <span className="font-bold text-gold">{n.author}</span>
+                                <span>· {new Date(n.created_at).toLocaleString('en-IN')}</span>
+                                {assigneeName && <Badge className="text-[9px] bg-black/40 border-border text-foreground">Assigned: {assigneeName}</Badge>}
+                              </div>
+                              <p className="text-xs text-foreground whitespace-pre-wrap">{n.content}</p>
+                            </div>
+                            <Button variant="ghost" size="icon" className="h-7 w-7 text-red-400 hover:bg-red-500/10 shrink-0" onClick={async () => {
+                              const { error } = await supabase.from('project_notes').delete().eq('id', n.id)
+                              if (!error) {
+                                setWorkspaceNotes(prev => prev.filter(x => x.id !== n.id))
+                                toast({ title: 'Note deleted' })
+                              }
+                            }}>
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </Card>
+                      )
+                    })}
+                    {workspaceNotes.length === 0 && (
                       <p className="text-xs text-muted-foreground italic text-center py-4">No internal notes yet. Add notes above.</p>
                     )}
                   </div>
@@ -3489,7 +4016,7 @@ function CampaignStrategyPageContent() {
             <TabsContent value="workspace-dependencies" className="mt-4 space-y-4">
               {detailProject && (
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Project Dependencies</h4>
                     <p className="text-[10px] text-muted-foreground">Track blockages, external tasks, or resources required</p>
                   </div>
@@ -3498,37 +4025,27 @@ function CampaignStrategyPageContent() {
                     <CardContent className="p-4 space-y-3">
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div className="sm:col-span-2 space-y-1">
-                          <label className="text-[10px] text-muted-foreground uppercase font-semibold">Dependency Name / Title</label>
+                          <label className="text-[10px] text-muted-foreground uppercase font-semibold">Dependent On *</label>
                           <Input
                             placeholder="e.g. Payment Gateway Credentials, Domain Delegation..."
+                            value={depDependentOn}
+                            onChange={e => setDepDependentOn(e.target.value)}
                             className="h-8 text-xs bg-black/20 border-border"
-                            id={`dep-title-${detailProject.id}`}
                           />
                         </div>
                         <div className="space-y-1">
-                          <label className="text-[10px] text-muted-foreground uppercase font-semibold">Criticality</label>
-                          <Select defaultValue="high">
-                            <SelectTrigger className="h-8 text-xs bg-black/20 border-border">
-                              <SelectValue />
-                            </SelectTrigger>
+                          <label className="text-[10px] text-muted-foreground uppercase font-semibold">Status</label>
+                          <Select value={depStatus} onValueChange={setDepStatus}>
+                            <SelectTrigger className="h-8 text-xs bg-black/20 border-border"><SelectValue /></SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="low">Low (Non-blocking)</SelectItem>
-                              <SelectItem value="medium">Medium (Potential delay)</SelectItem>
-                              <SelectItem value="high">High (Critical path)</SelectItem>
+                              <SelectItem value="Pending">Pending</SelectItem>
+                              <SelectItem value="Blocked">Blocked</SelectItem>
+                              <SelectItem value="Resolved">Resolved</SelectItem>
                             </SelectContent>
                           </Select>
                         </div>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="space-y-1">
-                          <label className="text-[10px] text-muted-foreground uppercase font-semibold">Details & Notes</label>
-                          <textarea
-                            rows={2}
-                            id={`dep-notes-${detailProject.id}`}
-                            placeholder="Specify what is needed and any context..."
-                            className="w-full h-16 text-xs bg-black/20 border border-border rounded-lg px-3 py-2 text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-gold/50"
-                          />
-                        </div>
                         <div className="space-y-1">
                           <label className="text-[10px] text-muted-foreground uppercase font-semibold">Assign To</label>
                           <Select value={newDepAssignee} onValueChange={setNewDepAssignee}>
@@ -3541,33 +4058,48 @@ function CampaignStrategyPageContent() {
                             </SelectContent>
                           </Select>
                         </div>
+                        <div className="space-y-1">
+                          <label className="text-[10px] text-muted-foreground uppercase font-semibold">Visibility</label>
+                          <Select value={depVisibility} onValueChange={setDepVisibility}>
+                            <SelectTrigger className="h-8 text-xs bg-black/20 border-border"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Internal Only">Internal Only</SelectItem>
+                              <SelectItem value="Published to Client">Published to Client</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] text-muted-foreground uppercase font-semibold">Details & Notes</label>
+                        <textarea
+                          rows={2}
+                          value={depDescription}
+                          onChange={e => setDepDescription(e.target.value)}
+                          placeholder="Specify what is needed and any context..."
+                          className="w-full h-16 text-xs bg-black/20 border border-border rounded-lg px-3 py-2 text-foreground resize-none focus:outline-none focus:ring-1 focus:ring-gold/50"
+                        />
                       </div>
                       <div className="flex justify-end">
-                        <Button variant="gold" size="sm" className="h-7 text-xs" onClick={async () => {
-                          const titleEl = document.getElementById(`dep-title-${detailProject.id}`) as HTMLInputElement
-                          const notesEl = document.getElementById(`dep-notes-${detailProject.id}`) as HTMLTextAreaElement
-                          if (!titleEl?.value?.trim()) return
+                        <Button variant="gold" size="sm" className="h-8 text-xs" disabled={!depDependentOn.trim()} onClick={async () => {
+                          if (!depDependentOn.trim()) return
                           try {
-                            await supabase.from('project_dependencies').insert({
+                            const { data: inserted, error } = await supabase.from('project_dependencies').insert({
                               project_id: detailProject.id,
-                              title: titleEl.value.trim(),
-                              criticality: 'high',
-                              notes: notesEl?.value?.trim() || '',
+                              dependent_on: depDependentOn.trim(),
+                              description: depDescription.trim(),
+                              status: depStatus,
+                              visibility: depVisibility,
                               assignee_id: newDepAssignee && newDepAssignee !== 'none' ? newDepAssignee : null
-                            })
-                            const noteStr = `Dependency: ${titleEl.value.trim()}${newDepAssignee && newDepAssignee !== 'none' ? ` — Assigned to team member` : ''}`
-                            await logWorkspaceActivity(detailProject.id, 'Dependency Logged', noteStr)
-                            titleEl.value = ''
-                            if (notesEl) notesEl.value = ''
+                            }).select().single()
+                            if (error) throw error
+                            setWorkspaceDependencies(prev => [inserted, ...prev])
+                            await logWorkspaceActivity(detailProject.id, 'Dependency Logged', `Dependency: ${depDependentOn.trim()} (${depStatus})`)
+                            setDepDependentOn('')
+                            setDepDescription('')
                             setNewDepAssignee('')
                             toast({ title: 'Dependency logged successfully' })
                           } catch (e: any) {
-                            const noteStr = `Dependency: ${titleEl.value.trim()}. Details: ${notesEl?.value?.trim() || 'None'}`
-                            await logWorkspaceActivity(detailProject.id, 'Dependency Logged', noteStr)
-                            titleEl.value = ''
-                            if (notesEl) notesEl.value = ''
-                            setNewDepAssignee('')
-                            toast({ title: 'Dependency logged to project timeline' })
+                            toast({ title: 'Error logging dependency', description: e.message, variant: 'destructive' })
                           }
                         }}>
                           Log Dependency
@@ -3575,22 +4107,53 @@ function CampaignStrategyPageContent() {
                       </div>
                     </CardContent>
                   </Card>
-                  {/* Dependency list from activity log */}
+
+                  {/* Active Dependencies from project_dependencies table */}
                   <div className="space-y-2">
-                    <p className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wider">Active Dependencies</p>
-                    <UniversalTimeline
-                      entries={workspaceTimeline
-                        .filter((t: any) => t.action?.includes('Dependency'))
-                        .map((t: any) => ({
-                          action: t.action,
-                          actionType: 'note' as const,
-                          by: t.user_name,
-                          date: t.created_at,
-                          comment: t.notes
-                        }))}
-                      compact
-                    />
-                    {workspaceTimeline.filter((t: any) => t.action?.includes('Dependency')).length === 0 && (
+                    <p className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wider">Active Dependencies ({workspaceDependencies.length})</p>
+                    {workspaceDependencies.map((d: any) => {
+                      const assigneeName = d.assignee_id ? (teamMembersList.find(m => m.id === d.assignee_id)?.name || 'Assigned') : 'Unassigned'
+                      return (
+                        <Card key={d.id} className="bg-card border-border p-3.5">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="space-y-1 flex-1 min-w-[200px]">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-bold text-foreground">{d.dependent_on}</span>
+                                <Badge className="text-[9px] bg-black/40 border-border text-gold">{assigneeName}</Badge>
+                              </div>
+                              {d.description && <p className="text-[11px] text-muted-foreground">{d.description}</p>}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Select value={d.status || 'Pending'} onValueChange={async (val) => {
+                                const { error } = await supabase.from('project_dependencies').update({ status: val }).eq('id', d.id)
+                                if (!error) {
+                                  setWorkspaceDependencies(prev => prev.map(x => x.id === d.id ? { ...x, status: val } : x))
+                                  await logWorkspaceActivity(detailProject.id, 'Dependency Updated', `Dependency "${d.dependent_on}" marked as ${val}`)
+                                  toast({ title: 'Dependency status updated' })
+                                }
+                              }}>
+                                <SelectTrigger className="h-7 w-28 text-[10px] bg-black/30 border-border"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="Pending" className="text-[10px]">Pending</SelectItem>
+                                  <SelectItem value="Blocked" className="text-[10px]">Blocked</SelectItem>
+                                  <SelectItem value="Resolved" className="text-[10px]">Resolved</SelectItem>
+                                </SelectContent>
+                              </Select>
+                              <Button variant="ghost" size="icon" className="h-7 w-7 text-red-400 hover:bg-red-500/10" onClick={async () => {
+                                const { error } = await supabase.from('project_dependencies').delete().eq('id', d.id)
+                                if (!error) {
+                                  setWorkspaceDependencies(prev => prev.filter(x => x.id !== d.id))
+                                  toast({ title: 'Dependency deleted' })
+                                }
+                              }}>
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </div>
+                        </Card>
+                      )
+                    })}
+                    {workspaceDependencies.length === 0 && (
                       <p className="text-xs text-muted-foreground italic text-center py-4">No active dependencies logged yet. Log dependencies above.</p>
                     )}
                   </div>
@@ -3598,16 +4161,16 @@ function CampaignStrategyPageContent() {
               )}
             </TabsContent>
 
-            {/* ── APPROVALS TAB ── */}
-            <TabsContent value="workspace-approvals" className="mt-4 space-y-4">
+            {/* ── CLIENT APPROVALS TAB ── */}
+            <TabsContent value="workspace-client-approvals" className="mt-4 space-y-4">
               {detailProject && (
                 <div className="space-y-4">
-                  <div className="flex justify-between items-center border-b border-border pb-2">
+                  <div className="flex flex-wrap justify-between items-center gap-2 border-b border-border pb-2">
                     <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Project Approvals Queue</h4>
-                      <p className="text-[10px] text-muted-foreground mt-0.5">Track sign-offs, SOW approvals, and budget adjustments</p>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Client Sign-Off & Approvals Queue</h4>
+                      <p className="text-[10px] text-muted-foreground mt-0.5">Track sign-offs, SOW approvals, and milestone deliverables with the client</p>
                     </div>
-                    <Button variant="gold" size="sm" className="h-7 text-[10px] font-bold" onClick={() => setShowApprovalForm(!showApprovalForm)}>
+                    <Button variant="gold" size="sm" className="h-8 text-[11px] font-bold shrink-0" onClick={() => setShowApprovalForm(!showApprovalForm)}>
                       {showApprovalForm ? 'Cancel' : 'Request Approval'}
                     </Button>
                   </div>
@@ -3620,10 +4183,14 @@ function CampaignStrategyPageContent() {
                           <Label>Approval Title *</Label>
                           <Input placeholder="e.g. Phase 1 Signoff" value={approvalTitle} onChange={e => setApprovalTitle(e.target.value)} className="h-8" />
                         </div>
-                        <div className="flex items-end">
+                        <div className="space-y-1">
+                          <Label>Description / Scope</Label>
+                          <Input placeholder="What needs signoff?" value={approvalDescription} onChange={e => setApprovalDescription(e.target.value)} className="h-8" />
+                        </div>
+                        <div className="sm:col-span-2 flex justify-end">
                           <Button 
                             variant="gold" 
-                            className="w-full h-8 text-xs font-bold" 
+                            className="h-8 text-xs font-bold px-6" 
                             onClick={() => handleAddApproval(detailProject.id, detailProject.client)}
                             disabled={creatingApproval || !approvalTitle.trim()}
                           >
@@ -3645,7 +4212,11 @@ function CampaignStrategyPageContent() {
                         <CardContent className="p-3.5 flex items-center justify-between gap-4">
                           <div>
                             <p className="text-xs font-semibold text-foreground">{approval.title || approval.name}</p>
-                            <p className="text-[10px] text-muted-foreground mt-1">Requested by: <span className="text-muted-foreground font-medium">{approval.requested_by || approval.requester || 'Team'}</span></p>
+                            {approval.description && <p className="text-[11px] text-muted-foreground mt-0.5">{approval.description}</p>}
+                            <p className="text-[10px] text-muted-foreground mt-1">
+                              Requested: {approval.requested_at ? new Date(approval.requested_at).toLocaleDateString('en-IN') : '—'}
+                              {approval.approved_by && <span> · Reviewed by: <span className="text-foreground">{approval.approved_by}</span></span>}
+                            </p>
                           </div>
                           <div className="flex items-center gap-2">
                             {approval.status === 'Approved' || approval.status === 'approved' ? (
@@ -3665,7 +4236,7 @@ function CampaignStrategyPageContent() {
                                       .update({ status: 'Approved', approved_at: new Date().toISOString(), approved_by: user?.name || 'Admin Team' })
                                       .eq('id', approval.id)
                                     if (!error) {
-                                      setWorkspaceApprovals(prev => prev.map(a => a.id === approval.id ? { ...a, status: 'Approved' } : a))
+                                      setWorkspaceApprovals(prev => prev.map(a => a.id === approval.id ? { ...a, status: 'Approved', approved_by: user?.name || 'Admin Team' } : a))
                                       logWorkspaceActivity(detailProject.id, 'Approval Granted', `Approved: ${approval.title || approval.name}`)
                                       toast({ title: 'Approval Granted', description: `${approval.title || approval.name} has been approved.` })
                                     } else {
@@ -3686,7 +4257,7 @@ function CampaignStrategyPageContent() {
                                       .update({ status: 'Rejected', approved_at: new Date().toISOString(), approved_by: user?.name || 'Admin Team' })
                                       .eq('id', approval.id)
                                     if (!error) {
-                                      setWorkspaceApprovals(prev => prev.map(a => a.id === approval.id ? { ...a, status: 'Rejected' } : a))
+                                      setWorkspaceApprovals(prev => prev.map(a => a.id === approval.id ? { ...a, status: 'Rejected', approved_by: user?.name || 'Admin Team' } : a))
                                       logWorkspaceActivity(detailProject.id, 'Approval Declined', `Declined: ${approval.title || approval.name}`)
                                       toast({ title: 'Approval Declined', description: `${approval.title || approval.name} has been declined.` })
                                     } else {
@@ -3722,6 +4293,10 @@ function CampaignStrategyPageContent() {
       {/* Work Log Submission Drawer for Employee Workspace */}
       <WorkLogSubmissionDrawer
         task={workLogTaskToSubmit}
+        projectTitle={detailProject?.title}
+        currentEmployee={currentEmployee}
+        teamMembers={teamMembersList}
+        milestones={executionMilestones}
         isOpen={!!workLogTaskToSubmit}
         onClose={() => setWorkLogTaskToSubmit(null)}
         onSubmit={handleSubmitWorkLog}
@@ -3742,21 +4317,7 @@ function CampaignStrategyPageContent() {
               if (!target) return
               const newHistory = [...target.history, { date: new Date().toISOString().slice(0, 10), action: 'Project details updated', canDownload: false }]
               
-              const extraJson = JSON.stringify({
-                type: quickType,
-                budget: Number(quickBudget) || 0,
-                spent: target.spent,
-                timeline: quickTimeline,
-                progress: target.progress,
-                milestones: target.milestones,
-                pm: quickPm || 'Netgain Team',
-                currentStage: quickCurrentStage,
-                sprintGoal: quickSprintGoal,
-                startDate: target.startDate,
-                approvalStatus: target.approvalStatus || 'draft'
-              })
-
-              const updated = {
+              const updated: Project = {
                 ...target,
                 title: quickTitle,
                 client: quickClient,
@@ -3769,6 +4330,7 @@ function CampaignStrategyPageContent() {
                 status: quickStatus,
                 history: newHistory
               }
+              const extraJson = buildProjectStackJson(updated)
 
               if (isSupabaseConfigured()) {
                 await supabase.from('projects').update({
@@ -3781,6 +4343,7 @@ function CampaignStrategyPageContent() {
               }
               const updatedList = projects.map(p => p.id === editId ? updated : p)
               setProjects(updatedList); setCachedData('projects', updatedList); invalidateCache('dashboard')
+              if (detailProject?.id === editId) setDetailProject(updated)
               setEditId(null); toast({ title: '✅ Project Updated' })
             }}>Save Changes</Button>
           </>

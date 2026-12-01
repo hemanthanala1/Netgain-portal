@@ -3,10 +3,12 @@ import { authenticateStaffRequest } from '@/lib/ads/server-guard'
 import {
   findHeaderRow,
   ingestAdsReport,
-  inspectWorkbookSheets,
-  parseDelimitedText,
-  parseExcelWorkbook
+  parseDelimitedText
 } from '@/lib/ads/parser'
+import {
+  inspectWorkbookSheets,
+  parseExcelWorkbook
+} from '@/lib/ads/excel-parser'
 import { aggregateRows } from '@/lib/ads/aggregator'
 import { uploadReportFile } from '@/lib/ads/storage'
 import { createReportRecord, replaceReportRecord } from '@/lib/ads/report-store'

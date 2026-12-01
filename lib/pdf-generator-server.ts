@@ -4,6 +4,8 @@ import { NbosDocument, PdfPayload } from './pdf-template'
 import { SupabaseClient } from '@supabase/supabase-js'
 import path from 'path'
 import fs from 'fs'
+import QRCode from 'qrcode'
+import { getTemplateById } from './document-templates/store'
 
 const SETTINGS_PATH = path.join(process.cwd(), '.nbos-settings.json')
 
@@ -38,6 +40,12 @@ export async function generatePdfBuffer(payload: PdfPayload, supabase: SupabaseC
     }
   }
 
+  // Resolve template from template store
+  const category = (payload.docType === 'Quotation' || payload.docType === 'Invoice' || payload.docType === 'SOW' || payload.docType === 'Agreement')
+    ? payload.docType
+    : undefined
+  const resolvedTemplate = getTemplateById(payload.templateId || '', category)
+
   // Company info for header / footer
   const company = {
     ...(saved?.company || {}),
@@ -49,6 +57,8 @@ export async function generatePdfBuffer(payload: PdfPayload, supabase: SupabaseC
     address: saved?.company?.address || 'Hyderabad, Telangana, India',
     signature: saved?.founder?.signature || saved?.company?.signature || '',
     stamp:   saved?.company?.stamp   || '',
+    primaryColor: resolvedTemplate.accentColor || saved?.company?.primaryColor,
+    accentColor: resolvedTemplate.accentColor || saved?.company?.accentColor,
     // Payload companySettings always wins over saved for doc-specific overrides
     ...(payload.companySettings || {}),
   }
@@ -89,10 +99,31 @@ export async function generatePdfBuffer(payload: PdfPayload, supabase: SupabaseC
 
   const enriched: PdfPayload = {
     ...payload,
+    templateId: resolvedTemplate.id,
     companySettings: company,
     bankSettings: bank,
     founderSettings: founder,
     docsSettings: docs,
+  }
+
+  // Generate UPI QR code for Invoice documents
+  let qrDataUrl = ''
+  if (bank.upiId && enriched.docType === 'Invoice') {
+    const docRef = enriched.clientName ? `${enriched.clientName.replace(/\s+/g, '-').toUpperCase()}-${new Date().getFullYear()}` : 'INV'
+    const invoiceAmt = enriched.grandTotal || enriched.subtotal || 0
+    const upiUri = `upi://pay?pa=${encodeURIComponent(bank.upiId)}&pn=${encodeURIComponent(bank.accountName || company.name)}&am=${(Math.round(invoiceAmt * 100) / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent('Invoice ' + docRef)}`
+    try {
+      qrDataUrl = await QRCode.toDataURL(upiUri, { width: 140, margin: 1, errorCorrectionLevel: 'M' })
+    } catch (err) {
+      console.warn('[PDF Generator] Local QR code generation failed, using fallback:', err)
+      qrDataUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(upiUri)}`
+    }
+  }
+
+  // Attach qrCodeDataUrl and bank details to enriched payload
+  enriched.bankSettings = {
+    ...bank,
+    qrCodeDataUrl: qrDataUrl || undefined
   }
 
   // Replace __BANK_DETAILS__ token in content with actual saved bank settings
@@ -103,9 +134,10 @@ export async function generatePdfBuffer(payload: PdfPayload, supabase: SupabaseC
     if (bank.bank)          bankLines.push(`- **Bank:** ${bank.bank}`)
     if (bank.ifsc)          bankLines.push(`- **IFSC:** ${bank.ifsc}`)
     if (bank.upiId) {
-      bankLines.push(`- **UPI:** ${bank.upiId}`);
-      const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(`upi://pay?pa=${bank.upiId}&pn=${encodeURIComponent(company.name)}`)}`;
-      bankLines.push(`__QR_CODE__${qrSrc}__`);
+      bankLines.push(`- **UPI ID:** ${bank.upiId}`)
+      if (qrDataUrl) {
+        bankLines.push(`__QR_CODE__${qrDataUrl}__`)
+      }
     }
     if (bankLines.length === 0) bankLines.push('- Bank details not configured. Please update in Settings.')
     if (enriched.content) {

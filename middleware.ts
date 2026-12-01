@@ -1,33 +1,62 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 
-const PUBLIC_PATHS = ['/login', '/client', '/sign']
+const PUBLIC_EXACT = ['/', '/logo.png', '/favicon.ico', '/privacy', '/terms']
+const PUBLIC_PREFIXES = ['/login', '/client', '/sign']
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
 
-  // Allow static public assets
-  if (pathname === '/logo.png' || pathname === '/favicon.ico') {
+  // 1. Allow public static assets and public landing pages
+  if (PUBLIC_EXACT.includes(pathname) || PUBLIC_PREFIXES.some(p => pathname.startsWith(p))) {
+    // If an authenticated client accesses /login, redirect to client dashboard
+    const clientToken = request.cookies.get('nbos_client_token')?.value
+    if (pathname === '/login' && clientToken) {
+      return NextResponse.redirect(new URL('/client/dashboard', request.url))
+    }
     return NextResponse.next()
   }
 
-  // Allow public paths (including homepage /)
-  if (pathname === '/' || PUBLIC_PATHS.some(p => pathname.startsWith(p))) {
-    return NextResponse.next()
+  // 2. Client account isolation: client tokens must NEVER access staff ERP routes
+  const clientToken = request.cookies.get('nbos_client_token')?.value
+  if (clientToken && !pathname.startsWith('/client')) {
+    return NextResponse.redirect(new URL('/client/dashboard', request.url))
   }
 
-  // Check for auth session cookie
-  const sessionCookie =
-    request.cookies.get('nbos-session') ||
-    request.cookies.get('sb-access-token') ||
-    request.cookies.get('sb-refresh-token')
+  // 3. Staff session validation for ERP routes
+  const nbosSession = request.cookies.get('nbos-session')?.value
+  const sbAccessToken = request.cookies.get('sb-access-token')?.value
+  const sbRefreshToken = request.cookies.get('sb-refresh-token')?.value
 
-  // In demo mode (no Supabase configured), allow all access
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const isSupabaseConfigured = supabaseUrl && supabaseUrl !== 'your_supabase_project_url'
+  // Check for chunked Supabase cookies (e.g., sb-<ref>-auth-token)
+  const hasSbChunkedToken = request.cookies.getAll().some(
+    c => c.name.startsWith('sb-') && c.name.includes('-auth-token')
+  )
 
-  if (isSupabaseConfigured && !sessionCookie) {
-    return NextResponse.redirect(new URL('/login', request.url))
+  const hasStaffToken = Boolean(sbAccessToken || sbRefreshToken || hasSbChunkedToken)
+  const isSupabaseConfigured = Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+    process.env.NEXT_PUBLIC_SUPABASE_URL !== 'your_supabase_project_url'
+  )
+
+  if (isSupabaseConfigured) {
+    // In production with Supabase: must have a valid auth token or active staff session
+    const isStaffAuthorized = hasStaffToken || nbosSession === 'active'
+
+    if (!isStaffAuthorized) {
+      const loginUrl = new URL('/login', request.url)
+      // Clear any legacy demo or invalid cookies on redirect
+      const response = NextResponse.redirect(loginUrl)
+      if (nbosSession && nbosSession !== 'active') {
+        response.cookies.delete('nbos-session')
+      }
+      return response
+    }
+  } else {
+    // Offline/local demo mode only if Supabase is completely unconfigured
+    if (!nbosSession && !hasStaffToken) {
+      return NextResponse.redirect(new URL('/login', request.url))
+    }
   }
 
   return NextResponse.next()
@@ -36,4 +65,3 @@ export function middleware(request: NextRequest) {
 export const config = {
   matcher: ['/((?!_next/static|_next/image|favicon.ico|logo.png|api).*)'],
 }
-

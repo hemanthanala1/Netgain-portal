@@ -223,9 +223,9 @@ export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseA
                 <p className="text-xs font-semibold text-foreground whitespace-nowrap truncate">
                   {user?.name
                     ? user.name.split(' ').map((n, i, arr) => i === arr.length - 1 ? n[0] + '.' : n).join(' ')
-                    : 'User'}
+                    : 'Staff'}
                 </p>
-                <p className="text-[10px] text-muted-foreground whitespace-nowrap truncate">{user?.role || '...'}</p>
+                <p className="text-[10px] text-muted-foreground whitespace-nowrap truncate">{user?.role || 'Staff'}</p>
               </div>
             )}
           </div>

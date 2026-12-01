@@ -10,10 +10,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Save, Building2, User, CreditCard, MessageSquare, Cpu, Upload, Eye, EyeOff, CheckCircle2, Loader2, FileText, Trash2, Plus, Calendar, Link, Unlink, Shield, History, Bell, Sparkles, Search, HardDrive, Cloud } from 'lucide-react'
+import { Save, Building2, User, CreditCard, MessageSquare, Cpu, Upload, Eye, EyeOff, CheckCircle2, Loader2, FileText, Trash2, Plus, Calendar, Link, Unlink, Shield, History, Bell, Sparkles, Search, HardDrive, Cloud, Layers } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { supabase } from '@/lib/supabase'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
+import { DocumentTemplatesTab } from '@/components/settings/document-templates-tab'
 
 // Component definitions moved outside to prevent re-creation on each render
 const FieldRow = ({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) => (
@@ -119,7 +120,7 @@ function SettingsPageContent() {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [showKey, setShowKey] = useState<Record<string, boolean>>({})
-  const [defaultTab, setDefaultTab] = useState('company')
+  const [defaultTab, setDefaultTab] = useState(searchParams.get('tab') || 'company')
 
   const [company, setCompany] = useState({
     name: 'Netgain Studio',
@@ -491,6 +492,7 @@ function SettingsPageContent() {
           <TabsTrigger value="bank" className="gap-1.5"><CreditCard className="h-3.5 w-3.5" />Banking</TabsTrigger>
           <TabsTrigger value="payment" className="gap-1.5"><CreditCard className="h-3.5 w-3.5" />Payment Gateway</TabsTrigger>
           <TabsTrigger value="docs" className="gap-1.5"><FileText className="h-3.5 w-3.5" />Documents & Billing</TabsTrigger>
+          <TabsTrigger value="templates" className="gap-1.5"><Layers className="h-3.5 w-3.5" />Document Templates</TabsTrigger>
           <TabsTrigger value="comms" className="gap-1.5"><MessageSquare className="h-3.5 w-3.5" />Communications</TabsTrigger>
           <TabsTrigger value="ai" className="gap-1.5"><Cpu className="h-3.5 w-3.5" />AI Engine</TabsTrigger>
           <TabsTrigger value="branding" className="gap-1.5"><Sparkles className="h-3.5 w-3.5" />Branding</TabsTrigger>
@@ -766,6 +768,11 @@ function SettingsPageContent() {
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        {/* ── DOCUMENT TEMPLATES ──────────────────────── */}
+        <TabsContent value="templates">
+          <DocumentTemplatesTab />
         </TabsContent>
 
         {/* ── COMMUNICATIONS ─────────────────────────── */}

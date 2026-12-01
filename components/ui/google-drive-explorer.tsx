@@ -92,6 +92,9 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   const extractedRelinkId = parseFolderIdFromInput(linkFolderUrlInput)
 
   const [uploadDestination, setUploadDestination] = useState<'internal' | 'google-drive'>('internal')
+  const [uploadCategory, setUploadCategory] = useState<string>('Other Documents')
+  const [uploadVisibility, setUploadVisibility] = useState<'Internal Only' | 'Published to Client' | 'Hidden'>('Published to Client')
+  const [isClientSession, setIsClientSession] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [uploadModalOpen, setUploadModalOpen] = useState(false)
   const [selectedUploadFile, setSelectedUploadFile] = useState<File | null>(null)
@@ -133,7 +136,8 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   // 1. Fetch Workspace Connection Status
   const fetchWorkspaceStatus = async () => {
     try {
-      const { token } = await resolveSessionAndToken()
+      const { token, isClient } = await resolveSessionAndToken()
+      setIsClientSession(isClient)
       const res = await fetch(`/api/storage/google/drive?action=workspace-status&projectId=${projectId}&token=${token}`)
       const data = await res.json()
       if (res.ok && data.linked) {
@@ -153,14 +157,21 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   const fetchFiles = async () => {
     setLoading(true)
     try {
-      const { token } = await resolveSessionAndToken()
+      const { token, isClient } = await resolveSessionAndToken()
+      setIsClientSession(isClient)
 
       // Fetch Internal Files
-      const { data: dbFiles } = await supabase
+      let filesQuery = supabase
         .from('project_files')
         .select('*')
         .eq('project_id', projectId)
         .order('uploaded_at', { ascending: false })
+
+      if (isClient) {
+        filesQuery = filesQuery.eq('visibility', 'Published to Client')
+      }
+
+      const { data: dbFiles } = await filesQuery
 
       if (dbFiles) {
         setInternalFiles(dbFiles.map(mapInternalFileToItem))
@@ -217,6 +228,24 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
       fetchDashboardInfo()
     }
   }, [workspace, currentFolderId])
+
+  // Real-time subscription for internal project files & Drive mappings
+  useEffect(() => {
+    if (!projectId || !isSupabaseConfigured()) return
+    const channel = supabase
+      .channel(`drive-explorer-realtime-${projectId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_files', filter: `project_id=eq.${projectId}` }, () => {
+        fetchFiles()
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_drive_mapping', filter: `project_id=eq.${projectId}` }, () => {
+        fetchWorkspaceStatus()
+      })
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [projectId])
 
   // Setup Default Upload Destination from Admin Settings
   useEffect(() => {
@@ -572,7 +601,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
         formData.append('file', selectedUploadFile)
         formData.append('projectId', projectId)
         formData.append('uploadedBy', userName)
-        formData.append('category', 'Other Documents')
+        formData.append('category', uploadCategory)
         formData.append('version', '1')
 
         const res = await fetch('/api/project-files/upload', {
@@ -588,9 +617,9 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
           project_id: projectId,
           name: data.fileName || selectedUploadFile.name,
           file_path: data.url,
-          category: 'Other Documents',
+          category: uploadCategory,
           version: 1,
-          visibility: 'Published to Client',
+          visibility: isClientSession ? 'Published to Client' : uploadVisibility,
           uploaded_by: userName
         })
 
@@ -601,7 +630,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
           project_id: projectId,
           user_name: userName,
           action: 'File Uploaded',
-          notes: `Uploaded ${selectedUploadFile.name} to Netgain Storage`
+          notes: `Uploaded ${selectedUploadFile.name} (${uploadCategory}) to Netgain Storage`
         })
 
         toast({ title: 'Uploaded to Netgain Storage!', description: selectedUploadFile.name })
@@ -611,6 +640,48 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
       }
     } catch (err: any) {
       toast({ title: 'Upload Failed', description: err.message, variant: 'destructive' })
+    } finally {
+      setActioning(false)
+    }
+  }
+
+  // Update internal file visibility
+  const handleUpdateInternalVisibility = async (file: FileItem, visibility: 'Internal Only' | 'Published to Client' | 'Hidden') => {
+    try {
+      const { userName } = await resolveSessionAndToken()
+      const { error } = await supabase.from('project_files').update({ visibility }).eq('id', file.id)
+      if (error) throw error
+      setInternalFiles(prev => prev.map(f => f.id === file.id ? { ...f, visibility } : f))
+      await supabase.from('project_activity_timeline').insert({
+        project_id: projectId,
+        user_name: userName,
+        action: 'File Visibility Updated',
+        notes: `Set visibility of ${file.name} to ${visibility}`
+      })
+      toast({ title: 'Visibility Updated', description: `${file.name} → ${visibility}` })
+    } catch (err: any) {
+      toast({ title: 'Update Failed', description: err.message, variant: 'destructive' })
+    }
+  }
+
+  // Delete internal file
+  const handleDeleteInternalFile = async (file: FileItem) => {
+    if (!confirm(`Delete "${file.name}" from Netgain Storage?`)) return
+    setActioning(true)
+    try {
+      const { userName } = await resolveSessionAndToken()
+      const { error } = await supabase.from('project_files').delete().eq('id', file.id)
+      if (error) throw error
+      setInternalFiles(prev => prev.filter(f => f.id !== file.id))
+      await supabase.from('project_activity_timeline').insert({
+        project_id: projectId,
+        user_name: userName,
+        action: 'File Deleted',
+        notes: `Deleted ${file.name} from Netgain Storage`
+      })
+      toast({ title: 'File Deleted', description: file.name })
+    } catch (err: any) {
+      toast({ title: 'Delete Failed', description: err.message, variant: 'destructive' })
     } finally {
       setActioning(false)
     }
@@ -782,26 +853,38 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
 
       {/* ── GOOGLE DRIVE DASHBOARD WIDGET ── */}
       {workspace?.linked && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-          <Card className="bg-card/40 border-border p-4 space-y-1">
-            <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Workspace Files</p>
-            <p className="text-2xl font-bold text-gold">{dashboardInfo?.fileCount || driveFiles.length}</p>
-            <p className="text-[10px] text-muted-foreground">{dashboardInfo?.folderCount || (workspace.folders?.length || 1)} directories</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Card className="bg-card/40 border-border p-4 space-y-1 flex flex-col justify-between">
+            <div>
+              <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Workspace Files</p>
+              <p className="text-2xl font-bold text-gold mt-0.5">{dashboardInfo?.fileCount ?? driveFiles.length}</p>
+            </div>
+            <p className="text-[10px] text-muted-foreground">{dashboardInfo?.folderCount ?? (workspace.folders?.length || 1)} directories</p>
           </Card>
-          <Card className="bg-card/40 border-border p-4 space-y-1">
-            <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Drive Workspace Size</p>
-            <p className="text-2xl font-bold text-foreground">{(dashboardInfo?.totalSize ? (dashboardInfo.totalSize / (1024 * 1024)).toFixed(1) : '0.1')} MB</p>
+          <Card className="bg-card/40 border-border p-4 space-y-1 flex flex-col justify-between">
+            <div>
+              <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Drive Workspace Size</p>
+              <p className="text-2xl font-bold text-foreground mt-0.5">
+                {dashboardInfo?.totalSize != null ? `${(dashboardInfo.totalSize / (1024 * 1024)).toFixed(2)} MB` : '0.00 MB'}
+              </p>
+            </div>
             <p className="text-[10px] text-muted-foreground">Combined folder assets</p>
           </Card>
-          <Card className="bg-card/40 border-border p-4 space-y-1">
-            <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Storage Usage</p>
-            <p className="text-2xl font-bold text-foreground">{(dashboardInfo?.storageQuotaUsed ? (dashboardInfo.storageQuotaUsed / (1024 * 1024 * 1024)).toFixed(1) : '9.7')} GB</p>
-            <p className="text-[10px] text-muted-foreground">Of 5120 GB Google limit</p>
+          <Card className="bg-card/40 border-border p-4 space-y-1 flex flex-col justify-between">
+            <div>
+              <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Storage Usage</p>
+              <p className="text-2xl font-bold text-foreground mt-0.5">
+                {dashboardInfo?.storageQuotaUsed != null ? `${(dashboardInfo.storageQuotaUsed / (1024 * 1024 * 1024)).toFixed(2)} GB` : '—'}
+              </p>
+            </div>
+            <p className="text-[10px] text-muted-foreground">
+              {dashboardInfo?.storageQuotaLimit ? `Of ${(dashboardInfo.storageQuotaLimit / (1024 * 1024 * 1024)).toFixed(0)} GB Google limit` : 'Connected Google Drive'}
+            </p>
           </Card>
           <Card className="bg-card/40 border-border p-4 space-y-1 flex flex-col justify-between">
             <div>
               <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Linked Drive Folders</p>
-              <p className="text-xl font-bold text-emerald-400 mt-0.5">{workspace.folders?.length || 1} Active</p>
+              <p className="text-2xl font-bold text-emerald-400 mt-0.5">{workspace.folders?.length || 1} Active</p>
             </div>
             <div className="flex items-center justify-between pt-1">
               <Button variant="link" size="sm" onClick={() => setLinkOpen(true)} className="text-[10px] text-gold hover:underline p-0 h-auto font-semibold">
@@ -1073,16 +1156,45 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                             </>
                           ) : (
                             /* Internal File actions */
-                            <Button 
-                              variant="ghost" 
-                              size="icon" 
-                              aria-label="Download" 
-                              className="h-7 w-7 text-gold hover:bg-gold/15" 
-                              title="Download"
-                              onClick={() => handleDownloadFile(file)}
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                            </Button>
+                            <div className="flex items-center justify-end gap-1.5">
+                              {!isClientSession && (
+                                <Select
+                                  value={file.visibility || 'Internal Only'}
+                                  onValueChange={(v: any) => handleUpdateInternalVisibility(file, v)}
+                                >
+                                  <SelectTrigger className="h-7 w-32 text-[10px] bg-black/30 border-border">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="Published to Client" className="text-[10px]">Published to Client</SelectItem>
+                                    <SelectItem value="Internal Only" className="text-[10px]">Internal Only</SelectItem>
+                                    <SelectItem value="Hidden" className="text-[10px]">Hidden</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              )}
+                              <Button 
+                                variant="ghost" 
+                                size="icon" 
+                                aria-label="Download" 
+                                className="h-7 w-7 text-gold hover:bg-gold/15" 
+                                title="Download"
+                                onClick={() => handleDownloadFile(file)}
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                              </Button>
+                              {!isClientSession && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label="Delete"
+                                  className="h-7 w-7 text-red-400 hover:bg-red-500/10"
+                                  title="Delete File"
+                                  onClick={() => handleDeleteInternalFile(file)}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
+                            </div>
                           )}
                         </div>
                       </td>
@@ -1292,6 +1404,35 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                 </SelectContent>
               </Select>
             </div>
+
+            {uploadDestination === 'internal' && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-foreground">Category</Label>
+                  <Select value={uploadCategory} onValueChange={setUploadCategory}>
+                    <SelectTrigger className="h-9 text-xs bg-black/20 border-border"><SelectValue /></SelectTrigger>
+                    <SelectContent className="bg-card border-border text-xs">
+                      {['Proposal', 'Quotation', 'SOW', 'Agreement', 'Invoice', 'Reports', 'Design', 'Code', 'Manuals', 'Other Documents'].map(c => (
+                        <SelectItem key={c} value={c}>{c}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {!isClientSession && (
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-foreground">Visibility</Label>
+                    <Select value={uploadVisibility} onValueChange={(v: any) => setUploadVisibility(v)}>
+                      <SelectTrigger className="h-9 text-xs bg-black/20 border-border"><SelectValue /></SelectTrigger>
+                      <SelectContent className="bg-card border-border text-xs">
+                        <SelectItem value="Published to Client">Published to Client</SelectItem>
+                        <SelectItem value="Internal Only">Internal Only</SelectItem>
+                        <SelectItem value="Hidden">Hidden</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Target Folder in Google Drive */}
             {uploadDestination === 'google-drive' && workspace?.linked && workspace.verified && (
