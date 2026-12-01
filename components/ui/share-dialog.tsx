@@ -89,8 +89,8 @@ export function ShareDialog({
 
           {/* Email Composer Fields */}
           {methods.includes('email') && (
-            <div className="p-4 rounded-xl border border-border bg-card/30 space-y-3 mt-2 animate-in fade-in slide-in-from-top-1 duration-200">
-              <h4 className="text-sm font-semibold text-gold">Email Details</h4>
+            <div className="p-4 rounded-xl border border-border bg-muted/30 space-y-3 mt-2 animate-in fade-in slide-in-from-top-1 duration-200">
+              <h4 className="text-sm font-semibold text-foreground">Email Details</h4>
               <div className="space-y-1">
                 <Label htmlFor="email-recipient" className="text-xs text-muted-foreground">Recipient Email</Label>
                 <Input
@@ -98,7 +98,7 @@ export function ShareDialog({
                   value={recipient}
                   onChange={e => setRecipient(e.target.value)}
                   placeholder="client@example.com"
-                  className="bg-black/20 border-border text-sm"
+                  className="bg-background border-input text-sm"
                 />
               </div>
               <div className="space-y-1">
@@ -108,7 +108,7 @@ export function ShareDialog({
                   value={subject}
                   onChange={e => setSubject(e.target.value)}
                   placeholder="Email Subject"
-                  className="bg-black/20 border-border text-sm"
+                  className="bg-background border-input text-sm"
                 />
               </div>
               <div className="space-y-1">
@@ -118,7 +118,7 @@ export function ShareDialog({
                   value={message}
                   onChange={e => setMessage(e.target.value)}
                   placeholder="Write your message..."
-                  className="bg-black/20 border-border text-sm min-h-[120px] resize-y"
+                  className="bg-background border-input text-sm min-h-[120px] resize-y"
                 />
               </div>
             </div>

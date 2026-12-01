@@ -47,21 +47,57 @@ export interface PushPayload {
  */
 export async function POST(req: NextRequest) {
   try {
-    // VAPID validation
-    if (!vapidPublicKey || !vapidPrivateKey) {
-      console.warn('[push/send] VAPID keys not configured — skipping push')
-      return NextResponse.json({ skipped: true, reason: 'VAPID keys not configured' })
-    }
-
     const body = await req.json()
-    const { targetType, targetId, payload } = body as {
+    const { targetType, payload, skipInApp } = body as {
       targetType: 'admin' | 'client' | 'company' | 'all_admins'
       targetId?: string
+      clientEmailOrCompany?: string
+      skipInApp?: boolean
       payload: PushPayload
     }
+    const targetId = body.targetId || (body as any).clientEmailOrCompany
 
     if (!payload?.title || !payload?.body) {
       return NextResponse.json({ error: 'payload.title and payload.body are required' }, { status: 400 })
+    }
+
+    // 1. Always persist in-app real-time notification in Supabase so both portals receive live updates
+    let inAppSaved = false
+    if (!skipInApp && process.env.NEXT_PUBLIC_SUPABASE_URL) {
+      try {
+        if (targetType === 'all_admins' || targetType === 'admin') {
+          const notifType =
+            payload.type === 'warning' || payload.type === 'success' || payload.type === 'info'
+              ? payload.type
+              : payload.type === 'payment'
+                ? 'success'
+                : 'info'
+          const { error: adminNotifErr } = await supabaseAdmin.from('notifications').insert({
+            type: notifType,
+            title: payload.title,
+            body: payload.body,
+            time: 'Just now',
+            read: false
+          })
+          if (!adminNotifErr) inAppSaved = true
+        } else if ((targetType === 'client' || targetType === 'company') && targetId) {
+          const { error: clientNotifErr } = await supabaseAdmin.from('client_notifications').insert({
+            client_id: targetId,
+            title: payload.title,
+            message: payload.body,
+            type: payload.type || 'info',
+            is_read: false
+          })
+          if (!clientNotifErr) inAppSaved = true
+        }
+      } catch (dbErr) {
+        console.warn('[push/send] In-app notification persistence failed:', dbErr)
+      }
+    }
+
+    // 2. VAPID validation for browser Web Push
+    if (!vapidPublicKey || !vapidPrivateKey) {
+      return NextResponse.json({ skipped: true, reason: 'VAPID keys not configured', inAppSaved })
     }
 
     // Build the query to find matching push subscriptions

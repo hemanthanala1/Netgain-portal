@@ -116,35 +116,35 @@ export function LivePreviewPanel({ payload, debounceMs = 1400, visible = true }:
       </div>
 
       {/* Preview Area */}
-      <div className="flex-1 bg-[#111] overflow-auto relative">
+      <div className="flex-1 bg-muted/40 overflow-auto relative">
         {!payload?.clientName ? (
           /* Empty state — waiting for form data */
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-center p-6">
-            <div className="w-12 h-12 rounded-xl bg-[#D4AF37]/10 flex items-center justify-center">
-              <FileText className="h-6 w-6 text-[#D4AF37]/60" />
+            <div className="w-12 h-12 rounded-xl bg-gold/10 flex items-center justify-center border border-gold/20">
+              <FileText className="h-6 w-6 text-gold" />
             </div>
-            <p className="text-xs font-semibold text-muted-foreground">Live Preview</p>
-            <p className="text-[10px] text-muted-foreground/60 max-w-[160px]">
+            <p className="text-xs font-semibold text-foreground">Live Preview</p>
+            <p className="text-[11px] text-muted-foreground max-w-[180px]">
               Enter client name and select services to see a real-time document preview
             </p>
           </div>
         ) : loading && !blobUrl ? (
           /* First-load spinner */
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
-            <Loader2 className="h-6 w-6 animate-spin text-[#D4AF37]" />
+            <Loader2 className="h-6 w-6 animate-spin text-gold" />
             <p className="text-xs text-muted-foreground">Generating preview…</p>
           </div>
         ) : error ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center">
-            <p className="text-xs font-semibold text-red-400">Preview failed</p>
-            <p className="text-[10px] text-muted-foreground">{error}</p>
+            <p className="text-xs font-semibold text-destructive">Preview failed</p>
+            <p className="text-[11px] text-muted-foreground">{error}</p>
           </div>
         ) : blobUrl ? (
           /* PDF iframe with zoom */
           <div className="w-full h-full relative">
             {loading && (
-              <div className="absolute inset-0 flex items-center justify-center z-10 bg-[#111]/60 backdrop-blur-sm">
-                <Loader2 className="h-5 w-5 animate-spin text-[#D4AF37]" />
+              <div className="absolute inset-0 flex items-center justify-center z-10 bg-background/60 backdrop-blur-sm">
+                <Loader2 className="h-5 w-5 animate-spin text-gold" />
               </div>
             )}
             <div

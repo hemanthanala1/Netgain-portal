@@ -29,6 +29,8 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
+import { PageHeader } from '@/components/ui/page-header'
+import { KPICard } from '@/components/ui/kpi-card'
 
 type MarketingReport = {
   id: string; docId: string; client: string; period: string; channels: string[]; status: string; created: string;
@@ -306,33 +308,27 @@ export default function MarketingIntelligencePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <Brain className="h-5 w-5 text-cyan-400" />
-            <h1 className="text-2xl font-bold tracking-tight">Marketing Intelligence Engine</h1>
-          </div>
-          <p className="text-muted-foreground text-sm mt-0.5">Analyze marketing data and generate AI-powered performance reports</p>
-        </div>
-        <Button variant="gold" size="sm" onClick={() => { setForm(emptyForm); setGeneratedPrompt(''); setCurrentStep(1); setShowCreate(true) }} className="gap-1.5 w-full sm:w-auto">
-          <Plus className="h-4 w-4" />New Report
-        </Button>
-      </div>
+      <PageHeader
+        title="Marketing Intelligence Engine"
+        description="Analyze marketing data and generate AI-powered performance reports."
+        breadcrumbs={[
+          { label: 'AI Studio' },
+          { label: 'Marketing Intelligence' }
+        ]}
+        primaryAction={{
+          label: 'New Report',
+          onClick: () => { setForm(emptyForm); setGeneratedPrompt(''); setCurrentStep(1); setShowCreate(true) },
+          icon: Plus,
+          variant: 'gold'
+        }}
+      />
 
       {/* Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 sm:grid-cols-4 gap-4">
-        {[
-          { label: 'Total Reports', value: reports.length, icon: BarChart3, color: 'text-cyan-400' },
-          { label: 'This Month', value: reports.filter(r => r.created >= new Date().toISOString().slice(0, 7)).length, icon: TrendingUp, color: 'text-emerald-400' },
-          { label: 'Draft', value: reports.filter(r => r.status === 'draft').length, icon: FileText, color: 'text-amber-400' },
-          { label: 'Approved', value: reports.filter(r => r.approvalStatus === 'approved').length, icon: Download, color: 'text-violet-400' },
-        ].map(s => (
-          <Card key={s.label} className="ai-card ai-card-glow"><CardContent className="p-4">
-            <s.icon className={`h-4 w-4 ${s.color} mb-2`} />
-            <p className="text-2xl font-bold">{s.value}</p>
-            <p className="text-xs text-muted-foreground">{s.label}</p>
-          </CardContent></Card>
-        ))}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KPICard title="Total Reports" value={reports.length} trend="neutral" />
+        <KPICard title="This Month" value={reports.filter(r => r.created >= new Date().toISOString().slice(0, 7)).length} trend="up" />
+        <KPICard title="Draft" value={reports.filter(r => r.status === 'draft').length} trend="neutral" />
+        <KPICard title="Approved" value={reports.filter(r => r.approvalStatus === 'approved').length} trend="up" />
       </div>
 
       <div className="relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" /><Input className="pl-9" placeholder="Search reports..." value={search} onChange={e => setSearch(e.target.value)} /></div>

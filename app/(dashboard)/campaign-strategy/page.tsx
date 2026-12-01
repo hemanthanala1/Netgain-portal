@@ -28,6 +28,8 @@ import { useToast } from '@/hooks/use-toast'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
+import { PageHeader } from '@/components/ui/page-header'
+import { KPICard } from '@/components/ui/kpi-card'
 
 type Project = {
   id: string; title: string; client: string; type: string; budget: number; spent: number; timeline: string; status: string; progress: number; milestones: string[]; startDate: string; pm: string; history: { date: string; action: string; canDownload?: boolean; downloadUrl?: string; file_path?: string; fileName?: string; by?: string }[];
@@ -187,14 +189,14 @@ export default function CampaignStrategyPage() {
     }
   }
 
-  const notifyClient = async (clientCompanyOrEmail: string, title: string, message: string) => {
+  const notifyClient = async (clientCompanyOrEmail: string, title: string, message: string, type: string = 'project') => {
     if (!isSupabaseConfigured()) return
     try {
       await supabase.from('client_notifications').insert({
         client_id: clientCompanyOrEmail,
         title,
         message,
-        type: 'support',
+        type,
         is_read: false
       })
     } catch (e) {
@@ -794,36 +796,32 @@ export default function CampaignStrategyPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <TrendingUp className="h-5 w-5 text-gold" />
-            <h1 className="text-2xl font-bold tracking-tight">Campaign Strategy Engine</h1>
-          </div>
-          <p className="text-muted-foreground text-sm mt-0.5">Create complete marketing strategies with AI-powered prompt generation</p>
-        </div>
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <Button variant="outline" size="sm" onClick={() => setShowManageCategories(true)} className="gap-1.5 flex-1 sm:flex-initial">
+      <PageHeader
+        title="Campaign Strategy Engine"
+        description="Create complete marketing strategies with AI-powered prompt generation."
+        breadcrumbs={[
+          { label: 'AI Studio' },
+          { label: 'Campaign Strategy' }
+        ]}
+        primaryAction={{
+          label: 'New Strategy',
+          onClick: () => { setForm(emptyForm); setGeneratedPrompt(''); setCurrentStep(1); setShowCreate(true) },
+          icon: Plus,
+          variant: 'gold'
+        }}
+        secondaryActions={
+          <Button variant="outline" size="sm" onClick={() => setShowManageCategories(true)} className="h-9 gap-1.5">
             Manage Categories
           </Button>
-          <Button variant="gold" size="sm" onClick={() => { setForm(emptyForm); setGeneratedPrompt(''); setCurrentStep(1); setShowCreate(true) }} className="gap-1.5 flex-1 sm:flex-initial">
-            <Plus className="h-4 w-4" />New Strategy
-          </Button>
-        </div>
-      </div>
+        }
+      />
 
       {/* Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 sm:grid-cols-4 gap-4">
-        {[
-          { label: 'Total Strategies', value: campaignStrategies.length },
-          { label: 'Active', value: campaignStrategies.filter(p => p.status === 'active').length },
-          { label: 'Total Budget', value: formatCurrency(campaignStrategies.reduce((s, p) => s + p.budget, 0)) },
-          { label: 'Planned', value: campaignStrategies.filter(p => p.status === 'planned').length },
-        ].map(s => (
-
-          <Card key={s.label}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{s.label}</p><p className="text-xl font-bold mt-1">{s.value}</p></CardContent></Card>
-        ))}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KPICard title="Total Strategies" value={campaignStrategies.length} trend="neutral" />
+        <KPICard title="Active" value={campaignStrategies.filter(p => p.status === 'active').length} trend="up" />
+        <KPICard title="Total Budget" value={formatCurrency(campaignStrategies.reduce((s, p) => s + p.budget, 0))} trend="neutral" />
+        <KPICard title="Planned" value={campaignStrategies.filter(p => p.status === 'planned').length} trend="neutral" />
       </div>
 
       {/* Search */}
@@ -1083,11 +1081,11 @@ export default function CampaignStrategyPage() {
                     <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Workspace Requirements</h4>
                     <p className="mt-1 text-xs text-muted-foreground">Manage the brief items, files, and approvals that need follow-up.</p>
                   </div>
-                  <Badge variant="secondary" className="bg-[#11241c] text-muted-foreground border border-border">
+                  <Badge variant="secondary" className="bg-muted text-muted-foreground border border-border">
                     {workspaceRequirements.length} items
                   </Badge>
                 </div>
-                <div className="mt-4 rounded-lg border border-dashed border-border bg-black/10 px-4 py-8 text-center text-xs text-muted-foreground">
+                <div className="mt-4 rounded-lg border border-dashed border-border bg-muted/30 px-4 py-8 text-center text-xs text-muted-foreground">
                   {workspaceRequirements.length === 0
                     ? 'No requirement requests published yet.'
                     : 'Requirements are loaded, but the detailed table is not currently rendered.'}
@@ -1155,7 +1153,7 @@ export default function CampaignStrategyPage() {
                     <div className="overflow-x-auto">
                       <table className="w-full text-xs min-w-[700px]">
                         <thead>
-                          <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/10">
+                          <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30">
                             <th className="text-left py-2 px-3 font-semibold">File Name</th>
                             <th className="text-left py-2 px-3 font-semibold">Category</th>
                             <th className="text-left py-2 px-3 font-semibold">Version</th>
@@ -1166,14 +1164,14 @@ export default function CampaignStrategyPage() {
                         </thead>
                         <tbody>
                           {workspaceFiles.map((file: any) => (
-                            <tr key={file.id} className="border-b border-border hover:bg-[#11241c]/10">
+                            <tr key={file.id} className="border-b border-border hover:bg-muted/30">
                               <td className="py-2 px-3 font-semibold text-foreground truncate max-w-[180px]" title={file.name}>{file.name}</td>
                               <td className="py-2 px-3 text-muted-foreground">{file.category}</td>
                               <td className="py-2 px-3 text-muted-foreground">V{file.version}</td>
                               <td className="py-2 px-3 text-muted-foreground">{formatDate(file.uploaded_at)}</td>
                               <td className="py-2 px-3">
                                 <Select value={file.visibility} onValueChange={v => handleUpdateFileVisibility(detailProject.id, file.id, file.name, v)}>
-                                  <SelectTrigger className="h-6 w-28 text-[10px] bg-black/30 border-border"><SelectValue /></SelectTrigger>
+                                  <SelectTrigger className="h-6 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
                                   <SelectContent>
                                     <SelectItem value="Internal Only" className="text-[10px]">Internal Only</SelectItem>
                                     <SelectItem value="Published to Client" className="text-[10px]">Published to Client</SelectItem>
@@ -1283,7 +1281,7 @@ export default function CampaignStrategyPage() {
                     <div className="overflow-x-auto">
                       <table className="w-full text-xs min-w-[700px]">
                         <thead>
-                          <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/10">
+                          <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30">
                             <th className="text-left py-2 px-3 font-semibold">Report Title</th>
                             <th className="text-left py-2 px-3 font-semibold">Type</th>
                             <th className="text-left py-2 px-3 font-semibold">Version</th>
@@ -1296,7 +1294,7 @@ export default function CampaignStrategyPage() {
                           {workspaceReports.map((rep: any) => {
                             const isDrive = rep.file_path?.includes('drive.google.com') || rep.file_path?.includes('googleapis.com')
                             return (
-                              <tr key={rep.id} className="border-b border-border hover:bg-[#11241c]/10">
+                              <tr key={rep.id} className="border-b border-border hover:bg-muted/30">
                                 <td className="py-2 px-3 font-semibold text-foreground truncate max-w-[220px]" title={rep.title}>
                                   <div className="flex items-center gap-1.5">
                                     <span className="truncate">{rep.title}</span>
@@ -1310,7 +1308,7 @@ export default function CampaignStrategyPage() {
                                 <td className="py-2 px-3 text-muted-foreground">{formatDate(rep.uploaded_at)}</td>
                                 <td className="py-2 px-3">
                                   <Select value={rep.visibility} onValueChange={v => handleUpdateReportVisibility(detailProject.id, rep.id, rep.title, v)}>
-                                    <SelectTrigger className="h-6 w-28 text-[10px] bg-black/30 border-border"><SelectValue /></SelectTrigger>
+                                    <SelectTrigger className="h-6 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                       <SelectItem value="Internal Only" className="text-[10px]">Internal Only</SelectItem>
                                       <SelectItem value="Published to Client" className="text-[10px]">Published to Client</SelectItem>
@@ -1473,7 +1471,7 @@ export default function CampaignStrategyPage() {
                     <div className="overflow-x-auto">
                       <table className="w-full text-xs min-w-[700px]">
                         <thead>
-                          <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/10">
+                          <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30">
                             <th className="text-left py-2 px-3 font-semibold">Title</th>
                             <th className="text-left py-2 px-3 font-semibold">Category</th>
                             <th className="text-left py-2 px-3 font-semibold">URL</th>
@@ -1483,7 +1481,7 @@ export default function CampaignStrategyPage() {
                         </thead>
                         <tbody>
                           {workspaceLinks.map((link: any) => (
-                            <tr key={link.id} className="border-b border-border hover:bg-[#11241c]/10">
+                            <tr key={link.id} className="border-b border-border hover:bg-muted/30">
                               <td className="py-2 px-3">
                                 <p className="font-semibold text-foreground">{link.title}</p>
                                 {link.description && <p className="text-[10px] text-muted-foreground">{link.description}</p>}
@@ -1494,7 +1492,7 @@ export default function CampaignStrategyPage() {
                               </td>
                               <td className="py-2 px-3">
                                 <Select value={link.visibility} onValueChange={v => handleUpdateLinkVisibility(detailProject.id, link.id, link.title, v)}>
-                                  <SelectTrigger className="h-6 w-28 text-[10px] bg-black/30 border-border"><SelectValue /></SelectTrigger>
+                                  <SelectTrigger className="h-6 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
                                   <SelectContent>
                                     <SelectItem value="Internal Only" className="text-[10px]">Internal Only</SelectItem>
                                     <SelectItem value="Published to Client" className="text-[10px]">Published to Client</SelectItem>

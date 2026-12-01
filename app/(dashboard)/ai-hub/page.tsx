@@ -8,6 +8,8 @@ import {
   Download, Zap, TrendingUp, Shield, FolderOpen, Clock
 } from 'lucide-react'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { PageHeader } from '@/components/ui/page-header'
+import { KPICard } from '@/components/ui/kpi-card'
 
 export default function AIHubPage() {
   const [stats, setStats] = useState({ skills: 0, prompts: 0, documents: 0, pendingApprovals: 0 })
@@ -73,7 +75,7 @@ export default function AIHubPage() {
       title: 'Campaign Strategy Engine',
       description: 'Generate complete marketing strategies with AI-powered prompts',
       icon: TrendingUp,
-      href: '/projects',
+      href: '/campaign-strategy',
       tag: 'Marketing',
     },
     {
@@ -102,43 +104,22 @@ export default function AIHubPage() {
   ]
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl gold-gradient flex items-center justify-center">
-              <Zap className="h-5 w-5 text-foreground" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight">AI Hub</h1>
-              <p className="text-muted-foreground text-sm mt-0.5">Central AI workspace — skills, prompts, and document generation</p>
-            </div>
-          </div>
-        </div>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="AI Hub"
+        description="Central AI workspace — skills, prompts, knowledge base, and document generation engines."
+        breadcrumbs={[
+          { label: 'AI Studio' },
+          { label: 'AI Hub Dashboard' }
+        ]}
+      />
 
       {/* Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 sm:grid-cols-4 gap-4">
-        {[
-          { label: 'Skills', value: stats.skills, icon: Sparkles, color: 'text-amber-400' },
-          { label: 'Prompts', value: stats.prompts, icon: BookOpen, color: 'text-violet-400' },
-          { label: 'Documents', value: stats.documents, icon: FileText, color: 'text-cyan-400' },
-          { label: 'Pending Approvals', value: stats.pendingApprovals, icon: Shield, color: 'text-orange-400' },
-        ].map(s => (
-          <Card key={s.label} className="ai-card ai-card-glow">
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between mb-2">
-                <s.icon className={`h-4 w-4 ${s.color}`} />
-                {s.label === 'Pending Approvals' && s.value > 0 && (
-                  <span className="h-2 w-2 rounded-full bg-orange-400 animate-pulse" />
-                )}
-              </div>
-              <p className="text-2xl font-bold">{s.value}</p>
-              <p className="text-xs text-muted-foreground mt-0.5">{s.label}</p>
-            </CardContent>
-          </Card>
-        ))}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KPICard title="Skills" value={stats.skills} trend="neutral" />
+        <KPICard title="Prompts" value={stats.prompts} trend="neutral" />
+        <KPICard title="Documents" value={stats.documents} trend="up" />
+        <KPICard title="Pending Approvals" value={stats.pendingApprovals} status={stats.pendingApprovals > 0 ? 'Action Needed' : 'Clear'} />
       </div>
 
       {/* Quick Actions */}

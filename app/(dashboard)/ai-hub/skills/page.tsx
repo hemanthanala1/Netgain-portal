@@ -23,6 +23,7 @@ import { useUser } from '@/components/user-provider'
 import { EmptyState } from '@/components/ui/empty-state'
 import type { Skill, SkillVersion } from '@/lib/ai-types'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
+import { PageHeader } from '@/components/ui/page-header'
 
 export default function SkillsLibraryPage() {
   const [skills, setSkills] = useState<Skill[]>([])
@@ -318,26 +319,25 @@ export default function SkillsLibraryPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-gold" />
-            <h1 className="text-2xl font-bold tracking-tight">Skills Library</h1>
-          </div>
-          <p className="text-muted-foreground text-sm mt-0.5">Official Claude Skills for AI-powered document generation</p>
-        </div>
-        {isFounder && (
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <Button variant="outline" size="sm" onClick={() => setShowManageCategories(true)} className="gap-1.5 flex-1 sm:flex-initial">
-              Manage Categories
-            </Button>
-            <Button variant="gold" size="sm" onClick={() => setShowCreate(true)} className="gap-1.5 flex-1 sm:flex-initial">
-              <Plus className="h-4 w-4" />Upload Skill
-            </Button>
-          </div>
-        )}
-      </div>
+      <PageHeader
+        title="Skills Library"
+        description="Official Claude Skills for AI-powered document generation."
+        breadcrumbs={[
+          { label: 'AI Studio', href: '/ai-hub' },
+          { label: 'Skills Library' }
+        ]}
+        primaryAction={isFounder ? {
+          label: 'Upload Skill',
+          onClick: () => setShowCreate(true),
+          icon: Plus,
+          variant: 'gold'
+        } : undefined}
+        secondaryActions={isFounder ? (
+          <Button variant="outline" size="sm" onClick={() => setShowManageCategories(true)} className="h-9 gap-1.5">
+            Manage Categories
+          </Button>
+        ) : undefined}
+      />
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-3">

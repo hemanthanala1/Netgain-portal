@@ -159,8 +159,8 @@ export function ProjectProgressChart({ data, loading = false }: ProjectProgressC
             formatter={(v: number) => formatCurrency(v)} 
             contentStyle={{ borderRadius: 8, border: '1px solid hsl(var(--border))', background: 'hsl(var(--card))', fontSize: 11 }} 
           />
-          <Bar dataKey="budget" name="Total Budget" fill="#1e293b" stroke="hsl(var(--border))" strokeWidth={1} radius={[4, 4, 0, 0]} />
-          <Bar dataKey="spent" name="Spent Amount" fill="#a78bfa" radius={[4, 4, 0, 0]} />
+          <Bar dataKey="budget" name="Total Budget" fill="hsl(var(--muted-foreground) / 0.25)" stroke="hsl(var(--border))" strokeWidth={1} radius={[4, 4, 0, 0]} />
+          <Bar dataKey="spent" name="Spent Amount" fill="#20A879" radius={[4, 4, 0, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </ChartContainer>
@@ -537,14 +537,14 @@ export function ProjectProfitabilityTable({ projects }: ProjectProfitabilityProp
       className="z-10 bg-card rounded-xl"
       enable={{ top: true, right: true, bottom: true, left: true, topRight: true, bottomRight: true, bottomLeft: true, topLeft: true }}
     >
-      <Card className="w-full h-full border-border bg-transparent overflow-auto">
-        <CardHeader className="py-3.5 px-4 border-b border-border/60">
-        <CardTitle className="text-xs font-semibold text-gold">Project Profitability Matrix</CardTitle>
+      <Card className="w-full h-full border-border bg-card overflow-auto">
+        <CardHeader className="py-3.5 px-4 border-b border-border/70">
+        <CardTitle className="text-sm font-semibold text-foreground">Project Profitability Matrix</CardTitle>
       </CardHeader>
       <div className="overflow-x-auto">
-        <table className="w-full text-xs text-left border-collapse min-w-[700px]">
+        <table className="w-full text-xs text-left border-collapse min-w-[520px]">
           <thead>
-            <tr className="bg-muted/15 border-b border-border/80 text-muted-foreground font-semibold">
+            <tr className="bg-muted/40 border-b border-border text-muted-foreground font-semibold">
               <th className="py-2.5 px-4">Project</th>
               <th className="py-2.5 px-3 text-right">Budget</th>
               <th className="py-2.5 px-3 text-right">Spent</th>
@@ -589,14 +589,14 @@ export function EmployeeUtilizationList({ utilization }: EmployeeUtilizationProp
       className="z-10 bg-card rounded-xl"
       enable={{ top: true, right: true, bottom: true, left: true, topRight: true, bottomRight: true, bottomLeft: true, topLeft: true }}
     >
-      <Card className="w-full h-full border-border bg-transparent overflow-auto">
-        <CardHeader className="py-3.5 px-4 border-b border-border/60">
-        <CardTitle className="text-xs font-semibold text-gold">Team Utilization & Bandwidth</CardTitle>
+      <Card className="w-full h-full border-border bg-card overflow-auto">
+        <CardHeader className="py-3.5 px-4 border-b border-border/70">
+        <CardTitle className="text-sm font-semibold text-foreground">Team Utilization & Bandwidth</CardTitle>
       </CardHeader>
       <div className="overflow-x-auto">
-        <table className="w-full text-xs text-left border-collapse min-w-[700px]">
+        <table className="w-full text-xs text-left border-collapse min-w-[520px]">
           <thead>
-            <tr className="bg-muted/15 border-b border-border/80 text-muted-foreground font-semibold">
+            <tr className="bg-muted/40 border-b border-border text-muted-foreground font-semibold">
               <th className="py-2.5 px-4">Employee</th>
               <th className="py-2.5 px-3">Role</th>
               <th className="py-2.5 px-3 text-center">Open Tasks</th>

@@ -49,10 +49,21 @@ const config: Config = {
           DEFAULT: 'hsl(var(--card))',
           foreground: 'hsl(var(--card-foreground))',
         },
+        elevated: {
+          DEFAULT: 'hsl(var(--elevated))',
+        },
+        sidebar: {
+          DEFAULT: 'hsl(var(--sidebar-bg))',
+          border: 'hsl(var(--sidebar-border))',
+        },
         gold: {
-          DEFAULT: 'hsl(45 76% 50%)',
-          light: 'hsl(45 85% 58%)',
-          dark: 'hsl(45 66% 42%)',
+          DEFAULT: 'hsl(var(--gold))',
+          light: 'hsl(var(--gold-light))',
+          dark: 'hsl(var(--gold-dark))',
+          foreground: 'hsl(var(--gold-foreground))',
+        },
+        emerald: {
+          brand: 'hsl(var(--emerald))',
         },
       },
       borderRadius: {

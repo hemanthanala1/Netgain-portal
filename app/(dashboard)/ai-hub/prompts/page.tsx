@@ -21,6 +21,7 @@ import { useUser } from '@/components/user-provider'
 import { EmptyState } from '@/components/ui/empty-state'
 import type { Prompt } from '@/lib/ai-types'
 import { getCachedData, setCachedData } from '@/lib/data-cache'
+import { PageHeader } from '@/components/ui/page-header'
 
 export default function PromptLibraryPage() {
   const [prompts, setPrompts] = useState<Prompt[]>([])
@@ -170,35 +171,35 @@ export default function PromptLibraryPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <BookOpen className="h-5 w-5 text-violet-400" />
-            <h1 className="text-2xl font-bold tracking-tight">Prompt Library</h1>
-          </div>
-          <p className="text-muted-foreground text-sm mt-0.5">Reusable AI prompts across all categories</p>
-        </div>
-        {isFounder && (
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <Button variant="outline" size="sm" onClick={() => setShowManageCategories(true)} className="gap-1.5 flex-1 sm:flex-initial">
-              Manage Categories
-            </Button>
-            <Button variant="gold" size="sm" onClick={() => setShowCreate(true)} className="gap-1.5 flex-1 sm:flex-initial">
-              <Plus className="h-4 w-4" />Create Prompt
-            </Button>
-          </div>
-        )}
-      </div>
+      <PageHeader
+        title="Prompt Library"
+        description="Reusable AI prompts across all categories."
+        breadcrumbs={[
+          { label: 'AI Studio', href: '/ai-hub' },
+          { label: 'Prompt Library' }
+        ]}
+        primaryAction={isFounder ? {
+          label: 'Create Prompt',
+          onClick: () => setShowCreate(true),
+          icon: Plus,
+          variant: 'gold'
+        } : undefined}
+        secondaryActions={isFounder ? (
+          <Button variant="outline" size="sm" onClick={() => setShowManageCategories(true)} className="h-9 gap-1.5">
+            Manage Categories
+          </Button>
+        ) : undefined}
+      />
 
       {/* Category Pills */}
       <div className="flex flex-wrap gap-2">
-        <button onClick={() => setCategoryFilter('all')} className={`text-xs px-3 py-1.5 rounded-full border transition-all ${categoryFilter === 'all' ? 'bg-gold/10 text-gold border-gold/30' : 'border-border text-muted-foreground hover:border-gold/20'}`}>
+        <button onClick={() => setCategoryFilter('all')} className={`text-xs px-3 py-1.5 rounded-lg border transition-colors ${categoryFilter === 'all' ? 'bg-primary/10 text-primary border-primary/40 font-semibold' : 'bg-card border-border text-muted-foreground hover:text-foreground'}`}>
           All ({prompts.length})
         </button>
         {categories.map(cat => {
           const count = prompts.filter(p => p.category === cat).length
           return (
-            <button key={cat} onClick={() => setCategoryFilter(cat)} className={`text-xs px-3 py-1.5 rounded-full border transition-all ${categoryFilter === cat ? 'bg-gold/10 text-gold border-gold/30' : 'border-border text-muted-foreground hover:border-gold/20'}`}>
+            <button key={cat} onClick={() => setCategoryFilter(cat)} className={`text-xs px-3 py-1.5 rounded-lg border transition-colors ${categoryFilter === cat ? 'bg-primary/10 text-primary border-primary/40 font-semibold' : 'bg-card border-border text-muted-foreground hover:text-foreground'}`}>
               {cat} ({count})
             </button>
           )

@@ -15,6 +15,7 @@ import { useToast } from '@/hooks/use-toast'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
 const COLORS = ['#34d399', '#f87171', '#60a5fa', '#fbbf24', '#a78bfa', '#f472b6']
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PageHeader } from '@/components/ui/page-header'
 
@@ -42,21 +43,40 @@ export default function FinancePage() {
 
   useEffect(() => {
     async function loadFinanceData() {
-      setLoading(true)
+      const cached = getCachedData<any>('finance')
+      if (cached) {
+        setExpenses(cached.expenses || [])
+        setSalaries(cached.salaries || [])
+        setCurrentRevenue(cached.currentRevenue || 0)
+        setChartData(cached.chartData || [])
+        setCategoryData(cached.categoryData || [])
+        setLoading(false)
+      } else {
+        setLoading(true)
+      }
       if (isSupabaseConfigured()) {
         try {
-          const { data: dbExpenses, error: expErr } = await supabase.from('expenses').select('*').order('date', { ascending: false })
+          const [
+            { data: dbExpenses, error: expErr },
+            { data: dbSalaries, error: salErr },
+            { data: paidInvoices, error: invErr }
+          ] = await Promise.all([
+            supabase.from('expenses').select('*').order('date', { ascending: false }),
+            supabase.from('salaries').select('*').order('date', { ascending: false }),
+            supabase.from('invoices').select('amount, created').eq('status', 'paid')
+          ])
+
           if (expErr) {
             toast({ title: 'Error loading expenses', description: expErr.message, variant: 'destructive' })
           } else if (dbExpenses) {
             setExpenses(dbExpenses)
           }
 
-          const { data: dbSalaries, error: salErr } = await supabase.from('salaries').select('*').order('date', { ascending: false })
+          let mappedSalaries: any[] = []
           if (salErr) {
             toast({ title: 'Error loading salaries', description: salErr.message, variant: 'destructive' })
           } else if (dbSalaries) {
-            const mappedSalaries = dbSalaries.map((s: any) => ({
+            mappedSalaries = dbSalaries.map((s: any) => ({
               id: s.id,
               employee: s.employee,
               role: s.role,
@@ -68,8 +88,6 @@ export default function FinancePage() {
             setSalaries(mappedSalaries)
           }
 
-          // Fetch total revenue from paid invoices
-          const { data: paidInvoices, error: invErr } = await supabase.from('invoices').select('amount, created').eq('status', 'paid')
           let calculatedRevenue = 0
           if (!invErr && paidInvoices) {
             calculatedRevenue = paidInvoices.reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0)
@@ -113,6 +131,14 @@ export default function FinancePage() {
           }
           const catChart = Object.entries(catMap).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)
           setCategoryData(catChart)
+
+          setCachedData('finance', {
+            expenses: dbExpenses || [],
+            salaries: mappedSalaries,
+            currentRevenue: calculatedRevenue,
+            chartData: computedChartData,
+            categoryData: catChart
+          })
         } catch (err: any) {
           toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
         }
@@ -329,12 +355,15 @@ export default function FinancePage() {
             <div className="h-[300px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" vertical={false} />
-                  <XAxis dataKey="name" stroke="#ffffff50" fontSize={12} tickLine={false} axisLine={false} />
-                  <YAxis stroke="#ffffff50" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(value) => `₹${value/1000}k`} />
-                  <Tooltip contentStyle={{ backgroundColor: '#1a1a1a', border: '1px solid #333', borderRadius: '8px' }} itemStyle={{ color: '#fff' }} />
-                  <Bar dataKey="revenue" name="Revenue" fill="#34d399" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="expenses" name="Expenses" fill="#f87171" radius={[4, 4, 0, 0]} />
+                  <CartesianGrid strokeDasharray="3 3" className="stroke-border/60" vertical={false} />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} tickFormatter={(value) => `₹${value/1000}k`} />
+                  <Tooltip
+                    formatter={(value: number) => formatCurrency(value)}
+                    contentStyle={{ backgroundColor: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '8px', color: 'hsl(var(--popover-foreground))', fontSize: 12 }}
+                  />
+                  <Bar dataKey="revenue" name="Revenue" fill="#20A879" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="expenses" name="Expenses" fill="#E05252" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -385,7 +414,10 @@ export default function FinancePage() {
                     <Pie data={categoryData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
                       {categoryData.map((entry, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />)}
                     </Pie>
-                    <Tooltip contentStyle={{ backgroundColor: '#1a1a1a', border: '1px solid #333', borderRadius: '8px' }} itemStyle={{ color: '#fff' }} formatter={(value: number) => formatCurrency(value)} />
+                    <Tooltip
+                      contentStyle={{ backgroundColor: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '8px', color: 'hsl(var(--popover-foreground))', fontSize: 12 }}
+                      formatter={(value: number) => formatCurrency(value)}
+                    />
                   </PieChart>
                 </ResponsiveContainer>
               </div>

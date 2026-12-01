@@ -3,6 +3,7 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { cn } from '@/lib/utils'
+import { Button } from './button'
 
 interface BreadcrumbItem {
   label: string
@@ -37,8 +38,7 @@ export function PageHeader({
   exportSlot,
 }: PageHeaderProps) {
   return (
-    <div className="space-y-5 mb-8">
-      {/* Breadcrumbs */}
+    <div className="space-y-4 mb-6">
       {breadcrumbs && breadcrumbs.length > 0 && (
         <nav className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium" aria-label="Breadcrumb">
           {breadcrumbs.map((item, idx) => {
@@ -50,7 +50,7 @@ export function PageHeader({
                     {item.label}
                   </Link>
                 ) : (
-                  <span className={cn(isLast && "text-foreground font-semibold")}>{item.label}</span>
+                  <span className={cn(isLast && 'text-foreground font-medium')}>{item.label}</span>
                 )}
                 {!isLast && <span className="text-muted-foreground/40">/</span>}
               </React.Fragment>
@@ -59,43 +59,36 @@ export function PageHeader({
         </nav>
       )}
 
-      {/* Main Header Row */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-extrabold tracking-tight text-foreground">{title}</h1>
-          {description && <p className="text-sm text-muted-foreground/80">{description}</p>}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1 min-w-0">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground leading-tight">{title}</h1>
+          {description && <p className="text-[13px] text-muted-foreground leading-relaxed">{description}</p>}
         </div>
 
-        {/* Action buttons (Primary & Secondary) */}
         {(primaryAction || secondaryActions) && (
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {secondaryActions}
             {primaryAction && (
-              <button
+              <Button
+                variant={primaryAction.variant || 'default'}
+                size="default"
                 onClick={primaryAction.onClick}
                 disabled={primaryAction.disabled}
-                className={cn(
-                  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium h-9 px-4 py-2 transition-all duration-200",
-                  primaryAction.variant === 'gold' 
-                    ? "gold-gradient text-slate-950 font-semibold border border-gold/30 hover:opacity-90 active:scale-95 shadow-md"
-                    : "bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm",
-                  "disabled:pointer-events-none disabled:opacity-50"
-                )}
+                className="h-9 px-4"
               >
                 {primaryAction.icon && <primaryAction.icon className="h-4 w-4 shrink-0" />}
                 {primaryAction.label}
-              </button>
+              </Button>
             )}
           </div>
         )}
       </div>
 
-      {/* Optional Search / Filters / Export Toolbar */}
       {(searchSlot || filterSlot || exportSlot) && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-border/40">
-          <div className="flex flex-col sm:flex-row gap-3 flex-1">
-            {searchSlot && <div className="w-full sm:max-w-md">{searchSlot}</div>}
-            {filterSlot && <div className="flex items-center gap-2">{filterSlot}</div>}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-border/70">
+          <div className="flex flex-col sm:flex-row gap-2.5 flex-1">
+            {searchSlot && <div className="w-full sm:max-w-sm">{searchSlot}</div>}
+            {filterSlot && <div className="flex flex-wrap items-center gap-2">{filterSlot}</div>}
           </div>
           {exportSlot && <div className="shrink-0">{exportSlot}</div>}
         </div>

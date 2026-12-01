@@ -40,6 +40,7 @@ import { generateCampaignPrompt, copyToClipboard, downloadAsTextFile } from '@/l
 import type { CampaignStrategyForm } from '@/lib/ai-types'
 import { useToast } from '@/hooks/use-toast'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { downloadAuthorizedFile, resolvePortalAuth } from '@/lib/download-helper'
 import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { DataTable } from '@/components/ui/data-table'
@@ -1142,16 +1143,31 @@ function CampaignStrategyPageContent() {
     }
   }
 
-  const notifyClient = async (clientCompanyOrEmail: string, title: string, message: string) => {
+  const notifyClient = async (clientCompanyOrEmail: string, title: string, message: string, type: string = 'project') => {
     if (!isSupabaseConfigured()) return
     try {
       await supabase.from('client_notifications').insert({
         client_id: clientCompanyOrEmail,
         title,
         message,
-        type: 'support',
+        type,
         is_read: false
       })
+      fetch('/api/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetType: clientCompanyOrEmail.includes('@') ? 'client' : 'company',
+          targetId: clientCompanyOrEmail,
+          skipInApp: true,
+          payload: {
+            title,
+            body: message,
+            url: '/client/dashboard',
+            type: 'info'
+          }
+        })
+      }).catch(() => {})
     } catch (e) {
       console.error(e)
     }
@@ -1350,8 +1366,11 @@ function CampaignStrategyPageContent() {
         formData.append('category', 'Reports')
         formData.append('uploadedBy', 'Admin Team')
 
+        const { headers } = await resolvePortalAuth()
         const res = await fetch('/api/storage/google/drive', {
           method: 'POST',
+          headers,
+          credentials: 'include',
           body: formData
         })
         const data = await res.json()
@@ -1411,11 +1430,49 @@ function CampaignStrategyPageContent() {
     setLoadingDriveFilesForImport(true)
     setSelectedDriveFile(null)
     try {
-      const res = await fetch(`/api/storage/google/drive?action=list&projectId=${projectId}`)
-      if (res.ok) {
-        const data = await res.json()
-        setDriveFilesForImport((data.files || []).filter((f: any) => !f.isFolder))
+      const { headers, token } = await resolvePortalAuth()
+      const wsRes = await fetch(`/api/storage/google/drive?action=workspace-status&projectId=${projectId}&token=${encodeURIComponent(token)}`, {
+        headers,
+        credentials: 'include'
+      })
+      const wsData = await wsRes.json().catch(() => ({}))
+      if (!wsRes.ok || !wsData.linked) {
+        setDriveFilesForImport([])
+        toast({ title: 'Google Drive Not Linked', description: 'Link a Google Drive folder in Project Files first.', variant: 'destructive' })
+        return
       }
+
+      const folderIds: string[] = Array.isArray(wsData.folders) && wsData.folders.length > 0
+        ? wsData.folders.map((f: any) => f.folderId || f.folder_id).filter(Boolean)
+        : wsData.folderId
+          ? [wsData.folderId]
+          : []
+
+      if (folderIds.length === 0) {
+        setDriveFilesForImport([])
+        return
+      }
+
+      const listResponses = await Promise.all(
+        folderIds.map((fid) =>
+          fetch(`/api/storage/google/drive?action=list&folderId=${encodeURIComponent(fid)}&projectId=${projectId}&token=${encodeURIComponent(token)}`, {
+            headers,
+            credentials: 'include'
+          }).then(r => r.ok ? r.json() : { files: [] }).catch(() => ({ files: [] }))
+        )
+      )
+
+      const collected: any[] = []
+      const seen = new Set<string>()
+      listResponses.forEach((data) => {
+        ;(data.files || []).forEach((f: any) => {
+          if (!f.isFolder && !seen.has(f.id)) {
+            seen.add(f.id)
+            collected.push(f)
+          }
+        })
+      })
+      setDriveFilesForImport(collected)
     } catch (e) {
       console.error('Error fetching drive files for report import:', e)
     } finally {
@@ -2305,19 +2362,19 @@ function CampaignStrategyPageContent() {
               </div>
             )}
             <div className="flex flex-wrap items-center justify-between gap-2 mt-2 pt-2 border-t border-border">
-              <div className="flex flex-wrap items-center gap-1 bg-black/40 p-1 rounded-lg border border-border">
-                <span className="text-[10px] text-muted-foreground uppercase px-2 font-bold font-mono">Role View:</span>
+              <div className="flex flex-wrap items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border">
+                <span className="text-[10px] text-muted-foreground uppercase px-2 font-semibold font-mono">Role View:</span>
                 <button
                   type="button"
                   onClick={() => { setViewRoleMode('admin'); setActiveTab('overview') }}
-                  className={`text-xs px-2.5 py-1 rounded font-medium transition-colors ${viewRoleMode === 'admin' ? 'bg-gold text-black font-bold' : 'text-muted-foreground hover:text-foreground'}`}
+                  className={`text-xs px-2.5 py-1 rounded font-medium transition-colors ${viewRoleMode === 'admin' ? 'bg-gold text-gold-foreground font-semibold' : 'text-muted-foreground hover:text-foreground'}`}
                 >
                   Admin / PM
                 </button>
                 <button
                   type="button"
                   onClick={() => { setViewRoleMode('employee'); setActiveTab('workspace-employee') }}
-                  className={`text-xs px-2.5 py-1 rounded font-medium transition-colors ${viewRoleMode === 'employee' ? 'bg-gold text-black font-bold' : 'text-muted-foreground hover:text-foreground'}`}
+                  className={`text-xs px-2.5 py-1 rounded font-medium transition-colors ${viewRoleMode === 'employee' ? 'bg-gold text-gold-foreground font-semibold' : 'text-muted-foreground hover:text-foreground'}`}
                 >
                   Employee View
                 </button>
@@ -2569,24 +2626,24 @@ function CampaignStrategyPageContent() {
                           </span>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          <Card className="bg-black/20 border-border min-w-0">
+                          <Card className="bg-muted/30 border-border min-w-0">
                             <CardContent className="p-3 space-y-1">
                               <p className="text-[10px] text-muted-foreground uppercase">Logged Hours</p>
                               <p className="text-lg font-bold text-foreground">{totalLoggedHrs} hrs</p>
                               <p className="text-[9px] text-muted-foreground">Est: {totalEstHrs} hrs</p>
                             </CardContent>
                           </Card>
-                          <Card className="bg-black/20 border-border min-w-0">
+                          <Card className="bg-muted/30 border-border min-w-0">
                             <CardContent className="p-3 space-y-1">
                               <p className="text-[10px] text-muted-foreground uppercase">Burn Rate</p>
-                              <p className={`text-lg font-bold ${burnRatePct > 100 ? 'text-red-400' : 'text-amber-400'}`}>{burnRatePct}%</p>
+                              <p className={`text-lg font-bold ${burnRatePct > 100 ? 'text-destructive' : 'text-amber-600 dark:text-amber-400'}`}>{burnRatePct}%</p>
                               <p className="text-[9px] text-muted-foreground">Budget utilisation</p>
                             </CardContent>
                           </Card>
-                          <Card className="bg-black/20 border-border min-w-0">
+                          <Card className="bg-muted/30 border-border min-w-0">
                             <CardContent className="p-3 space-y-1">
                               <p className="text-[10px] text-muted-foreground uppercase">Billable Cost</p>
-                              <p className="text-lg font-bold text-emerald-400 truncate">{formatCurrency(totalBillableCost)}</p>
+                              <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400 truncate">{formatCurrency(totalBillableCost)}</p>
                               <p className="text-[9px] text-muted-foreground">Approved timesheets</p>
                             </CardContent>
                           </Card>
@@ -2594,22 +2651,22 @@ function CampaignStrategyPageContent() {
                         <div className="space-y-1.5 pt-1">
                           <div className="flex justify-between text-[11px]">
                             <span className="text-muted-foreground">Overall Delivery Progress</span>
-                            <span className="text-gold font-bold">{liveProgress}%</span>
+                            <span className="text-gold-dark dark:text-gold font-semibold">{liveProgress}%</span>
                           </div>
-                          <Progress value={liveProgress} className="h-2 bg-black/40" />
+                          <Progress value={liveProgress} className="h-2 bg-muted" />
                         </div>
                         <div className="grid grid-cols-3 gap-2 pt-1 text-center font-mono text-[10px]">
-                          <div className="p-2 rounded-lg bg-black/20 border border-border">
+                          <div className="p-2 rounded-lg bg-muted/30 border border-border">
                             <span className="text-muted-foreground block uppercase">Milestones</span>
                             <span className="text-xs font-bold text-foreground">{projectAnalytics.completed_milestones}/{projectAnalytics.total_milestones}</span>
                           </div>
-                          <div className="p-2 rounded-lg bg-black/20 border border-border">
+                          <div className="p-2 rounded-lg bg-muted/30 border border-border">
                             <span className="text-muted-foreground block uppercase">Pending Logs</span>
-                            <span className="text-xs font-bold text-amber-400">{executionWorkLogs.filter(w => w.status === 'Pending').length}</span>
+                            <span className="text-xs font-bold text-amber-600 dark:text-amber-400">{executionWorkLogs.filter(w => w.status === 'Pending').length}</span>
                           </div>
-                          <div className="p-2 rounded-lg bg-black/20 border border-border">
+                          <div className="p-2 rounded-lg bg-muted/30 border border-border">
                             <span className="text-muted-foreground block uppercase">Remaining</span>
-                            <span className={`text-xs font-bold truncate block ${projBudget > 0 && liveSpent > projBudget ? 'text-red-400' : 'text-emerald-400'}`}>
+                            <span className={`text-xs font-bold truncate block ${projBudget > 0 && liveSpent > projBudget ? 'text-destructive' : 'text-emerald-600 dark:text-emerald-400'}`}>
                               {formatCurrency(Math.max(0, projBudget - liveSpent))}
                             </span>
                           </div>
@@ -3042,16 +3099,25 @@ function CampaignStrategyPageContent() {
                               </Button>
 
                               {/* Download raw file */}
-                              <a
-                                href={`/api/ads/reports/${selectedPerfReport.id}/download`}
-                                download
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-8 text-xs border-border gap-1.5"
                                 title="Download raw Excel/CSV"
+                                onClick={async () => {
+                                  try {
+                                    await downloadAuthorizedFile(
+                                      `/api/ads/reports/${selectedPerfReport.id}/download`,
+                                      selectedPerfReport.file_name || `${selectedPerfReport.report_name}.xlsx`
+                                    )
+                                  } catch (err: any) {
+                                    toast({ title: 'Download Failed', description: err?.message || 'Unable to download report.', variant: 'destructive' })
+                                  }
+                                }}
                               >
-                                <Button variant="outline" size="sm" className="h-8 text-xs border-border gap-1.5">
-                                  <Download className="h-3.5 w-3.5 text-muted-foreground" />
-                                  <span>Download Raw</span>
-                                </Button>
-                              </a>
+                                <Download className="h-3.5 w-3.5 text-muted-foreground" />
+                                <span>Download Raw</span>
+                              </Button>
 
                               {/* Replace file */}
                               <Button
@@ -3338,19 +3404,21 @@ function CampaignStrategyPageContent() {
                                               >
                                                 <Eye className="h-3 w-3" /> View Showcase
                                               </Button>
-                                              <a
-                                                href={`/api/ads/reports/${r.id}/download`}
-                                                download
+                                              <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-7 w-7 text-muted-foreground hover:text-foreground"
                                                 title="Download Raw File"
+                                                onClick={async () => {
+                                                  try {
+                                                    await downloadAuthorizedFile(`/api/ads/reports/${r.id}/download`, r.file_name || `${r.report_name}.xlsx`)
+                                                  } catch (err: any) {
+                                                    toast({ title: 'Download Failed', description: err?.message || 'Unable to download report.', variant: 'destructive' })
+                                                  }
+                                                }}
                                               >
-                                                <Button
-                                                  variant="ghost"
-                                                  size="icon"
-                                                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                                                >
-                                                  <Download className="h-3.5 w-3.5" />
-                                                </Button>
-                                              </a>
+                                                <Download className="h-3.5 w-3.5" />
+                                              </Button>
                                               <Button
                                                 variant="ghost"
                                                 size="icon"
@@ -3502,7 +3570,7 @@ function CampaignStrategyPageContent() {
                                     <td className="py-2 px-3 text-muted-foreground">{formatDate(rep.uploaded_at)}</td>
                                     <td className="py-2 px-3">
                                       <Select value={rep.visibility} onValueChange={v => handleUpdateReportVisibility(detailProject.id, rep.id, rep.title, v)}>
-                                        <SelectTrigger className="h-6 w-28 text-[10px] bg-black/30 border-border"><SelectValue /></SelectTrigger>
+                                        <SelectTrigger className="h-6 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
                                         <SelectContent>
                                           <SelectItem value="Internal Only" className="text-[10px]">Internal Only</SelectItem>
                                           <SelectItem value="Published to Client" className="text-[10px]">Published to Client</SelectItem>
@@ -3517,9 +3585,33 @@ function CampaignStrategyPageContent() {
                                             <Button variant="ghost" size="icon" aria-label="Open in Google Drive" className="h-7 w-7 text-emerald-400 hover:bg-emerald-500/15"><ExternalLink className="h-3.5 w-3.5" /></Button>
                                           </a>
                                         )}
-                                        <a href={rep.file_path} target="_blank" rel="noopener noreferrer" download title="Download file">
-                                          <Button variant="ghost" size="icon" aria-label="Download" className="h-7 w-7 text-gold hover:bg-gold/15"><Download className="h-3.5 w-3.5" /></Button>
-                                        </a>
+                                        <Button
+                                          variant="ghost"
+                                          size="icon"
+                                          aria-label="Download"
+                                          title="Download file"
+                                          className="h-7 w-7 text-gold hover:bg-gold/15"
+                                          onClick={async () => {
+                                            try {
+                                              if (isDrive) {
+                                                await downloadAuthorizedFile(rep.file_path, rep.title, detailProject.id)
+                                              } else {
+                                                const a = document.createElement('a')
+                                                a.href = rep.file_path
+                                                a.target = '_blank'
+                                                a.rel = 'noopener noreferrer'
+                                                a.download = rep.title || 'report'
+                                                document.body.appendChild(a)
+                                                a.click()
+                                                document.body.removeChild(a)
+                                              }
+                                            } catch (err: any) {
+                                              toast({ title: 'Download Failed', description: err?.message || 'Unable to download report.', variant: 'destructive' })
+                                            }
+                                          }}
+                                        >
+                                          <Download className="h-3.5 w-3.5" />
+                                        </Button>
                                         <Button
                                           variant="ghost"
                                           size="icon"
@@ -3677,7 +3769,7 @@ function CampaignStrategyPageContent() {
                     <div className="overflow-x-auto">
                       <table className="w-full text-xs min-w-[700px]">
                         <thead>
-                          <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/10">
+                          <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/40">
                             <th className="text-left py-2 px-3 font-semibold">Title</th>
                             <th className="text-left py-2 px-3 font-semibold">Category</th>
                             <th className="text-left py-2 px-3 font-semibold">URL</th>
@@ -3687,18 +3779,18 @@ function CampaignStrategyPageContent() {
                         </thead>
                         <tbody>
                           {workspaceLinks.map((link: any) => (
-                            <tr key={link.id} className="border-b border-border hover:bg-[#11241c]/10">
+                            <tr key={link.id} className="border-b border-border hover:bg-muted/30">
                               <td className="py-2 px-3">
                                 <p className="font-semibold text-foreground">{link.title}</p>
                                 {link.description && <p className="text-[10px] text-muted-foreground">{link.description}</p>}
                               </td>
                               <td className="py-2 px-3 text-muted-foreground">{link.category}</td>
                               <td className="py-2 px-3 truncate max-w-[200px]" title={link.url}>
-                                <a href={link.url} target="_blank" rel="noopener noreferrer" className="text-gold hover:underline flex items-center gap-1 font-mono text-[10px]"><Link2 className="h-3 w-3 shrink-0" /> {link.url}</a>
+                                <a href={link.url} target="_blank" rel="noopener noreferrer" className="text-gold-dark dark:text-gold hover:underline flex items-center gap-1 font-mono text-[10px]"><Link2 className="h-3 w-3 shrink-0" /> {link.url}</a>
                               </td>
                               <td className="py-2 px-3">
                                 <Select value={link.visibility} onValueChange={v => handleUpdateLinkVisibility(detailProject.id, link.id, link.title, v)}>
-                                  <SelectTrigger className="h-6 w-28 text-[10px] bg-black/30 border-border"><SelectValue /></SelectTrigger>
+                                  <SelectTrigger className="h-6 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
                                   <SelectContent>
                                     <SelectItem value="Internal Only" className="text-[10px]">Internal Only</SelectItem>
                                     <SelectItem value="Published to Client" className="text-[10px]">Published to Client</SelectItem>
@@ -3773,13 +3865,13 @@ function CampaignStrategyPageContent() {
                             placeholder="Describe the risk or blocker..."
                             value={riskTitle}
                             onChange={e => setRiskTitle(e.target.value)}
-                            className="h-8 text-xs bg-black/20 border-border"
+                            className="h-8 text-xs bg-background border-input"
                           />
                         </div>
                         <div className="space-y-1">
                           <label className="text-[10px] text-muted-foreground uppercase font-semibold">Impact</label>
                           <Select value={riskImpact} onValueChange={setRiskImpact}>
-                            <SelectTrigger className="h-8 text-xs bg-black/20 border-border"><SelectValue /></SelectTrigger>
+                            <SelectTrigger className="h-8 text-xs bg-background border-input"><SelectValue /></SelectTrigger>
                             <SelectContent>
                               <SelectItem value="Low">Low</SelectItem>
                               <SelectItem value="Medium">Medium</SelectItem>
@@ -3790,7 +3882,7 @@ function CampaignStrategyPageContent() {
                         <div className="space-y-1">
                           <label className="text-[10px] text-muted-foreground uppercase font-semibold">Probability</label>
                           <Select value={riskProbability} onValueChange={setRiskProbability}>
-                            <SelectTrigger className="h-8 text-xs bg-black/20 border-border"><SelectValue /></SelectTrigger>
+                            <SelectTrigger className="h-8 text-xs bg-background border-input"><SelectValue /></SelectTrigger>
                             <SelectContent>
                               <SelectItem value="Low">Low</SelectItem>
                               <SelectItem value="Medium">Medium</SelectItem>
@@ -3803,7 +3895,7 @@ function CampaignStrategyPageContent() {
                         <div className="space-y-1">
                           <label className="text-[10px] text-muted-foreground uppercase font-semibold">Assign To</label>
                           <Select value={newRiskAssignee} onValueChange={setNewRiskAssignee}>
-                            <SelectTrigger className="h-8 text-xs bg-black/20 border-border"><SelectValue placeholder="Unassigned" /></SelectTrigger>
+                            <SelectTrigger className="h-8 text-xs bg-background border-input"><SelectValue placeholder="Unassigned" /></SelectTrigger>
                             <SelectContent>
                               <SelectItem value="none">Unassigned</SelectItem>
                               {teamMembersList.map((tm: any) => (
@@ -3815,7 +3907,7 @@ function CampaignStrategyPageContent() {
                         <div className="space-y-1">
                           <label className="text-[10px] text-muted-foreground uppercase font-semibold">Visibility</label>
                           <Select value={riskVisibility} onValueChange={setRiskVisibility}>
-                            <SelectTrigger className="h-8 text-xs bg-black/20 border-border"><SelectValue /></SelectTrigger>
+                            <SelectTrigger className="h-8 text-xs bg-background border-input"><SelectValue /></SelectTrigger>
                             <SelectContent>
                               <SelectItem value="Internal Only">Internal Only</SelectItem>
                               <SelectItem value="Published to Client">Published to Client</SelectItem>
@@ -3830,7 +3922,7 @@ function CampaignStrategyPageContent() {
                           value={riskMitigation}
                           onChange={e => setRiskMitigation(e.target.value)}
                           placeholder="How will this risk be mitigated?"
-                          className="w-full h-16 text-xs bg-black/20 border border-border rounded-lg px-3 py-2 text-foreground resize-none focus:outline-none focus:ring-1 focus:ring-gold/50"
+                          className="w-full h-16 text-xs bg-background border border-input rounded-lg px-3 py-2 text-foreground resize-none focus:outline-none focus:ring-2 focus:ring-ring/50"
                         />
                       </div>
                       <div className="flex justify-end">
@@ -3875,9 +3967,9 @@ function CampaignStrategyPageContent() {
                             <div className="space-y-1 flex-1 min-w-[200px]">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <span className="text-xs font-bold text-foreground">{r.title}</span>
-                                <Badge className={`text-[9px] ${r.impact === 'High' ? 'bg-red-500/10 text-red-400 border-red-500/20' : r.impact === 'Medium' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-slate-500/10 text-slate-300 border-slate-500/20'}`}>Impact: {r.impact}</Badge>
-                                <Badge className="text-[9px] bg-black/40 border-border text-muted-foreground">Prob: {r.probability || 'Medium'}</Badge>
-                                <Badge className="text-[9px] bg-black/40 border-border text-gold">{assigneeName}</Badge>
+                                <Badge className={`text-[9px] ${r.impact === 'High' ? 'bg-destructive/10 text-destructive border-destructive/20' : r.impact === 'Medium' ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20' : 'bg-muted text-muted-foreground border-border'}`}>Impact: {r.impact}</Badge>
+                                <Badge className="text-[9px] bg-muted border-border text-muted-foreground">Prob: {r.probability || 'Medium'}</Badge>
+                                <Badge className="text-[9px] bg-gold/10 border-gold/25 text-gold-dark dark:text-gold">{assigneeName}</Badge>
                               </div>
                               {r.mitigation && <p className="text-[11px] text-muted-foreground">Mitigation: {r.mitigation}</p>}
                             </div>
@@ -3890,7 +3982,7 @@ function CampaignStrategyPageContent() {
                                   toast({ title: 'Risk status updated' })
                                 }
                               }}>
-                                <SelectTrigger className="h-7 w-28 text-[10px] bg-black/30 border-border"><SelectValue /></SelectTrigger>
+                                <SelectTrigger className="h-7 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                   <SelectItem value="Identified" className="text-[10px]">Identified</SelectItem>
                                   <SelectItem value="Mitigated" className="text-[10px]">Mitigated</SelectItem>
@@ -3934,13 +4026,13 @@ function CampaignStrategyPageContent() {
                         placeholder="Add an internal note for your team... (e.g. client prefers dark theme, PM confirmed budget extension)"
                         value={noteContent}
                         onChange={e => setNoteContent(e.target.value)}
-                        className="w-full text-xs bg-black/20 border border-border rounded-lg px-3 py-2 text-foreground resize-none focus:outline-none focus:ring-1 focus:ring-gold/50"
+                        className="w-full text-xs bg-background border border-input rounded-lg px-3 py-2 text-foreground resize-none focus:outline-none focus:ring-2 focus:ring-ring/50"
                       />
                       <div className="flex flex-wrap items-end justify-between gap-3">
                         <div className="space-y-1 flex-1 min-w-[180px]">
                           <label className="text-[10px] text-muted-foreground uppercase font-semibold">Assign To</label>
                           <Select value={newNoteAssignee} onValueChange={setNewNoteAssignee}>
-                            <SelectTrigger className="h-8 text-xs bg-black/20 border-border"><SelectValue placeholder="Unassigned" /></SelectTrigger>
+                            <SelectTrigger className="h-8 text-xs bg-background border-input"><SelectValue placeholder="Unassigned" /></SelectTrigger>
                             <SelectContent>
                               <SelectItem value="none">Unassigned</SelectItem>
                               {teamMembersList.map((tm: any) => (
@@ -3987,7 +4079,7 @@ function CampaignStrategyPageContent() {
                               <div className="flex items-center gap-2 flex-wrap text-[10px] text-muted-foreground">
                                 <span className="font-bold text-gold">{n.author}</span>
                                 <span>· {new Date(n.created_at).toLocaleString('en-IN')}</span>
-                                {assigneeName && <Badge className="text-[9px] bg-black/40 border-border text-foreground">Assigned: {assigneeName}</Badge>}
+                                {assigneeName && <Badge className="text-[9px] bg-muted border-border text-foreground">Assigned: {assigneeName}</Badge>}
                               </div>
                               <p className="text-xs text-foreground whitespace-pre-wrap">{n.content}</p>
                             </div>
@@ -4030,13 +4122,13 @@ function CampaignStrategyPageContent() {
                             placeholder="e.g. Payment Gateway Credentials, Domain Delegation..."
                             value={depDependentOn}
                             onChange={e => setDepDependentOn(e.target.value)}
-                            className="h-8 text-xs bg-black/20 border-border"
+                            className="h-8 text-xs bg-background border-input"
                           />
                         </div>
                         <div className="space-y-1">
                           <label className="text-[10px] text-muted-foreground uppercase font-semibold">Status</label>
                           <Select value={depStatus} onValueChange={setDepStatus}>
-                            <SelectTrigger className="h-8 text-xs bg-black/20 border-border"><SelectValue /></SelectTrigger>
+                            <SelectTrigger className="h-8 text-xs bg-background border-input"><SelectValue /></SelectTrigger>
                             <SelectContent>
                               <SelectItem value="Pending">Pending</SelectItem>
                               <SelectItem value="Blocked">Blocked</SelectItem>
@@ -4049,7 +4141,7 @@ function CampaignStrategyPageContent() {
                         <div className="space-y-1">
                           <label className="text-[10px] text-muted-foreground uppercase font-semibold">Assign To</label>
                           <Select value={newDepAssignee} onValueChange={setNewDepAssignee}>
-                            <SelectTrigger className="h-8 text-xs bg-black/20 border-border"><SelectValue placeholder="Unassigned" /></SelectTrigger>
+                            <SelectTrigger className="h-8 text-xs bg-background border-input"><SelectValue placeholder="Unassigned" /></SelectTrigger>
                             <SelectContent>
                               <SelectItem value="none">Unassigned</SelectItem>
                               {teamMembersList.map((tm: any) => (
@@ -4061,7 +4153,7 @@ function CampaignStrategyPageContent() {
                         <div className="space-y-1">
                           <label className="text-[10px] text-muted-foreground uppercase font-semibold">Visibility</label>
                           <Select value={depVisibility} onValueChange={setDepVisibility}>
-                            <SelectTrigger className="h-8 text-xs bg-black/20 border-border"><SelectValue /></SelectTrigger>
+                            <SelectTrigger className="h-8 text-xs bg-background border-input"><SelectValue /></SelectTrigger>
                             <SelectContent>
                               <SelectItem value="Internal Only">Internal Only</SelectItem>
                               <SelectItem value="Published to Client">Published to Client</SelectItem>
@@ -4076,7 +4168,7 @@ function CampaignStrategyPageContent() {
                           value={depDescription}
                           onChange={e => setDepDescription(e.target.value)}
                           placeholder="Specify what is needed and any context..."
-                          className="w-full h-16 text-xs bg-black/20 border border-border rounded-lg px-3 py-2 text-foreground resize-none focus:outline-none focus:ring-1 focus:ring-gold/50"
+                          className="w-full h-16 text-xs bg-background border border-input rounded-lg px-3 py-2 text-foreground resize-none focus:outline-none focus:ring-2 focus:ring-ring/50"
                         />
                       </div>
                       <div className="flex justify-end">
@@ -4119,7 +4211,7 @@ function CampaignStrategyPageContent() {
                             <div className="space-y-1 flex-1 min-w-[200px]">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <span className="text-xs font-bold text-foreground">{d.dependent_on}</span>
-                                <Badge className="text-[9px] bg-black/40 border-border text-gold">{assigneeName}</Badge>
+                                <Badge className="text-[9px] bg-gold/10 border-gold/25 text-gold-dark dark:text-gold">{assigneeName}</Badge>
                               </div>
                               {d.description && <p className="text-[11px] text-muted-foreground">{d.description}</p>}
                             </div>
@@ -4132,7 +4224,7 @@ function CampaignStrategyPageContent() {
                                   toast({ title: 'Dependency status updated' })
                                 }
                               }}>
-                                <SelectTrigger className="h-7 w-28 text-[10px] bg-black/30 border-border"><SelectValue /></SelectTrigger>
+                                <SelectTrigger className="h-7 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                   <SelectItem value="Pending" className="text-[10px]">Pending</SelectItem>
                                   <SelectItem value="Blocked" className="text-[10px]">Blocked</SelectItem>

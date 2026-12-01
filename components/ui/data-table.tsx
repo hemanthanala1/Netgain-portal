@@ -474,13 +474,13 @@ export function DataTable<T = any>({
       )}
 
       {/* Search and Filters Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-muted/30 p-3 rounded-xl border border-border/50">
-        <div className="flex flex-1 flex-wrap items-center gap-3">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-card p-3 rounded-xl border border-border">
+        <div className="flex flex-1 flex-wrap items-center gap-2.5">
           {searchKeys && searchKeys.length > 0 && (
             <div className="relative w-full md:w-72">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
               <Input
-                className="pl-9 bg-background/50 border-border/60 text-xs h-9 focus-visible:ring-gold"
+                className="pl-8 bg-background border-input text-xs h-8.5"
                 placeholder={searchPlaceholder}
                 value={searchQuery}
                 onChange={e => handleSearchChange(e.target.value)}
@@ -492,12 +492,12 @@ export function DataTable<T = any>({
           {savedFiltersKey && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button 
-                  variant="outline" 
-                  size="sm" 
+                <Button
+                  variant="outline"
+                  size="sm"
                   className={cn(
-                    "h-9 border-border/60 bg-background/30 text-xs gap-1.5 font-normal",
-                    (pinnedFilter || searchQuery || Object.values(activeFilters).some(v => v && v !== 'all') || datePreset !== 'all') && "border-gold/40 text-gold"
+                    "h-8.5 border-border bg-background text-xs gap-1.5 font-normal",
+                    (pinnedFilter || searchQuery || Object.values(activeFilters).some(v => v && v !== 'all') || datePreset !== 'all') && "border-gold/50 text-gold-dark dark:text-gold"
                   )}
                   aria-label="Saved filters"
                 >
@@ -506,7 +506,7 @@ export function DataTable<T = any>({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-56 border-border bg-popover text-popover-foreground">
-                <DropdownMenuLabel className="text-xs font-semibold text-[#D4AF37]">Saved Filters</DropdownMenuLabel>
+                <DropdownMenuLabel className="text-xs font-semibold text-foreground">Saved Filters</DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 {savedFilters.length === 0 ? (
                   <div className="py-2 px-2.5 text-xs text-muted-foreground italic text-center">No saved filters yet</div>
@@ -564,7 +564,7 @@ export function DataTable<T = any>({
                       placeholder="Filter name..." 
                       value={newFilterName} 
                       onChange={e => setNewFilterName(e.target.value)}
-                      className="h-7 text-xs bg-background/50 border-border text-slate-200 flex-1"
+                      className="h-7 text-xs bg-background border-input text-foreground flex-1"
                     />
                     <Button 
                       size="sm" 
@@ -589,16 +589,16 @@ export function DataTable<T = any>({
                   variant="outline"
                   size="sm"
                   className={cn(
-                    "h-9 border-border/60 bg-background/30 text-xs gap-1.5 font-normal",
-                    activeFilters[def.key] && activeFilters[def.key] !== 'all' && "border-gold/40 text-gold"
+                    "h-8.5 border-border bg-background text-xs gap-1.5 font-normal",
+                    activeFilters[def.key] && activeFilters[def.key] !== 'all' && "border-gold/50 text-gold-dark dark:text-gold"
                   )}
                 >
-                  <SlidersHorizontal className="h-3 w-3 text-gold" />
+                  <SlidersHorizontal className="h-3 w-3 text-muted-foreground" />
                   {def.label}: {def.options.find(o => o.value === (activeFilters[def.key] || 'all'))?.label || 'All'}
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="border-border">
-                <DropdownMenuLabel className="text-xs font-semibold text-[#D4AF37]">{def.label}</DropdownMenuLabel>
+                <DropdownMenuLabel className="text-xs font-semibold text-foreground">{def.label}</DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuCheckboxItem
                   checked={!activeFilters[def.key] || activeFilters[def.key] === 'all'}
@@ -629,16 +629,16 @@ export function DataTable<T = any>({
                   variant="outline"
                   size="sm"
                   className={cn(
-                    "h-9 border-border/60 bg-background/30 text-xs gap-1.5 font-normal",
-                    datePreset !== 'all' && "border-gold/40 text-gold"
+                    "h-8.5 border-border bg-background text-xs gap-1.5 font-normal",
+                    datePreset !== 'all' && "border-gold/50 text-gold-dark dark:text-gold"
                   )}
                 >
-                  <Calendar className="h-3 w-3 text-gold" />
+                  <Calendar className="h-3 w-3 text-muted-foreground" />
                   {datePreset === 'all' ? 'All Time' : DATE_PRESETS.find(p => p.value === datePreset)?.label}
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="border-border">
-                <DropdownMenuLabel className="text-xs font-semibold text-[#D4AF37]">Date Range</DropdownMenuLabel>
+                <DropdownMenuLabel className="text-xs font-semibold text-foreground">Date Range</DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuCheckboxItem checked={datePreset === 'all'} onCheckedChange={() => setDatePreset('all')} className="text-xs">
                   All Time
@@ -675,13 +675,13 @@ export function DataTable<T = any>({
         <div className="flex items-center gap-2 self-end md:self-auto">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="h-9 border-border/60 bg-background/30 text-xs gap-1.5" aria-label="Toggle columns">
-                <EyeOff className="h-3.5 w-3.5" />
+              <Button variant="outline" size="sm" className="h-8.5 border-border bg-background text-xs gap-1.5" aria-label="Toggle columns">
+                <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />
                 Columns
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48 border-border">
-              <DropdownMenuLabel className="text-xs font-semibold text-[#D4AF37]">Toggle Columns</DropdownMenuLabel>
+              <DropdownMenuLabel className="text-xs font-semibold text-foreground">Toggle Columns</DropdownMenuLabel>
               <DropdownMenuSeparator />
               {columns.map(c => (
                 <DropdownMenuCheckboxItem
@@ -744,11 +744,11 @@ export function DataTable<T = any>({
       )}
 
       {/* Main Table */}
-      <div className="rounded-xl border border-border/60 bg-card overflow-hidden">
+      <div className="rounded-xl border border-border bg-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm border-collapse min-w-[700px]" role="grid">
             <thead>
-              <tr className="border-b border-border/80 bg-muted/20">
+              <tr className="border-b border-border bg-muted/40">
                 {/* Bulk select header checkbox */}
                 {enableBulkSelect && (
                   <th className="py-3 px-3 w-10">
@@ -848,8 +848,8 @@ export function DataTable<T = any>({
                               key={cIdx}
                               onClick={() => onRowClick?.(row)}
                               className={cn(
-                                "py-3.5 px-4 text-xs font-normal text-foreground",
-                                col.sticky && "sticky left-0 bg-background sm:bg-background group-hover:bg-muted/15 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.3)] z-10",
+                                "py-3 px-4 text-[13px] font-normal text-foreground",
+                                col.sticky && "sticky left-0 bg-card group-hover:bg-muted/40 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)] z-10",
                                 col.className
                               )}
                             >
@@ -867,19 +867,19 @@ export function DataTable<T = any>({
 
         {/* Pagination Toolbar */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-between px-6 py-3 border-t border-border/60 bg-muted/5 text-xs text-muted-foreground">
+          <div className="flex items-center justify-between px-5 py-3 border-t border-border bg-muted/20 text-xs text-muted-foreground">
             <div>
-              Showing <span className="font-semibold text-slate-200">{(currentPage - 1) * pageSize + 1}</span> to{" "}
-              <span className="font-semibold text-slate-200">
+              Showing <span className="font-semibold text-foreground">{(currentPage - 1) * pageSize + 1}</span> to{" "}
+              <span className="font-semibold text-foreground">
                 {Math.min(currentPage * pageSize, sortedData.length)}
               </span>{" "}
-              of <span className="font-semibold text-slate-200">{sortedData.length}</span> entries
+              of <span className="font-semibold text-foreground">{sortedData.length}</span> entries
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 px-3 text-xs border-border/60 bg-background/25"
+                className="h-8 px-3 text-xs border-border bg-background"
                 disabled={currentPage === 1}
                 onClick={() => setCurrentPage(p => p - 1)}
                 aria-label="Previous page"
@@ -892,11 +892,11 @@ export function DataTable<T = any>({
                   return (
                     <Button
                       key={pNum}
-                      variant={currentPage === pNum ? "gold" : "outline"}
+                      variant={currentPage === pNum ? "default" : "outline"}
                       size="sm"
                       className={cn(
-                        "h-8 w-8 text-xs border-border/60",
-                        currentPage === pNum ? "text-black" : "bg-background/25"
+                        "h-8 w-8 text-xs",
+                        currentPage !== pNum && "bg-background border-border"
                       )}
                       onClick={() => setCurrentPage(pNum)}
                       aria-label={`Page ${pNum}`}
@@ -911,7 +911,7 @@ export function DataTable<T = any>({
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 px-3 text-xs border-border/60 bg-background/25"
+                className="h-8 px-3 text-xs border-border bg-background"
                 disabled={currentPage === totalPages}
                 onClick={() => setCurrentPage(p => p + 1)}
                 aria-label="Next page"

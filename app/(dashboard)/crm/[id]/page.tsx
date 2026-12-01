@@ -554,7 +554,7 @@ function ClientDetailPage({ id }: { id: string }) {
             if (val === 'sow') window.location.href = `/documents/sow?clientId=${client.id}&autoOpen=true`
             if (val === 'agreement') window.location.href = `/documents/agreements?clientId=${client.id}&autoOpen=true`
           }}>
-            <SelectTrigger className="w-36 h-8 bg-gold text-slate-900 border-none font-semibold hover:bg-gold/90 transition-colors text-xs py-1">
+            <SelectTrigger className="w-36 h-8 bg-gold text-gold-foreground border-none font-semibold hover:bg-gold-light transition-colors text-xs py-1">
               <SelectValue placeholder="Quick Create" />
             </SelectTrigger>
             <SelectContent>
@@ -574,7 +574,7 @@ function ClientDetailPage({ id }: { id: string }) {
             <CardContent className="p-5">
               <div className="flex flex-col items-center text-center mb-4">
                 <Avatar className="h-16 w-16 mb-3">
-                  <AvatarFallback className="gold-gradient text-white text-xl font-bold">{getInitials(client.name)}</AvatarFallback>
+                  <AvatarFallback className="bg-primary/10 text-primary border border-primary/20 text-xl font-bold">{getInitials(client.name)}</AvatarFallback>
                 </Avatar>
                 <h2 className="font-semibold">{client.name}</h2>
                 <p className="text-sm text-muted-foreground">{client.type}</p>
@@ -767,7 +767,7 @@ function ClientDetailPage({ id }: { id: string }) {
                     <p className="text-xs text-muted-foreground leading-relaxed">
                       No portal account yet. Create one so this client can log in to view & sign their documents.
                     </p>
-                    <Button variant="gold" size="sm" className="w-full gold-gradient text-white border-0 gap-2" onClick={() => { setPortalPassword(''); setShowCreatePortal(true) }}>
+                    <Button variant="gold" size="sm" className="w-full gap-2" onClick={() => { setPortalPassword(''); setShowCreatePortal(true) }}>
                       <UserCheck className="h-3.5 w-3.5" />Create Portal Account
                     </Button>
                   </>
@@ -781,19 +781,19 @@ function ClientDetailPage({ id }: { id: string }) {
 
         <div className="lg:col-span-2">
           <Tabs defaultValue="overview" className="w-full">
-            <TabsList className="flex flex-wrap gap-1 bg-muted/40 p-1 mb-6 h-auto w-full justify-start border border-border/40 rounded-xl">
-              <TabsTrigger value="overview" className="text-xs py-1.5 px-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-gold">Overview</TabsTrigger>
-              <TabsTrigger value="documents" className="text-xs py-1.5 px-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-gold">Documents</TabsTrigger>
-              <TabsTrigger value="projects" className="text-xs py-1.5 px-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-gold">Projects</TabsTrigger>
-              <TabsTrigger value="meetings" className="text-xs py-1.5 px-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-gold">Meetings</TabsTrigger>
-              <TabsTrigger value="invoices" className="text-xs py-1.5 px-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-gold">Invoices</TabsTrigger>
-              <TabsTrigger value="quotations" className="text-xs py-1.5 px-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-gold">Quotations</TabsTrigger>
-              <TabsTrigger value="agreements" className="text-xs py-1.5 px-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-gold">Agreements</TabsTrigger>
-              <TabsTrigger value="files" className="text-xs py-1.5 px-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-gold">Files</TabsTrigger>
-              <TabsTrigger value="notes" className="text-xs py-1.5 px-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-gold">Notes</TabsTrigger>
-              <TabsTrigger value="timeline" className="text-xs py-1.5 px-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-gold">Activity</TabsTrigger>
-              <TabsTrigger value="support" className="text-xs py-1.5 px-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-gold">Support</TabsTrigger>
-              <TabsTrigger value="requirements" className="text-xs py-1.5 px-3 rounded-lg data-[state=active]:bg-background data-[state=active]:text-gold">Requirements</TabsTrigger>
+            <TabsList className="flex flex-wrap gap-1 bg-muted/60 p-1 mb-6 h-auto w-full justify-start border border-border rounded-xl">
+              <TabsTrigger value="overview" className="text-xs py-1.5 px-3 rounded-lg">Overview</TabsTrigger>
+              <TabsTrigger value="documents" className="text-xs py-1.5 px-3 rounded-lg">Documents</TabsTrigger>
+              <TabsTrigger value="projects" className="text-xs py-1.5 px-3 rounded-lg">Projects</TabsTrigger>
+              <TabsTrigger value="meetings" className="text-xs py-1.5 px-3 rounded-lg">Meetings</TabsTrigger>
+              <TabsTrigger value="invoices" className="text-xs py-1.5 px-3 rounded-lg">Invoices</TabsTrigger>
+              <TabsTrigger value="quotations" className="text-xs py-1.5 px-3 rounded-lg">Quotations</TabsTrigger>
+              <TabsTrigger value="agreements" className="text-xs py-1.5 px-3 rounded-lg">Agreements</TabsTrigger>
+              <TabsTrigger value="files" className="text-xs py-1.5 px-3 rounded-lg">Files</TabsTrigger>
+              <TabsTrigger value="notes" className="text-xs py-1.5 px-3 rounded-lg">Notes</TabsTrigger>
+              <TabsTrigger value="timeline" className="text-xs py-1.5 px-3 rounded-lg">Activity</TabsTrigger>
+              <TabsTrigger value="support" className="text-xs py-1.5 px-3 rounded-lg">Support</TabsTrigger>
+              <TabsTrigger value="requirements" className="text-xs py-1.5 px-3 rounded-lg">Requirements</TabsTrigger>
             </TabsList>
 
             {/* 1. Overview Tab */}

@@ -9,6 +9,9 @@ ALTER TABLE public.project_links REPLICA IDENTITY FULL;
 ALTER TABLE public.project_reports REPLICA IDENTITY FULL;
 ALTER TABLE public.project_activity_timeline REPLICA IDENTITY FULL;
 ALTER TABLE public.client_notifications REPLICA IDENTITY FULL;
+ALTER TABLE IF EXISTS public.notifications REPLICA IDENTITY FULL;
+ALTER TABLE IF EXISTS public.support_messages REPLICA IDENTITY FULL;
+ALTER TABLE IF EXISTS public.ads_reports REPLICA IDENTITY FULL;
 
 DO $$
 DECLARE
@@ -22,7 +25,14 @@ BEGIN
     'project_links',
     'project_reports',
     'project_activity_timeline',
-    'client_notifications'
+    'project_approvals',
+    'project_milestones',
+    'project_tasks',
+    'project_announcements',
+    'client_notifications',
+    'notifications',
+    'support_messages',
+    'ads_reports'
   ])
   LOOP
     IF EXISTS (

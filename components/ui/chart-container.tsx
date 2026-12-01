@@ -71,8 +71,8 @@ export function ChartContainer({
   const renderContent = () => {
     if (loading) {
       return (
-        <div className="flex flex-col items-center justify-center h-[260px] w-full bg-black/5 rounded-lg border border-border/20">
-          <RefreshCw className="h-7 w-7 animate-spin text-gold" />
+        <div className="flex flex-col items-center justify-center h-[260px] w-full bg-muted/30 rounded-lg border border-border">
+          <RefreshCw className="h-6 w-6 animate-spin text-primary" />
           <span className="mt-2 text-xs text-muted-foreground">Generating metrics...</span>
         </div>
       )
@@ -80,12 +80,12 @@ export function ChartContainer({
 
     if (error) {
       return (
-        <div className="flex flex-col items-center justify-center text-center h-[260px] p-6 bg-rose-500/5 border border-rose-500/20 rounded-lg w-full">
-          <AlertTriangle className="h-7 w-7 text-rose-400 mb-2 animate-bounce" />
-          <p className="text-xs font-semibold text-rose-400">Failed to render chart data</p>
-          <p className="text-[10px] text-muted-foreground mt-1 max-w-xs">{error}</p>
+        <div className="flex flex-col items-center justify-center text-center h-[260px] p-6 bg-destructive/5 border border-destructive/20 rounded-lg w-full">
+          <AlertTriangle className="h-7 w-7 text-destructive mb-2" />
+          <p className="text-xs font-semibold text-destructive">Failed to render chart data</p>
+          <p className="text-[11px] text-muted-foreground mt-1 max-w-xs">{error}</p>
           {onRetry && (
-            <Button variant="outline" size="sm" onClick={onRetry} className="mt-4 gap-1 h-7 text-[10px]">
+            <Button variant="outline" size="sm" onClick={onRetry} className="mt-4 gap-1 h-7 text-xs">
               <RefreshCw className="h-3 w-3" /> Retry Load
             </Button>
           )}
@@ -95,8 +95,8 @@ export function ChartContainer({
 
     if (isEmpty) {
       return (
-        <div className="flex flex-col items-center justify-center text-center h-[260px] p-6 border border-border/20 bg-muted/10 rounded-lg w-full">
-          <FileBarChart2 className="h-8 w-8 text-muted-foreground/35 mb-2" />
+        <div className="flex flex-col items-center justify-center text-center h-[260px] p-6 border border-border bg-muted/20 rounded-lg w-full">
+          <FileBarChart2 className="h-8 w-8 text-muted-foreground/40 mb-2" />
           <p className="text-xs font-medium text-muted-foreground">{emptyMessage}</p>
         </div>
       )
@@ -113,33 +113,33 @@ export function ChartContainer({
     <Resizable
       minWidth={200}
       minHeight={200}
-      className="z-10 bg-card/60 rounded-xl"
+      className="z-10 bg-card rounded-xl"
       enable={{ top: true, right: true, bottom: true, left: true, topRight: true, bottomRight: true, bottomLeft: true, topLeft: true }}
     >
       <Card className={cn(
-        "w-full h-full border border-border/40 bg-transparent backdrop-blur-sm shadow-sm transition-all duration-300 overflow-auto",
-        isFullscreen && "fixed inset-0 z-[9999] w-screen h-screen rounded-none bg-background/95 p-6 flex flex-col justify-between overflow-y-auto"
+        "w-full h-full border-border bg-card overflow-auto",
+        isFullscreen && "fixed inset-0 z-[9999] w-screen h-screen rounded-none bg-background p-6 flex flex-col justify-between overflow-y-auto"
       )}>
-      <CardHeader className={cn("p-4 pb-2 border-b border-border/20", isFullscreen && "px-0 pt-0")}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <CardHeader className={cn("p-4 pb-3 border-b border-border/70", isFullscreen && "px-0 pt-0")}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-0.5">
             <CardTitle className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-2">
               {title}
-              {isFullscreen && <Badge variant="gold" className="text-[9px]">Fullscreen View</Badge>}
+              {isFullscreen && <Badge variant="gold" className="text-[10px]">Fullscreen View</Badge>}
             </CardTitle>
-            {description && <CardDescription className="text-[11px]">{description}</CardDescription>}
+            {description && <CardDescription className="text-xs">{description}</CardDescription>}
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+          <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap shrink-0">
             {/* Custom Filter Select */}
             {filterOptions && onFilterChange && (
               <Select value={filterValue} onValueChange={onFilterChange}>
-                <SelectTrigger className="h-7 text-[10px] w-28 bg-black/20 border-border/30">
+                <SelectTrigger className="h-7 text-[11px] w-28 bg-background border-input">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {filterOptions.map(opt => (
-                    <SelectItem key={opt.value} value={opt.value} className="text-[10px]">{opt.label}</SelectItem>
+                    <SelectItem key={opt.value} value={opt.value} className="text-xs">{opt.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -148,14 +148,14 @@ export function ChartContainer({
             {/* Date Range Select */}
             {onDateRangeChange && (
               <Select value={dateRangeValue} onValueChange={onDateRangeChange}>
-                <SelectTrigger className="h-7 text-[10px] w-24 bg-black/20 border-border/30">
+                <SelectTrigger className="h-7 text-[11px] w-28 bg-background border-input">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="3m" className="text-[10px]">Last 3 Months</SelectItem>
-                  <SelectItem value="6m" className="text-[10px]">Last 6 Months</SelectItem>
-                  <SelectItem value="12m" className="text-[10px]">Last 12 Months</SelectItem>
-                  <SelectItem value="ytd" className="text-[10px]">YTD</SelectItem>
+                  <SelectItem value="3m" className="text-xs">Last 3 Months</SelectItem>
+                  <SelectItem value="6m" className="text-xs">Last 6 Months</SelectItem>
+                  <SelectItem value="12m" className="text-xs">Last 12 Months</SelectItem>
+                  <SelectItem value="ytd" className="text-xs">YTD</SelectItem>
                 </SelectContent>
               </Select>
             )}

@@ -1,6 +1,7 @@
 'use client'
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 
 export interface UserProfile {
   id: string
@@ -28,51 +29,44 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
 
+  const syncAccessTokenCookie = (accessToken?: string | null, expiresIn?: number) => {
+    if (typeof document === 'undefined') return
+    if (accessToken) {
+      document.cookie = `sb-access-token=${accessToken}; path=/; max-age=${expiresIn || 3600}; SameSite=Lax`
+    } else {
+      document.cookie = 'sb-access-token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;'
+    }
+  }
+
   const fetchProfile = async (email: string, authId: string, authUserMetadata: any) => {
     try {
-      // First try to get profile from profiles table (synced with auth.users role)
-      const { data: profileData, error: profileError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', authId)
-        .maybeSingle()
+      // Fetch profiles and team_members in parallel
+      const [
+        { data: profileData, error: profileError },
+        { data: teamData }
+      ] = await Promise.all([
+        supabase.from('profiles').select('*').eq('id', authId).maybeSingle(),
+        supabase.from('team_members').select('*').eq('email', email).maybeSingle()
+      ])
 
       let userRole = 'Employee'
       let phone = ''
       let settings: any = {}
       let avatar_url = ''
       let name = email.split('@')[0]
-      let teamDataMerged: any = null
+      const teamDataMerged: any = teamData || null
 
       if (!profileError && profileData) {
         userRole = profileData.role || 'Employee'
-        phone = authUserMetadata?.phone || profileData.settings?.phone || ''
+        phone = authUserMetadata?.phone || profileData.settings?.phone || teamDataMerged?.phone || ''
         settings = profileData.settings || {}
         avatar_url = profileData.settings?.avatar_url || authUserMetadata?.avatar_url || ''
         name = profileData.full_name || name
-
-        const { data: teamData } = await supabase
-          .from('team_members')
-          .select('*')
-          .eq('email', email)
-          .maybeSingle()
-        if (teamData) {
-          teamDataMerged = teamData
-          phone = phone || teamData.phone || ''
-        }
+      } else if (teamDataMerged) {
+        userRole = teamDataMerged.role || 'Employee'
+        phone = authUserMetadata?.phone || teamDataMerged.phone || ''
       } else {
-        const { data: teamData } = await supabase
-          .from('team_members')
-          .select('*')
-          .eq('email', email)
-          .maybeSingle()
-        if (teamData) {
-          teamDataMerged = teamData
-          userRole = teamData.role || 'Employee'
-          phone = authUserMetadata?.phone || teamData.phone || ''
-        } else {
-          return null
-        }
+        return null
       }
 
       // Fetch custom role permissions
@@ -81,7 +75,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         .select('permissions')
         .eq('name', userRole)
         .maybeSingle()
-      
+
       const permissions = roleInfo?.permissions || []
 
       return {
@@ -105,7 +99,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = async () => {
     if (!isSupabaseConfigured()) {
-      // Supabase is required — no demo/hardcoded users
       console.error('Supabase is not configured. Please set up your environment variables.')
       setUser(null)
       setLoading(false)
@@ -113,12 +106,27 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     }
 
     try {
+      // Fast path: check local session & hydrate cached user immediately
+      const { data: { session: localSession } } = await supabase.auth.getSession()
+      if (localSession?.access_token) {
+        syncAccessTokenCookie(localSession.access_token, localSession.expires_in)
+        const cachedProfile = getCachedData<UserProfile>('user_profile')
+        if (cachedProfile && cachedProfile.id === localSession.user?.id) {
+          setUser(cachedProfile)
+          setLoading(false)
+        }
+      }
+
       const { data: { user: authUser } } = await supabase.auth.getUser()
       if (authUser?.email) {
         const profile = await fetchProfile(authUser.email, authUser.id, authUser.user_metadata)
         setUser(profile)
+        if (profile) setCachedData('user_profile', profile)
+        else invalidateCache('user_profile')
       } else {
         setUser(null)
+        invalidateCache('user_profile')
+        syncAccessTokenCookie(null)
       }
     } catch (err) {
       console.error('Error loading user session:', err)
@@ -133,9 +141,14 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
 
     if (isSupabaseConfigured()) {
       const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+        if (session?.access_token) {
+          syncAccessTokenCookie(session.access_token, session.expires_in)
+        }
         if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
           refreshUser()
         } else if (event === 'SIGNED_OUT') {
+          syncAccessTokenCookie(null)
+          invalidateCache('user_profile')
           setUser(null)
           setLoading(false)
         }

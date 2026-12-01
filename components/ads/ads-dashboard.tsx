@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useMemo } from 'react'
+import { downloadAuthorizedFile } from '@/lib/download-helper'
+import { useToast } from '@/hooks/use-toast'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -32,7 +34,8 @@ import {
   Eye,
   CheckCircle2,
   TrendingDown,
-  TrendingUp
+  TrendingUp,
+  Loader2
 } from 'lucide-react'
 import type {
   AggregatedMetrics,
@@ -76,6 +79,8 @@ export function AdsDashboard({
   downloadUrl,
   isSample = false
 }: AdsDashboardProps) {
+  const { toast } = useToast()
+  const [downloadingRaw, setDownloadingRaw] = useState(false)
   // Navigation & active view state
   const [activeView, setActiveView] = useState<DashboardView>('overview')
 
@@ -280,9 +285,20 @@ export function AdsDashboard({
               variant="outline"
               size="sm"
               className="gap-2 h-9 text-xs font-semibold"
-              onClick={() => window.open(downloadUrl, '_blank')}
+              disabled={downloadingRaw}
+              onClick={async () => {
+                setDownloadingRaw(true)
+                try {
+                  await downloadAuthorizedFile(downloadUrl, reportTitle ? `${reportTitle}.xlsx` : undefined)
+                } catch (err: any) {
+                  toast({ title: 'Download Failed', description: err?.message || 'Unable to download report file.', variant: 'destructive' })
+                } finally {
+                  setDownloadingRaw(false)
+                }
+              }}
             >
-              <Download className="h-3.5 w-3.5 text-primary" /> Download Raw File
+              {downloadingRaw ? <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> : <Download className="h-3.5 w-3.5 text-primary" />}
+              Download Raw File
             </Button>
           )}
 

@@ -133,34 +133,12 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
     return { token, isClient, userName }
   }
 
-  // 1. Fetch Workspace Connection Status
-  const fetchWorkspaceStatus = async () => {
+  // 1. Fetch Internal Files immediately (independent of Google Drive API latency)
+  const fetchInternalFiles = async () => {
     try {
-      const { token, isClient } = await resolveSessionAndToken()
-      setIsClientSession(isClient)
-      const res = await fetch(`/api/storage/google/drive?action=workspace-status&projectId=${projectId}&token=${token}`)
-      const data = await res.json()
-      if (res.ok && data.linked) {
-        setWorkspace(data)
-        if (data.verified && data.folderId) {
-          setCurrentFolderId(data.folderId)
-        }
-      } else {
-        setWorkspace({ linked: false })
-      }
-    } catch (e) {
-      console.error('Error fetching workspace status:', e)
-    }
-  }
-
-  // 2. Fetch Files (Internal from Supabase + Drive from API)
-  const fetchFiles = async () => {
-    setLoading(true)
-    try {
-      const { token, isClient } = await resolveSessionAndToken()
+      const { isClient } = await resolveSessionAndToken()
       setIsClientSession(isClient)
 
-      // Fetch Internal Files
       let filesQuery = supabase
         .from('project_files')
         .select('*')
@@ -172,27 +150,61 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
       }
 
       const { data: dbFiles } = await filesQuery
-
       if (dbFiles) {
         setInternalFiles(dbFiles.map(mapInternalFileToItem))
       }
+    } catch (e) {
+      console.error('Error fetching internal files:', e)
+    }
+  }
 
-      // Fetch Google Drive Files if linked
-      if (workspace?.linked) {
-        const fetchFolderId = currentFolderId
-        const res = await fetch(`/api/storage/google/drive?action=list&folderId=${fetchFolderId}&projectId=${projectId}&token=${token}`)
-        const data = await res.json()
-        if (res.ok && data.files) {
-          setDriveFiles(data.files)
-          
-          // Populate move destinations with subfolders
-          setMoveDestinations(data.files.filter((f: FileItem) => f.isFolder))
+  // 2. Fetch Workspace Connection Status
+  const fetchWorkspaceStatus = async () => {
+    try {
+      const { token, isClient } = await resolveSessionAndToken()
+      setIsClientSession(isClient)
+      const res = await fetch(`/api/storage/google/drive?action=workspace-status&projectId=${projectId}&token=${token}`)
+      const data = await res.json()
+      if (res.ok && data.linked) {
+        setWorkspace(data)
+        if (data.verified && data.folderId && (!data.folders || data.folders.length <= 1)) {
+          setCurrentFolderId(data.folderId)
         } else {
-          setDriveFiles([])
+          setCurrentFolderId('root')
         }
       } else {
-        setDriveFiles([])
+        setWorkspace({ linked: false })
+        setLoading(false)
       }
+    } catch (e) {
+      console.error('Error fetching workspace status:', e)
+      setWorkspace({ linked: false })
+      setLoading(false)
+    }
+  }
+
+  // 3. Fetch Files (Internal from Supabase + Drive from API)
+  const fetchFiles = async () => {
+    setLoading(true)
+    try {
+      const { token, isClient } = await resolveSessionAndToken()
+      setIsClientSession(isClient)
+
+      const internalPromise = fetchInternalFiles()
+      const drivePromise = (workspace?.linked && workspace?.verified)
+        ? fetch(`/api/storage/google/drive?action=list&folderId=${currentFolderId}&projectId=${projectId}&token=${token}`)
+            .then(async (res) => {
+              const data = await res.json().catch(() => ({}))
+              if (res.ok && data.files) {
+                setDriveFiles(data.files)
+                setMoveDestinations(data.files.filter((f: FileItem) => f.isFolder))
+              } else {
+                setDriveFiles([])
+              }
+            })
+        : Promise.resolve(setDriveFiles([]))
+
+      await Promise.all([internalPromise, drivePromise])
     } catch (e) {
       console.error('Error fetching files:', e)
     } finally {
@@ -219,6 +231,8 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   }
 
   useEffect(() => {
+    setBreadcrumbs([])
+    fetchInternalFiles()
     fetchWorkspaceStatus()
   }, [projectId])
 
@@ -734,7 +748,11 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   // Navigate folder helper
   const navigateToFolder = (folderId: string, folderName: string) => {
     if (folderId === 'root') {
-      setCurrentFolderId('root')
+      const topFolderId =
+        workspace?.linked && workspace?.verified && workspace?.folderId && (!workspace.folders || workspace.folders.length <= 1)
+          ? workspace.folderId
+          : 'root'
+      setCurrentFolderId(topFolderId)
       setBreadcrumbs([])
     } else {
       setCurrentFolderId(folderId)
@@ -750,19 +768,18 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
 
   // Filter & Merge Files list
   const mergedFiles = useMemo(() => {
-    // Determine files to show
     let list: FileItem[] = []
-    
-    if (currentFolderId === 'root') {
-      // At the root, we show internal files (which are flat) AND Google Drive root files
-      if (providerFilter === 'all' || providerFilter === 'internal') {
-        list = [...list, ...internalFiles]
-      }
-      if (providerFilter === 'all' || providerFilter === 'google-drive') {
-        list = [...list, ...driveFiles]
-      }
+    const isTopLevel =
+      currentFolderId === 'root' ||
+      (Boolean(workspace?.linked && workspace?.folderId) && currentFolderId === workspace?.folderId && breadcrumbs.length === 0)
+
+    if (providerFilter === 'internal') {
+      list = [...internalFiles]
+    } else if (providerFilter === 'google-drive') {
+      list = [...driveFiles]
+    } else if (isTopLevel) {
+      list = [...internalFiles, ...driveFiles]
     } else {
-      // Inside a Drive folder, we only display Google Drive files of this folder
       list = [...driveFiles]
     }
 
@@ -806,13 +823,13 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
     })
 
     return list
-  }, [internalFiles, driveFiles, currentFolderId, providerFilter, fileTypeFilter, searchQuery, sortBy, sortOrder, workspace])
+  }, [internalFiles, driveFiles, currentFolderId, breadcrumbs.length, providerFilter, fileTypeFilter, searchQuery, sortBy, sortOrder, workspace])
 
   return (
     <div className="space-y-6">
       
-      {/* ── CONNECTION HEADER BANNER ── */}
-      {!workspace?.linked ? (
+      {/* ── CONNECTION HEADER BANNER (Admin only) ── */}
+      {!isClientSession && !workspace?.linked ? (
         <Card className="border-gold/25 bg-gold/5 flex flex-col sm:flex-row items-center justify-between p-6 gap-4">
           <div className="flex items-start gap-4">
             <div className="h-10 w-10 rounded-lg bg-gold/15 flex items-center justify-center text-gold shrink-0 mt-0.5"><Cloud className="h-5 w-5 animate-pulse" /></div>
@@ -831,7 +848,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
             </Button>
           </div>
         </Card>
-      ) : !workspace.verified ? (
+      ) : !isClientSession && workspace?.linked && !workspace.verified ? (
         <Card className="border-red-500/25 bg-red-500/5 p-4">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -886,14 +903,16 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
               <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Linked Drive Folders</p>
               <p className="text-2xl font-bold text-emerald-400 mt-0.5">{workspace.folders?.length || 1} Active</p>
             </div>
-            <div className="flex items-center justify-between pt-1">
-              <Button variant="link" size="sm" onClick={() => setLinkOpen(true)} className="text-[10px] text-gold hover:underline p-0 h-auto font-semibold">
-                + Link Another Folder
-              </Button>
-              <Button variant="link" size="sm" onClick={() => handleUnlinkFolder()} className="text-[10px] text-red-400 hover:underline p-0 h-auto">
-                Unlink All
-              </Button>
-            </div>
+            {!isClientSession && (
+              <div className="flex items-center justify-between pt-1">
+                <Button variant="link" size="sm" onClick={() => setLinkOpen(true)} className="text-[10px] text-gold hover:underline p-0 h-auto font-semibold">
+                  + Link Another Folder
+                </Button>
+                <Button variant="link" size="sm" onClick={() => handleUnlinkFolder()} className="text-[10px] text-red-400 hover:underline p-0 h-auto">
+                  Unlink All
+                </Button>
+              </div>
+            )}
           </Card>
         </div>
       )}
@@ -911,7 +930,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                 placeholder="Search project files..." 
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                className="pl-9 bg-black/20 h-9 text-xs"
+                className="pl-9 bg-background h-9 text-xs"
               />
             </div>
 
@@ -1001,8 +1020,8 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                 Upload File
               </Button>
 
-              {/* Create Folder button for Google Drive */}
-              {workspace?.linked && workspace.verified && (
+              {/* Create Folder button for Google Drive (Admin only) */}
+              {!isClientSession && workspace?.linked && workspace.verified && (
                 <Button 
                   variant="outline" 
                   size="sm" 
@@ -1137,22 +1156,24 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                                 <Download className="h-3.5 w-3.5" />
                               </Button>
 
-                              {/* Drive contextual menu */}
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button variant="ghost" size="icon" className="h-7 w-7"><Settings className="h-3.5 w-3.5 text-muted-foreground" /></Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end" className="text-xs">
-                                  {!file.isFolder && (
-                                    <DropdownMenuItem onClick={() => handleDownloadFile(file)} className="gap-1.5"><Download className="h-3.5 w-3.5 text-gold" /> Download</DropdownMenuItem>
-                                  )}
-                                  <DropdownMenuItem onClick={() => { setActiveItem(file); setRenameName(file.name); setRenameOpen(true); }} className="gap-1.5"><Edit2 className="h-3.5 w-3.5" /> Rename</DropdownMenuItem>
-                                  <DropdownMenuItem onClick={() => { setActiveItem(file); setSelectedMoveDest('root'); setMoveOpen(true); }} className="gap-1.5"><Move className="h-3.5 w-3.5" /> Move</DropdownMenuItem>
-                                  <DropdownMenuItem onClick={() => { setActiveItem(file); setShareEmail(''); setShareOpen(true); }} className="gap-1.5"><Share2 className="h-3.5 w-3.5" /> Share/Permissions</DropdownMenuItem>
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem onClick={() => handleDelete(file)} className="text-red-400 focus:text-red-400 gap-1.5"><Trash2 className="h-3.5 w-3.5" /> Delete</DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
+                              {/* Drive contextual menu (Admin only) */}
+                              {!isClientSession && (
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7"><Settings className="h-3.5 w-3.5 text-muted-foreground" /></Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end" className="text-xs">
+                                    {!file.isFolder && (
+                                      <DropdownMenuItem onClick={() => handleDownloadFile(file)} className="gap-1.5"><Download className="h-3.5 w-3.5 text-gold" /> Download</DropdownMenuItem>
+                                    )}
+                                    <DropdownMenuItem onClick={() => { setActiveItem(file); setRenameName(file.name); setRenameOpen(true); }} className="gap-1.5"><Edit2 className="h-3.5 w-3.5" /> Rename</DropdownMenuItem>
+                                    <DropdownMenuItem onClick={() => { setActiveItem(file); setSelectedMoveDest('root'); setMoveOpen(true); }} className="gap-1.5"><Move className="h-3.5 w-3.5" /> Move</DropdownMenuItem>
+                                    <DropdownMenuItem onClick={() => { setActiveItem(file); setShareEmail(''); setShareOpen(true); }} className="gap-1.5"><Share2 className="h-3.5 w-3.5" /> Share/Permissions</DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem onClick={() => handleDelete(file)} className="text-red-400 focus:text-red-400 gap-1.5"><Trash2 className="h-3.5 w-3.5" /> Delete</DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              )}
                             </>
                           ) : (
                             /* Internal File actions */
@@ -1213,7 +1234,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                   className="group relative flex flex-col p-4 rounded-xl border border-border bg-black/10 hover:bg-[#11241c]/5 hover:border-gold/20 transition-all text-center justify-between min-h-[140px]"
                 >
                   <div className="absolute top-2 right-2">
-                    {file.provider === 'google-drive' ? (
+                    {!isClientSession && file.provider === 'google-drive' ? (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button variant="ghost" size="icon" className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"><Settings className="h-3.5 w-3.5" /></Button>
@@ -1229,6 +1250,16 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                           <DropdownMenuItem onClick={() => handleDelete(file)} className="text-red-400 focus:text-red-400 gap-1.5"><Trash2 className="h-3.5 w-3.5" /> Delete</DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
+                    ) : !file.isFolder ? (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-gold"
+                        title="Download"
+                        onClick={() => handleDownloadFile(file)}
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </Button>
                     ) : null}
                   </div>
 
@@ -1371,13 +1402,13 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
             {/* Custom Styled File Selector */}
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-foreground">Select File *</Label>
-              <div className="relative flex items-center gap-3 p-2 rounded-lg border border-border bg-black/20 hover:border-gold/40 transition-colors">
+              <div className="relative flex items-center gap-3 p-2 rounded-lg border border-border bg-muted/30 hover:border-gold/40 transition-colors">
                 <Input
                   type="file"
                   onChange={e => setSelectedUploadFile(e.target.files?.[0] || null)}
                   className="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10"
                 />
-                <div className="h-8 px-3 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1.5 shrink-0 pointer-events-none">
+                <div className="h-8 px-3 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1.5 shrink-0 pointer-events-none">
                   <Upload className="h-3.5 w-3.5" />
                   Choose File
                 </div>
@@ -1395,8 +1426,8 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-foreground">Storage Location</Label>
               <Select value={uploadDestination} onValueChange={(v: any) => setUploadDestination(v)}>
-                <SelectTrigger className="h-9 text-xs bg-black/20 border-border"><SelectValue /></SelectTrigger>
-                <SelectContent className="bg-card border-border text-xs">
+                <SelectTrigger className="h-9 text-xs bg-background border-input"><SelectValue /></SelectTrigger>
+                <SelectContent className="bg-popover border-border text-xs">
                   <SelectItem value="internal">Netgain Internal Storage</SelectItem>
                   <SelectItem value="google-drive" disabled={!workspace?.linked || !workspace.verified}>
                     Google Drive Workspace {!workspace?.linked || !workspace.verified ? '(Unlinked)' : ''}
@@ -1410,8 +1441,8 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold text-foreground">Category</Label>
                   <Select value={uploadCategory} onValueChange={setUploadCategory}>
-                    <SelectTrigger className="h-9 text-xs bg-black/20 border-border"><SelectValue /></SelectTrigger>
-                    <SelectContent className="bg-card border-border text-xs">
+                    <SelectTrigger className="h-9 text-xs bg-background border-input"><SelectValue /></SelectTrigger>
+                    <SelectContent className="bg-popover border-border text-xs">
                       {['Proposal', 'Quotation', 'SOW', 'Agreement', 'Invoice', 'Reports', 'Design', 'Code', 'Manuals', 'Other Documents'].map(c => (
                         <SelectItem key={c} value={c}>{c}</SelectItem>
                       ))}
@@ -1422,8 +1453,8 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                   <div className="space-y-1.5">
                     <Label className="text-xs font-semibold text-foreground">Visibility</Label>
                     <Select value={uploadVisibility} onValueChange={(v: any) => setUploadVisibility(v)}>
-                      <SelectTrigger className="h-9 text-xs bg-black/20 border-border"><SelectValue /></SelectTrigger>
-                      <SelectContent className="bg-card border-border text-xs">
+                      <SelectTrigger className="h-9 text-xs bg-background border-input"><SelectValue /></SelectTrigger>
+                      <SelectContent className="bg-popover border-border text-xs">
                         <SelectItem value="Published to Client">Published to Client</SelectItem>
                         <SelectItem value="Internal Only">Internal Only</SelectItem>
                         <SelectItem value="Hidden">Hidden</SelectItem>
@@ -1448,7 +1479,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                   </button>
                 </div>
                 <Select value={uploadTargetFolderId} onValueChange={setUploadTargetFolderId}>
-                  <SelectTrigger className="h-9 text-xs bg-black/20 border-border"><SelectValue placeholder="Select target folder" /></SelectTrigger>
+                  <SelectTrigger className="h-9 text-xs bg-background border-input"><SelectValue placeholder="Select target folder" /></SelectTrigger>
                   <SelectContent className="bg-card border-border text-xs">
                     <SelectItem value="root">📁 Root Workspace Folder ({workspace.folderName || 'Root'})</SelectItem>
                     {moveDestinations.map((f: FileItem) => (
@@ -1489,12 +1520,12 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                 placeholder="https://drive.google.com/drive/folders/1aBcD... or folder ID"
                 value={linkFolderUrlInput}
                 onChange={e => setLinkFolderUrlInput(e.target.value)}
-                className="h-9 text-xs bg-black/20 border-border"
+                className="h-9 text-xs bg-background border-input"
               />
               {linkFolderUrlInput && (
-                <div className="flex items-center gap-1.5 mt-1.5 p-2 rounded bg-black/30 border border-border/50">
+                <div className="flex items-center gap-1.5 mt-1.5 p-2 rounded bg-muted/50 border border-border">
                   <span className="text-[11px] text-muted-foreground shrink-0 font-medium">Extracted ID:</span>
-                  <span className={`text-[11px] font-mono truncate ${extractedFolderId.length > 10 ? 'text-emerald-400' : 'text-red-400'}`}>
+                  <span className={`text-[11px] font-mono truncate ${extractedFolderId.length > 10 ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive'}`}>
                     {extractedFolderId || 'Could not extract — check URL'}
                   </span>
                 </div>
@@ -1509,7 +1540,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                 placeholder={`${projectTitle} Workspace`}
                 value={linkFolderNameInput}
                 onChange={e => setLinkFolderNameInput(e.target.value)}
-                className="h-9 text-xs bg-black/20 border-border"
+                className="h-9 text-xs bg-background border-input"
               />
             </div>
           </div>
@@ -1540,12 +1571,12 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                 placeholder="https://drive.google.com/drive/folders/... or folder ID"
                 value={linkFolderUrlInput}
                 onChange={e => setLinkFolderUrlInput(e.target.value)}
-                className="h-9 text-xs bg-black/20 border-border"
+                className="h-9 text-xs bg-background border-input"
               />
               {linkFolderUrlInput && (
-                <div className="flex items-center gap-1.5 mt-1.5 p-2 rounded bg-black/30 border border-border/50">
+                <div className="flex items-center gap-1.5 mt-1.5 p-2 rounded bg-muted/50 border border-border">
                   <span className="text-[11px] text-muted-foreground shrink-0 font-medium">Extracted ID:</span>
-                  <span className={`text-[11px] font-mono truncate ${extractedRelinkId.length > 10 ? 'text-emerald-400' : 'text-red-400'}`}>
+                  <span className={`text-[11px] font-mono truncate ${extractedRelinkId.length > 10 ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive'}`}>
                     {extractedRelinkId || 'Could not extract — check URL'}
                   </span>
                 </div>
@@ -1557,7 +1588,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                 placeholder="Google Drive Workspace"
                 value={linkFolderNameInput}
                 onChange={e => setLinkFolderNameInput(e.target.value)}
-                className="h-9 text-xs bg-black/20 border-border"
+                className="h-9 text-xs bg-background border-input"
               />
             </div>
           </div>

@@ -16,6 +16,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { useCRMClients } from '@/hooks/use-crm-clients'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { PageHeader } from '@/components/ui/page-header'
 
 
 const commHistory = [
@@ -236,13 +237,25 @@ export default function CommunicationsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div><h1 className="text-2xl font-bold tracking-tight">Communications Center</h1><p className="text-muted-foreground text-sm mt-0.5">Send emails, WhatsApp messages, and track all client communications.</p></div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => { setEditTemplateId(null); setTemplateForm(blankTemplate()); setShowCreateTemplate(true) }} className="gap-1.5"><Plus className="h-4 w-4" />New Template</Button>
-          <Button variant="gold" size="sm" onClick={() => setShowCompose(true)} className="gap-1.5"><Plus className="h-4 w-4" />Compose</Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Communications Center"
+        description="Send emails, WhatsApp messages, and track all client communications."
+        breadcrumbs={[
+          { label: 'Operations' },
+          { label: 'Communications' }
+        ]}
+        primaryAction={{
+          label: 'Compose',
+          onClick: () => setShowCompose(true),
+          icon: Plus,
+          variant: 'gold'
+        }}
+        secondaryActions={
+          <Button variant="outline" size="sm" onClick={() => { setEditTemplateId(null); setTemplateForm(blankTemplate()); setShowCreateTemplate(true) }} className="h-9 gap-1.5">
+            <Plus className="h-4 w-4" />New Template
+          </Button>
+        }
+      />
 
       <Tabs defaultValue="history">
         <TabsList><TabsTrigger value="history">History</TabsTrigger><TabsTrigger value="templates">Templates</TabsTrigger></TabsList>

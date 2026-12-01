@@ -15,6 +15,8 @@ import { useToast } from '@/hooks/use-toast'
 import { supabase } from '@/lib/supabase'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
 import { DocumentTemplatesTab } from '@/components/settings/document-templates-tab'
+import { PageHeader } from '@/components/ui/page-header'
+import { cn } from '@/lib/utils'
 
 // Component definitions moved outside to prevent re-creation on each render
 const FieldRow = ({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) => (
@@ -119,6 +121,7 @@ function SettingsPageContent() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
   const [showKey, setShowKey] = useState<Record<string, boolean>>({})
   const [defaultTab, setDefaultTab] = useState(searchParams.get('tab') || 'company')
 
@@ -438,6 +441,7 @@ function SettingsPageContent() {
       }))
 
       setSaved(true)
+      setHasUnsavedChanges(false)
       toast({ title: '✅ Settings Saved!', description: 'All PDF documents will use the updated company info.' })
       setTimeout(() => setSaved(false), 3000)
     } catch (err: any) {
@@ -447,6 +451,17 @@ function SettingsPageContent() {
     }
   }
 
+  useEffect(() => {
+    const handler = (e: BeforeUnloadEvent) => {
+      if (hasUnsavedChanges) {
+        e.preventDefault()
+        e.returnValue = ''
+      }
+    }
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [hasUnsavedChanges])
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -455,52 +470,111 @@ function SettingsPageContent() {
     )
   }
 
+  const settingsGroups = [
+    {
+      group: 'General',
+      items: [
+        { id: 'company', label: 'Company', icon: Building2 },
+        { id: 'founder', label: 'Founder', icon: User },
+        { id: 'branding', label: 'Branding', icon: Sparkles },
+      ],
+    },
+    {
+      group: 'Billing & Documents',
+      items: [
+        { id: 'bank', label: 'Banking', icon: CreditCard },
+        { id: 'payment', label: 'Payment Gateway', icon: CreditCard },
+        { id: 'docs', label: 'Documents & Billing', icon: FileText },
+        { id: 'templates', label: 'Document Templates', icon: Layers },
+      ],
+    },
+    {
+      group: 'Integrations',
+      items: [
+        { id: 'comms', label: 'Communications', icon: MessageSquare },
+        { id: 'ai', label: 'AI Engine', icon: Cpu },
+        { id: 'storage', label: 'Storage Providers', icon: HardDrive },
+      ],
+    },
+    {
+      group: 'System',
+      items: [
+        { id: 'security', label: 'Security & Backup', icon: Shield },
+        { id: 'notifications', label: 'Notifications', icon: Bell },
+        { id: 'audit', label: 'Audit Logs', icon: History },
+      ],
+    },
+  ]
+
   return (
-    <div className="space-y-6 max-w-3xl">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
-          <p className="text-muted-foreground text-sm mt-0.5">
-            Configure company details, banking, integrations, and AI. All PDFs use these settings.
-          </p>
-        </div>
-        <Button
-          variant={saved ? 'secondary' : 'gold'}
-          size="sm"
-          onClick={handleSave}
-          disabled={saving}
-          className="gap-1.5 w-full sm:w-auto"
-        >
-          {saving ? (
-            <><Loader2 className="h-4 w-4 animate-spin" />Saving...</>
-          ) : saved ? (
-            <><CheckCircle2 className="h-4 w-4" />Saved!</>
-          ) : (
-            <><Save className="h-4 w-4" />Save All Settings</>
-          )}
-        </Button>
+    <div className="space-y-6 max-w-6xl">
+      <PageHeader
+        title="Settings"
+        description="Configure company details, banking, integrations, and AI. All PDFs use these settings."
+        breadcrumbs={[
+          { label: 'Administration' },
+          { label: 'Settings' }
+        ]}
+        secondaryActions={
+          hasUnsavedChanges ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/25 text-xs font-medium text-amber-700 dark:text-amber-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+              Unsaved changes
+            </span>
+          ) : undefined
+        }
+        primaryAction={{
+          label: saving ? 'Saving...' : saved ? 'Saved!' : 'Save All Settings',
+          onClick: handleSave,
+          icon: saved ? CheckCircle2 : Save,
+          variant: saved ? 'secondary' : 'gold',
+          disabled: saving
+        }}
+      />
+
+      <div className="text-xs text-muted-foreground bg-card border border-border rounded-xl px-4 py-3 flex items-center gap-2">
+        <FileText className="h-4 w-4 text-primary shrink-0" />
+        <span>
+          <span className="font-semibold text-foreground">PDF Integration:</span> Company name, phone, email, and GST filled here are automatically printed on every PDF document (Quotations, Invoices, SOW, Agreements, etc.).
+        </span>
       </div>
 
-      <div className="text-xs text-muted-foreground bg-muted/40 border border-border rounded-lg px-4 py-3">
-        <span className="font-semibold text-gold">📄 PDF Integration:</span> Company name, phone, email, and GST filled here are automatically printed on every PDF document (Quotations, Invoices, SOW, Agreements, etc.).
-      </div>
+      <Tabs
+        value={defaultTab}
+        onValueChange={setDefaultTab}
+        onChangeCapture={() => setHasUnsavedChanges(true)}
+        className="flex flex-col lg:flex-row gap-6 items-start"
+      >
+        {/* Secondary Vertical Settings Navigation */}
+        <aside className="w-full lg:w-60 shrink-0 lg:sticky lg:top-20">
+          <div className="rounded-xl border border-border bg-card p-2 space-y-4">
+            {settingsGroups.map(group => (
+              <div key={group.group} className="space-y-1">
+                <p className="px-2.5 pt-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75">
+                  {group.group}
+                </p>
+                <TabsList className="flex lg:flex-col h-auto w-full bg-transparent border-0 p-0 gap-0.5 overflow-x-auto no-scrollbar justify-start">
+                  {group.items.map(item => (
+                    <TabsTrigger
+                      key={item.id}
+                      value={item.id}
+                      className={cn(
+                        'w-auto lg:w-full justify-start gap-2 px-2.5 py-2 text-xs font-medium rounded-lg shadow-none',
+                        'data-[state=active]:bg-accent data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:shadow-none',
+                        'hover:bg-accent/50 hover:text-foreground text-muted-foreground shrink-0'
+                      )}
+                    >
+                      <item.icon className="h-3.5 w-3.5 shrink-0" />
+                      <span>{item.label}</span>
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </div>
+            ))}
+          </div>
+        </aside>
 
-      <Tabs value={defaultTab} onValueChange={setDefaultTab}>
-        <TabsList className="flex-wrap h-auto gap-1">
-          <TabsTrigger value="company" className="gap-1.5"><Building2 className="h-3.5 w-3.5" />Company</TabsTrigger>
-          <TabsTrigger value="founder" className="gap-1.5"><User className="h-3.5 w-3.5" />Founder</TabsTrigger>
-          <TabsTrigger value="bank" className="gap-1.5"><CreditCard className="h-3.5 w-3.5" />Banking</TabsTrigger>
-          <TabsTrigger value="payment" className="gap-1.5"><CreditCard className="h-3.5 w-3.5" />Payment Gateway</TabsTrigger>
-          <TabsTrigger value="docs" className="gap-1.5"><FileText className="h-3.5 w-3.5" />Documents & Billing</TabsTrigger>
-          <TabsTrigger value="templates" className="gap-1.5"><Layers className="h-3.5 w-3.5" />Document Templates</TabsTrigger>
-          <TabsTrigger value="comms" className="gap-1.5"><MessageSquare className="h-3.5 w-3.5" />Communications</TabsTrigger>
-          <TabsTrigger value="ai" className="gap-1.5"><Cpu className="h-3.5 w-3.5" />AI Engine</TabsTrigger>
-          <TabsTrigger value="branding" className="gap-1.5"><Sparkles className="h-3.5 w-3.5" />Branding</TabsTrigger>
-          <TabsTrigger value="security" className="gap-1.5"><Shield className="h-3.5 w-3.5" />Security & Backup</TabsTrigger>
-          <TabsTrigger value="notifications" className="gap-1.5"><Bell className="h-3.5 w-3.5" />Notifications</TabsTrigger>
-          <TabsTrigger value="storage" className="gap-1.5"><HardDrive className="h-3.5 w-3.5" />Storage Providers</TabsTrigger>
-          <TabsTrigger value="audit" className="gap-1.5"><History className="h-3.5 w-3.5" />Audit Logs</TabsTrigger>
-        </TabsList>
+        <div className="flex-1 min-w-0 w-full">
 
         {/* ── COMPANY ────────────────────────────────── */}
         <TabsContent value="company">
@@ -1559,6 +1633,7 @@ function SettingsPageContent() {
             </CardContent>
           </Card>
         </TabsContent>
+        </div>
       </Tabs>
 
       {/* Bottom Save Button */}

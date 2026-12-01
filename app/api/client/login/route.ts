@@ -105,3 +105,15 @@ export async function POST(request: NextRequest) {
     )
   }
 }
+
+export async function DELETE() {
+  const response = NextResponse.json({ success: true })
+  response.cookies.set('nbos_client_token', '', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 0
+  })
+  return response
+}

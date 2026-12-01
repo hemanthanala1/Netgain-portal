@@ -24,15 +24,34 @@ import {
   Sun, Moon, BellRing, Cloud, HardDrive, Unlink, Bug, Palette, Laptop, Inbox, Archive,
   BarChart3
 } from 'lucide-react'
-import { AdsDashboard } from '@/components/ads/ads-dashboard'
+import dynamic from 'next/dynamic'
 import useSWR from 'swr'
 import { calculateProjectProgress } from '@/lib/project-execution-types'
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { GlobalSearch } from '@/components/ui/global-search'
 import { UniversalTimeline } from '@/components/ui/version-timeline'
-import { GoogleDriveExplorer } from '@/components/ui/google-drive-explorer'
+import { downloadAuthorizedFile, extractGoogleDriveFileId, fetchSharedSettings } from '@/lib/download-helper'
+import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { usePushNotifications } from '@/hooks/use-push-notifications'
+
+const AdsDashboard = dynamic(() => import('@/components/ads/ads-dashboard').then(m => m.AdsDashboard), {
+  ssr: false,
+  loading: () => (
+    <div className="py-12 flex items-center justify-center text-xs text-muted-foreground gap-2">
+      <Loader2 className="h-4 w-4 animate-spin text-primary" /> Loading Analytics Dashboard...
+    </div>
+  )
+})
+
+const GoogleDriveExplorer = dynamic(() => import('@/components/ui/google-drive-explorer').then(m => m.GoogleDriveExplorer), {
+  ssr: false,
+  loading: () => (
+    <div className="py-12 flex items-center justify-center text-xs text-muted-foreground gap-2">
+      <Loader2 className="h-4 w-4 animate-spin text-primary" /> Loading File Explorer...
+    </div>
+  )
+})
 
 // Simple Dialog mock/adapter in case custom Dialog components are missing
 import {
@@ -85,6 +104,7 @@ interface Project {
 
 interface ClientNotification {
   id: string
+  client_id?: string
   title: string
   message: string
   is_read: boolean
@@ -209,7 +229,7 @@ function ClientDashboardContent() {
   }
 
   useEffect(() => {
-    if (selectedTicket) {
+    if (selectedTicket?.id) {
       fetchTicketMessages(selectedTicket.id)
       
       const channel = supabase
@@ -222,6 +242,9 @@ function ClientDashboardContent() {
               if (prev.some(m => m.id === payload.new.id)) return prev
               return [...prev, payload.new]
             })
+            if (payload.new?.sender_role !== 'client') {
+              toast({ title: '💬 New Support Reply', description: payload.new?.message?.slice(0, 80) })
+            }
           }
         )
         .subscribe()
@@ -230,7 +253,7 @@ function ClientDashboardContent() {
         supabase.removeChannel(channel)
       }
     }
-  }, [selectedTicket])
+  }, [selectedTicket?.id])
 
   // Cloud Connections State
   const [googleConn, setGoogleConn] = useState<any>(null)
@@ -561,11 +584,33 @@ function ClientDashboardContent() {
           )
         }
         return (
-          <a href={row.file_path} target="_blank" rel="noopener noreferrer" download className="inline-block" onClick={e => e.stopPropagation()}>
-            <Button variant="ghost" size="icon" className="h-7 w-7 text-primary hover:bg-primary/10">
-              <Download className="h-3.5 w-3.5" />
-            </Button>
-          </a>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 text-primary hover:bg-primary/10"
+            title="Download file"
+            onClick={async (e) => {
+              e.stopPropagation()
+              try {
+                if (extractGoogleDriveFileId(row.file_path)) {
+                  await downloadAuthorizedFile(row.file_path, row.name, row.project_id)
+                } else {
+                  const a = document.createElement('a')
+                  a.href = row.file_path
+                  a.target = '_blank'
+                  a.rel = 'noopener noreferrer'
+                  a.download = row.name || 'file'
+                  document.body.appendChild(a)
+                  a.click()
+                  document.body.removeChild(a)
+                }
+              } catch (err: any) {
+                toast({ title: 'Download Failed', description: err?.message || 'Unable to download file.', variant: 'destructive' })
+              }
+            }}
+          >
+            <Download className="h-3.5 w-3.5" />
+          </Button>
         )
       }
     }
@@ -611,11 +656,32 @@ function ClientDashboardContent() {
       accessor: 'actions',
       className: 'text-right',
       cell: (rep: any) => (
-        <a href={rep.file_path} target="_blank" rel="noopener noreferrer" download className="inline-block" onClick={e => e.stopPropagation()}>
-          <Button variant="outline" size="sm" className="h-7 text-[10px] border-border bg-transparent text-foreground/90">
-            Download PDF
-          </Button>
-        </a>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-7 text-[10px] border-border bg-transparent text-foreground/90"
+          onClick={async (e) => {
+            e.stopPropagation()
+            try {
+              if (extractGoogleDriveFileId(rep.file_path)) {
+                await downloadAuthorizedFile(rep.file_path, rep.title || 'report', rep.project_id)
+              } else {
+                const a = document.createElement('a')
+                a.href = rep.file_path
+                a.target = '_blank'
+                a.rel = 'noopener noreferrer'
+                a.download = rep.title || 'report'
+                document.body.appendChild(a)
+                a.click()
+                document.body.removeChild(a)
+              }
+            } catch (err: any) {
+              toast({ title: 'Download Failed', description: err?.message || 'Unable to download report.', variant: 'destructive' })
+            }
+          }}
+        >
+          Download PDF
+        </Button>
       )
     }
   ], [])
@@ -673,7 +739,7 @@ function ClientDashboardContent() {
   // ─── 2. If no session, redirect to login ───
   useEffect(() => {
     if (sessionReady && !session) {
-      router.push('/client')
+      router.push('/client/login')
     }
   }, [session, sessionReady, router])
 
@@ -690,8 +756,11 @@ function ClientDashboardContent() {
         return dClient === clientCompany || dClient === (session.name || '').toLowerCase().trim() || dEmail === clientEmail
       }
 
-      // Fetch from Supabase tables
-      const [quosRes, sowsRes, agrsRes, invsRes, mrRes, projRes, notifRes, tokensRes, settingsRes, clientRes] = await Promise.all([
+      // Batch 1: Core client data, notifications, settings, meetings, and published ads reports in parallel
+      const [
+        quosRes, sowsRes, agrsRes, invsRes, mrRes, projRes,
+        notifRes, tokensRes, compSettings, clientRes, meetsRes, adsJson
+      ] = await Promise.all([
         supabase.from('quotations').select('*'),
         supabase.from('sows').select('*'),
         supabase.from('agreements').select('*'),
@@ -700,14 +769,14 @@ function ClientDashboardContent() {
         supabase.from('projects').select('*'),
         supabase.from('client_notifications').select('*').or(`client_id.eq."${session.company}",client_id.eq."${session.email}"`).order('created_at', { ascending: false }),
         supabase.from('document_tokens').select('*').eq('status', 'active'),
-        fetch('/api/settings').then(async res => {
-          if (!res.ok) return { data: null }
-          return { data: await res.json() }
-        }),
-        session.clientId ? supabase.from('crm_clients').select('website, address, gst').eq('id', session.clientId).maybeSingle() : Promise.resolve({ data: null })
+        fetchSharedSettings(),
+        session.clientId ? supabase.from('crm_clients').select('website, address, gst').eq('id', session.clientId).maybeSingle() : Promise.resolve({ data: null }),
+        supabase.from('meetings').select('*').or(`client_email.eq."${clientEmail}",client_name.eq."${session.company}"`).order('meeting_date', { ascending: false }),
+        fetch('/api/ads/client/reports', {
+          headers: session.token ? { Authorization: `Bearer ${session.token}` } : {}
+        }).then(r => (r.ok ? r.json() : { reports: [] })).catch(() => ({ reports: [] }))
       ])
-      
-      const compSettings = settingsRes && settingsRes.data ? settingsRes.data : null
+
       const clDetails = clientRes && clientRes.data ? clientRes.data : null
 
       // Build token lookup map
@@ -773,15 +842,22 @@ function ClientDashboardContent() {
       let pApprovalsList: any[] = []
       let subsList: any[] = []
 
+      let milestonesList: any[] = []
+      let tasksList: any[] = []
+      let announcementsList: any[] = []
+
       if (matchedProjects.length > 0) {
         const projIds = matchedProjects.map(p => p.id)
-        const [reqs, pFiles, pLinks, pReps, pTime, pApprovals] = await Promise.all([
+        const [reqs, pFiles, pLinks, pReps, pTime, pApprovals, milRes, taskRes, annRes] = await Promise.all([
           supabase.from('project_requirements').select('*').in('project_id', projIds).order('created_at', { ascending: false }),
           supabase.from('project_files').select('*').in('project_id', projIds).eq('visibility', 'Published to Client').order('uploaded_at', { ascending: false }),
           supabase.from('project_links').select('*').in('project_id', projIds).eq('visibility', 'Published to Client').order('published_at', { ascending: false }),
           supabase.from('project_reports').select('*').in('project_id', projIds).eq('visibility', 'Published to Client').order('uploaded_at', { ascending: false }),
           supabase.from('project_activity_timeline').select('*').in('project_id', projIds).order('created_at', { ascending: false }),
-          supabase.from('project_approvals').select('*').in('project_id', projIds).order('requested_at', { ascending: false })
+          supabase.from('project_approvals').select('*').in('project_id', projIds).order('requested_at', { ascending: false }),
+          supabase.from('project_milestones').select('*').in('project_id', projIds).order('order_index'),
+          supabase.from('project_tasks').select('*').in('project_id', projIds).order('created_at'),
+          supabase.from('project_announcements').select('*').in('project_id', projIds).eq('visibility', 'Published to Client').order('created_at', { ascending: false })
         ])
 
         reqList = reqs.data || []
@@ -797,6 +873,9 @@ function ClientDashboardContent() {
           return true
         })
         pApprovalsList = pApprovals.data || []
+        milestonesList = milRes.data || []
+        tasksList = taskRes.data || []
+        announcementsList = annRes.data || []
 
         if (reqList.length > 0) {
           const reqIds = reqList.map((r: any) => r.id)
@@ -809,25 +888,6 @@ function ClientDashboardContent() {
         }
       }
 
-      // Fetch milestones, tasks and announcements for client workspace
-      let milestonesList: any[] = []
-      let tasksList: any[] = []
-      let announcementsList: any[] = []
-      if (matchedProjects.length > 0) {
-        const projIds = matchedProjects.map(p => p.id)
-        const [milRes, taskRes, annRes] = await Promise.all([
-          supabase.from('project_milestones').select('*').in('project_id', projIds).order('order_index'),
-          supabase.from('project_tasks').select('*').in('project_id', projIds).order('created_at'),
-          supabase.from('project_announcements').select('*').in('project_id', projIds).eq('visibility', 'Published to Client').order('created_at', { ascending: false })
-        ])
-        milestonesList = milRes.data || []
-        tasksList = taskRes.data || []
-        announcementsList = annRes.data || []
-      }
-
-      // Fetch client meetings
-      const { data: meets } = await supabase.from('meetings').select('*').or(`client_email.eq."${clientEmail}",client_name.eq."${session.company}"`).order('meeting_date', { ascending: false })
-      
       const returnData = {
         compSettings,
         clDetails,
@@ -840,27 +900,15 @@ function ClientDashboardContent() {
         pTimeList,
         pApprovalsList,
         subsList,
-        meetsList: meets || [],
+        meetsList: meetsRes?.data || [],
         milestonesList,
         tasksList,
         announcementsList,
         notifications: notifRes.data || [],
-        adsReportsList: []
+        adsReportsList: adsJson?.reports || []
       }
 
-      // Fetch performance showcase reports published to this client
-      try {
-        const adsRes = await fetch('/api/ads/client/reports', {
-          headers: session.token ? { Authorization: `Bearer ${session.token}` } : {}
-        })
-        if (adsRes.ok) {
-          const adsJson = await adsRes.json()
-          returnData.adsReportsList = adsJson.reports || []
-        }
-      } catch (err) {
-        console.warn('[Client Ads] Could not fetch published reports:', err)
-      }
-
+      setCachedData(`client_portal_${session.email}`, returnData)
       return returnData
     } catch (err) {
       console.error(err)
@@ -869,6 +917,7 @@ function ClientDashboardContent() {
   }
 
   const { data: swrData, mutate: refreshClientData } = useSWR(session ? ['client_data', session.email] : null, fetchClientDataSWR, {
+    fallbackData: session ? getCachedData<any>(`client_portal_${session.email}`) ?? undefined : undefined,
     revalidateOnFocus: false,
     dedupingInterval: 30000,
   })
@@ -940,80 +989,111 @@ function ClientDashboardContent() {
     if (!session || !isSupabaseConfigured()) return
 
     const clientCompany = (session.company || '').toLowerCase().trim()
+    const clientEmail = (session.email || '').toLowerCase().trim()
+    const clientName = (session.name || '').toLowerCase().trim()
+    const matchesClient = (rawClientId?: string | null) => {
+      const normalized = (rawClientId || '').toLowerCase().trim()
+      if (!normalized || normalized === 'admin') return false
+      return (
+        (!!clientCompany && normalized === clientCompany) ||
+        (!!clientEmail && normalized === clientEmail) ||
+        (!!clientName && normalized === clientName)
+      )
+    }
+
     let refreshTimer: ReturnType<typeof setTimeout> | null = null
-    const refreshClientData = () => {
+    const scheduleRefresh = () => {
       if (refreshTimer) clearTimeout(refreshTimer)
       refreshTimer = setTimeout(() => {
         fetchClientData(true)
       }, 150)
     }
 
-    // Subscribe to projects & workspace changes
+    const channelId = `client-portal-realtime-${(clientEmail || clientCompany || 'guest').replace(/[^a-z0-9_-]/g, '_')}`
     const projectChannel = supabase
-      .channel('client-projects-realtime')
+      .channel(channelId)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_milestones' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_tasks' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_announcements' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_requirements' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_requirement_submissions' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_files' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_links' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_reports' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_activity_timeline' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_approvals' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ads_reports' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meetings' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'quotations' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'sows' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'agreements' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'marketing_reports' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'company_settings' }, () => {
-        refreshClientData()
+        scheduleRefresh()
       })
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'client_notifications' }, (payload) => {
-        const n = payload.new as any
-        if (n.client_id === clientCompany || n.client_id === session.email) {
-          setNotifications(prev => [n, ...prev])
-          // Show toast for new notification
-          toast({ title: n.title, description: n.message?.slice(0, 80) })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'client_notifications' }, (payload) => {
+        if (payload.eventType === 'INSERT') {
+          const n = payload.new as ClientNotification
+          if (matchesClient(n.client_id)) {
+            setNotifications(prev => {
+              if (prev.some(item => item.id === n.id)) return prev
+              return [n, ...prev]
+            })
+            toast({ title: n.title, description: n.message?.slice(0, 80) })
+          }
+        } else if (payload.eventType === 'UPDATE') {
+          const n = payload.new as any
+          if (matchesClient(n.client_id)) {
+            setNotifications(prev => prev.map(item => (item.id === n.id ? { ...item, ...n } : item)))
+            setSelectedTicket((curr: any) => (curr && curr.id === n.id ? { ...curr, ...n } : curr))
+            const oldRec = payload.old as any
+            if (n.reply && oldRec?.reply !== n.reply) {
+              toast({ title: `💬 Team Replied: ${n.title}`, description: n.reply.slice(0, 80) })
+            }
+          }
+        } else if (payload.eventType === 'DELETE') {
+          const oldId = (payload.old as any)?.id
+          if (oldId) {
+            setNotifications(prev => prev.filter(item => item.id !== oldId))
+          }
         }
       })
       .subscribe((status) => {
@@ -1027,8 +1107,22 @@ function ClientDashboardContent() {
   }, [session])
 
   const trackActivity = async (doc: ClientDoc, action: 'view' | 'download' | 'sign' | 'approve') => {
-    let ip = 'Unknown IP'
-    try { const res = await fetch('https://api.ipify.org?format=json'); const data = await res.json(); ip = data.ip || 'Unknown IP' } catch {}
+    let ip = typeof window !== 'undefined' ? (sessionStorage.getItem('nbos_client_ip') || '') : ''
+    if (!ip) {
+      try {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 1200)
+        const res = await fetch('https://api.ipify.org?format=json', { signal: controller.signal })
+        clearTimeout(timer)
+        const data = await res.json()
+        ip = data.ip || 'Unknown IP'
+        if (ip !== 'Unknown IP' && typeof window !== 'undefined') {
+          sessionStorage.setItem('nbos_client_ip', ip)
+        }
+      } catch {
+        ip = 'Unknown IP'
+      }
+    }
     const tableMap: Record<string, string> = { Quotation: 'quotations', Invoice: 'invoices', SOW: 'sows', Agreement: 'agreements', Marketing: 'marketing_reports' }
     const tableName = tableMap[doc.type]
     if (!tableName) return
@@ -1039,19 +1133,18 @@ function ClientDashboardContent() {
     else if (action === 'sign') { updates.signed_at = nowStr; updates.status = 'signed' }
     else if (action === 'approve') { updates.signed_at = nowStr; updates.status = 'approved' }
     try { 
-      await supabase.from(tableName).update(updates).eq('id', doc.id)
-      
-      const eventName = action === 'view' ? 'viewed' : action === 'download' ? 'downloaded' : action === 'sign' ? 'signed' : 'approved'
-      const logNotes = `${doc.type} ${doc.docId} was ${eventName} by client (${updates.device}, IP: ${ip})`
-      await supabase.from('document_timeline').insert({
-        document_type: doc.type,
-        document_id: doc.id,
-        event: eventName,
-        user_name: session?.name || 'Client',
-        notes: logNotes
-      })
+      await Promise.all([
+        supabase.from(tableName).update(updates).eq('id', doc.id),
+        supabase.from('document_timeline').insert({
+          document_type: doc.type,
+          document_id: doc.id,
+          event: action === 'view' ? 'viewed' : action === 'download' ? 'downloaded' : action === 'sign' ? 'signed' : 'approved',
+          user_name: session?.name || 'Client',
+          notes: `${doc.type} ${doc.docId} was ${action === 'view' ? 'viewed' : action === 'download' ? 'downloaded' : action === 'sign' ? 'signed' : 'approved'} by client (${updates.device}, IP: ${ip})`
+        })
+      ])
 
-      await fetchClientData(true) 
+      refreshClientData()
     } catch (err) { console.error(err) }
   }
 
@@ -1153,6 +1246,7 @@ function ClientDashboardContent() {
       if (error) throw error
       toast({ title: 'Document Declined' })
       setSelectedDoc(prev => prev ? { ...prev, status: 'rejected' } : null)
+      notifyAdmin('', `❌ ${selectedDoc.type} Declined`, `${session?.name || session?.company || 'Client'} declined ${selectedDoc.title} (${selectedDoc.docId}).`, 'warning')
     } catch (e: any) {
       toast({ title: 'Action Failed', description: e.message, variant: 'destructive' })
     } finally {
@@ -1360,8 +1454,9 @@ function ClientDashboardContent() {
   }
 
   const handleLogout = () => {
-    // Unsubscribe from push notifications on logout
+    // Unsubscribe from push notifications & clear auth cookie on logout
     unsubscribePush().catch(console.warn)
+    fetch('/api/client/login', { method: 'DELETE' }).catch(() => {})
     localStorage.removeItem('netgain_client_session')
     toast({ title: 'Logged Out', description: 'Safe travels!' })
     router.push('/client/login')
@@ -1398,6 +1493,7 @@ function ClientDashboardContent() {
         await trackActivity(selectedDoc, 'approve')
         setSelectedDoc(prev => prev ? { ...prev, status: 'approved', signed_at: new Date().toISOString() } : null)
         toast({ title: 'Document Approved', description: 'Thank you for your approval.' })
+        notifyAdmin('', `✅ ${selectedDoc.type} Approved`, `${session?.name || session?.company || 'Client'} approved ${selectedDoc.title} (${selectedDoc.docId}).`, 'success')
       } catch (err: any) {
         console.error(err)
         toast({ title: 'Approval Failed', description: err.message || 'An error occurred during approval.', variant: 'destructive' })
@@ -1741,6 +1837,7 @@ function ClientDashboardContent() {
         })
 
         toast({ title: 'Revision Requested', description: 'Your request has been sent to our team.' })
+        notifyAdmin('', `✏️ Revision Requested: ${selectedDoc.title}`, `${session?.name || session?.company || 'Client'} requested changes: "${revisionNotes}"`, 'warning')
         setShowRevisionModal(false)
         setRevisionNotes('')
       } catch (err: any) {
@@ -1766,18 +1863,39 @@ function ClientDashboardContent() {
     }
   }
 
-  const notifyAdmin = async (projectId: string, title: string, message: string) => {
-    if (!isSupabaseConfigured()) return
+  const notifyAdmin = async (_projectId: string, title: string, message: string, type: 'info' | 'success' | 'warning' = 'info', url: string = '/projects') => {
     try {
-      await supabase.from('client_notifications').insert({
-        client_id: 'admin',
-        title,
-        message,
-        type: 'support',
-        is_read: false
+      await fetch('/api/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetType: 'all_admins',
+          payload: {
+            title,
+            body: message,
+            url,
+            type
+          }
+        })
       })
     } catch (e) {
       console.error(e)
+    }
+  }
+
+  const markClientNotificationRead = async (notifId: string) => {
+    setNotifications(prev => prev.map(n => n.id === notifId ? { ...n, is_read: true } : n))
+    if (isSupabaseConfigured()) {
+      await supabase.from('client_notifications').update({ is_read: true }).eq('id', notifId)
+    }
+  }
+
+  const markAllClientNotificationsRead = async () => {
+    const unreadIds = notifications.filter(n => !n.is_read).map(n => n.id)
+    if (unreadIds.length === 0) return
+    setNotifications(prev => prev.map(n => ({ ...n, is_read: true })))
+    if (isSupabaseConfigured()) {
+      await supabase.from('client_notifications').update({ is_read: true }).in('id', unreadIds)
     }
   }
 
@@ -1845,9 +1963,8 @@ function ClientDashboardContent() {
       if (selectedProjectId) {
         const proj = projects.find(p => p.id === selectedProjectId)
         await logWorkspaceActivityClient(selectedProjectId, 'Requirement Submitted', `Submitted: ${activeSubmittingReq.title}`)
-        await notifyAdmin(selectedProjectId, `Requirement Submitted - ${proj?.title || 'Project'}`, `Client has submitted details for requirement: "${activeSubmittingReq.title}"`)
 
-        // 🔔 Push notification to all admins
+        // 🔔 In-app realtime + Push notification to all admins
         fetch('/api/push/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1887,7 +2004,7 @@ function ClientDashboardContent() {
       const data = await res.json()
       if (!res.ok || data.error) throw new Error(data.error || 'Upload failed')
 
-      await supabase.from('project_files').insert({
+      const { error: fileInsertErr } = await supabase.from('project_files').insert({
         project_id: selectedProjectId,
         name: data.fileName || clientGeneralFile.name,
         file_path: data.url,
@@ -1896,6 +2013,7 @@ function ClientDashboardContent() {
         visibility: 'Published to Client',
         uploaded_by: session?.name || 'Client'
       })
+      if (fileInsertErr) throw fileInsertErr
 
       toast({ title: 'Asset uploaded successfully', description: clientGeneralFile.name })
       setClientGeneralFile(null)
@@ -1905,9 +2023,8 @@ function ClientDashboardContent() {
 
       const proj = projects.find(p => p.id === selectedProjectId)
       await logWorkspaceActivityClient(selectedProjectId, 'Client File Uploaded', `Uploaded asset: ${clientGeneralFile.name} (${clientFileCategory})`)
-      await notifyAdmin(selectedProjectId, `New File Uploaded - ${proj?.title || 'Project'}`, `Client has uploaded asset "${clientGeneralFile.name}" under category "${clientFileCategory}"`)
 
-      // 🔔 Push notification to all admins
+      // 🔔 In-app realtime + Push notification to all admins
       fetch('/api/push/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -3242,7 +3359,13 @@ function ClientDashboardContent() {
                                   <Button
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => window.open(`/api/ads/reports/${r.id}/download`, '_blank')}
+                                    onClick={async () => {
+                                      try {
+                                        await downloadAuthorizedFile(`/api/ads/reports/${r.id}/download`, r.file_name || `${r.report_name}.xlsx`)
+                                      } catch (err: any) {
+                                        toast({ title: 'Download Failed', description: err?.message || 'Unable to download report.', variant: 'destructive' })
+                                      }
+                                    }}
                                     className="text-xs h-9 px-3 text-muted-foreground hover:text-foreground"
                                     title="Download Raw File"
                                   >
@@ -3439,20 +3562,34 @@ function ClientDashboardContent() {
         {/* Notifications View */}
         {activeTab === 'notifications' && !selectedDoc && (
           <div className="p-6 space-y-6 max-w-3xl">
-            <div>
-              <h1 className="text-xl font-bold text-foreground">Client Notifications</h1>
-              <p className="text-xs text-muted-foreground mt-1">Receive live system logs, publication schedules, and signature confirmations.</p>
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h1 className="text-xl font-bold text-foreground">Client Notifications</h1>
+                <p className="text-xs text-muted-foreground mt-1">Receive live system logs, publication schedules, and signature confirmations.</p>
+              </div>
+              {notifications.some(n => !n.is_read) && (
+                <Button variant="outline" size="sm" onClick={markAllClientNotificationsRead} className="text-xs h-8 shrink-0">
+                  Mark all read
+                </Button>
+              )}
             </div>
 
             <Card className="bg-card border-border/80">
               <CardContent className="p-0 divide-y divide-border">
                 {notifications.map(notif => (
-                  <div key={notif.id} className="p-4 flex gap-4 items-start hover:bg-accent/20 transition-colors">
+                  <div
+                    key={notif.id}
+                    onClick={() => { if (!notif.is_read) markClientNotificationRead(notif.id) }}
+                    className={`p-4 flex gap-4 items-start hover:bg-accent/20 transition-colors cursor-pointer ${!notif.is_read ? 'bg-primary/5' : ''}`}
+                  >
                     <div className={`p-2 rounded-lg mt-0.5 shrink-0 border ${notif.is_read ? 'bg-background/50 border-slate-700/30 text-muted-foreground' : 'bg-primary/10 border-gold/20 text-primary'}`}>
                       <Bell className="h-4 w-4" />
                     </div>
-                    <div className="flex-1">
-                      <p className={`text-xs font-semibold ${notif.is_read ? 'text-foreground/90' : 'text-foreground'}`}>{notif.title}</p>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className={`text-xs font-semibold ${notif.is_read ? 'text-foreground/90' : 'text-foreground'}`}>{notif.title}</p>
+                        {!notif.is_read && <span className="h-2 w-2 rounded-full bg-primary shrink-0" />}
+                      </div>
                       <p className="text-xs text-muted-foreground mt-1 leading-relaxed whitespace-pre-line">{notif.message}</p>
                       <p className="text-[10px] text-muted-foreground mt-2 font-mono">{formatDate(notif.created_at)}</p>
                     </div>

@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { supabase } from '@/lib/supabase'
+import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { Plus } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -188,23 +189,30 @@ function MeetingsListContent() {
   }
 
   const fetchMeetings = useCallback(async () => {
-    try {
+    const cached = getCachedData<{ meetings: any[]; bookingUrl: string }>('meetings')
+    if (cached) {
+      setMeetings(cached.meetings || [])
+      if (cached.bookingUrl) setBookingUrl(cached.bookingUrl)
+      setLoading(false)
+    } else {
       setLoading(true)
-      const { data, error } = await supabase
-        .from('meetings')
-        .select('*')
-        .order('meeting_date', { ascending: false })
-        .order('meeting_time', { ascending: false })
+    }
+    try {
+      const [
+        { data, error },
+        { data: settingsData }
+      ] = await Promise.all([
+        supabase.from('meetings').select('*').order('meeting_date', { ascending: false }).order('meeting_time', { ascending: false }),
+        supabase.from('company_settings').select('company').limit(1).maybeSingle()
+      ])
 
       if (error) throw error
-      setMeetings(data || [])
+      const list = data || []
+      setMeetings(list)
 
-      const { data: settingsData } = await supabase.from('company_settings').select('settings').single()
-      if (settingsData?.settings?.company?.calBookingUrl) {
-        setBookingUrl(settingsData.settings.company.calBookingUrl)
-      } else {
-        setBookingUrl(process.env.NEXT_PUBLIC_CAL_BOOKING_URL || '')
-      }
+      const resolvedBookingUrl = settingsData?.company?.calBookingUrl || process.env.NEXT_PUBLIC_CAL_BOOKING_URL || ''
+      setBookingUrl(resolvedBookingUrl)
+      setCachedData('meetings', { meetings: list, bookingUrl: resolvedBookingUrl })
     } catch (err: any) {
       toast({ title: 'Error loading meetings', description: err.message, variant: 'destructive' })
     } finally {
@@ -596,14 +604,14 @@ function MeetingsListContent() {
                     onChange={val => setNewMeeting({ ...newMeeting, client_name: val })}
                     onSelect={client => setNewMeeting({ ...newMeeting, client_name: client.name, client_email: client.email || '' })}
                     placeholder="Search or enter client name"
-                    className="bg-black/50 border-border/50"
+                    className="bg-background border-input"
                   />
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs">Client Email *</Label>
                   <Input type="email" placeholder="client@company.com" value={newMeeting.client_email}
                     onChange={e => setNewMeeting({ ...newMeeting, client_email: e.target.value })}
-                    className="bg-black/50 border-border/50 text-sm" />
+                    className="bg-background border-input text-sm" />
                 </div>
               </div>
             </div>
@@ -621,10 +629,10 @@ function MeetingsListContent() {
                     value={newMeeting.event_type}
                     onValueChange={val => setNewMeeting({ ...newMeeting, event_type: val })}
                   >
-                    <SelectTrigger className="bg-black/50 border-border/50 text-sm">
+                    <SelectTrigger className="bg-background border-input text-sm">
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent className="bg-[#0a1a14] border-border">
+                    <SelectContent className="bg-popover border-border">
                       {MEETING_TYPES.map(t => (
                         <SelectItem key={t} value={t}>{t}</SelectItem>
                       ))}
@@ -637,13 +645,13 @@ function MeetingsListContent() {
                     <Label className="text-xs">Date *</Label>
                     <Input type="date" value={newMeeting.meeting_date}
                       onChange={e => setNewMeeting({ ...newMeeting, meeting_date: e.target.value })}
-                      className="bg-black/50 border-border/50 text-sm" />
+                      className="bg-background border-input text-sm" />
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs">Time *</Label>
                     <Input type="time" value={newMeeting.meeting_time}
                       onChange={e => setNewMeeting({ ...newMeeting, meeting_time: e.target.value })}
-                      className="bg-black/50 border-border/50 text-sm" />
+                      className="bg-background border-input text-sm" />
                   </div>
                 </div>
 
@@ -654,10 +662,10 @@ function MeetingsListContent() {
                       value={String(newMeeting.meeting_duration)}
                       onValueChange={val => setNewMeeting({ ...newMeeting, meeting_duration: parseInt(val) })}
                     >
-                      <SelectTrigger className="bg-black/50 border-border/50 text-sm">
+                      <SelectTrigger className="bg-background border-input text-sm">
                         <SelectValue />
                       </SelectTrigger>
-                      <SelectContent className="bg-[#0a1a14] border-border">
+                      <SelectContent className="bg-popover border-border">
                         {[15, 20, 30, 45, 60, 90, 120].map(d => (
                           <SelectItem key={d} value={String(d)}>{d} minutes</SelectItem>
                         ))}
@@ -670,10 +678,10 @@ function MeetingsListContent() {
                       value={newMeeting.timezone}
                       onValueChange={val => setNewMeeting({ ...newMeeting, timezone: val })}
                     >
-                      <SelectTrigger className="bg-black/50 border-border/50 text-sm">
+                      <SelectTrigger className="bg-background border-input text-sm">
                         <SelectValue />
                       </SelectTrigger>
-                      <SelectContent className="bg-[#0a1a14] border-border max-h-[200px]">
+                      <SelectContent className="bg-popover border-border max-h-[200px]">
                         {TIMEZONES.map(tz => (
                           <SelectItem key={tz.value} value={tz.value} className="text-xs">{tz.label}</SelectItem>
                         ))}
@@ -695,14 +703,14 @@ function MeetingsListContent() {
                   placeholder="Meeting agenda, topics to discuss, or preparation notes..."
                   value={newMeeting.notes}
                   onChange={e => setNewMeeting({ ...newMeeting, notes: e.target.value })}
-                  className="bg-black/50 border-border/50 text-sm min-h-[80px] resize-none"
+                  className="bg-background border-input text-sm min-h-[80px] resize-none"
                   rows={3}
                 />
               </div>
             </div>
 
             {/* Google Meet Toggle / Manual Link */}
-            <div className="space-y-3 border border-border/40 rounded-lg p-3 bg-black/20">
+            <div className="space-y-3 border border-border rounded-lg p-3 bg-muted/30">
               <div className="flex items-center space-x-2">
                 <Checkbox
                   id="generate-meet"
@@ -722,7 +730,7 @@ function MeetingsListContent() {
                     placeholder="https://meet.google.com/... or any video link"
                     value={newMeeting.meet_link}
                     onChange={e => setNewMeeting({ ...newMeeting, meet_link: e.target.value })}
-                    className="bg-black/50 border-border/50 text-sm"
+                    className="bg-background border-input text-sm"
                   />
                 </div>
               )}

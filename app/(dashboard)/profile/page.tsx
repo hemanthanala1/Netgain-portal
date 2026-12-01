@@ -369,7 +369,7 @@ function ProfileContent() {
             <div className="relative">
               <Avatar className="h-20 w-20">
                 {avatarUrl && <AvatarImage src={avatarUrl} />}
-                <AvatarFallback className="gold-gradient text-white text-2xl font-bold">
+                <AvatarFallback className="bg-primary/10 text-primary border border-primary/20 text-2xl font-bold">
                   {user ? getInitials(user.name) : 'U'}
                 </AvatarFallback>
               </Avatar>
@@ -556,7 +556,7 @@ function ProfileContent() {
                               <span className="flex items-center gap-1"><HardDrive className="h-3 w-3" /> {(googleConn.storageUsed / (1024 * 1024 * 1024)).toFixed(2)} GB used</span>
                               <span>{(googleConn.storageTotal / (1024 * 1024 * 1024)).toFixed(0)} GB total</span>
                             </div>
-                            <div className="w-full bg-black/40 border border-border h-1.5 rounded-full overflow-hidden">
+                            <div className="w-full bg-muted border border-border h-1.5 rounded-full overflow-hidden">
                               <div 
                                 className="bg-gold h-full rounded-full transition-all duration-500" 
                                 style={{ width: `${Math.min(100, (googleConn.storageUsed / googleConn.storageTotal) * 100)}%` }}

@@ -280,6 +280,25 @@ export async function POST(request: NextRequest) {
       .update({ status: 'used' })
       .eq('token', token)
 
+    // 9. Notify Admin & Client portals in real time
+    const docCode = docRecord.doc_id || docId
+    await Promise.allSettled([
+      supabase.from('notifications').insert({
+        type: 'success',
+        title: `✍️ ${docType} Signed`,
+        body: `${clientName}${company ? ` (${company})` : ''} signed ${docType} ${docCode} (${verificationId}).`,
+        time: 'Just now',
+        read: false
+      }),
+      supabase.from('client_notifications').insert({
+        client_id: company || email,
+        title: `✅ ${docType} Signed Successfully`,
+        message: `You signed ${docType} ${docCode}. Verification Certificate: ${verificationId}.`,
+        type: 'document',
+        is_read: false
+      })
+    ])
+
     return NextResponse.json({
       success: true,
       verificationId,

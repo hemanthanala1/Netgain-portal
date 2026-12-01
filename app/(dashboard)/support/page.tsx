@@ -15,6 +15,7 @@ import {
   Calendar, FileText, ClipboardList, Check, History, Download, AlignLeft, Info, Cloud
 } from 'lucide-react'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { useToast } from '@/hooks/use-toast'
 import { PageHeader } from '@/components/ui/page-header'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -194,6 +195,11 @@ function SupportListContent() {
 
   async function loadTickets() {
     if (!isSupabaseConfigured()) { setLoading(false); return }
+    const cached = getCachedData<SupportTicket[]>('support_tickets')
+    if (cached) {
+      setTickets(cached)
+      setLoading(false)
+    }
     const { data, error } = await supabase
       .from('client_notifications')
       .select('*')
@@ -203,7 +209,9 @@ function SupportListContent() {
     if (error) {
       toast({ title: 'Failed to load tickets', description: error.message, variant: 'destructive' })
     } else if (data) {
-      setTickets(data.map(enrichTicket))
+      const enriched = data.map(enrichTicket)
+      setTickets(enriched)
+      setCachedData('support_tickets', enriched)
     }
     setLoading(false)
   }
@@ -352,13 +360,14 @@ function SupportListContent() {
       setSelectedTicket(updated)
       setTickets(prev => prev.map(t => t.id === selectedTicket.id ? updated : t))
 
-      // Push notify client
+      // Push notify client (skip duplicating support ticket row in client_notifications)
       fetch('/api/push/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           targetType: 'client',
-          clientEmailOrCompany: selectedTicket.client_id,
+          targetId: selectedTicket.client_id,
+          skipInApp: true,
           payload: {
             title: `💬 Reply on support ticket: ${selectedTicket.title}`,
             body: reply.slice(0, 80),

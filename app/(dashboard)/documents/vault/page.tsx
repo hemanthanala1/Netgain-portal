@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { DataTable } from '@/components/ui/data-table'
 import { TableSkeleton } from '@/components/ui/skeletons'
+import { PageHeader } from '@/components/ui/page-header'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -15,6 +16,7 @@ import { formatCurrency, formatDate } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import { buildPdfPayload } from '@/lib/pdf-payload-builder'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { useUser } from '@/components/user-provider'
 import { motion, AnimatePresence } from 'framer-motion'
 import { CheckCircle2, Clock, AlertTriangle, ShieldCheck, User, Building2, Globe, Send, X, CopyCheck, RefreshCw, Layers } from 'lucide-react'
@@ -290,36 +292,28 @@ function VaultListContent() {
   const fetchDocDetails = async (doc: VaultDoc) => {
     if (!isSupabaseConfigured()) return
     try {
-      // 1. Fetch Timeline
-      const tlRes = await fetch('/api/document-actions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'get_timeline', id: doc.id, type: doc.type })
-      })
-      const tlData = await tlRes.json()
-      if (tlData.success) {
-        setTimeline(tlData.timeline)
-      }
+      const [tlRes, verRes, sigRes] = await Promise.all([
+        fetch('/api/document-actions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'get_timeline', id: doc.id, type: doc.type })
+        }).then(r => r.json()).catch(() => ({ success: false })),
+        fetch('/api/document-actions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'get_versions', id: doc.id, type: doc.type })
+        }).then(r => r.json()).catch(() => ({ success: false })),
+        supabase
+          .from('document_signatures')
+          .select('*')
+          .eq('document_type', doc.type)
+          .eq('document_id', doc.id)
+          .maybeSingle()
+      ])
 
-      // 2. Fetch Versions
-      const verRes = await fetch('/api/document-actions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'get_versions', id: doc.id, type: doc.type })
-      })
-      const verData = await verRes.json()
-      if (verData.success) {
-        setVersions(verData.versions)
-      }
-
-      // 3. Fetch Signature
-      const { data: sigData } = await supabase
-        .from('document_signatures')
-        .select('*')
-        .eq('document_type', doc.type)
-        .eq('document_id', doc.id)
-        .maybeSingle()
-      setSignatureInfo(sigData)
+      if (tlRes.success) setTimeline(tlRes.timeline)
+      if (verRes.success) setVersions(verRes.versions)
+      setSignatureInfo(sigRes.data || null)
     } catch (e: any) {
       console.error('Failed to load doc details:', e)
     }
@@ -499,6 +493,14 @@ function VaultListContent() {
       setLoading(false)
       return
     }
+    const cached = getCachedData<{ docs: VaultDoc[]; services: any[]; paymentSchedules: any[]; companyDocs: any }>('vault_docs')
+    if (cached) {
+      setDocs(cached.docs)
+      setServices(cached.services)
+      setPaymentSchedules(cached.paymentSchedules)
+      setCompanyDocs(cached.companyDocs)
+      setLoading(false)
+    }
     try {
       const [
         quosRes,
@@ -551,6 +553,24 @@ function VaultListContent() {
       ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
 
       setDocs(combined)
+      const mappedServices = (svRes.data || []).map((s: any) => ({
+        id: s.id,
+        name: s.name,
+        price: Number(s.quotation_price || s.price_max || s.base_price || 0),
+        priceMin: s.price_min ? Number(s.price_min) : undefined,
+        priceMax: s.price_max ? Number(s.price_max) : undefined,
+        timeline: s.timeline || 'TBD',
+        category: 'Service',
+        model: s.pricing || 'fixed',
+        deliverables: s.deliverables || []
+      }))
+      const docsSettings = cRes.data?.docs || null
+      setCachedData('vault_docs', {
+        docs: combined,
+        services: mappedServices,
+        paymentSchedules: docsSettings?.paymentSchedules || [],
+        companyDocs: docsSettings
+      })
     } catch (err: any) {
       console.error('Error fetching vault documents:', err)
       toast({ title: 'Error loading documents', description: err.message, variant: 'destructive' })
@@ -1240,19 +1260,21 @@ function VaultListContent() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Document Vault</h1>
-          <p className="text-muted-foreground text-sm mt-0.5">Centralized repository for all Netgain business documents.</p>
-        </div>
-      </div>
+      <PageHeader
+        title="Documents Vault"
+        description="Centralized repository for all Netgain business documents, approvals, and signatures."
+        breadcrumbs={[
+          { label: 'Business' },
+          { label: 'Documents Vault' }
+        ]}
+      />
 
       {loading ? (
         <TableSkeleton rows={8} cols={6} />
       ) : (
         <>
           {/* Folder Grouping Tabs */}
-          <div className="flex overflow-x-auto pb-2 scrollbar-hide gap-2">
+          <div className="flex overflow-x-auto pb-2 no-scrollbar gap-2">
             {folders.map(folder => {
               const Icon = folder.icon
               const isActive = selectedFolder === folder.id
@@ -1261,15 +1283,15 @@ function VaultListContent() {
                 <button
                   key={folder.id}
                   onClick={() => setSelectedFolder(folder.id)}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all whitespace-nowrap border ${
+                  className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap border ${
                     isActive 
-                      ? 'bg-card border-[#D4AF37]/40 text-[#D4AF37] shadow-[0_0_15px_rgba(212,175,55,0.1)]' 
-                      : 'bg-card border-border text-muted-foreground hover:text-foreground hover:bg-card'
+                      ? 'bg-primary/10 border-primary/40 text-primary font-semibold' 
+                      : 'bg-card border-border text-muted-foreground hover:text-foreground hover:bg-accent'
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
+                  <Icon className="h-3.5 w-3.5" />
                   {folder.label}
-                  <span className={`ml-1 text-[10px] px-1.5 py-0.5 rounded-full ${isActive ? 'bg-[#D4AF37]/20 text-[#D4AF37]' : 'bg-muted text-muted-foreground'}`}>
+                  <span className={`ml-0.5 text-[10px] px-1.5 py-0.5 rounded-md ${isActive ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'}`}>
                     {count}
                   </span>
                 </button>
@@ -1585,9 +1607,9 @@ function VaultListContent() {
                       </div>
 
                       {versions.map(v => (
-                        <div key={v.id} className="flex justify-between items-center border border-border p-3 rounded-lg text-xs bg-black/10">
+                        <div key={v.id} className="flex justify-between items-center border border-border p-3 rounded-lg text-xs bg-muted/30">
                           <div>
-                            <p className="font-bold text-[#D4AF37]">Version {v.version}</p>
+                            <p className="font-semibold text-gold-dark dark:text-gold">Version {v.version}</p>
                             <p className="text-[10px] text-muted-foreground mt-0.5">
                               Created by {v.created_by || 'System'} on {new Date(v.created_at).toLocaleDateString('en-IN')}
                             </p>
@@ -1735,7 +1757,7 @@ function VaultListContent() {
                   value={revisionNotes}
                   onChange={e => setRevisionNotes(e.target.value)}
                   placeholder="Details of corrections, modifications, or budget adjustments required..."
-                  className="w-full bg-card border border-border rounded-md p-3 text-sm focus:outline-none focus:ring-1 focus:ring-[#D4AF37] placeholder-slate-600 text-foreground"
+                  className="w-full bg-background border border-input rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50 placeholder:text-muted-foreground text-foreground"
                 />
               </div>
               <div className="flex gap-2 justify-end pt-2">
@@ -1788,10 +1810,10 @@ function VaultListContent() {
               </div>
             </div>
             {/* Modal Body / iframe Placeholder */}
-            <div className="flex-1 bg-[#1A1A1A] flex flex-col items-center justify-center text-center relative overflow-hidden" style={{ colorScheme: 'light' }}>
+            <div className="flex-1 bg-muted/40 flex flex-col items-center justify-center text-center relative overflow-hidden" style={{ colorScheme: 'light' }}>
               {previewLoading ? (
                 <div className="flex flex-col items-center justify-center gap-4">
-                  <RefreshCw className="h-8 w-8 animate-spin text-[#D4AF37]" />
+                  <RefreshCw className="h-8 w-8 animate-spin text-gold" />
                   <p className="text-sm font-medium text-muted-foreground tracking-wide">Generating Document Preview...</p>
                 </div>
               ) : previewBlobUrl ? (

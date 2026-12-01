@@ -94,20 +94,22 @@ export function FounderIntelligence({ metrics }: FounderIntelligenceProps) {
   const strokeDashoffset = circumference - (healthScore / 100) * circumference
 
   return (
-    <Card className="border-gold/20 bg-gradient-to-br from-background via-gold/5 to-muted dark:from-black/40 dark:via-gold/3 dark:to-black/60 shadow-lg relative overflow-hidden">
-      <div className="absolute inset-0 bg-noise opacity-[0.02]" />
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm font-semibold flex items-center gap-2 text-gold">
-          <Sparkles className="h-4 w-4" /> Founder Business Intelligence
+    <Card className="border-border bg-card relative overflow-hidden">
+      <CardHeader className="pb-3 border-b border-border/70">
+        <CardTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">
+          <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-gold/15 text-gold-dark dark:text-gold">
+            <Sparkles className="h-3.5 w-3.5" />
+          </span>
+          Founder Business Intelligence
         </CardTitle>
       </CardHeader>
-      <CardContent>
+      <CardContent className="pt-5">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
           {/* Radial Score Gauge */}
-          <div className="flex flex-col items-center justify-center border-r border-border/40 pr-6">
+          <div className="flex flex-col items-center justify-center md:border-r border-border md:pr-6">
             <div className="relative h-28 w-28 flex items-center justify-center">
               <svg className="absolute h-full w-full -rotate-90">
-                <circle cx="56" cy="56" r={radius} className="stroke-muted-foreground/10 fill-none" strokeWidth="8" />
+                <circle cx="56" cy="56" r={radius} className="stroke-muted fill-none" strokeWidth="8" />
                 <circle
                   cx="56"
                   cy="56"
@@ -119,24 +121,24 @@ export function FounderIntelligence({ metrics }: FounderIntelligenceProps) {
                   strokeLinecap="round"
                 />
               </svg>
-              <div className="text-center z-10 flex flex-col items-center justify-center mt-1">
-                <p className="text-3xl font-black text-foreground leading-none">{healthScore}</p>
-                <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold mt-1">Health Score</p>
+              <div className="text-center z-10 flex flex-col items-center justify-center">
+                <p className="text-3xl font-bold text-foreground leading-none tabular-nums">{healthScore}</p>
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mt-1">Health Score</p>
               </div>
             </div>
-            <p className="text-xs font-bold mt-2 text-foreground">{healthLabel}</p>
+            <p className="text-xs font-semibold mt-2 text-foreground">{healthLabel}</p>
           </div>
 
           {/* Alert Insights Stream */}
           <div className="col-span-1 md:col-span-2 space-y-2.5">
-            <p className="text-[11px] uppercase tracking-wider font-bold text-muted-foreground">Quick Action Insights</p>
-            <div className="space-y-2 max-h-[120px] overflow-y-auto pr-2">
+            <p className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground">Quick Action Insights</p>
+            <div className="space-y-2 max-h-[130px] overflow-y-auto pr-1">
               {insights.map((item, idx) => (
-                <div key={idx} className="flex items-start gap-2.5 text-xs p-2 rounded bg-background/80 dark:bg-card/45 border border-border/50 animate-fade-in">
-                  {item.type === 'success' && <CheckCircle className="h-4 w-4 text-emerald-500 dark:text-emerald-400 mt-0.5 shrink-0" />}
-                  {item.type === 'warning' && <AlertTriangle className="h-4 w-4 text-rose-500 dark:text-rose-400 mt-0.5 shrink-0" />}
-                  {item.type === 'info' && <Sparkles className="h-4 w-4 text-cyan-400 mt-0.5 shrink-0" />}
-                  <span className="text-muted-foreground leading-relaxed">{item.text}</span>
+                <div key={idx} className="flex items-start gap-2.5 text-xs p-2.5 rounded-lg bg-muted/40 border border-border/70">
+                  {item.type === 'success' && <CheckCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />}
+                  {item.type === 'warning' && <AlertTriangle className="h-4 w-4 text-destructive mt-0.5 shrink-0" />}
+                  {item.type === 'info' && <Sparkles className="h-4 w-4 text-sky-600 dark:text-sky-400 mt-0.5 shrink-0" />}
+                  <span className="text-foreground/90 leading-relaxed">{item.text}</span>
                 </div>
               ))}
             </div>

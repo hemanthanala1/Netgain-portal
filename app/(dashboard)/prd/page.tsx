@@ -28,6 +28,7 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { useUser } from '@/components/user-provider'
+import { PageHeader } from '@/components/ui/page-header'
 
 type PRD = {
   id: string; docId: string; title: string; client: string; stack: string; status: string; created: string;
@@ -293,26 +294,30 @@ export default function BlueprintEnginePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <FileCode2 className="h-5 w-5 text-violet-400" />
-            <h1 className="text-2xl font-bold tracking-tight">Development Blueprint Engine</h1>
-          </div>
-          <p className="text-muted-foreground text-sm mt-0.5">Generate comprehensive Product Requirement Documents with AI-powered prompts</p>
-        </div>
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <Button variant="outline" size="sm" onClick={() => setShowManageTypes(true)} className="gap-1.5 flex-1 sm:flex-initial">
-            Manage Project Types
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => setShowManagePlatforms(true)} className="gap-1.5 flex-1 sm:flex-initial">
-            Manage Platforms
-          </Button>
-          <Button variant="gold" size="sm" onClick={() => { setForm(emptyForm); setGeneratedPrompt(''); setCurrentStep(1); setShowCreate(true) }} className="gap-1.5 flex-1 sm:flex-initial">
-            <Plus className="h-4 w-4" />New Blueprint
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Development Blueprint Engine"
+        description="Generate comprehensive Product Requirement Documents with AI-powered prompts."
+        breadcrumbs={[
+          { label: 'AI Studio' },
+          { label: 'Development Blueprint' }
+        ]}
+        primaryAction={{
+          label: 'New Blueprint',
+          onClick: () => { setForm(emptyForm); setGeneratedPrompt(''); setCurrentStep(1); setShowCreate(true) },
+          icon: Plus,
+          variant: 'gold'
+        }}
+        secondaryActions={
+          <>
+            <Button variant="outline" size="sm" onClick={() => setShowManageTypes(true)} className="h-9 gap-1.5">
+              Manage Project Types
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setShowManagePlatforms(true)} className="h-9 gap-1.5">
+              Manage Platforms
+            </Button>
+          </>
+        }
+      />
 
       {/* Feature Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -476,7 +481,7 @@ export default function BlueprintEnginePage() {
               <div className="space-y-2 mt-4">
                 <h4 className="text-xs font-bold text-gold uppercase">Uploaded Documents</h4>
                 {detailPrd?.history && detailPrd.history.filter(h => h.canDownload).length > 0 ? (
-                  <div className="border border-border rounded-lg divide-y divide-[#152e23] bg-card">
+                  <div className="border border-border rounded-lg divide-y divide-border bg-card">
                     {detailPrd.history.filter(h => h.canDownload).map((h: any, idx: number) => (
                       <div key={idx} className="flex items-center justify-between p-3 text-xs text-muted-foreground">
                         <div className="flex items-center gap-2">

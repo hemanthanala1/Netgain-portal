@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { PageHeader } from '@/components/ui/page-header'
+import { KPICard } from '@/components/ui/kpi-card'
 import { Drawer } from '@/components/ui/drawer'
 import { FormInput, FormSelect } from '@/components/ui/form-inputs'
 import { DeleteDialog } from '@/components/ui/dialog-variants'
@@ -17,6 +18,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Plus, UserCog, Mail, Phone, Shield, MoreHorizontal, Edit, Trash2, Activity, Loader2 } from 'lucide-react'
 import { getInitials, formatDate, cn } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
+import { getCachedData, setCachedData } from '@/lib/data-cache'
 
 const ROLES = [
   'Founder','Co-Founder','CEO','CTO','COO','CFO',
@@ -109,31 +111,45 @@ export default function TeamPage() {
 
   useEffect(() => {
     async function loadTeamData() {
-      setLoading(true)
+      const cached = getCachedData<{ team: any[]; roles: Role[] }>('team')
+      if (cached) {
+        setTeam(cached.team || [])
+        if (cached.roles?.length) {
+          setRoles(cached.roles)
+          setMatrixRoleId(cached.roles[0].id)
+        }
+        setLoading(false)
+      } else {
+        setLoading(true)
+      }
       if (isSupabaseConfigured()) {
         try {
-          const { data: dbRoles, error: rolesErr } = await supabase.from('custom_roles').select('*').order('created_at', { ascending: true })
+          const [
+            { data: dbRoles, error: rolesErr },
+            { data: profilesData, error: profilesErr },
+            { data: dbTeam, error: teamErr }
+          ] = await Promise.all([
+            supabase.from('custom_roles').select('*').order('created_at', { ascending: true }),
+            supabase.from('profiles').select('*').order('updated_at', { ascending: false }),
+            supabase.from('team_members').select('*').order('created_at', { ascending: true })
+          ])
+
+          let mappedRoles: Role[] = roles
           if (rolesErr) {
             toast({ title: 'Error loading custom roles', description: rolesErr.message, variant: 'destructive' })
           } else if (dbRoles) {
-            const mapped = dbRoles.map((r: any) => ({
+            mappedRoles = dbRoles.map((r: any) => ({
               id: r.id,
               name: r.name,
               isSystem: r.is_system,
               permissions: r.permissions || []
             }))
-            setRoles(mapped)
-            if (mapped.length > 0) {
-              setMatrixRoleId(mapped[0].id)
+            setRoles(mappedRoles)
+            if (mappedRoles.length > 0) {
+              setMatrixRoleId(mappedRoles[0].id)
             }
           }
 
-          // Fetch from profiles table (auth-linked users)
-          const { data: profilesData, error: profilesErr } = await supabase.from('profiles').select('*').order('updated_at', { ascending: false })
-          
-          // Fetch from team_members table (backward compatibility)
-          const { data: dbTeam, error: teamErr } = await supabase.from('team_members').select('*').order('created_at', { ascending: true })
-          
           if (profilesErr) {
             console.error('Error loading profiles:', profilesErr)
           }
@@ -179,6 +195,7 @@ export default function TeamPage() {
           }
 
           setTeam(mergedTeam)
+          setCachedData('team', { team: mergedTeam, roles: mappedRoles })
         } catch (err: any) {
           toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
         }
@@ -441,10 +458,11 @@ export default function TeamPage() {
         }}
       />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 sm:grid-cols-4 gap-4">
-        {[{ label: 'Total Team', value: team.length }, { label: 'Active', value: team.filter(t => t.status === 'active').length }, { label: 'Managers', value: team.filter(t => ['Founder', 'Admin', 'Project Manager'].includes(t.role)).length }, { label: 'Staff', value: team.filter(t => ['Sales Executive', 'Employee'].includes(t.role)).length }].map(s => (
-          <Card key={s.label}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{s.label}</p><p className="text-2xl font-bold mt-1">{s.value}</p></CardContent></Card>
-        ))}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KPICard title="Total Team" value={team.length} trend="neutral" />
+        <KPICard title="Active Members" value={team.filter(t => t.status === 'active').length} trend="up" />
+        <KPICard title="Managers" value={team.filter(t => ['Founder', 'Admin', 'Project Manager'].includes(t.role)).length} trend="neutral" />
+        <KPICard title="Staff" value={team.filter(t => ['Sales Executive', 'Employee'].includes(t.role)).length} trend="neutral" />
       </div>
 
       <Tabs defaultValue="team">
@@ -470,7 +488,7 @@ export default function TeamPage() {
                 <div className="flex items-center gap-4">
                   <Avatar className="h-10 w-10">
                     {member.avatar_url && <AvatarImage src={member.avatar_url} />}
-                    <AvatarFallback className="gold-gradient text-white text-sm font-bold">{getInitials(member.name)}</AvatarFallback>
+                    <AvatarFallback className="bg-primary/10 text-primary border border-primary/20 text-sm font-semibold">{getInitials(member.name)}</AvatarFallback>
                   </Avatar>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -611,24 +629,24 @@ export default function TeamPage() {
                     <p className="text-muted-foreground leading-relaxed">The Founder role has absolute system-wide access to all resources, administrative capabilities, and financial configuration. These permissions are hardcoded and cannot be modified.</p>
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-border/60 bg-card overflow-hidden">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs border-collapse min-w-[700px]">
-                        <thead>
-                          <tr className="border-b border-border/70 bg-muted/20">
-                            <th className="py-3 px-4 text-left font-bold text-foreground min-w-40 border-r border-border/10">Module / Resource</th>
+                  <div className="rounded-xl border border-border bg-card overflow-hidden">
+                    <div className="overflow-x-auto max-h-[560px]">
+                      <table className="w-full text-xs border-collapse min-w-[780px]">
+                        <thead className="sticky top-0 z-20 bg-card shadow-xs">
+                          <tr className="border-b border-border bg-muted/50">
+                            <th className="sticky left-0 z-30 bg-card py-3 px-4 text-left font-semibold text-foreground min-w-44 border-r border-border">Module / Resource</th>
                             {OPERATIONS.map(op => (
-                              <th key={op} className="py-3 px-2 text-center font-bold text-gold uppercase tracking-wider min-w-20">
+                              <th key={op} className="py-3 px-2 text-center font-semibold text-foreground uppercase tracking-wider min-w-20">
                                 {OPERATION_LABELS[op]}
                               </th>
                             ))}
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-border/30">
+                        <tbody className="divide-y divide-border/60">
                           {MODULES.map(mod => {
                             return (
-                              <tr key={mod} className="hover:bg-muted/10 transition-colors">
-                                <td className="py-3.5 px-4 font-semibold text-muted-foreground border-r border-border/10">
+                              <tr key={mod} className="hover:bg-muted/30 transition-colors">
+                                <td className="sticky left-0 z-10 bg-card py-3 px-4 font-semibold text-foreground border-r border-border">
                                   {MODULE_LABELS[mod] || mod}
                                 </td>
                                 {OPERATIONS.map(op => {

@@ -75,18 +75,19 @@ export default function LoginPage() {
       </div>
 
       <motion.div
-        initial={{ opacity: 0, y: 24 }}
+        initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4 }}
+        transition={{ duration: 0.3 }}
         className="w-full max-w-sm mx-4"
       >
-        <Card className="border shadow-2xl">
+        <Card className="border-border shadow-lg">
           <CardHeader className="text-center pb-2 pt-8">
-            <div className="flex items-center justify-center gap-2 mb-4">
-              <img src="/logo.png" className="h-10 w-10 rounded-xl shrink-0 object-contain shadow-md" alt="Netgain Logo" />
+            <div className="flex items-center justify-center gap-2.5 mb-3">
+              <img src="/logo.png" className="h-10 w-10 rounded-xl shrink-0 object-contain border border-border p-1 bg-card" alt="Netgain Logo" />
             </div>
-            <h1 className="text-xl font-bold tracking-tight">Welcome back</h1>
-            <p className="text-sm text-muted-foreground mt-1">Sign in to Netgain Portal</p>
+            <p className="text-[11px] font-semibold uppercase tracking-widest text-primary">Netgain Studio · Business OS</p>
+            <h1 className="text-xl font-semibold tracking-tight mt-1">Welcome back</h1>
+            <p className="text-xs text-muted-foreground mt-1">Sign in to access your operating portal</p>
           </CardHeader>
 
           <CardContent className="pb-8 pt-4">

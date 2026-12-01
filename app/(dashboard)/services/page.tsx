@@ -17,18 +17,21 @@ import {
 import { formatCurrency } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { EmptyState } from '@/components/ui/empty-state'
+import { PageHeader } from '@/components/ui/page-header'
+import { KPICard } from '@/components/ui/kpi-card'
 
 // ΓöÇΓöÇ Categories ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 const DEFAULT_CATEGORIES = [
-  { id: '1', name: 'Web Development',   icon: '🌐' },
+  { id: '1', name: 'Web Development', icon: '🌐' },
   { id: '2', name: 'Digital Marketing', icon: '📢' },
-  { id: '3', name: 'Paid Advertising',  icon: '💰' },
-  { id: '4', name: 'SEO & GEO',         icon: '🔍' },
-  { id: '5', name: 'Automation',        icon: '⚡' },
-  { id: '6', name: 'Brand Design',      icon: '🎨' },
-  { id: '7', name: 'Content Creation',  icon: '✍️' },
-  { id: '8', name: 'CRM & Analytics',   icon: '📊' },
+  { id: '3', name: 'Paid Advertising', icon: '💰' },
+  { id: '4', name: 'SEO & GEO', icon: '🔍' },
+  { id: '5', name: 'Automation', icon: '⚡' },
+  { id: '6', name: 'Brand Design', icon: '🎨' },
+  { id: '7', name: 'Content Creation', icon: '✍️' },
+  { id: '8', name: 'CRM & Analytics', icon: '📊' },
 ]
 
 export interface Service {
@@ -77,30 +80,30 @@ export default function ServicesPage() {
   const [search, setSearch] = useState('')
   const [selectedCat, setSelectedCat] = useState('all')
   const [gridView, setGridView] = useState(false)
-  const [categories, setCategories] = useState<{id: string, name: string, icon: string}[]>(DEFAULT_CATEGORIES)
+  const [categories, setCategories] = useState<{ id: string, name: string, icon: string }[]>(DEFAULT_CATEGORIES)
 
   // Dialogs
-  const [showAdd, setShowAdd]         = useState(false)
-  const [editItem, setEditItem]       = useState<Service | null>(null)
-  const [deleteId, setDeleteId]       = useState<string | null>(null)
-  const [showUpload, setShowUpload]   = useState(false)
+  const [showAdd, setShowAdd] = useState(false)
+  const [editItem, setEditItem] = useState<Service | null>(null)
+  const [deleteId, setDeleteId] = useState<string | null>(null)
+  const [showUpload, setShowUpload] = useState(false)
   const [showManageCats, setShowManageCats] = useState(false)
-  const [catDrafts, setCatDrafts]     = useState<{id: string, name: string, icon: string}[]>([])
+  const [catDrafts, setCatDrafts] = useState<{ id: string, name: string, icon: string }[]>([])
 
   // Form state
   const [form, setForm] = useState<Omit<Service, 'id'>>(blankSvc())
 
   // Upload state
-  const [uploadFile, setUploadFile]   = useState<File | null>(null)
-  const [uploading, setUploading]     = useState(false)
-  const [extracted, setExtracted]     = useState<ExtractedService[]>([])
+  const [uploadFile, setUploadFile] = useState<File | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [extracted, setExtracted] = useState<ExtractedService[]>([])
   const [extractWarning, setExtractWarning] = useState<string | null>(null)
   const [selectedExtracted, setSelectedExtracted] = useState<number[]>([])
   const [pendingImport, setPendingImport] = useState<ExtractedService[] | null>(null)
   const [duplicateConflicts, setDuplicateConflicts] = useState<ExtractedService[]>([])
   const [duplicateAction, setDuplicateAction] = useState<'keep' | 'merge' | 'ignore'>('keep')
-  const [submitting, setSubmitting]   = useState(false)
-  const [deleting, setDeleting]       = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   // Bulk delete state
   const [selectedSvcs, setSelectedSvcs] = useState<string[]>([])
@@ -115,17 +118,29 @@ export default function ServicesPage() {
 
   useEffect(() => {
     async function loadServices() {
-      setLoading(true)
+      const cached = getCachedData<{ svcs: Service[]; categories: typeof DEFAULT_CATEGORIES }>('services')
+      if (cached) {
+        setSvcs(cached.svcs || [])
+        if (cached.categories?.length) setCategories(cached.categories)
+        setLoading(false)
+      } else {
+        setLoading(true)
+      }
       if (isSupabaseConfigured()) {
         try {
-          const { data, error } = await supabase
-            .from('services')
-            .select('*')
-            .order('created_at', { ascending: false })
+          const [
+            { data, error },
+            { data: cData }
+          ] = await Promise.all([
+            supabase.from('services').select('*').order('created_at', { ascending: false }),
+            supabase.from('company_settings').select('docs').limit(1).maybeSingle()
+          ])
+
+          let mapped: Service[] = []
           if (error) {
             toast({ title: 'Error loading services', description: error.message, variant: 'destructive' })
           } else if (data) {
-            const mapped: Service[] = data.map((s: any) => ({
+            mapped = data.map((s: any) => ({
               id: s.id,
               catId: s.cat_id,
               name: s.name,
@@ -141,12 +156,13 @@ export default function ServicesPage() {
             }))
             setSvcs(mapped)
           }
-          
-          // Load Categories
-          const { data: cData } = await supabase.from('company_settings').select('docs').limit(1).maybeSingle()
+
+          let cats = categories
           if (cData && cData.docs && cData.docs.serviceCategories && Array.isArray(cData.docs.serviceCategories)) {
-            setCategories(cData.docs.serviceCategories)
+            cats = cData.docs.serviceCategories
+            setCategories(cats)
           }
+          setCachedData('services', { svcs: mapped, categories: cats })
         } catch (err: any) {
           toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
         }
@@ -362,9 +378,9 @@ export default function ServicesPage() {
 
   function handleImport() {
     const toImport = selectedExtracted.map(i => extracted[i]).filter(Boolean) as ExtractedService[]
-    
+
     // Detect duplicates
-    const conflicts = toImport.filter(s => 
+    const conflicts = toImport.filter(s =>
       svcs.some(existing => existing.name.toLowerCase() === s.name.toLowerCase())
     )
 
@@ -385,7 +401,7 @@ export default function ServicesPage() {
 
       for (const s of toImport) {
         const existingIdx = currentSvcs.findIndex(existing => existing.name.toLowerCase() === s.name.toLowerCase())
-        
+
         if (existingIdx !== -1) {
           if (action === 'ignore') continue
           if (action === 'merge') {
@@ -484,52 +500,51 @@ export default function ServicesPage() {
     }
   }
 
-  
+
   return (
     <div className="space-y-6">
-      {/* ── Header ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Services Library</h1>
-          <p className="text-muted-foreground text-sm mt-0.5">Centralized pricing, deliverables, and service data — single source of truth.</p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Button variant="outline" size="sm" className="gap-1.5" asChild>
-            <a href="/api/generate-sample-services" target="_blank" rel="noopener noreferrer">
-              <FileText className="h-4 w-4" /> Download Sample
-            </a>
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => setShowUpload(true)} className="gap-1.5">
-            <Upload className="h-4 w-4" /> Upload PDF
-          </Button>
-          <Button variant="gold" size="sm" onClick={openAdd} className="gap-1.5">
-            <Plus className="h-4 w-4" /> Add Service
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Services Library"
+        description="Centralized pricing, deliverables, and service data — single source of truth."
+        breadcrumbs={[
+          { label: 'Business' },
+          { label: 'Services Library' }
+        ]}
+        primaryAction={{
+          label: 'Add Service',
+          onClick: openAdd,
+          icon: Plus,
+          variant: 'gold'
+        }}
+        secondaryActions={
+          <>
+            <Button variant="outline" size="sm" className="h-9 gap-1.5" asChild>
+              <a href="/api/generate-sample-services" target="_blank" rel="noopener noreferrer">
+                <FileText className="h-4 w-4" /> Download Sample
+              </a>
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setShowUpload(true)} className="h-9 gap-1.5">
+              <Upload className="h-4 w-4" /> Upload PDF
+            </Button>
+          </>
+        }
+      />
 
       {/* ── Stats ── */}
-      <div className="grid grid-cols-1 md:grid-cols-2 sm:grid-cols-4 gap-3">
-        {[
-          { l: 'Total Services', v: svcs.length },
-          { l: 'Active',         v: svcs.filter(s => s.status === 'active').length },
-          { l: 'One-Time',       v: svcs.filter(s => s.pricing === 'fixed').length },
-          { l: 'Monthly',        v: svcs.filter(s => s.pricing === 'monthly').length },
-        ].map(s => (
-          <div key={s.l} className="rounded-xl border border-border bg-muted/20 p-3 text-center">
-            <p className="text-2xl font-bold">{s.v}</p>
-            <p className="text-xs text-muted-foreground mt-0.5">{s.l}</p>
-          </div>
-        ))}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KPICard title="Total Services" value={svcs.length} trend="neutral" />
+        <KPICard title="Active Services" value={svcs.filter(s => s.status === 'active').length} trend="up" />
+        <KPICard title="One-Time Packages" value={svcs.filter(s => s.pricing === 'fixed').length} trend="neutral" />
+        <KPICard title="Monthly Retainers" value={svcs.filter(s => s.pricing === 'monthly').length} trend="neutral" />
       </div>
 
       {/* ── Category Pills ── */}
       <div className="flex gap-2 flex-wrap items-center">
         <button
           onClick={() => setSelectedCat('all')}
-          className={`rounded-full px-3 py-1.5 text-xs font-medium border transition-all ${selectedCat === 'all' ? 'border-gold/50 bg-gold/10 text-gold' : 'border-border hover:border-gold/30 text-muted-foreground'}`}
+          className={`rounded-lg px-3 py-1.5 text-xs font-medium border transition-colors ${selectedCat === 'all' ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border bg-card hover:bg-accent text-muted-foreground hover:text-foreground'}`}
         >
-          📁 All ({svcs.length})
+          All ({svcs.length})
         </button>
         {categories.map(cat => {
           const cnt = svcs.filter(s => s.catId === cat.id).length
@@ -537,7 +552,7 @@ export default function ServicesPage() {
             <button
               key={cat.id}
               onClick={() => setSelectedCat(cat.id)}
-              className={`rounded-full px-3 py-1.5 text-xs font-medium border transition-all ${selectedCat === cat.id ? 'border-gold/50 bg-gold/10 text-gold' : 'border-border hover:border-gold/30 text-muted-foreground'}`}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium border transition-colors ${selectedCat === cat.id ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border bg-card hover:bg-accent text-muted-foreground hover:text-foreground'}`}
             >
               {cat.icon} {cat.name} ({cnt})
             </button>
@@ -625,8 +640,8 @@ export default function ServicesPage() {
                   <div className="flex-1 min-w-0">
                     {/* Name + status */}
                     <div className="flex items-start gap-2 flex-wrap">
-                      <input 
-                        type="checkbox" 
+                      <input
+                        type="checkbox"
                         className="mt-1 h-3.5 w-3.5 rounded border-gray-300 text-gold focus:ring-gold"
                         checked={selectedSvcs.includes(svc.id)}
                         onChange={(e) => {
@@ -694,81 +709,82 @@ export default function ServicesPage() {
       <Dialog open={showAdd} onOpenChange={v => { if (!submitting) { setShowAdd(v); if (!v) setForm(blankSvc()) } }}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Add New Service</DialogTitle></DialogHeader>
-          
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-2">
-      <div className="col-span-1 sm:col-span-2 space-y-1">
-        <Label>Service Name *</Label>
-        <Input placeholder="e.g. E-Commerce Website (Shopify)" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} disabled={submitting} />
-      </div>
-      <div className="space-y-1">
-        <Label>Category</Label>
-        <Select value={form.catId} onValueChange={v => setForm({ ...form, catId: v })} disabled={submitting}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>{categories.map(c => <SelectItem key={c.id} value={c.id}>{c.icon} {c.name}</SelectItem>)}</SelectContent>
-        </Select>
-      </div>
-      <div className="space-y-1">
-        <Label>Pricing Model</Label>
-        <Select value={form.pricing} onValueChange={v => setForm({ ...form, pricing: v })} disabled={submitting}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="fixed">Fixed — One-Time Payment</SelectItem>
-            <SelectItem value="monthly">Monthly Recurring</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="space-y-1">
-        <Label>Base/Default Price (₹)</Label>
-        <Input type="number" placeholder="39999" value={form.basePrice || ''} onChange={e => setForm({ ...form, basePrice: Number(e.target.value) })} disabled={submitting} />
-      </div>
-      <div className="space-y-1">
-        <Label>Quotation Max Price (₹)</Label>
-        <Input type="number" placeholder="45000" value={form.quotationPrice || ''} onChange={e => setForm({ ...form, quotationPrice: Number(e.target.value) })} disabled={submitting} />
-      </div>
-      <div className="space-y-1">
-        <Label>Price Range Min (optional)</Label>
-        <Input type="number" placeholder="25000" value={form.priceMin || ''} onChange={e => setForm({ ...form, priceMin: Number(e.target.value) })} disabled={submitting} />
-      </div>
-      <div className="space-y-1">
-        <Label>Price Range Max (optional)</Label>
-        <Input type="number" placeholder="50000" value={form.priceMax || ''} onChange={e => setForm({ ...form, priceMax: Number(e.target.value) })} disabled={submitting} />
-      </div>
-      <div className="col-span-1 sm:col-span-2 space-y-1">
-        <Label>Timeline</Label>
-        <Input placeholder="15-20 days / Ongoing" value={form.timeline} onChange={e => setForm({ ...form, timeline: e.target.value })} disabled={submitting} />
-      </div>
-      <div className="space-y-1">
-        <Label>Status</Label>
-        <Select value={form.status} onValueChange={v => setForm({ ...form, status: v })} disabled={submitting}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="active">Active</SelectItem>
-            <SelectItem value="draft">Draft</SelectItem>
-            <SelectItem value="archived">Archived</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="col-span-1 sm:col-span-2 space-y-1">
-        <Label>Deliverables (one per line)</Label>
-        <Textarea
-          className="h-24 resize-none"
-          placeholder={"Figma Design\nFull Development\nMobile Responsive\nPayment Gateway"}
-          value={form.deliverables.join('\n')}
-          onChange={e => setForm({ ...form, deliverables: e.target.value.split('\n').filter(Boolean) })}
-          disabled={submitting}
-        />
-      </div>
-      <div className="col-span-1 sm:col-span-2 space-y-1">
-        <Label>Exclusions (one per line)</Label>
-        <Textarea
-          className="h-16 resize-none"
-          placeholder={"Domain registration\nHosting fees\nThird-party subscriptions"}
-          value={form.exclusions.join('\n')}
-          onChange={e => setForm({ ...form, exclusions: e.target.value.split('\n').filter(Boolean) })}
-          disabled={submitting}
-        />
-      </div>
-    </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-2">
+            <div className="col-span-1 sm:col-span-2 space-y-1">
+              <Label>Service Name *</Label>
+              <Input placeholder="e.g. E-Commerce Website (Shopify)" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} disabled={submitting} />
+            </div>
+            <div className="space-y-1">
+              <Label>Category</Label>
+              <Select value={form.catId} onValueChange={v => setForm({ ...form, catId: v })} disabled={submitting}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>{categories.map(c => <SelectItem key={c.id} value={c.id}>{c.icon} {c.name}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label>Pricing Model</Label>
+              <Select value={form.pricing} onValueChange={v => setForm({ ...form, pricing: v })} disabled={submitting}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="fixed">Fixed — One-Time Payment</SelectItem>
+                  <SelectItem value="monthly">Monthly Recurring</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label>Base/Default Price (₹)</Label>
+              <Input type="number" placeholder="39999" value={form.basePrice || ''} onChange={e => setForm({ ...form, basePrice: Number(e.target.value) })} disabled={submitting} />
+            </div>
+            <div className="space-y-1">
+              <Label>Quotation Max Price (₹)</Label>
+              <Input type="number" placeholder="45000" value={form.quotationPrice || ''} onChange={e => setForm({ ...form, quotationPrice: Number(e.target.value) })} disabled={submitting} />
+            </div>
+            <div className="space-y-1">
+              <Label>Price Range Min (optional)</Label>
+              <Input type="number" placeholder="25000" value={form.priceMin || ''} onChange={e => setForm({ ...form, priceMin: Number(e.target.value) })} disabled={submitting} />
+            </div>
+            <div className="space-y-1">
+              <Label>Price Range Max (optional)</Label>
+              <Input type="number" placeholder="50000" value={form.priceMax || ''} onChange={e => setForm({ ...form, priceMax: Number(e.target.value) })} disabled={submitting} />
+            </div>
+            <div className="col-span-1 sm:col-span-2 space-y-1">
+              <Label>Timeline</Label>
+              <Input placeholder="15-20 days / Ongoing" value={form.timeline} onChange={e => setForm({ ...form, timeline: e.target.value })} disabled={submitting} />
+            </div>
+            <div className="space-y-1">
+              <Label>Status</Label>
+              <Select value={form.status} onValueChange={v => setForm({ ...form, status: v })} disabled={submitting}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active">Active</SelectItem>
+                  <SelectItem value="draft">Draft</SelectItem>
+                  <SelectItem value="archived">Archived</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="col-span-1 sm:col-span-2 space-y-1">
+              <Label>Deliverables (one per line)</Label>
+              <Textarea
+                className="h-24 resize-none"
+                placeholder={"Figma Design\nFull Development\nMobile Responsive\nPayment Gateway"}
+                value={form.deliverables.join('\n')}
+                onChange={e => setForm({ ...form, deliverables: e.target.value.split('\n').filter(Boolean) })}
+                disabled={submitting}
+              />
+            </div>
+            <div className="col-span-1 sm:col-span-2 space-y-1">
+              <Label>Exclusions (one per line)</Label>
+              <Textarea
+                className="h-16 resize-none"
+                placeholder={"Domain registration\nHosting fees\nThird-party subscriptions"}
+                value={form.exclusions.join('\n')}
+                onChange={e => setForm({ ...form, exclusions: e.target.value.split('\n').filter(Boolean) })}
+                disabled={submitting}
+              />
+            </div>
+          </div>
+
           <DialogFooter>
             <Button variant="outline" onClick={() => { setShowAdd(false); setForm(blankSvc()) }} disabled={submitting}>Cancel</Button>
             <Button variant="gold" onClick={handleSave} disabled={submitting}>
@@ -782,81 +798,82 @@ export default function ServicesPage() {
       <Dialog open={!!editItem} onOpenChange={v => { if (!v && !submitting) { setEditItem(null); setForm(blankSvc()) } }}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Edit Service — {editItem?.name}</DialogTitle></DialogHeader>
-          
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-2">
-      <div className="col-span-1 sm:col-span-2 space-y-1">
-        <Label>Service Name *</Label>
-        <Input placeholder="e.g. E-Commerce Website (Shopify)" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} disabled={submitting} />
-      </div>
-      <div className="space-y-1">
-        <Label>Category</Label>
-        <Select value={form.catId} onValueChange={v => setForm({ ...form, catId: v })} disabled={submitting}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>{categories.map(c => <SelectItem key={c.id} value={c.id}>{c.icon} {c.name}</SelectItem>)}</SelectContent>
-        </Select>
-      </div>
-      <div className="space-y-1">
-        <Label>Pricing Model</Label>
-        <Select value={form.pricing} onValueChange={v => setForm({ ...form, pricing: v })} disabled={submitting}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="fixed">Fixed — One-Time Payment</SelectItem>
-            <SelectItem value="monthly">Monthly Recurring</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="space-y-1">
-        <Label>Base/Default Price (₹)</Label>
-        <Input type="number" placeholder="39999" value={form.basePrice || ''} onChange={e => setForm({ ...form, basePrice: Number(e.target.value) })} disabled={submitting} />
-      </div>
-      <div className="space-y-1">
-        <Label>Quotation Max Price (₹)</Label>
-        <Input type="number" placeholder="45000" value={form.quotationPrice || ''} onChange={e => setForm({ ...form, quotationPrice: Number(e.target.value) })} disabled={submitting} />
-      </div>
-      <div className="space-y-1">
-        <Label>Price Range Min (optional)</Label>
-        <Input type="number" placeholder="25000" value={form.priceMin || ''} onChange={e => setForm({ ...form, priceMin: Number(e.target.value) })} disabled={submitting} />
-      </div>
-      <div className="space-y-1">
-        <Label>Price Range Max (optional)</Label>
-        <Input type="number" placeholder="50000" value={form.priceMax || ''} onChange={e => setForm({ ...form, priceMax: Number(e.target.value) })} disabled={submitting} />
-      </div>
-      <div className="col-span-1 sm:col-span-2 space-y-1">
-        <Label>Timeline</Label>
-        <Input placeholder="15-20 days / Ongoing" value={form.timeline} onChange={e => setForm({ ...form, timeline: e.target.value })} disabled={submitting} />
-      </div>
-      <div className="space-y-1">
-        <Label>Status</Label>
-        <Select value={form.status} onValueChange={v => setForm({ ...form, status: v })} disabled={submitting}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="active">Active</SelectItem>
-            <SelectItem value="draft">Draft</SelectItem>
-            <SelectItem value="archived">Archived</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="col-span-1 sm:col-span-2 space-y-1">
-        <Label>Deliverables (one per line)</Label>
-        <Textarea
-          className="h-24 resize-none"
-          placeholder={"Figma Design\nFull Development\nMobile Responsive\nPayment Gateway"}
-          value={form.deliverables.join('\n')}
-          onChange={e => setForm({ ...form, deliverables: e.target.value.split('\n').filter(Boolean) })}
-          disabled={submitting}
-        />
-      </div>
-      <div className="col-span-1 sm:col-span-2 space-y-1">
-        <Label>Exclusions (one per line)</Label>
-        <Textarea
-          className="h-16 resize-none"
-          placeholder={"Domain registration\nHosting fees\nThird-party subscriptions"}
-          value={form.exclusions.join('\n')}
-          onChange={e => setForm({ ...form, exclusions: e.target.value.split('\n').filter(Boolean) })}
-          disabled={submitting}
-        />
-      </div>
-    </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-2">
+            <div className="col-span-1 sm:col-span-2 space-y-1">
+              <Label>Service Name *</Label>
+              <Input placeholder="e.g. E-Commerce Website (Shopify)" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} disabled={submitting} />
+            </div>
+            <div className="space-y-1">
+              <Label>Category</Label>
+              <Select value={form.catId} onValueChange={v => setForm({ ...form, catId: v })} disabled={submitting}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>{categories.map(c => <SelectItem key={c.id} value={c.id}>{c.icon} {c.name}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label>Pricing Model</Label>
+              <Select value={form.pricing} onValueChange={v => setForm({ ...form, pricing: v })} disabled={submitting}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="fixed">Fixed — One-Time Payment</SelectItem>
+                  <SelectItem value="monthly">Monthly Recurring</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label>Base/Default Price (₹)</Label>
+              <Input type="number" placeholder="39999" value={form.basePrice || ''} onChange={e => setForm({ ...form, basePrice: Number(e.target.value) })} disabled={submitting} />
+            </div>
+            <div className="space-y-1">
+              <Label>Quotation Max Price (₹)</Label>
+              <Input type="number" placeholder="45000" value={form.quotationPrice || ''} onChange={e => setForm({ ...form, quotationPrice: Number(e.target.value) })} disabled={submitting} />
+            </div>
+            <div className="space-y-1">
+              <Label>Price Range Min (optional)</Label>
+              <Input type="number" placeholder="25000" value={form.priceMin || ''} onChange={e => setForm({ ...form, priceMin: Number(e.target.value) })} disabled={submitting} />
+            </div>
+            <div className="space-y-1">
+              <Label>Price Range Max (optional)</Label>
+              <Input type="number" placeholder="50000" value={form.priceMax || ''} onChange={e => setForm({ ...form, priceMax: Number(e.target.value) })} disabled={submitting} />
+            </div>
+            <div className="col-span-1 sm:col-span-2 space-y-1">
+              <Label>Timeline</Label>
+              <Input placeholder="15-20 days / Ongoing" value={form.timeline} onChange={e => setForm({ ...form, timeline: e.target.value })} disabled={submitting} />
+            </div>
+            <div className="space-y-1">
+              <Label>Status</Label>
+              <Select value={form.status} onValueChange={v => setForm({ ...form, status: v })} disabled={submitting}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active">Active</SelectItem>
+                  <SelectItem value="draft">Draft</SelectItem>
+                  <SelectItem value="archived">Archived</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="col-span-1 sm:col-span-2 space-y-1">
+              <Label>Deliverables (one per line)</Label>
+              <Textarea
+                className="h-24 resize-none"
+                placeholder={"Figma Design\nFull Development\nMobile Responsive\nPayment Gateway"}
+                value={form.deliverables.join('\n')}
+                onChange={e => setForm({ ...form, deliverables: e.target.value.split('\n').filter(Boolean) })}
+                disabled={submitting}
+              />
+            </div>
+            <div className="col-span-1 sm:col-span-2 space-y-1">
+              <Label>Exclusions (one per line)</Label>
+              <Textarea
+                className="h-16 resize-none"
+                placeholder={"Domain registration\nHosting fees\nThird-party subscriptions"}
+                value={form.exclusions.join('\n')}
+                onChange={e => setForm({ ...form, exclusions: e.target.value.split('\n').filter(Boolean) })}
+                disabled={submitting}
+              />
+            </div>
+          </div>
+
           <DialogFooter>
             <Button variant="outline" onClick={() => { setEditItem(null); setForm(blankSvc()) }} disabled={submitting}>Cancel</Button>
             <Button variant="gold" onClick={handleSave} disabled={submitting}>
@@ -1001,19 +1018,19 @@ export default function ServicesPage() {
             <Button variant="outline" onClick={() => { setShowUpload(false); setUploadFile(null); setExtracted([]); setSelectedExtracted([]) }} disabled={uploading || submitting}>Cancel</Button>
             {extracted.length > 0
               ? <Button variant="gold" onClick={handleImport} disabled={selectedExtracted.length === 0 || submitting}>
-                  {submitting ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Importing...</> : `Import ${selectedExtracted.length} Service${selectedExtracted.length !== 1 ? 's' : ''}`}
-                </Button>
+                {submitting ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Importing...</> : `Import ${selectedExtracted.length} Service${selectedExtracted.length !== 1 ? 's' : ''}`}
+              </Button>
               : <Button variant="gold" onClick={handleExtract} disabled={!uploadFile || uploading}>
-                  {uploading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Extracting...</> : 'Extract & Import'}
-                </Button>
+                {uploading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Extracting...</> : 'Extract & Import'}
+              </Button>
             }
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       {/* Duplicate Resolution Modal */}
-      <Dialog open={duplicateConflicts.length > 0} onOpenChange={(o) => { if(!o) { setDuplicateConflicts([]); setPendingImport(null); } }}>
-        <DialogContent className="max-w-md bg-[#121212] border-border text-foreground">
+      <Dialog open={duplicateConflicts.length > 0} onOpenChange={(o) => { if (!o) { setDuplicateConflicts([]); setPendingImport(null); } }}>
+        <DialogContent className="max-w-md bg-card border-border text-foreground">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-amber-500">
               <AlertTriangle className="h-5 w-5" />

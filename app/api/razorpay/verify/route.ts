@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
     // Fetch the current invoice history first
     const { data: invoiceRow } = await supabase
       .from('invoices')
-      .select('history')
+      .select('history, client, email, amount')
       .eq('doc_id', invoiceId)
       .maybeSingle()
 
@@ -100,12 +100,34 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to update invoice status' }, { status: 500 })
     }
 
-    // Log Activity
-    await supabase.from('system_activities').insert({
-      user_name: 'Client / Razorpay',
-      action: `Payment received for Invoice ${invoiceId} via Razorpay`,
-      module: 'finance'
-    })
+    // Log Activity & Realtime Notifications
+    const paidTasks: PromiseLike<any>[] = [
+      supabase.from('system_activities').insert({
+        user_name: 'Client / Razorpay',
+        action: `Payment received for Invoice ${invoiceId} via Razorpay`,
+        module: 'finance'
+      }),
+      supabase.from('notifications').insert({
+        type: 'success',
+        title: `💰 Payment Received: ${invoiceId}`,
+        body: `${invoiceRow?.client ? `${invoiceRow.client} paid ` : ''}Invoice ${invoiceId} online via Razorpay (${razorpay_payment_id}).`,
+        time: 'Just now',
+        read: false
+      })
+    ]
+    const clientTarget = invoiceRow?.client || invoiceRow?.email
+    if (clientTarget) {
+      paidTasks.push(
+        supabase.from('client_notifications').insert({
+          client_id: clientTarget,
+          title: `✅ Payment Confirmed: ${invoiceId}`,
+          message: `We received your online payment (${razorpay_payment_id}) for Invoice ${invoiceId}.`,
+          type: 'payment',
+          is_read: false
+        })
+      )
+    }
+    await Promise.allSettled(paidTasks)
 
     return NextResponse.json({ success: true })
 

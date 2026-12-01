@@ -121,26 +121,26 @@ export function BusinessHealthPanel({ metrics }: BusinessHealthPanelProps) {
     const dangerCount = insights.filter(i => i.type === 'danger').length
     const warningCount = insights.filter(i => i.type === 'warning').length
 
-    if (dangerCount > 0) return { label: 'Action Required', color: 'bg-rose-500/10 text-rose-400 border-rose-500/20' }
-    if (warningCount > 0) return { label: 'Needs Attention', color: 'bg-amber-500/10 text-amber-400 border-amber-500/20' }
-    return { label: 'Excellent Health', color: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' }
+    if (dangerCount > 0) return { label: 'Action Required', color: 'bg-destructive/10 text-destructive border-destructive/25' }
+    if (warningCount > 0) return { label: 'Needs Attention', color: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25' }
+    return { label: 'Excellent Health', color: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25' }
   }, [insights])
 
   return (
-    <Card className="border border-border/40 bg-card/60 backdrop-blur-sm h-full flex flex-col justify-between">
-      <CardHeader className="p-4 pb-3 border-b border-border/20 flex flex-row items-center justify-between gap-4">
+    <Card className="border-border bg-card h-full flex flex-col justify-between">
+      <CardHeader className="p-4 pb-3 border-b border-border/70 flex flex-row items-center justify-between gap-4">
         <div className="space-y-0.5">
           <CardTitle className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-2">
-            <ShieldCheck className="h-4.5 w-4.5 text-gold" />
+            <ShieldCheck className="h-4 w-4 text-primary" />
             Executive Health Command
           </CardTitle>
-          <p className="text-[10px] text-muted-foreground">Automated summary of critical operational alerts.</p>
+          <p className="text-xs text-muted-foreground">Automated summary of critical operational alerts.</p>
         </div>
-        <Badge variant="outline" className={`text-[10px] font-semibold ${overallStatus.color}`}>
+        <Badge variant="outline" className={`text-[11px] font-medium ${overallStatus.color}`}>
           {overallStatus.label}
         </Badge>
       </CardHeader>
-      <CardContent className="p-4 flex-1 overflow-y-auto max-h-[360px] space-y-3 scrollbar-thin">
+      <CardContent className="p-4 flex-1 overflow-y-auto max-h-[360px] space-y-2.5">
         {insights.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 text-center text-muted-foreground">
             <CheckCircle2 className="h-8 w-8 text-emerald-500/60 mb-2" />

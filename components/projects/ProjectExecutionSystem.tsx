@@ -25,14 +25,14 @@ import {
 
 // ── COLOR CONSTANTS ──
 const priorityColors: Record<PriorityLevel, string> = {
-  Low: 'text-slate-400 bg-slate-500/10 border-slate-500/20',
+  Low: 'text-muted-foreground bg-muted/60 border-border',
   Medium: 'text-blue-400 bg-blue-500/10 border-blue-500/20',
   High: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
   Urgent: 'text-red-400 bg-red-500/10 border-red-500/20'
 };
 
 const taskStatusColors: Record<TaskStatus, string> = {
-  Pending: 'text-slate-400 bg-slate-500/10 border-slate-500/20',
+  Pending: 'text-muted-foreground bg-muted/60 border-border',
   'In Progress': 'text-blue-400 bg-blue-500/10 border-blue-500/20',
   Review: 'text-purple-400 bg-purple-500/10 border-purple-500/20',
   Completed: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
@@ -42,7 +42,7 @@ const taskStatusColors: Record<TaskStatus, string> = {
 };
 
 const milestoneStatusColors: Record<Milestone['status'], string> = {
-  Pending: 'bg-slate-500/10 text-slate-300 border-slate-500/20',
+  Pending: 'bg-muted/60 text-muted-foreground border-border',
   'In Progress': 'bg-blue-500/10 text-blue-400 border-blue-500/20',
   Completed: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
   Blocked: 'bg-red-500/10 text-red-400 border-red-500/20',
@@ -120,7 +120,7 @@ export function EmployeeDashboardView({
             <div className="flex items-center gap-2">
               <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Acting As:</span>
               <Select value={currentEmployee} onValueChange={onChangeEmployee}>
-                <SelectTrigger className="h-8 w-44 text-xs bg-black/40 border-gold/30">
+                <SelectTrigger className="h-8 w-44 text-xs bg-muted/60 border-gold/30">
                   <SelectValue placeholder="Select employee" />
                 </SelectTrigger>
                 <SelectContent>
@@ -135,7 +135,7 @@ export function EmployeeDashboardView({
           )}
 
           {/* Quick Stats Pill */}
-          <div className="flex items-center gap-3 bg-black/40 px-3 py-1.5 rounded-lg border border-border text-xs font-mono">
+          <div className="flex items-center gap-3 bg-muted/60 px-3 py-1.5 rounded-lg border border-border text-xs font-mono">
             <div><span className="text-muted-foreground">Assigned:</span> <span className="text-gold font-bold">{myTasks.length}</span></div>
             <div className="h-3 w-px bg-border" />
             <div><span className="text-muted-foreground">In Progress:</span> <span className="text-blue-400 font-bold">{todayTasks.length}</span></div>
@@ -147,7 +147,7 @@ export function EmployeeDashboardView({
 
       {/* Tabs Row */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-2">
-        <div className="flex flex-wrap gap-1.5 bg-black/30 p-1 rounded-lg border border-border text-xs">
+        <div className="flex flex-wrap gap-1.5 bg-muted/40 p-1 rounded-lg border border-border text-xs">
           <button
             type="button"
             onClick={() => setActiveTab('my')}
@@ -193,7 +193,7 @@ export function EmployeeDashboardView({
             <div className="overflow-x-auto">
               <table className="w-full text-xs min-w-[700px]">
                 <thead>
-                  <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/20">
+                  <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30">
                     <th className="text-left py-2.5 px-3 font-semibold">Date & Time</th>
                     <th className="text-left py-2.5 px-3 font-semibold">Task</th>
                     <th className="text-left py-2.5 px-3 font-semibold">Work Completed</th>
@@ -212,7 +212,7 @@ export function EmployeeDashboardView({
                         {log.files_modified && log.files_modified.length > 0 && (
                           <div className="flex gap-1 flex-wrap mt-1">
                             {log.files_modified.map((f, i) => (
-                              <span key={i} className="text-[9px] bg-black/40 border border-border px-1.5 py-0.5 rounded text-gold font-mono">{f}</span>
+                              <span key={i} className="text-[9px] bg-muted/60 border border-border px-1.5 py-0.5 rounded text-gold font-mono">{f}</span>
                             ))}
                           </div>
                         )}
@@ -271,7 +271,7 @@ export function EmployeeDashboardView({
                     <span>Progress</span>
                     <span className="text-gold font-bold">{task.progress}%</span>
                   </div>
-                  <Progress value={task.progress} className="h-1.5 bg-black/40" />
+                  <Progress value={task.progress} className="h-1.5 bg-muted/60" />
                 </div>
 
                 {/* Task Metadata */}
@@ -449,7 +449,7 @@ export function WorkLogSubmissionDrawer({
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs pt-2">
           {/* Readonly Summary Card */}
-          <div className="bg-black/30 p-3 rounded-lg border border-border space-y-1 font-mono">
+          <div className="bg-muted/40 p-3 rounded-lg border border-border space-y-1 font-mono">
             <div className="flex justify-between"><span className="text-muted-foreground">Project:</span> <span className="text-foreground font-semibold">{projectTitle || 'Project Workspace'}</span></div>
             <div className="flex justify-between"><span className="text-muted-foreground">Milestone:</span> <span className="text-foreground">{resolvedMilestoneTitle}</span></div>
             <div className="flex justify-between"><span className="text-muted-foreground">Submitted By:</span> <span className="text-foreground">{resolvedEmployee} ({formatCurrency(resolvedRate)}/hr)</span></div>
@@ -610,7 +610,7 @@ export function ManagerApprovalsQueue({
                   </div>
 
                   <div className="text-xs space-y-2">
-                    <div className="bg-black/30 p-2.5 rounded border border-border">
+                    <div className="bg-muted/40 p-2.5 rounded border border-border">
                       <span className="text-[10px] text-muted-foreground uppercase block font-semibold">Work Completed</span>
                       <p className="text-foreground font-medium mt-0.5">{log.work_completed}</p>
                     </div>
@@ -726,7 +726,7 @@ export function ManagerApprovalsQueue({
           <div className="overflow-x-auto">
             <table className="w-full text-xs min-w-[750px]">
               <thead>
-                <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/20">
+                <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30">
                   <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[130px]">Employee</th>
                   <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[150px]">Task</th>
                   <th className="text-left py-2.5 px-3 font-semibold min-w-[200px]">Work Summary</th>
@@ -956,7 +956,7 @@ export function MilestonesTaskTree({
   const unassignedTasks = tasks.filter(t => !t.milestone_id || !milestoneIds.has(t.milestone_id));
 
   const renderTaskRow = (t: TaskItem) => (
-    <div key={t.id} className="p-3 rounded-lg bg-black/20 border border-border hover:border-gold/30 transition-colors flex flex-wrap items-center justify-between gap-3 text-xs">
+    <div key={t.id} className="p-3 rounded-lg bg-muted/30 border border-border hover:border-gold/30 transition-colors flex flex-wrap items-center justify-between gap-3 text-xs">
       <div className="space-y-1 flex-1 min-w-[220px]">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="font-bold text-foreground">{t.title}</span>
@@ -1058,7 +1058,7 @@ export function MilestonesTaskTree({
           return (
             <div key={m.id} className="border border-border rounded-xl bg-card overflow-hidden">
               {/* Milestone Banner */}
-              <div className="p-3.5 bg-black/40 border-b border-border flex flex-wrap items-center justify-between gap-3">
+              <div className="p-3.5 bg-muted/60 border-b border-border flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <div className={`h-7 w-7 rounded-lg border flex items-center justify-center text-xs font-bold ${m.status === 'Completed' ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40' : 'bg-gold/10 text-gold border-gold/30'}`}>
                     {m.order_index}
@@ -1119,7 +1119,7 @@ export function MilestonesTaskTree({
 
         {unassignedTasks.length > 0 && (
           <div className="border border-border rounded-xl bg-card overflow-hidden">
-            <div className="p-3.5 bg-black/40 border-b border-border flex items-center justify-between">
+            <div className="p-3.5 bg-muted/60 border-b border-border flex items-center justify-between">
               <div>
                 <h4 className="text-sm font-bold text-foreground">General Tasks</h4>
                 <p className="text-[10px] text-muted-foreground">Tasks not linked to a specific milestone</p>
@@ -1326,15 +1326,15 @@ export function ProjectAnalyticsDashboard({ analytics }: ProjectAnalyticsProps) 
             )}
           </div>
           <div className="grid grid-cols-3 gap-3 text-center font-mono">
-            <div className="bg-black/30 p-3 rounded-lg border border-border">
+            <div className="bg-muted/40 p-3 rounded-lg border border-border">
               <span className="text-[10px] text-muted-foreground uppercase block">Total Tasks</span>
               <span className="text-lg font-bold text-foreground">{analytics.total_tasks}</span>
             </div>
-            <div className="bg-black/30 p-3 rounded-lg border border-border">
+            <div className="bg-muted/40 p-3 rounded-lg border border-border">
               <span className="text-[10px] text-muted-foreground uppercase block">Completed</span>
               <span className="text-lg font-bold text-emerald-400">{analytics.completed_tasks}</span>
             </div>
-            <div className="bg-black/30 p-3 rounded-lg border border-border">
+            <div className="bg-muted/40 p-3 rounded-lg border border-border">
               <span className="text-[10px] text-muted-foreground uppercase block">Pending</span>
               <span className="text-lg font-bold text-amber-400">{analytics.pending_tasks}</span>
             </div>
@@ -1344,7 +1344,7 @@ export function ProjectAnalyticsDashboard({ analytics }: ProjectAnalyticsProps) 
               <span>Task Completion Ratio</span>
               <span className="text-gold font-bold">{analytics.total_tasks > 0 ? Math.round((analytics.completed_tasks / analytics.total_tasks) * 100) : 0}%</span>
             </div>
-            <Progress value={analytics.total_tasks > 0 ? (analytics.completed_tasks / analytics.total_tasks) * 100 : 0} className="h-2 bg-black/40" />
+            <Progress value={analytics.total_tasks > 0 ? (analytics.completed_tasks / analytics.total_tasks) * 100 : 0} className="h-2 bg-muted/60" />
           </div>
         </Card>
 
@@ -1353,11 +1353,11 @@ export function ProjectAnalyticsDashboard({ analytics }: ProjectAnalyticsProps) 
             <Clock className="h-4 w-4 text-gold" /> Hours & Work Log Summary
           </h4>
           <div className="grid grid-cols-2 gap-3 text-center font-mono">
-            <div className="bg-black/30 p-3 rounded-lg border border-border">
+            <div className="bg-muted/40 p-3 rounded-lg border border-border">
               <span className="text-[10px] text-muted-foreground uppercase block">Estimated Hours</span>
               <span className="text-lg font-bold text-foreground">{estHours} hrs</span>
             </div>
-            <div className="bg-black/30 p-3 rounded-lg border border-border">
+            <div className="bg-muted/40 p-3 rounded-lg border border-border">
               <span className="text-[10px] text-muted-foreground uppercase block">Approved Logged Hours</span>
               <span className="text-lg font-bold text-gold">{logHours} hrs</span>
             </div>
@@ -1369,7 +1369,7 @@ export function ProjectAnalyticsDashboard({ analytics }: ProjectAnalyticsProps) 
                 {estHours > 0 ? Math.round((logHours / estHours) * 100) : 0}%
               </span>
             </div>
-            <Progress value={estHours > 0 ? Math.min(100, (logHours / estHours) * 100) : 0} className="h-2 bg-black/40" />
+            <Progress value={estHours > 0 ? Math.min(100, (logHours / estHours) * 100) : 0} className="h-2 bg-muted/60" />
           </div>
         </Card>
       </div>
@@ -1463,7 +1463,7 @@ export function EmployeeProductivityCard({ workLogs, tasks, teamMembers }: { wor
         <div className="overflow-x-auto">
           <table className="w-full text-xs min-w-[850px]">
             <thead>
-              <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/20">
+              <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30">
                 <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[150px]">Employee</th>
                 <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[110px]">Hourly Rate</th>
                 <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[110px]">Assigned Tasks</th>
@@ -1525,7 +1525,7 @@ export function ProjectActivityTimeline({ items }: { items: ActivityTimelineItem
                   {item.timestamp_text || (item.created_at ? new Date(item.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '')}
                 </span>
                 <span className="text-xs font-bold text-foreground">{item.action}</span>
-                {item.task_title && <Badge className="text-[9px] bg-black/40 border-border text-muted-foreground">{item.task_title}</Badge>}
+                {item.task_title && <Badge className="text-[9px] bg-muted/60 border-border text-muted-foreground">{item.task_title}</Badge>}
               </div>
               {item.notes && <p className="text-xs text-muted-foreground">{item.notes}</p>}
             </div>
@@ -1593,7 +1593,7 @@ export function ClientPortalView({
           </div>
           <span className="text-2xl font-bold text-gold">{projectProgress}%</span>
         </div>
-        <Progress value={projectProgress} className="h-2.5 bg-black/40" />
+        <Progress value={projectProgress} className="h-2.5 bg-muted/60" />
       </Card>
 
       {/* Milestones Checklist */}
@@ -1619,7 +1619,7 @@ export function ClientPortalView({
                     </div>
                     <span className="text-xs font-mono font-bold text-gold">{pct}%</span>
                   </div>
-                  <Progress value={pct} className="h-1.5 bg-black/30" />
+                  <Progress value={pct} className="h-1.5 bg-muted/40" />
                 </div>
               );
             })}
@@ -1634,7 +1634,7 @@ export function ClientPortalView({
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="border-b border-border text-muted-foreground uppercase text-[10px] bg-black/20">
+                <tr className="border-b border-border text-muted-foreground uppercase text-[10px] bg-muted/30">
                   <th className="text-left py-2.5 px-3">Module</th>
                   <th className="text-left py-2.5 px-3">Completion Status</th>
                   <th className="text-left py-2.5 px-3">Target Completion</th>
@@ -1646,7 +1646,7 @@ export function ClientPortalView({
                     <td className="py-2.5 px-3 font-semibold text-foreground">{t.title}</td>
                     <td className="py-2.5 px-3">
                       <div className="flex items-center gap-2">
-                        <Progress value={t.progress} className="h-1.5 w-20 bg-black/40" />
+                        <Progress value={t.progress} className="h-1.5 w-20 bg-muted/60" />
                         <span className="font-mono text-gold font-bold">{t.progress}%</span>
                       </div>
                     </td>

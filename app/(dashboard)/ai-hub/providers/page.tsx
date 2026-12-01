@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import type { AIProvider } from '@/lib/ai-types'
+import { PageHeader } from '@/components/ui/page-header'
 
 const PROVIDER_ICONS: Record<string, any> = {
   brain: Brain, sparkles: Sparkles, gem: Gem, route: Route,
@@ -54,13 +55,14 @@ export default function AIProvidersPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <div className="flex items-center gap-2">
-          <Cpu className="h-5 w-5 text-emerald-400" />
-          <h1 className="text-2xl font-bold tracking-tight">AI Providers</h1>
-        </div>
-        <p className="text-muted-foreground text-sm mt-0.5">Available AI integrations for document generation</p>
-      </div>
+      <PageHeader
+        title="AI Providers"
+        description="Available AI integrations for document generation."
+        breadcrumbs={[
+          { label: 'AI Studio', href: '/ai-hub' },
+          { label: 'AI Providers' }
+        ]}
+      />
 
       {/* Info Banner */}
       <Card className="border-gold/20 bg-gold/[0.02]">

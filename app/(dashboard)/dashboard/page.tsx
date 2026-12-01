@@ -10,6 +10,7 @@ import Link from 'next/link'
 
 import { useUser } from '@/components/user-provider'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { formatCurrency } from '@/lib/utils'
 
 // Custom Components
@@ -177,7 +178,32 @@ export default function DashboardPage() {
       setLoading(false)
       return
     }
-    setLoading(true)
+    const cached = getCachedData<any>('dashboard')
+    if (cached && cached.stats) {
+      setStats(cached.stats)
+      if (cached.revenueTrend) setRevenueTrend(cached.revenueTrend)
+      if (cached.clientTrend) setClientTrend(cached.clientTrend)
+      if (cached.projectTrend) setProjectTrend(cached.projectTrend)
+      if (cached.invoiceTrend) setInvoiceTrend(cached.invoiceTrend)
+      if (cached.revenueChartData) setRevenueChartData(cached.revenueChartData)
+      if (cached.leadsChartData) setLeadsChartData(cached.leadsChartData)
+      if (cached.projectsChartData) setProjectsChartData(cached.projectsChartData)
+      if (cached.invoicesChartData) setInvoicesChartData(cached.invoicesChartData)
+      if (cached.meetingsChartData) setMeetingsChartData(cached.meetingsChartData)
+      if (cached.tasksChartData) setTasksChartData(cached.tasksChartData)
+      if (cached.supportChartData) setSupportChartData(cached.supportChartData)
+      if (cached.activities) setActivities(cached.activities)
+      if (cached.forecastData) setForecastData(cached.forecastData)
+      if (cached.cashFlowData) setCashFlowData(cached.cashFlowData)
+      if (cached.salesFunnelData) setSalesFunnelData(cached.salesFunnelData)
+      if (cached.topClients) setTopClients(cached.topClients)
+      if (cached.topServices) setTopServices(cached.topServices)
+      if (cached.projectProfitability) setProjectProfitability(cached.projectProfitability)
+      if (cached.employeeUtilization) setEmployeeUtilization(cached.employeeUtilization)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
     if (isSupabaseConfigured()) {
       try {
         const [
@@ -467,6 +493,38 @@ export default function DashboardPage() {
     }
   }, [userLoading, user, loadData])
 
+  React.useEffect(() => {
+    if (!userLoading && !loading && user) {
+      setCachedData('dashboard', {
+        stats,
+        revenueTrend,
+        clientTrend,
+        projectTrend,
+        invoiceTrend,
+        revenueChartData,
+        leadsChartData,
+        projectsChartData,
+        invoicesChartData,
+        meetingsChartData,
+        tasksChartData,
+        supportChartData,
+        activities,
+        forecastData,
+        cashFlowData,
+        salesFunnelData,
+        topClients,
+        topServices,
+        projectProfitability,
+        employeeUtilization
+      })
+    }
+  }, [
+    userLoading, loading, user, stats, revenueTrend, clientTrend, projectTrend, invoiceTrend,
+    revenueChartData, leadsChartData, projectsChartData, invoicesChartData, meetingsChartData,
+    tasksChartData, supportChartData, activities, forecastData, cashFlowData, salesFunnelData,
+    topClients, topServices, projectProfitability, employeeUtilization
+  ])
+
   if (userLoading || loading) {
     return (
       <div className="flex flex-col justify-center items-center py-48 gap-3">
@@ -653,14 +711,23 @@ export default function DashboardPage() {
       })
   }
 
+  const getGreeting = () => {
+    const hour = new Date().getHours()
+    if (hour < 12) return 'Good morning'
+    if (hour < 17) return 'Good afternoon'
+    return 'Good evening'
+  }
+  const firstName = user?.name?.split(' ')[0] || 'there'
+
   return (
     <motion.div variants={stagger} initial="hidden" animate="show" className="space-y-6">
       {/* Page Header */}
       <PageHeader
-        title="Operating Dashboard"
-        description={`Executive view and management panels for the ${currentRole} portal.`}
+        title={`${getGreeting()}, ${firstName}`}
+        description={`Executive overview and operational metrics for the ${currentRole} workspace.`}
         breadcrumbs={[
-          { label: 'Dashboard' }
+          { label: 'Workspace' },
+          { label: 'Overview' }
         ]}
         primaryAction={{
           label: 'Customize Layout',
@@ -669,26 +736,34 @@ export default function DashboardPage() {
           variant: 'outline'
         }}
         secondaryActions={
-          isFounder ? (
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider flex items-center gap-1 shrink-0">
-                <Sparkles className="h-3.5 w-3.5 text-gold" />
-                Role View:
-              </span>
-              <Select value={currentRole} onValueChange={(val) => setRoleOverride(val)}>
-                <SelectTrigger className="h-8 text-[11px] w-40 bg-gold/10 border-gold/30 hover:border-gold/60 text-gold font-bold">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Founder">Founder Command</SelectItem>
-                  <SelectItem value="Admin">Admin Overview</SelectItem>
-                  <SelectItem value="Project Manager">Project Manager</SelectItem>
-                  <SelectItem value="Sales Executive">Sales Executive</SelectItem>
-                  <SelectItem value="Employee">Team Employee</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-2">
+            {isFounder && (
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-muted-foreground font-medium flex items-center gap-1 shrink-0">
+                  <Sparkles className="h-3.5 w-3.5 text-gold" />
+                  View:
+                </span>
+                <Select value={currentRole} onValueChange={(val) => setRoleOverride(val)}>
+                  <SelectTrigger className="h-9 text-xs w-40 bg-card border-border text-foreground font-medium">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Founder">Founder Command</SelectItem>
+                    <SelectItem value="Admin">Admin Overview</SelectItem>
+                    <SelectItem value="Project Manager">Project Manager</SelectItem>
+                    <SelectItem value="Sales Executive">Sales Executive</SelectItem>
+                    <SelectItem value="Employee">Team Employee</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            <Link href="/documents/quotations?autoOpen=true">
+              <Button variant="default" size="default" className="h-9 gap-1.5">
+                <Plus className="h-4 w-4" />
+                New Quotation
+              </Button>
+            </Link>
+          </div>
         }
       />
 

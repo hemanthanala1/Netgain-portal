@@ -21,6 +21,7 @@ import { useUser } from '@/components/user-provider'
 import { EmptyState } from '@/components/ui/empty-state'
 import type { KnowledgeBaseItem } from '@/lib/ai-types'
 import { getCachedData, setCachedData } from '@/lib/data-cache'
+import { PageHeader } from '@/components/ui/page-header'
 
 export default function KnowledgeBasePage() {
   const [items, setItems] = useState<KnowledgeBaseItem[]>([])
@@ -366,33 +367,33 @@ export default function KnowledgeBasePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <FolderOpen className="h-5 w-5 text-cyan-400" />
-            <h1 className="text-2xl font-bold tracking-tight">Knowledge Base</h1>
-          </div>
-          <p className="text-muted-foreground text-sm mt-0.5">Company documents, SOPs, templates, and brand guidelines</p>
-        </div>
-        {isFounder && (
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <Button variant="outline" size="sm" onClick={() => setShowManageFolders(true)} className="gap-1.5 flex-1 sm:flex-initial">
-              Manage Folders
-            </Button>
-            <Button variant="gold" size="sm" onClick={() => setShowUpload(true)} className="gap-1.5 flex-1 sm:flex-initial">
-              <Plus className="h-4 w-4" />Add Document
-            </Button>
-          </div>
-        )}
-      </div>
+      <PageHeader
+        title="Knowledge Base"
+        description="Company documents, SOPs, templates, and brand guidelines."
+        breadcrumbs={[
+          { label: 'AI Studio', href: '/ai-hub' },
+          { label: 'Knowledge Base' }
+        ]}
+        primaryAction={isFounder ? {
+          label: 'Add Document',
+          onClick: () => setShowUpload(true),
+          icon: Plus,
+          variant: 'gold'
+        } : undefined}
+        secondaryActions={isFounder ? (
+          <Button variant="outline" size="sm" onClick={() => setShowManageFolders(true)} className="h-9 gap-1.5">
+            Manage Folders
+          </Button>
+        ) : undefined}
+      />
 
       {/* Folder Tabs */}
       <div className="flex flex-wrap gap-2">
-        <button onClick={() => setFolderFilter('all')} className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition-all ${folderFilter === 'all' ? 'bg-gold/10 text-gold border-gold/30' : 'border-border text-muted-foreground hover:border-gold/20'}`}>
+        <button onClick={() => setFolderFilter('all')} className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition-colors ${folderFilter === 'all' ? 'bg-primary/10 text-primary border-primary/40 font-semibold' : 'bg-card border-border text-muted-foreground hover:text-foreground'}`}>
           <Folder className="h-3 w-3" />All ({items.length})
         </button>
         {folders.map(folder => (
-          <button key={folder} onClick={() => setFolderFilter(folder)} className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition-all ${folderFilter === folder ? 'bg-gold/10 text-gold border-gold/30' : 'border-border text-muted-foreground hover:border-gold/20'}`}>
+          <button key={folder} onClick={() => setFolderFilter(folder)} className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition-colors ${folderFilter === folder ? 'bg-primary/10 text-primary border-primary/40 font-semibold' : 'bg-card border-border text-muted-foreground hover:text-foreground'}`}>
             <Folder className="h-3 w-3" />{folder} ({folderCounts[folder] || 0})
           </button>
         ))}

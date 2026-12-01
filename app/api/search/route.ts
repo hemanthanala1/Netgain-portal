@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
-const supabase = createClient(supabaseUrl, supabaseAnonKey)
+let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
+if (supabaseUrl && !supabaseUrl.startsWith('http://') && !supabaseUrl.startsWith('https://')) {
+  supabaseUrl = `https://${supabaseUrl}.supabase.co`
+}
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
+const supabase = createClient(supabaseUrl || 'https://placeholder.supabase.co', supabaseKey || 'placeholder')
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
@@ -31,12 +34,12 @@ export async function GET(request: Request) {
       teamRes,
       filesRes
     ] = await Promise.all([
-      supabase.from('clients').select('id, name, company').or(`name.ilike.${term},company.ilike.${term}`).limit(5).then(res => res, () => ({ data: null })),
+      supabase.from('crm_clients').select('id, name, business').or(`name.ilike.${term},business.ilike.${term}`).limit(5).then(res => res, () => ({ data: null })),
       supabase.from('projects').select('id, doc_id, title, client').or(`title.ilike.${term},client.ilike.${term}`).limit(5).then(res => res, () => ({ data: null })),
       supabase.from('quotations').select('id, doc_id, client').or(`doc_id.ilike.${term},client.ilike.${term}`).limit(5).then(res => res, () => ({ data: null })),
       supabase.from('invoices').select('id, doc_id, client').or(`doc_id.ilike.${term},client.ilike.${term}`).limit(5).then(res => res, () => ({ data: null })),
       supabase.from('agreements').select('id, doc_id, client').or(`doc_id.ilike.${term},client.ilike.${term}`).limit(5).then(res => res, () => ({ data: null })),
-      supabase.from('sow').select('id, doc_id, client').or(`doc_id.ilike.${term},client.ilike.${term}`).limit(5).then(res => res, () => ({ data: null })),
+      supabase.from('sows').select('id, doc_id, client').or(`doc_id.ilike.${term},client.ilike.${term}`).limit(5).then(res => res, () => ({ data: null })),
       supabase.from('meetings').select('id, event_type, meeting_date, client').or(`event_type.ilike.${term},client.ilike.${term}`).limit(5).then(res => res, () => ({ data: null })),
       supabase.from('client_notifications').select('id, title, message').eq('type', 'support').or(`title.ilike.${term},message.ilike.${term}`).limit(5).then(res => res, () => ({ data: null })),
       supabase.from('services').select('id, name').ilike('name', term).limit(5).then(res => res, () => ({ data: null })),
@@ -51,7 +54,7 @@ export async function GET(request: Request) {
       results['Clients'] = clientsRes.data.map((c: any) => ({
         id: c.id,
         title: c.name,
-        subtitle: `Company: ${c.company}`,
+        subtitle: c.business ? `Company: ${c.business}` : 'CRM Client',
         link: `/crm/${c.id}`
       }))
     }

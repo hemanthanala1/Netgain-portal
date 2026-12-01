@@ -65,6 +65,25 @@ export async function PATCH(
       if (!updated) {
         return NextResponse.json({ error: 'Report not found' }, { status: 404 })
       }
+      if (body.published === true) {
+        const clientTarget = (updated as any).client?.business || (updated as any).client?.name || (updated as any).client?.email
+        if (clientTarget) {
+          const { createClient } = await import('@supabase/supabase-js')
+          let sUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
+          if (sUrl && !sUrl.startsWith('http://') && !sUrl.startsWith('https://')) sUrl = `https://${sUrl}.supabase.co`
+          const sKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
+          if (sUrl && sKey) {
+            const adminDb = createClient(sUrl, sKey)
+            await adminDb.from('client_notifications').insert({
+              client_id: clientTarget,
+              title: '📊 Performance Report Published',
+              message: `"${updated.report_name}" is now live in your Reports showcase.`,
+              type: 'report',
+              is_read: false
+            })
+          }
+        }
+      }
       return NextResponse.json({ success: true, report: updated })
     }
 

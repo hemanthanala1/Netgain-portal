@@ -133,13 +133,13 @@ export function ActivityFeed({ activities, loading = false, onRefresh }: Activit
   }
 
   return (
-    <Card className="border border-border/40 bg-card/60 backdrop-blur-sm h-full flex flex-col justify-between">
-      <CardHeader className="p-4 pb-3 border-b border-border/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <Card className="border-border bg-card h-full flex flex-col justify-between">
+      <CardHeader className="p-4 pb-3 border-b border-border/70 flex flex-row items-center justify-between gap-4">
         <div className="space-y-0.5">
           <CardTitle className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-2">
             System Audit Trail
           </CardTitle>
-          <p className="text-[10px] text-muted-foreground">Chronological log of global operating activities.</p>
+          <p className="text-xs text-muted-foreground">Chronological log of global operating activities.</p>
         </div>
         {onRefresh && (
           <Button variant="ghost" size="icon" onClick={onRefresh} disabled={loading} className="h-7 w-7 text-muted-foreground hover:text-foreground">
@@ -149,38 +149,38 @@ export function ActivityFeed({ activities, loading = false, onRefresh }: Activit
       </CardHeader>
       
       {/* Filters Bar */}
-      <div className="p-4 py-3 border-b border-border/10 grid grid-cols-1 sm:grid-cols-3 gap-2 bg-black/10">
+      <div className="p-3 border-b border-border/60 grid grid-cols-1 sm:grid-cols-3 gap-2 bg-muted/30">
         <div className="relative">
-          <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground/60" />
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <Input 
-            className="pl-7 h-7 text-[10px] bg-black/20 border-border/30" 
+            className="pl-8 h-8 text-xs bg-background border-input" 
             placeholder="Search email/action..." 
             value={search} 
             onChange={e => setSearch(e.target.value)} 
           />
         </div>
         <Select value={moduleFilter} onValueChange={setModuleFilter}>
-          <SelectTrigger className="h-7 text-[10px] bg-black/20 border-border/30">
+          <SelectTrigger className="h-8 text-xs bg-background border-input">
             <SelectValue placeholder="All Modules" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all" className="text-[10px]">All Modules</SelectItem>
-            <SelectItem value="crm" className="text-[10px]">CRM Client</SelectItem>
-            <SelectItem value="projects" className="text-[10px]">Projects</SelectItem>
-            <SelectItem value="documents" className="text-[10px]">Documents</SelectItem>
-            <SelectItem value="meetings" className="text-[10px]">Meetings</SelectItem>
-            <SelectItem value="team" className="text-[10px]">Team</SelectItem>
+            <SelectItem value="all" className="text-xs">All Modules</SelectItem>
+            <SelectItem value="crm" className="text-xs">CRM Client</SelectItem>
+            <SelectItem value="projects" className="text-xs">Projects</SelectItem>
+            <SelectItem value="documents" className="text-xs">Documents</SelectItem>
+            <SelectItem value="meetings" className="text-xs">Meetings</SelectItem>
+            <SelectItem value="team" className="text-xs">Team</SelectItem>
           </SelectContent>
         </Select>
         <Select value={dateFilter} onValueChange={setDateFilter}>
-          <SelectTrigger className="h-7 text-[10px] bg-black/20 border-border/30">
+          <SelectTrigger className="h-8 text-xs bg-background border-input">
             <SelectValue placeholder="All Time" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all" className="text-[10px]">All Time</SelectItem>
-            <SelectItem value="today" className="text-[10px]">Today</SelectItem>
-            <SelectItem value="yesterday" className="text-[10px]">Yesterday</SelectItem>
-            <SelectItem value="week" className="text-[10px]">Last 7 Days</SelectItem>
+            <SelectItem value="all" className="text-xs">All Time</SelectItem>
+            <SelectItem value="today" className="text-xs">Today</SelectItem>
+            <SelectItem value="yesterday" className="text-xs">Yesterday</SelectItem>
+            <SelectItem value="week" className="text-xs">Last 7 Days</SelectItem>
           </SelectContent>
         </Select>
       </div>

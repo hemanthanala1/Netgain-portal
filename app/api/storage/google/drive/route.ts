@@ -27,24 +27,24 @@ async function authenticate(request: NextRequest) {
       .eq('id', clientAccountId)
       .maybeSingle()
     if (account) {
-      return { id: account.id, email: account.email }
+      return { id: account.id, email: account.email, isClient: true }
     }
-    return { id: clientAccountId, email: 'client@netgainstudio.com' }
+    return { id: clientAccountId, email: 'client@netgainstudio.com', isClient: true }
   }
 
   if (token === 'demo' || token === 'active') {
-    return { id: 'session-user', email: 'user@netgainstudio.com' }
+    return { id: 'session-user', email: 'user@netgainstudio.com', isClient: false }
   }
 
   try {
     const { data: { user } } = await supabaseAdmin.auth.getUser(token)
-    if (user) return user
+    if (user) return { ...user, isClient: false }
   } catch (e) {
     console.error('Error verifying token with Supabase:', e)
   }
 
   // Fallback for unauthenticated requests with token
-  return { id: 'admin-system-user', email: 'admin@netgainstudio.com' }
+  return { id: 'admin-system-user', email: 'admin@netgainstudio.com', isClient: false }
 }
 
 /**
@@ -440,6 +440,23 @@ export async function POST(request: NextRequest) {
 
     if (!action) return NextResponse.json({ error: 'Action required' }, { status: 400 })
 
+    // Prevent client sessions from executing administrative or destructive Drive actions
+    const adminOnlyActions = new Set([
+      'create-workspace-folder',
+      'link-workspace',
+      'unlink-workspace',
+      'delete',
+      'share',
+      'rename',
+      'move',
+      'copy',
+      'create-folder',
+      'get-or-create-reports-folder'
+    ])
+    if ((user as any).isClient && adminOnlyActions.has(action)) {
+      return NextResponse.json({ error: 'Forbidden: Clients cannot modify or delete Drive workspace structure.' }, { status: 403 })
+    }
+
     // B1. CREATE FOLDER
     if (action === 'create-folder') {
       const { name, parentId, projectId } = body
@@ -788,7 +805,7 @@ export async function POST(request: NextRequest) {
         folder_id: rootFolder.id,
         folder_name: rootFolder.name,
         owner_email: user.email || 'unknown',
-        linked_by: user.id
+        linked_by: connectionUserId
       }
       await supabaseAdmin.from('project_drive_mapping').upsert(mappingRecord, { onConflict: 'project_id' })
 
@@ -801,25 +818,26 @@ export async function POST(request: NextRequest) {
 
       console.log(`[Google Drive Workspace] Generating folder structure templates under ${rootFolder.id}...`)
       
-      // Create folders sequentially
-      for (const name of foldersToCreate) {
-        try {
-          const sub = await client.createFolder(name, rootFolder.id)
-          // Cache subfolder metadata
-          await supabaseAdmin.from('google_files_metadata').upsert({
-            file_id: sub.id,
-            project_id: projectId,
-            name: sub.name,
-            mime_type: sub.mimeType,
-            parent_id: rootFolder.id,
-            is_folder: true,
-            provider_status: 'active',
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'file_id' })
-        } catch (e) {
-          console.error(`[Google Drive Workspace] Error creating template folder ${name}:`, e)
-        }
-      }
+      // Create template subfolders in parallel for fast provisioning
+      await Promise.all(
+        foldersToCreate.map(async (name) => {
+          try {
+            const sub = await client.createFolder(name, rootFolder.id)
+            await supabaseAdmin.from('google_files_metadata').upsert({
+              file_id: sub.id,
+              project_id: projectId,
+              name: sub.name,
+              mime_type: sub.mimeType,
+              parent_id: rootFolder.id,
+              is_folder: true,
+              provider_status: 'active',
+              updated_at: new Date().toISOString()
+            }, { onConflict: 'file_id' })
+          } catch (e) {
+            console.error(`[Google Drive Workspace] Error creating template folder ${name}:`, e)
+          }
+        })
+      )
 
       // Log activity
       await logGoogleActivity(

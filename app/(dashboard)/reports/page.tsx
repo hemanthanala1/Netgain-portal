@@ -84,7 +84,7 @@ function ReportsPageContent() {
     if (!isSupabaseConfigured()) { setLoading(false); return }
     try {
       const [clients, projects, invoices, expenses, salaries, meetings, tickets, team, services] = await Promise.all([
-        supabase.from('clients').select('*'),
+        supabase.from('crm_clients').select('*'),
         supabase.from('projects').select('*'),
         supabase.from('invoices').select('*'),
         supabase.from('expenses').select('*').order('date', { ascending: false }),
@@ -129,7 +129,14 @@ function ReportsPageContent() {
   const [togglingReportId, setTogglingReportId] = useState<string | null>(null)
 
   async function loadPerformanceReports() {
-    setLoadingPerf(true)
+    const { getCachedData, setCachedData } = await import('@/lib/data-cache')
+    const cached = getCachedData<AdsReportRecord[]>('reports_perf')
+    if (cached) {
+      setPerfReports(cached)
+      setLoadingPerf(false)
+    } else {
+      setLoadingPerf(true)
+    }
     try {
       const session = (await supabase.auth.getSession()).data.session
       const headers: Record<string, string> = {}
@@ -142,7 +149,9 @@ function ReportsPageContent() {
       })
       if (res.ok) {
         const json = await res.json()
-        setPerfReports(json.reports || [])
+        const list = json.reports || []
+        setPerfReports(list)
+        setCachedData('reports_perf', list)
       } else {
         const errJson = await res.json().catch(() => ({}))
         console.error('Failed to load performance reports:', res.status, errJson)
@@ -157,12 +166,6 @@ function ReportsPageContent() {
   useEffect(() => {
     loadPerformanceReports()
   }, [])
-
-  useEffect(() => {
-    if (activeTab === 'performance') {
-      loadPerformanceReports()
-    }
-  }, [activeTab])
 
   const handleTogglePublish = async (reportId: string, currentPublished: boolean, reportName: string) => {
     setTogglingReportId(reportId)
@@ -187,6 +190,8 @@ function ReportsPageContent() {
         description: `"${reportName}" publication status updated.`
       })
       setPerfReports(prev => prev.map(r => r.id === reportId ? { ...r, published_to_client: nextPublished } : r))
+      const { invalidateCache } = await import('@/lib/data-cache')
+      invalidateCache('reports_perf')
     } catch (err: any) {
       toast({
         title: 'Action Failed',
@@ -220,6 +225,8 @@ function ReportsPageContent() {
         description: `Successfully removed ${deleteTarget.report_name}`
       })
       setPerfReports(prev => prev.filter(r => r.id !== deleteTarget.id))
+      const { invalidateCache } = await import('@/lib/data-cache')
+      invalidateCache('reports_perf')
       setDeleteTarget(null)
     } catch (err: any) {
       toast({
@@ -982,65 +989,96 @@ function ReportsPageContent() {
           <TabsContent value="marketing" className="space-y-6">
             <ReportHeader
               title="Marketing & Campaigns (Overview)"
-              description="Analytics data for active marketing campaigns and lead acquisitions."
-              onExport={() => exportCSV('marketing_placeholder',
-                ['Campaign Name', 'Budget (₹)', 'Lead Goal', 'LAC (₹)', 'Status'],
-                [
-                  ['Summer Product Launch 2026', '125000', '350', '357.14', 'active'],
-                  ['Re-targeting Ad Campaign Q3', '75000', '200', '375.00', 'paused'],
-                  ['Organic Search Engine Strategy', '45000', '150', '300.00', 'active'],
-                ]
+              description="Live analytics aggregated from uploaded campaign performance reports."
+              onExport={() => exportCSV('marketing_campaigns_report',
+                ['Report Name', 'Client', 'Platform', 'Spend (₹)', 'Results / Leads', 'Cost Per Result (₹)', 'Status'],
+                perfReports.map((r) => {
+                  const sm = r.summary_metrics || {}
+                  const spend = Number(sm.spend || 0)
+                  const results = Number(sm.results || sm.leads || sm.purchases || 0)
+                  const cpr = results > 0 ? (spend / results).toFixed(2) : '0.00'
+                  return [r.report_name, r.client?.name || 'Unassigned', r.platform || 'meta', spend, results, cpr, r.published_to_client ? 'published' : 'draft']
+                })
               )}
             />
             <div className="grid grid-cols-1 md:grid-cols-2 md:grid-cols-4 gap-4">
-              <KPICard title="Active Campaigns" value="3" />
-              <KPICard title="Total Marketing Budget" value={formatCurrency(245000)} />
-              <KPICard title="Average LAC" value={formatCurrency(344.05)} />
-              <KPICard title="Leads Generated" value="700" />
+              <KPICard title="Campaign Reports" value={perfTotals.totalReports} />
+              <KPICard title="Total Ad Spend" value={formatCurrency(perfTotals.totalSpend)} />
+              <KPICard title="Avg Cost / Result" value={perfTotals.totalResults > 0 ? formatCurrency(perfTotals.totalSpend / perfTotals.totalResults) : '—'} />
+              <KPICard title="Total Results" value={formatters.int(perfTotals.totalResults)} />
             </div>
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <Card className="bg-card border-border/50">
                 <CardHeader>
                   <CardTitle className="text-sm font-semibold text-gold">Campaign Performance</CardTitle>
-                  <CardDescription className="text-[11px] text-muted-foreground">Leads generated vs budget usage by campaign</CardDescription>
+                  <CardDescription className="text-[11px] text-muted-foreground">Results generated vs ad spend by report</CardDescription>
                 </CardHeader>
                 <CardContent className="h-[250px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={[]}
-                      margin={{ top: 20, right: 30, left: 20, bottom: 5 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#2a2a2a" />
-                      <XAxis dataKey="name" stroke="#888888" fontSize={10} />
-                      <YAxis stroke="#888888" fontSize={10} />
-                      <Tooltip contentStyle={{ backgroundColor: '#07110e', borderColor: '#1E3A2F' }} />
-                      <Legend wrapperStyle={{ fontSize: 10 }} />
-                      <Bar dataKey="Budget" name="Budget (₹)" fill="#60a5fa" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="Leads" name="Leads Count" fill="#D4AF37" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
+                  {perfReports.length === 0 ? (
+                    <div className="h-full flex items-center justify-center text-xs text-muted-foreground italic">
+                      No campaign performance reports uploaded yet.
+                    </div>
+                  ) : (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={perfReports.slice(0, 8).map((r) => {
+                          const sm = r.summary_metrics || {}
+                          return {
+                            name: (r.report_name || 'Report').slice(0, 14),
+                            Spend: Math.round(Number(sm.spend || 0)),
+                            Results: Math.round(Number(sm.results || sm.leads || sm.purchases || 0))
+                          }
+                        })}
+                        margin={{ top: 20, right: 30, left: 20, bottom: 5 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" className="stroke-border/40" />
+                        <XAxis dataKey="name" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
+                        <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
+                        <Tooltip contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 11 }} />
+                        <Legend wrapperStyle={{ fontSize: 10 }} />
+                        <Bar dataKey="Spend" name="Spend (₹)" fill="#60a5fa" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="Results" name="Results" fill="#D4AF37" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  )}
                 </CardContent>
               </Card>
 
               <Card className="bg-card border-border/50">
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold text-gold">Active Campaigns Listing</CardTitle>
+                  <CardTitle className="text-sm font-semibold text-gold">Campaign Reports Listing</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="space-y-3.5 text-xs">
-                    {([] as any[]).map((c, i) => (
-                      <div key={i} className="flex justify-between items-center p-2.5 rounded-lg border border-border/40 bg-muted/10">
-                        <div>
-                          <p className="font-semibold text-foreground">{c.name}</p>
-                          <p className="text-[10px] text-muted-foreground mt-0.5">Budget: {formatCurrency(c.budget)} · Avg LAC: {formatCurrency(c.lac)}</p>
-                        </div>
-                        <Badge variant="outline" className={`text-[9px] capitalize ${c.status === 'active' ? 'text-emerald-400 border-emerald-500/20' : 'text-amber-400 border-amber-500/20'}`}>
-                          {c.status}
-                        </Badge>
-                      </div>
-                    ))}
-                  </div>
+                  {perfReports.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-muted-foreground italic">
+                      Upload a campaign report in Performance Reports to populate live metrics.
+                    </div>
+                  ) : (
+                    <div className="space-y-3 text-xs">
+                      {perfReports.slice(0, 6).map((r) => {
+                        const sm = r.summary_metrics || {}
+                        const spend = Number(sm.spend || 0)
+                        const results = Number(sm.results || sm.leads || sm.purchases || 0)
+                        const cpr = results > 0 ? spend / results : 0
+                        return (
+                          <div key={r.id} className="flex justify-between items-center p-2.5 rounded-lg border border-border/40 bg-muted/10">
+                            <div className="min-w-0 pr-2">
+                              <Link href={`/reports/${r.id}`} className="font-semibold text-foreground hover:text-gold truncate block">
+                                {r.report_name}
+                              </Link>
+                              <p className="text-[10px] text-muted-foreground mt-0.5">
+                                Spend: {formatCurrency(spend)} · Results: {formatters.int(results)}{cpr > 0 ? ` · Cost/Result: ${formatCurrency(cpr)}` : ''}
+                              </p>
+                            </div>
+                            <Badge variant="outline" className={`text-[9px] capitalize shrink-0 ${r.published_to_client ? 'text-emerald-400 border-emerald-500/20' : 'text-amber-400 border-amber-500/20'}`}>
+                              {r.published_to_client ? 'published' : 'draft'}
+                            </Badge>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             </div>
@@ -1307,13 +1345,18 @@ function ReportsPageContent() {
                                   <Button
                                     variant="ghost"
                                     size="icon"
-                                    asChild
                                     className="h-7 w-7 text-muted-foreground hover:text-foreground"
                                     title="Download raw file"
+                                    onClick={async () => {
+                                      try {
+                                        const { downloadAuthorizedFile } = await import('@/lib/download-helper')
+                                        await downloadAuthorizedFile(`/api/ads/reports/${r.id}/download`, r.file_name || `${r.report_name}.xlsx`)
+                                      } catch (err: any) {
+                                        toast({ title: 'Download Failed', description: err?.message || 'Unable to download report.', variant: 'destructive' })
+                                      }
+                                    }}
                                   >
-                                    <a href={`/api/ads/reports/${r.id}/download`} download>
-                                      <Download className="h-3.5 w-3.5" />
-                                    </a>
+                                    <Download className="h-3.5 w-3.5" />
                                   </Button>
                                   {canManageAds && (
                                     <Button

@@ -196,14 +196,14 @@ export default function BusinessTypesPage() {
             onChange={e => setSearch(e.target.value)}
           />
         </div>
-        <Button variant="gold" className="gold-gradient text-white border-0 gap-1.5 w-full sm:w-auto" onClick={() => setShowCreate(true)}>
+        <Button variant="gold" className="gap-1.5 w-full sm:w-auto" onClick={() => setShowCreate(true)}>
           <Plus className="h-4 w-4" /> New Business Type
         </Button>
       </div>
 
       <Card>
         <CardHeader className="p-4 pb-2">
-          <CardTitle className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Active & Archived Categories</CardTitle>
+          <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Active & Archived Categories</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           {loading ? (
@@ -217,7 +217,7 @@ export default function BusinessTypesPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left text-muted-foreground min-w-[700px]">
-                <thead className="bg-[#091512] text-xs font-semibold uppercase text-gold border-b border-border">
+                <thead className="bg-muted/40 text-[11px] font-semibold uppercase text-muted-foreground border-b border-border">
                   <tr>
                     <th className="py-3 px-4">Name</th>
                     <th className="py-3 px-4">Status</th>
@@ -293,7 +293,7 @@ export default function BusinessTypesPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowCreate(false)} disabled={submitting}>Cancel</Button>
-            <Button variant="gold" onClick={handleCreate} disabled={submitting || !newTypeName.trim()} className="gold-gradient text-white border-0">
+            <Button variant="gold" onClick={handleCreate} disabled={submitting || !newTypeName.trim()}>
               {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Create'}
             </Button>
           </DialogFooter>
@@ -319,7 +319,7 @@ export default function BusinessTypesPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditingType(null)} disabled={submitting}>Cancel</Button>
-            <Button variant="gold" onClick={handleEdit} disabled={submitting || !editTypeName.trim()} className="gold-gradient text-white border-0">
+            <Button variant="gold" onClick={handleEdit} disabled={submitting || !editTypeName.trim()}>
               {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save Changes'}
             </Button>
           </DialogFooter>

@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
+import { KPICard } from '@/components/ui/kpi-card'
 import { Drawer } from '@/components/ui/drawer'
 import { FormInput, FormTextarea, FormSelect, FormCheckbox } from '@/components/ui/form-inputs'
 import { DeleteDialog } from '@/components/ui/dialog-variants'
@@ -80,7 +81,7 @@ function CRMPageContent() {
       cell: (client: any) => (
         <div className="flex items-center gap-3">
           <Avatar className="h-8 w-8 shrink-0">
-            <AvatarFallback className="gold-gradient text-white text-xs font-bold">
+            <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold border border-primary/20">
               {getInitials(client.name)}
             </AvatarFallback>
           </Avatar>
@@ -88,7 +89,7 @@ function CRMPageContent() {
             <div className="flex items-center gap-1.5">
               <span className="font-medium text-sm text-foreground">{client.name}</span>
               {portalAccounts.has(client.id) && (
-                <Badge className="bg-[#D4AF37]/10 text-[#D4AF37] border border-[#D4AF37]/20 text-[9px] px-1 py-0.25 font-bold font-mono">
+                <Badge variant="gold" className="text-[10px] px-1.5 py-0 font-medium">
                   Portal Active
                 </Badge>
               )}
@@ -478,20 +479,11 @@ function CRMPageContent() {
       />
 
       {/* Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 sm:grid-cols-4 gap-4">
-        {[
-          { label: 'Total Clients', value: stats.total, icon: Users, color: 'text-blue-400' },
-          { label: 'Active Clients', value: stats.active, icon: TrendingUp, color: 'text-emerald-400' },
-          { label: 'Deals Won', value: stats.won, icon: TrendingUp, color: 'text-gold' },
-          { label: 'Total Revenue', value: formatCurrency(stats.totalRevenue), icon: TrendingUp, color: 'text-purple-400' },
-        ].map(s => (
-          <Card key={s.label}>
-            <CardContent className="p-4">
-              <p className="text-xs text-muted-foreground">{s.label}</p>
-              <p className={`text-xl font-bold mt-1 ${s.color}`}>{s.value}</p>
-            </CardContent>
-          </Card>
-        ))}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KPICard title="Total Clients" value={stats.total} trend="neutral" tooltip="All leads and client accounts in CRM." />
+        <KPICard title="Active Clients" value={stats.active} trend="up" tooltip="Clients currently marked Active." />
+        <KPICard title="Deals Won" value={stats.won} trend="up" tooltip="Converted opportunities marked Won." />
+        <KPICard title="Total Revenue" value={formatCurrency(stats.totalRevenue)} trend="up" tooltip="Cumulative client revenue recorded in CRM." />
       </div>
       {/* Client List Table */}
       {loading ? (

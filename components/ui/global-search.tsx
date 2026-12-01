@@ -168,8 +168,8 @@ export function GlobalSearch() {
           onChange={e => { setQuery(e.target.value); setIsOpen(true); setSelectedIndex(-1); }}
           onFocus={() => setIsOpen(true)}
           onKeyDown={handleKeyDown}
-          placeholder="Search ERP (clients, invoices, projects, files)..."
-          className="pl-9 pr-8 bg-accent/40 border-none rounded-full text-xs focus-visible:ring-primary/40 h-10 w-full shadow-none"
+          placeholder="Search ERP (clients, invoices, projects)..."
+          className="pl-9 pr-14 bg-muted/50 border border-border/80 rounded-lg text-xs focus-visible:ring-primary/40 h-9 w-full shadow-none"
         />
         {loading ? (
           <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-muted-foreground" />
@@ -177,7 +177,11 @@ export function GlobalSearch() {
           <button onClick={clearSearch} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
             <X className="h-3.5 w-3.5" />
           </button>
-        ) : null}
+        ) : (
+          <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden sm:inline-flex h-5 select-none items-center gap-0.5 rounded border border-border bg-background px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
+            Ctrl K
+          </kbd>
+        )}
       </div>
 
       {isOpen && (

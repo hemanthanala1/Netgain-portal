@@ -85,12 +85,13 @@ export async function GET(request: NextRequest) {
     // 4. Generate the PDF buffer
     const { buffer, filename } = await generatePdfBuffer(payload, supabase)
 
-    // 5. Stream the PDF inline for iframe previewing or download
+    // 5. Stream the PDF inline for iframe previewing or as attachment when download=1
+    const isDownload = searchParams.get('download') === '1'
     return new NextResponse(buffer as any, {
       status: 200,
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `inline; filename="${filename}"`,
+        'Content-Disposition': `${isDownload ? 'attachment' : 'inline'}; filename="${filename}"`,
         'Content-Length': String(buffer.length),
       },
     })
