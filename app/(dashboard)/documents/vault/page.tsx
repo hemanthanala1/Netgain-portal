@@ -1425,8 +1425,8 @@ function VaultListContent() {
 
                 {/* 1. Document Lifecycle Progress Tracker */}
                 <div className="space-y-3">
-                  <h3 className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">Workflow Status</h3>
-                  <div className={`grid ${selectedDoc.type === 'Invoice' ? 'grid-cols-1 md:grid-cols-4' : 'grid-cols-1 md:grid-cols-5'} gap-1.5 text-center text-[9px] font-medium font-mono text-muted-foreground`}>
+                  <h3 className="text-[10px] font-bold uppercase tracking-wider text-primary dark:text-orchid">Workflow Status</h3>
+                  <div className={`grid ${selectedDoc.type === 'Invoice' ? 'grid-cols-1 md:grid-cols-4' : 'grid-cols-1 md:grid-cols-5'} gap-1.5 text-center text-[10px] font-medium font-sans text-muted-foreground`}>
                     {(selectedDoc.type === 'Invoice' ? [
                       { l: 'Draft', active: ['draft', 'sent', 'sent to client', 'viewed', 'paid', 'completed'].includes(selectedDoc.status.toLowerCase()) },
                       { l: 'Sent', active: ['sent', 'sent to client', 'viewed', 'paid', 'completed'].includes(selectedDoc.status.toLowerCase()) },
@@ -1561,19 +1561,19 @@ function VaultListContent() {
                 {/* 3. Secure E-Signature Certificate (if signed) */}
                 {signatureInfo && (
                   <div className="bg-card border border-border rounded-xl p-4 space-y-3 font-sans">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#D4AF37] flex items-center gap-1.5">
-                      <ShieldCheck className="h-4 w-4 text-[#D4AF37]" /> Signature Audit Certificate
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-primary dark:text-orchid flex items-center gap-1.5">
+                      <ShieldCheck className="h-4 w-4 text-primary dark:text-orchid" /> Signature Audit Certificate
                     </h3>
-                    <div className="border-t border-border pt-2 space-y-2 text-xs text-muted-foreground font-mono">
-                      <div className="flex justify-between"><span className="text-muted-foreground">Signee Name</span><span>{signatureInfo.client_name}</span></div>
-                      {signatureInfo.company && <div className="flex justify-between"><span className="text-muted-foreground">Company</span><span>{signatureInfo.company}</span></div>}
+                    <div className="border-t border-border pt-2 space-y-2 text-xs text-muted-foreground font-sans">
+                      <div className="flex justify-between"><span className="text-muted-foreground">Signee Name</span><span className="text-foreground font-medium">{signatureInfo.client_name}</span></div>
+                      {signatureInfo.company && <div className="flex justify-between"><span className="text-muted-foreground">Company</span><span className="text-foreground">{signatureInfo.company}</span></div>}
                       <div className="flex justify-between"><span className="text-muted-foreground">Email</span><span>{signatureInfo.email}</span></div>
                       <div className="flex justify-between"><span className="text-muted-foreground">Signature Type</span><span className="capitalize">{signatureInfo.signature_type}</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Date/Time</span><span>{new Date(signatureInfo.created_at).toLocaleString('en-IN')}</span></div>
+                      <div className="flex justify-between"><span className="text-muted-foreground">Date/Time</span><span className="tabular-nums-lining">{new Date(signatureInfo.created_at).toLocaleString('en-IN')}</span></div>
                       <div className="flex justify-between"><span className="text-muted-foreground">Browser / OS</span><span className="truncate max-w-[200px]">{signatureInfo.browser} on {signatureInfo.operating_system}</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Client IP Address</span><span>{signatureInfo.ip_address}</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Doc SHA-256 Hash</span><span className="truncate max-w-[160px] text-muted-foreground hover:text-foreground" title={signatureInfo.document_hash}>{signatureInfo.document_hash}</span></div>
-                      <div className="flex justify-between font-bold border-t border-border pt-2 text-[#D4AF37]"><span className="text-muted-foreground">Verification ID</span><span>{signatureInfo.verification_id}</span></div>
+                      <div className="flex justify-between"><span className="text-muted-foreground">Client IP Address</span><span className="font-mono">{signatureInfo.ip_address}</span></div>
+                      <div className="flex justify-between"><span className="text-muted-foreground">Doc SHA-256 Hash</span><span className="font-mono truncate max-w-[160px] text-muted-foreground hover:text-foreground" title={signatureInfo.document_hash}>{signatureInfo.document_hash}</span></div>
+                      <div className="flex justify-between font-bold border-t border-border pt-2 text-primary dark:text-orchid"><span className="text-muted-foreground">Verification ID</span><span className="font-mono">{signatureInfo.verification_id}</span></div>
                     </div>
                   </div>
                 )}
@@ -1679,14 +1679,14 @@ function VaultListContent() {
                         return (
                           <div key={entry.id || idx} className="relative space-y-0.5">
                             {/* Dot overlay */}
-                            <div className="absolute -left-[20px] top-1.5 h-2 w-2 rounded-full bg-[#D4AF37] border-4 border-background" />
+                            <div className="absolute -left-[20px] top-1.5 h-2 w-2 rounded-full bg-primary dark:bg-orchid border-4 border-background" />
                             <div className="flex justify-between font-bold text-muted-foreground">
                               <span className="capitalize">{entry.event.replace('_', ' ')}</span>
                               <span className="text-[10px] text-muted-foreground font-normal">{dateStr}</span>
                             </div>
                             <p className="text-[10px] text-muted-foreground">By {entry.user_name}</p>
                             {entry.notes && (
-                              <p className="text-[10px] text-muted-foreground bg-card p-2 rounded border border-border mt-1 font-mono italic">
+                              <p className="text-[11px] text-muted-foreground bg-muted/30 p-2 rounded border border-border mt-1 font-sans italic">
                                 "{entry.notes}"
                               </p>
                             )}
@@ -1707,7 +1707,7 @@ function VaultListContent() {
         <DialogContent className="max-w-2xl bg-card border-border text-foreground max-h-[85vh] overflow-y-auto">
           <DialogHeader className="border-b border-border pb-4">
             <DialogTitle className="text-base font-bold text-foreground flex items-center gap-2">
-              <Layers className="h-5 w-5 text-[#D4AF37]" /> Version Comparison
+              <Layers className="h-5 w-5 text-primary dark:text-orchid" /> Version Comparison
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               Comparing Version {compVer1} vs. Version {compVer2}
@@ -1716,7 +1716,7 @@ function VaultListContent() {
           <div className="pt-2 text-xs">
             <Table className="min-w-[600px]">
               <TableHeader>
-                <TableRow className="border-b border-border text-muted-foreground text-[10px] uppercase font-bold font-mono hover:bg-transparent">
+                <TableRow className="border-b border-border text-muted-foreground text-[10px] uppercase font-bold font-sans hover:bg-transparent">
                   <TableHead className="py-2 h-auto">Property</TableHead>
                   <TableHead className="py-2 h-auto">v{compVer1}</TableHead>
                   <TableHead className="py-2 h-auto">v{compVer2}</TableHead>
@@ -1726,11 +1726,11 @@ function VaultListContent() {
                 {(comparisonResult || []).map((res, idx) => (
                   <TableRow
                     key={idx}
-                    className={`border-b border-border hover:bg-accent transition-colors ${res.changed ? 'bg-amber-500/5 text-amber-300' : 'text-muted-foreground'}`}
+                    className={`border-b border-border hover:bg-accent transition-colors ${res.changed ? 'bg-amber-500/10 text-amber-800 dark:text-amber-300' : 'text-muted-foreground'}`}
                   >
                     <TableCell className="py-2.5 font-bold">{res.label}</TableCell>
-                    <TableCell className="py-2.5 font-mono truncate max-w-[200px]" title={res.val1}>{res.val1}</TableCell>
-                    <TableCell className="py-2.5 font-mono truncate max-w-[200px]" title={res.val2}>{res.val2}</TableCell>
+                    <TableCell className="py-2.5 font-sans truncate max-w-[200px]" title={res.val1}>{res.val1}</TableCell>
+                    <TableCell className="py-2.5 font-sans truncate max-w-[200px]" title={res.val2}>{res.val2}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

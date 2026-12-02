@@ -419,12 +419,12 @@ function MeetingsListContent() {
         }}
         secondaryActions={
           <div className="flex items-center gap-2">
-            <Button variant="default" className="bg-gold text-black hover:bg-gold/90" onClick={() => setShowAddModal(true)}>
+            <Button variant="default" onClick={() => setShowAddModal(true)}>
               <Plus className="h-4 w-4 mr-2" />
               Schedule Meeting
             </Button>
             {bookingUrl && (
-              <Button variant="outline" asChild className="border-gold/30 text-gold hover:bg-gold/10">
+              <Button variant="outline" asChild className="border-primary/25 text-primary dark:text-orchid hover:bg-primary/10">
                 <a href={bookingUrl} target="_blank" rel="noopener noreferrer">
                   <Calendar className="mr-2 h-4 w-4" />
                   Booking Page
@@ -558,10 +558,10 @@ function MeetingsListContent() {
 
       {/* Schedule Meeting Modal */}
       <Dialog open={showAddModal} onOpenChange={setShowAddModal}>
-        <DialogContent className="sm:max-w-[520px] max-h-[90vh] overflow-y-auto bg-[#07110e] border-border text-foreground">
+        <DialogContent className="sm:max-w-[520px] max-h-[90vh] overflow-y-auto bg-card border-border text-foreground">
           <DialogHeader>
-            <DialogTitle className="text-xl font-semibold text-gold flex items-center gap-2">
-              <Video className="h-5 w-5" />
+            <DialogTitle className="text-xl font-semibold text-foreground flex items-center gap-2">
+              <Video className="h-5 w-5 text-primary dark:text-orchid" />
               Schedule Meeting
             </DialogTitle>
           </DialogHeader>
@@ -570,14 +570,14 @@ function MeetingsListContent() {
           {!checkingGoogle && (
             <div className={`flex items-start gap-3 p-3 rounded-lg border text-xs ${
               googleConnected
-                ? 'border-emerald-500/20 bg-emerald-500/5'
-                : 'border-amber-500/20 bg-amber-500/5'
+                ? 'border-emerald-500/25 bg-emerald-500/10'
+                : 'border-amber-500/25 bg-amber-500/10'
             }`}>
               {googleConnected ? (
                 <>
-                  <Video className="h-4 w-4 text-emerald-400 mt-0.5 shrink-0" />
+                  <Video className="h-4 w-4 text-emerald-700 dark:text-emerald-400 mt-0.5 shrink-0" />
                   <div>
-                    <p className="text-emerald-400 font-medium">Google Meet link will be auto-generated</p>
+                    <p className="text-emerald-700 dark:text-emerald-400 font-medium">Google Meet link will be auto-generated</p>
                     <p className="text-muted-foreground mt-0.5">A Google Calendar event + Meet link will be created and sent to the client.</p>
                   </div>
                 </>
@@ -749,7 +749,7 @@ function MeetingsListContent() {
             <Button variant="outline" onClick={() => setShowAddModal(false)} className="border-border/50">
               Cancel
             </Button>
-            <Button onClick={handleAddMeeting} disabled={isSubmitting} className="bg-gold text-black hover:bg-gold/90 gap-2">
+            <Button variant="default" onClick={handleAddMeeting} disabled={isSubmitting} className="gap-2">
               {isSubmitting ? (
                 <><Loader2 className="h-4 w-4 animate-spin" />Scheduling...</>
               ) : (

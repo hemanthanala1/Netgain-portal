@@ -384,20 +384,20 @@ function ProfileContent() {
               <Button
                 type="button"
                 size="icon"
-                variant="gold"
+                variant="default"
                 onClick={() => fileInputRef.current?.click()}
                 aria-label="Upload profile photo"
                 className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full shadow-lg"
               >
-                <Camera className="h-3.5 w-3.5 text-black" />
+                <Camera className="h-3.5 w-3.5" />
               </Button>
             </div>
             <div>
               <h2 className="text-xl font-bold">{profile.name || user?.name || 'User'}</h2>
               <p className="text-muted-foreground text-sm">{profile.designation || user?.role || 'Team Member'}</p>
               <div className="flex items-center gap-2 mt-2">
-                <Badge className="bg-gold/10 text-gold border-gold/30 text-xs">{user?.role || 'Employee'}</Badge>
-                <Badge variant="outline" className="text-xs text-emerald-400 border-emerald-400/30">Active</Badge>
+                <Badge className="bg-orchid-soft text-primary dark:text-orchid border-orchid/25 text-xs">{user?.role || 'Employee'}</Badge>
+                <Badge variant="outline" className="text-xs text-emerald-700 dark:text-emerald-400 border-emerald-500/30">Active</Badge>
               </div>
             </div>
           </div>

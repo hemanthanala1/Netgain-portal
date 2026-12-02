@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
     // 1. Fetch client account
     const { data: account, error: accError } = await supabase
       .from('client_accounts')
-      .select('*')
+      .select('id, client_id, email, password, status')
       .eq('email', email)
       .maybeSingle()
 
@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
     // 3. Fetch CRM client information to get client name and business
     const { data: client, error: clientErr } = await supabase
       .from('crm_clients')
-      .select('*')
+      .select('id, name, business, phone, website, address, gst')
       .eq('id', account.client_id)
       .maybeSingle()
 

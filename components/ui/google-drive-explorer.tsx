@@ -1104,7 +1104,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
             /* A. LIST VIEW TABLE */
             <Table className="text-xs min-w-[700px]">
               <TableHeader>
-                <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/10 hover:bg-black/10">
+                <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/40 hover:bg-muted/40">
                   <TableHead className="text-left py-2.5 px-4 font-semibold h-auto text-[10px]">Name</TableHead>
                   <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Storage Provider</TableHead>
                   <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Type</TableHead>
@@ -1116,30 +1116,30 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
               </TableHeader>
               <TableBody>
                 {mergedFiles.map((file) => (
-                  <TableRow key={file.id} className="border-b border-border hover:bg-[#11241c]/5 transition-colors">
+                  <TableRow key={file.id} className="border-b border-border hover:bg-muted/30 transition-colors">
                     <TableCell className="py-2.5 px-4 font-semibold text-foreground">
                       {file.isFolder ? (
                         <div 
-                          className="flex items-center gap-2 cursor-pointer text-gold hover:underline"
+                          className="flex items-center gap-2 cursor-pointer text-primary dark:text-orchid hover:underline"
                           onClick={() => navigateToFolder(file.id, file.name)}
                         >
-                          <Folder className="h-4 w-4 shrink-0 fill-gold/20" />
+                          <Folder className="h-4 w-4 shrink-0 fill-primary/15 dark:fill-orchid/20" />
                           <span className="truncate max-w-[200px]" title={file.name}>{file.name}</span>
                         </div>
                       ) : (
                         <div className="flex items-center gap-2">
                           <File className="h-4 w-4 shrink-0 text-muted-foreground" />
-                          <span className="truncate max-w-[200px] text-muted-foreground" title={file.name}>{file.name}</span>
+                          <span className="truncate max-w-[200px] text-foreground/90" title={file.name}>{file.name}</span>
                         </div>
                       )}
                     </TableCell>
                     <TableCell className="py-2.5 px-3">
                       {file.provider === 'google-drive' ? (
-                        <Badge className="bg-blue-500/10 text-blue-400 border-blue-500/20 text-[10px] font-semibold gap-1">
+                        <Badge className="bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/25 text-[10px] font-semibold gap-1">
                           <Cloud className="h-2.5 w-2.5" /> Google Drive
                         </Badge>
                       ) : (
-                        <Badge className="bg-gold/10 text-gold border-gold/20 text-[10px] font-semibold gap-1">
+                        <Badge className="bg-orchid-soft text-primary dark:text-orchid border-orchid/25 text-[10px] font-semibold gap-1">
                           <HardDrive className="h-2.5 w-2.5" /> Netgain Storage
                         </Badge>
                       )}
@@ -1147,7 +1147,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                     <TableCell className="py-2.5 px-3 text-muted-foreground capitalize">
                       {file.isFolder ? 'Folder' : file.name.split('.').pop()?.toUpperCase() || 'File'}
                     </TableCell>
-                    <TableCell className="py-2.5 px-3 text-muted-foreground">
+                    <TableCell className="py-2.5 px-3 text-muted-foreground tabular-nums-lining">
                       {file.isFolder ? '-' : `${(file.size / 1024).toFixed(0)} KB`}
                     </TableCell>
                     <TableCell className="py-2.5 px-3 text-muted-foreground">{formatDate(file.modifiedAt)}</TableCell>
@@ -1160,7 +1160,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                             <>
                               {file.webViewLink && (
                                 <a href={file.webViewLink} target="_blank" rel="noopener noreferrer">
-                                  <Button variant="ghost" size="icon" aria-label="Open in Google Drive" className="h-7 w-7 text-muted-foreground hover:bg-black/20" title="Open in Google Drive">
+                                  <Button variant="ghost" size="icon" aria-label="Open in Google Drive" className="h-7 w-7 text-muted-foreground hover:bg-muted" title="Open in Google Drive">
                                     <ExternalLink className="h-3.5 w-3.5" />
                                   </Button>
                                 </a>
@@ -1169,7 +1169,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                                 variant="ghost" 
                                 size="icon" 
                                 aria-label="Download" 
-                                className="h-7 w-7 text-gold hover:bg-gold/15" 
+                                className="h-7 w-7 text-primary dark:text-orchid hover:bg-primary/10" 
                                 title="Download"
                                 onClick={() => handleDownloadFile(file)}
                               >
@@ -1184,13 +1184,13 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end" className="text-xs">
                                     {!file.isFolder && (
-                                      <DropdownMenuItem onClick={() => handleDownloadFile(file)} className="gap-1.5"><Download className="h-3.5 w-3.5 text-gold" /> Download</DropdownMenuItem>
+                                      <DropdownMenuItem onClick={() => handleDownloadFile(file)} className="gap-1.5"><Download className="h-3.5 w-3.5 text-primary dark:text-orchid" /> Download</DropdownMenuItem>
                                     )}
                                     <DropdownMenuItem onClick={() => { setActiveItem(file); setRenameName(file.name); setRenameOpen(true); }} className="gap-1.5"><Edit2 className="h-3.5 w-3.5" /> Rename</DropdownMenuItem>
                                     <DropdownMenuItem onClick={() => { setActiveItem(file); setSelectedMoveDest('root'); setMoveOpen(true); }} className="gap-1.5"><Move className="h-3.5 w-3.5" /> Move</DropdownMenuItem>
                                     <DropdownMenuItem onClick={() => { setActiveItem(file); setShareEmail(''); setShareOpen(true); }} className="gap-1.5"><Share2 className="h-3.5 w-3.5" /> Share/Permissions</DropdownMenuItem>
                                     <DropdownMenuSeparator />
-                                    <DropdownMenuItem onClick={() => handleDelete(file)} className="text-red-400 focus:text-red-400 gap-1.5"><Trash2 className="h-3.5 w-3.5" /> Delete</DropdownMenuItem>
+                                    <DropdownMenuItem onClick={() => handleDelete(file)} className="text-red-600 dark:text-red-400 focus:text-red-600 dark:focus:text-red-400 gap-1.5"><Trash2 className="h-3.5 w-3.5" /> Delete</DropdownMenuItem>
                                   </DropdownMenuContent>
                                 </DropdownMenu>
                               )}
@@ -1203,7 +1203,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                                   value={file.visibility || 'Internal Only'}
                                   onValueChange={(v: any) => handleUpdateInternalVisibility(file, v)}
                                 >
-                                  <SelectTrigger className="h-7 w-32 text-[10px] bg-black/30 border-border">
+                                  <SelectTrigger className="h-7 w-32 text-[10px] bg-background border-input">
                                     <SelectValue />
                                   </SelectTrigger>
                                   <SelectContent>
@@ -1217,7 +1217,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                                 variant="ghost" 
                                 size="icon" 
                                 aria-label="Download" 
-                                className="h-7 w-7 text-gold hover:bg-gold/15" 
+                                className="h-7 w-7 text-primary dark:text-orchid hover:bg-primary/10" 
                                 title="Download"
                                 onClick={() => handleDownloadFile(file)}
                               >
@@ -1228,7 +1228,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                                   variant="ghost"
                                   size="icon"
                                   aria-label="Delete"
-                                  className="h-7 w-7 text-red-400 hover:bg-red-500/10"
+                                  className="h-7 w-7 text-red-600 dark:text-red-400 hover:bg-red-500/10"
                                   title="Delete File"
                                   onClick={() => handleDeleteInternalFile(file)}
                                 >
@@ -1250,7 +1250,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
               {mergedFiles.map((file) => (
                 <div 
                   key={file.id} 
-                  className="group relative flex flex-col p-4 rounded-xl border border-border bg-black/10 hover:bg-[#11241c]/5 hover:border-gold/20 transition-all text-center justify-between min-h-[140px]"
+                  className="group relative flex flex-col p-4 rounded-xl border border-border bg-muted/20 hover:bg-muted/40 hover:border-primary/25 transition-all text-center justify-between min-h-[140px]"
                 >
                   <div className="absolute top-2 right-2">
                     {!isClientSession && file.provider === 'google-drive' ? (
@@ -1260,13 +1260,13 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="text-xs">
                           {!file.isFolder && (
-                            <DropdownMenuItem onClick={() => handleDownloadFile(file)} className="gap-1.5"><Download className="h-3.5 w-3.5 text-gold" /> Download</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => handleDownloadFile(file)} className="gap-1.5"><Download className="h-3.5 w-3.5 text-primary dark:text-orchid" /> Download</DropdownMenuItem>
                           )}
                           <DropdownMenuItem onClick={() => { setActiveItem(file); setRenameName(file.name); setRenameOpen(true); }} className="gap-1.5"><Edit2 className="h-3.5 w-3.5" /> Rename</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => { setActiveItem(file); setSelectedMoveDest('root'); setMoveOpen(true); }} className="gap-1.5"><Move className="h-3.5 w-3.5" /> Move</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => { setActiveItem(file); setShareEmail(''); setShareOpen(true); }} className="gap-1.5"><Share2 className="h-3.5 w-3.5" /> Share</DropdownMenuItem>
                           <DropdownMenuSeparator />
-                          <DropdownMenuItem onClick={() => handleDelete(file)} className="text-red-400 focus:text-red-400 gap-1.5"><Trash2 className="h-3.5 w-3.5" /> Delete</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleDelete(file)} className="text-red-600 dark:text-red-400 focus:text-red-600 dark:focus:text-red-400 gap-1.5"><Trash2 className="h-3.5 w-3.5" /> Delete</DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     ) : !file.isFolder ? (

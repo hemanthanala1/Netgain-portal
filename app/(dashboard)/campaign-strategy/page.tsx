@@ -32,9 +32,19 @@ import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { PageHeader } from '@/components/ui/page-header'
 import { KPICard } from '@/components/ui/kpi-card'
+import {
+  BudgetMode,
+  MonthlyBudgetEntry,
+  getCurrentMonthKey,
+  getProjectBudgetSummary,
+  hydrateProjectBudgetFields,
+  upsertMonthlyBudgetEntry,
+} from '@/lib/project-budget'
 
 type Project = {
-  id: string; title: string; client: string; type: string; budget: number; spent: number; timeline: string; status: string; progress: number; milestones: string[]; startDate: string; pm: string; history: { date: string; action: string; canDownload?: boolean; downloadUrl?: string; file_path?: string; fileName?: string; by?: string }[];
+  id: string; title: string; client: string; type: string; budget: number; spent: number;
+  budgetMode?: BudgetMode; monthlyBudgets?: MonthlyBudgetEntry[];
+  timeline: string; status: string; progress: number; milestones: string[]; startDate: string; pm: string; history: { date: string; action: string; canDownload?: boolean; downloadUrl?: string; file_path?: string; fileName?: string; by?: string }[];
   prompt?: string; approvalStatus?: string; businessDetails?: CampaignStrategyForm
 }
 
@@ -209,10 +219,13 @@ export default function CampaignStrategyPage() {
   const saveProjectDetails = async (updated: Project) => {
     if (isSupabaseConfigured()) {
       try {
+        const budgetSummary = getProjectBudgetSummary(updated)
         const extraJson = JSON.stringify({ 
           type: updated.type, 
-          budget: updated.budget, 
+          budget: budgetSummary.totalBudget, 
           spent: updated.spent, 
+          budgetMode: budgetSummary.mode,
+          monthlyBudgets: budgetSummary.entries,
           timeline: updated.timeline, 
           progress: updated.progress, 
           milestones: updated.milestones, 
@@ -573,7 +586,8 @@ export default function CampaignStrategyPage() {
             const mapped = data.map((p: any) => {
               let extra: any = { type: 'Web Development', budget: 0, spent: 0, timeline: '', progress: 0, milestones: [] as string[], startDate: p.created, pm: 'Devon S.', prompt: '', approvalStatus: 'draft', businessDetails: undefined }
               if (p.stack) { try { extra = { ...extra, ...JSON.parse(p.stack) } } catch { extra.pm = p.stack } }
-              return { id: p.id, title: p.title, client: p.client, type: extra.type, budget: Number(extra.budget) || 0, spent: Number(extra.spent) || 0, timeline: extra.timeline, status: p.status, progress: Number(extra.progress) || 0, milestones: Array.isArray(extra.milestones) ? extra.milestones : [], startDate: extra.startDate || p.created, pm: extra.pm, history: Array.isArray(p.history) ? p.history : [], prompt: extra.prompt || '', approvalStatus: extra.approvalStatus || 'draft', businessDetails: extra.businessDetails || undefined }
+              const budgetInfo = hydrateProjectBudgetFields(extra, Number(extra.budget) || 0, Number(extra.spent) || 0)
+              return { id: p.id, title: p.title, client: p.client, type: extra.type, budget: budgetInfo.budget, spent: budgetInfo.spent, budgetMode: budgetInfo.budgetMode, monthlyBudgets: budgetInfo.monthlyBudgets, timeline: extra.timeline, status: p.status, progress: Number(extra.progress) || 0, milestones: Array.isArray(extra.milestones) ? extra.milestones : [], startDate: extra.startDate || p.created, pm: extra.pm, history: Array.isArray(p.history) ? p.history : [], prompt: extra.prompt || '', approvalStatus: extra.approvalStatus || 'draft', businessDetails: extra.businessDetails || undefined }
             })
             setProjects(mapped); setCachedData('projects', mapped)
           }
@@ -600,7 +614,8 @@ export default function CampaignStrategyPage() {
         const mapped = data.map((p: any) => {
           let extra: any = { type: 'Web Development', budget: 0, spent: 0, timeline: '', progress: 0, milestones: [] as string[], startDate: p.created, pm: 'Devon S.', prompt: '', approvalStatus: 'draft', businessDetails: undefined }
           if (p.stack) { try { extra = { ...extra, ...JSON.parse(p.stack) } } catch { extra.pm = p.stack } }
-          return { id: p.id, title: p.title, client: p.client, type: extra.type, budget: Number(extra.budget) || 0, spent: Number(extra.spent) || 0, timeline: extra.timeline, status: p.status, progress: Number(extra.progress) || 0, milestones: Array.isArray(extra.milestones) ? extra.milestones : [], startDate: extra.startDate || p.created, pm: extra.pm, history: Array.isArray(p.history) ? p.history : [], prompt: extra.prompt || '', approvalStatus: extra.approvalStatus || 'draft', businessDetails: extra.businessDetails || undefined }
+          const budgetInfo = hydrateProjectBudgetFields(extra, Number(extra.budget) || 0, Number(extra.spent) || 0)
+          return { id: p.id, title: p.title, client: p.client, type: extra.type, budget: budgetInfo.budget, spent: budgetInfo.spent, budgetMode: budgetInfo.budgetMode, monthlyBudgets: budgetInfo.monthlyBudgets, timeline: extra.timeline, status: p.status, progress: Number(extra.progress) || 0, milestones: Array.isArray(extra.milestones) ? extra.milestones : [], startDate: extra.startDate || p.created, pm: extra.pm, history: Array.isArray(p.history) ? p.history : [], prompt: extra.prompt || '', approvalStatus: extra.approvalStatus || 'draft', businessDetails: extra.businessDetails || undefined }
         })
         setProjects(mapped)
         setCachedData('projects', mapped)
@@ -699,8 +714,13 @@ export default function CampaignStrategyPage() {
       }
 
       if (isSupabaseConfigured()) {
+        const monthlyAmt = Number(form.monthlyBudget) || 0
+        const seedEntries = monthlyAmt > 0
+          ? [{ month: getCurrentMonthKey(), budget: monthlyAmt, spent: 0, notes: 'Initial strategy monthly budget' }]
+          : []
         const extraJson = JSON.stringify({
-          type: form.businessCategory, budget: Number(form.monthlyBudget) || 0, spent: 0,
+          type: form.businessCategory, budget: monthlyAmt, spent: 0,
+          budgetMode: 'recurring_monthly', monthlyBudgets: seedEntries,
           timeline: form.timeline, progress: 0, milestones: ['Research ⏳', 'Strategy ⏳', 'Execution ⏳'],
           startDate: targetCreated, pm: 'Strategy Team', prompt, approvalStatus: 'draft', businessDetails: form
         })
@@ -957,7 +977,7 @@ export default function CampaignStrategyPage() {
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <TrendingUp className="h-5 w-5 text-gold" />
+              <TrendingUp className="h-5 w-5 text-primary dark:text-orchid" />
               {detailProject?.title}
             </DialogTitle>
             <div className="flex items-center gap-2 mt-1">
@@ -967,10 +987,10 @@ export default function CampaignStrategyPage() {
           </DialogHeader>
 
           <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="w-full flex flex-wrap gap-1 bg-[#11241c]/40 border border-border p-1 rounded-lg">
-              <TabsTrigger value="overview" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Business Info</TabsTrigger>
-              <TabsTrigger value="prompt" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-gold data-[state=active]:text-black">AI Prompt Builder</TabsTrigger>
-              <TabsTrigger value="versions" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Campaign History</TabsTrigger>
+            <TabsList className="w-full flex flex-wrap gap-1 bg-muted/60 border border-border p-1 rounded-xl">
+              <TabsTrigger value="overview" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">Business Info</TabsTrigger>
+              <TabsTrigger value="prompt" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">AI Prompt Builder</TabsTrigger>
+              <TabsTrigger value="versions" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">Campaign History</TabsTrigger>
             </TabsList>
 
             {/* ── OVERVIEW TAB ── */}
@@ -978,10 +998,10 @@ export default function CampaignStrategyPage() {
               {detailProject && (
                 <>
                   <div className="grid grid-cols-1 md:grid-cols-2 sm:grid-cols-4 gap-3">
-                    <Card className="bg-card border-border"><CardContent className="p-3"><p className="text-[10px] text-muted-foreground uppercase">Budget</p><p className="text-sm font-bold text-gold">{formatCurrency(detailProject.budget || 0)}</p></CardContent></Card>
-                    <Card className="bg-card border-border"><CardContent className="p-3"><p className="text-[10px] text-muted-foreground uppercase">Spent</p><p className="text-sm font-bold text-muted-foreground">{formatCurrency(detailProject.spent || 0)}</p></CardContent></Card>
-                    <Card className="bg-card border-border"><CardContent className="p-3"><p className="text-[10px] text-muted-foreground uppercase">Progress</p><p className="text-sm font-bold text-emerald-400">{detailProject.progress}%</p></CardContent></Card>
-                    <Card className="bg-card border-border"><CardContent className="p-3"><p className="text-[10px] text-muted-foreground uppercase">PM Assignee</p><p className="text-sm font-bold text-muted-foreground">{detailProject.pm || 'N/A'}</p></CardContent></Card>
+                    <Card className="bg-card border-border"><CardContent className="p-3"><p className="text-[10px] text-muted-foreground uppercase">Budget</p><p className="text-sm font-bold text-primary dark:text-orchid tabular-nums-lining">{formatCurrency(detailProject.budget || 0)}</p></CardContent></Card>
+                    <Card className="bg-card border-border"><CardContent className="p-3"><p className="text-[10px] text-muted-foreground uppercase">Spent</p><p className="text-sm font-bold text-foreground tabular-nums-lining">{formatCurrency(detailProject.spent || 0)}</p></CardContent></Card>
+                    <Card className="bg-card border-border"><CardContent className="p-3"><p className="text-[10px] text-muted-foreground uppercase">Progress</p><p className="text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-nums-lining">{detailProject.progress}%</p></CardContent></Card>
+                    <Card className="bg-card border-border"><CardContent className="p-3"><p className="text-[10px] text-muted-foreground uppercase">PM Assignee</p><p className="text-sm font-bold text-foreground">{detailProject.pm || 'N/A'}</p></CardContent></Card>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1356,13 +1376,13 @@ export default function CampaignStrategyPage() {
                                 <div
                                   key={f.id}
                                   onClick={() => { setSelectedDriveFile(f); if (!reportTitle) setReportTitle(f.name) }}
-                                  className={`p-2.5 flex items-center justify-between cursor-pointer transition-colors ${selectedDriveFile?.id === f.id ? 'bg-gold/15 border-gold/40' : 'hover:bg-muted/10'}`}
+                                  className={`p-2.5 flex items-center justify-between cursor-pointer transition-colors ${selectedDriveFile?.id === f.id ? 'bg-primary/10 border-primary/30' : 'hover:bg-muted/20'}`}
                                 >
                                   <div className="truncate pr-2">
                                     <p className="font-medium text-foreground truncate">{f.name}</p>
                                     <p className="text-[10px] text-muted-foreground">{f.mimeType}</p>
                                   </div>
-                                  {selectedDriveFile?.id === f.id && <Badge className="bg-gold text-black text-[9px]">Selected</Badge>}
+                                  {selectedDriveFile?.id === f.id && <Badge className="bg-primary text-primary-foreground text-[9px]">Selected</Badge>}
                                 </div>
                               ))}
                             </div>
@@ -1518,18 +1538,18 @@ export default function CampaignStrategyPage() {
             <TabsContent value="workspace-timeline" className="mt-4 space-y-3">
               {detailProject && (
                 <div className="space-y-4">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Project Audit & Timeline Logs</h4>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">Project Audit & Timeline Logs</h4>
                   
                   <div className="relative pl-4 border-l border-border space-y-4 max-h-[300px] overflow-y-auto">
                     {workspaceTimeline.map((item, idx) => (
                       <div key={item.id || idx} className="relative text-xs">
-                        <div className="absolute -left-[20px] top-1 h-2 w-2 rounded-full bg-gold border border-black" />
+                        <div className="absolute -left-[20px] top-1 h-2 w-2 rounded-full bg-primary dark:bg-orchid border border-background" />
                         <div className="flex justify-between font-bold text-foreground">
                           <span className="text-xs font-semibold">{item.action}</span>
-                          <span className="text-[10px] text-muted-foreground font-normal">{new Date(item.created_at).toLocaleString('en-IN')}</span>
+                          <span className="text-[10px] text-muted-foreground font-normal tabular-nums-lining">{new Date(item.created_at).toLocaleString('en-IN')}</span>
                         </div>
                         <p className="text-[10px] text-muted-foreground">By {item.user_name}</p>
-                        {item.notes && <p className="text-[10px] text-muted-foreground mt-1 italic font-mono bg-muted/30 p-1.5 rounded border border-border">"{item.notes}"</p>}
+                        {item.notes && <p className="text-[11px] text-muted-foreground mt-1 italic font-sans bg-muted/30 p-1.5 rounded border border-border">"{item.notes}"</p>}
                       </div>
                     ))}
                     {workspaceTimeline.length === 0 && (
@@ -1613,9 +1633,23 @@ export default function CampaignStrategyPage() {
               const target = projects.find(p => p.id === editId)
               if (!target) return
               const newHistory = [...target.history, { date: new Date().toISOString().slice(0, 10), action: 'Strategy details updated', canDownload: true }]
-              const updated = { ...target, title: form.businessName, client: form.businessName, type: form.businessCategory, budget: Number(form.monthlyBudget) || 0, timeline: form.timeline, history: newHistory, businessDetails: form }
+              const nextMonthlyBudget = Number(form.monthlyBudget) || 0
+              const existingEntries = target.monthlyBudgets || []
+              const nextEntries = target.budgetMode === 'recurring_monthly' || existingEntries.length > 0
+                ? (nextMonthlyBudget > 0
+                    ? upsertMonthlyBudgetEntry(existingEntries, {
+                        month: getCurrentMonthKey(),
+                        budget: nextMonthlyBudget,
+                        spent: existingEntries.find(e => e.month === getCurrentMonthKey())?.spent || 0,
+                        notes: existingEntries.find(e => e.month === getCurrentMonthKey())?.notes || 'Strategy monthly budget',
+                      })
+                    : existingEntries)
+                : existingEntries
+              const nextMode: BudgetMode = (target.budgetMode === 'recurring_monthly' || nextEntries.length > 0) ? 'recurring_monthly' : 'fixed'
+              const budgetSummary = getProjectBudgetSummary({ budgetMode: nextMode, monthlyBudgets: nextEntries, budget: nextMonthlyBudget, spent: target.spent })
+              const updated = { ...target, title: form.businessName, client: form.businessName, type: form.businessCategory, budget: budgetSummary.totalBudget, budgetMode: budgetSummary.mode, monthlyBudgets: budgetSummary.entries, timeline: form.timeline, history: newHistory, businessDetails: form }
               if (isSupabaseConfigured()) {
-                const extraJson = JSON.stringify({ type: form.businessCategory, budget: Number(form.monthlyBudget) || 0, spent: target.spent, timeline: form.timeline, progress: target.progress, milestones: target.milestones, startDate: target.startDate, pm: target.pm, prompt: target.prompt, approvalStatus: target.approvalStatus, businessDetails: form })
+                const extraJson = JSON.stringify({ type: form.businessCategory, budget: budgetSummary.totalBudget, spent: target.spent, budgetMode: budgetSummary.mode, monthlyBudgets: budgetSummary.entries, timeline: form.timeline, progress: target.progress, milestones: target.milestones, startDate: target.startDate, pm: target.pm, prompt: target.prompt, approvalStatus: target.approvalStatus, businessDetails: form })
                 await supabase.from('projects').update({ title: form.businessName, client: form.businessName, stack: extraJson, history: newHistory }).eq('id', editId)
               }
               const updatedList = projects.map(p => p.id === editId ? updated : p)

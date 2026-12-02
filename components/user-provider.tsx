@@ -40,13 +40,15 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
 
   const fetchProfile = async (email: string, authId: string, authUserMetadata: any) => {
     try {
-      // Fetch profiles and team_members in parallel
+      // Fetch profiles, team_members, and custom_roles in a single parallel batch
       const [
         { data: profileData, error: profileError },
-        { data: teamData }
+        { data: teamData },
+        { data: rolesList }
       ] = await Promise.all([
-        supabase.from('profiles').select('*').eq('id', authId).maybeSingle(),
-        supabase.from('team_members').select('*').eq('email', email).maybeSingle()
+        supabase.from('profiles').select('id, full_name, email, role, settings').eq('id', authId).maybeSingle(),
+        supabase.from('team_members').select('name, role, phone, joined, projects, hourly_rate').eq('email', email).maybeSingle(),
+        supabase.from('custom_roles').select('name, permissions')
       ])
 
       let userRole = 'Employee'
@@ -69,13 +71,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         return null
       }
 
-      // Fetch custom role permissions
-      const { data: roleInfo } = await supabase
-        .from('custom_roles')
-        .select('permissions')
-        .eq('name', userRole)
-        .maybeSingle()
-
+      const roleInfo = (rolesList || []).find((r: any) => r.name === userRole)
       const permissions = roleInfo?.permissions || []
 
       return {
@@ -108,25 +104,44 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     try {
       // Fast path: check local session & hydrate cached user immediately
       const { data: { session: localSession } } = await supabase.auth.getSession()
+      let hasCachedMatch = false
       if (localSession?.access_token) {
         syncAccessTokenCookie(localSession.access_token, localSession.expires_in)
         const cachedProfile = getCachedData<UserProfile>('user_profile')
         if (cachedProfile && cachedProfile.id === localSession.user?.id) {
           setUser(cachedProfile)
           setLoading(false)
+          hasCachedMatch = true
         }
       }
 
-      const { data: { user: authUser } } = await supabase.auth.getUser()
-      if (authUser?.email) {
-        const profile = await fetchProfile(authUser.email, authUser.id, authUser.user_metadata)
-        setUser(profile)
-        if (profile) setCachedData('user_profile', profile)
-        else invalidateCache('user_profile')
+      if (localSession?.user?.email && !hasCachedMatch) {
+        // Cold login: fetch profile data immediately using localSession alongside auth verification
+        const [profile, { data: { user: verifiedUser } }] = await Promise.all([
+          fetchProfile(localSession.user.email, localSession.user.id, localSession.user.user_metadata),
+          supabase.auth.getUser()
+        ])
+        if (verifiedUser?.email) {
+          setUser(profile)
+          if (profile) setCachedData('user_profile', profile)
+          else invalidateCache('user_profile')
+        } else {
+          setUser(null)
+          invalidateCache('user_profile')
+          syncAccessTokenCookie(null)
+        }
       } else {
-        setUser(null)
-        invalidateCache('user_profile')
-        syncAccessTokenCookie(null)
+        const { data: { user: authUser } } = await supabase.auth.getUser()
+        if (authUser?.email) {
+          const profile = await fetchProfile(authUser.email, authUser.id, authUser.user_metadata)
+          setUser(profile)
+          if (profile) setCachedData('user_profile', profile)
+          else invalidateCache('user_profile')
+        } else {
+          setUser(null)
+          invalidateCache('user_profile')
+          syncAccessTokenCookie(null)
+        }
       }
     } catch (err) {
       console.error('Error loading user session:', err)

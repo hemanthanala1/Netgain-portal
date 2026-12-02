@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -15,6 +15,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { Save, Building2, User, CreditCard, MessageSquare, Cpu, Upload, Eye, EyeOff, CheckCircle2, Loader2, FileText, Trash2, Plus, Calendar, Link, Unlink, Shield, History, Bell, Sparkles, Search, HardDrive, Cloud, Layers } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { supabase } from '@/lib/supabase'
+import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
 import { DocumentTemplatesTab } from '@/components/settings/document-templates-tab'
 import { PageHeader } from '@/components/ui/page-header'
@@ -281,6 +282,22 @@ function SettingsPageContent() {
   }, [searchParams])
 
   const loadSettings = async () => {
+    const cached = getCachedData<any>('admin_settings_bundle')
+    if (cached) {
+      if (cached.company)  setCompany(c => ({ ...c, ...cached.company }))
+      if (cached.founder)  setFounder(f => ({ ...f, ...cached.founder }))
+      if (cached.bank)     setBank(b => ({ ...b, ...cached.bank }))
+      if (cached.comm)     setComm(c => ({ ...c, ...cached.comm }))
+      if (cached.ai)       setAi(a => ({ ...a, ...cached.ai }))
+      if (cached.docs)     setDocs(d => ({ ...d, ...cached.docs }))
+      if (cached.payment)  setPayment(p => ({ ...p, ...cached.payment }))
+      if (cached.storage)  setStorage(s => ({ ...s, ...cached.storage }))
+      if (cached.isGoogleConnected !== undefined) setIsGoogleConnected(cached.isGoogleConnected)
+      if (cached.googleEmail !== undefined) setGoogleEmail(cached.googleEmail)
+      if (cached.auditLogs) setAuditLogs(cached.auditLogs)
+      setLoading(false)
+    }
+
     try {
       const { data: { session } } = await supabase.auth.getSession()
       const token = session?.access_token
@@ -290,7 +307,14 @@ function SettingsPageContent() {
         headers['Authorization'] = `Bearer ${token}`
       }
 
-      const res = await fetch('/api/settings', { headers })
+      const [res, logsRes] = await Promise.all([
+        fetch('/api/settings', { headers }),
+        supabase
+          .from('system_activities')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(50)
+      ])
       const data = await res.json()
 
       if (data.company)  setCompany(c => ({ ...c, ...data.company }))
@@ -304,11 +328,9 @@ function SettingsPageContent() {
       if (data.isGoogleConnected !== undefined) setIsGoogleConnected(data.isGoogleConnected)
       if (data.googleEmail !== undefined) setGoogleEmail(data.googleEmail)
 
-      const { data: logsData } = await supabase
-        .from('system_activities')
-        .select('*')
-        .order('created_at', { ascending: false })
-      if (logsData) setAuditLogs(logsData)
+      const logsData = logsRes?.data || []
+      setAuditLogs(logsData)
+      setCachedData('admin_settings_bundle', { ...data, auditLogs: logsData })
     } catch (err) {
       console.error('Error loading settings:', err)
     } finally {
@@ -445,6 +467,8 @@ function SettingsPageContent() {
         detail: { name: company.name, logo: company.logo } 
       }))
 
+      invalidateCache('admin_settings_bundle')
+      invalidateCache('company_settings_shared')
       setSaved(true)
       setHasUnsavedChanges(false)
       toast({ title: '✅ Settings Saved!', description: 'All PDF documents will use the updated company info.' })
@@ -551,32 +575,38 @@ function SettingsPageContent() {
         className="flex flex-col lg:flex-row gap-6 items-start"
       >
         {/* Secondary Vertical Settings Navigation */}
-        <aside className="w-full lg:w-60 shrink-0 lg:sticky lg:top-20">
-          <div className="rounded-xl border border-border bg-card p-2 space-y-4">
+        <aside className="w-full lg:w-60 shrink-0 lg:sticky lg:top-2 lg:self-start lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto no-scrollbar">
+          <nav aria-label="Settings sections" className="rounded-xl border border-border bg-card p-2 space-y-4">
             {settingsGroups.map(group => (
               <div key={group.group} className="space-y-1">
                 <p className="px-2.5 pt-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75">
                   {group.group}
                 </p>
-                <TabsList className="flex lg:flex-col h-auto w-full bg-transparent border-0 p-0 gap-0.5 overflow-x-auto no-scrollbar justify-start">
-                  {group.items.map(item => (
-                    <TabsTrigger
-                      key={item.id}
-                      value={item.id}
-                      className={cn(
-                        'w-auto lg:w-full justify-start gap-2 px-2.5 py-2 text-xs font-medium rounded-lg shadow-none',
-                        'data-[state=active]:bg-accent data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:shadow-none',
-                        'hover:bg-accent/50 hover:text-foreground text-muted-foreground shrink-0'
-                      )}
-                    >
-                      <item.icon className="h-3.5 w-3.5 shrink-0" />
-                      <span>{item.label}</span>
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
+                <div className="flex lg:flex-col h-auto w-full gap-0.5 overflow-x-auto no-scrollbar justify-start">
+                  {group.items.map(item => {
+                    const isActive = defaultTab === item.id
+                    return (
+                      <Button
+                        key={item.id}
+                        type="button"
+                        variant="ghost"
+                        onClick={() => setDefaultTab(item.id)}
+                        className={cn(
+                          'w-auto lg:w-full justify-start gap-2 px-2.5 py-2 h-auto text-xs font-medium rounded-lg shadow-none shrink-0',
+                          isActive
+                            ? 'bg-primary text-primary-foreground font-semibold hover:bg-primary/90 hover:text-primary-foreground'
+                            : 'hover:bg-accent/60 hover:text-foreground text-muted-foreground'
+                        )}
+                      >
+                        <item.icon className="h-3.5 w-3.5 shrink-0" />
+                        <span>{item.label}</span>
+                      </Button>
+                    )
+                  })}
+                </div>
               </div>
             ))}
-          </div>
+          </nav>
         </aside>
 
         <div className="flex-1 min-w-0 w-full">

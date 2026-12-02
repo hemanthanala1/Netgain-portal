@@ -236,9 +236,9 @@ export function DonutDistributionCard({
       </CardHeader>
 
       <CardContent className="px-5 pb-5 pt-1">
-        <div className="flex flex-col sm:flex-row items-center gap-5">
+        <div className="flex flex-col 2xl:flex-row items-center gap-4">
           {/* Donut Ring */}
-          <div className="relative h-[168px] w-[168px] shrink-0">
+          <div className="relative h-[144px] w-[144px] shrink-0">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
@@ -247,8 +247,8 @@ export function DonutDistributionCard({
                   nameKey="name"
                   cx="50%"
                   cy="50%"
-                  innerRadius={54}
-                  outerRadius={76}
+                  innerRadius={46}
+                  outerRadius={66}
                   paddingAngle={chartSlices.length > 1 ? 2 : 0}
                   strokeWidth={0}
                 >
@@ -268,7 +268,7 @@ export function DonutDistributionCard({
               </PieChart>
             </ResponsiveContainer>
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-4 text-center">
-              <span className="text-[17px] font-semibold text-foreground tabular-nums-lining leading-tight truncate max-w-full">
+              <span className="text-[16px] font-semibold text-foreground tabular-nums-lining leading-tight truncate max-w-full">
                 {centerValue}
               </span>
               <span className="text-[10px] text-muted-foreground mt-0.5 truncate max-w-full">
@@ -277,19 +277,19 @@ export function DonutDistributionCard({
             </div>
           </div>
 
-          {/* Right Breakdown List */}
-          <div className="flex-1 w-full min-w-0 space-y-3">
+          {/* Breakdown List */}
+          <div className="flex-1 w-full min-w-0 space-y-2.5">
             {slices.slice(0, 4).map((slice, idx) => {
               const color = slice.color || DEFAULT_DONUT_COLORS[idx % DEFAULT_DONUT_COLORS.length]
               const pct = totalValue > 0 ? ((slice.value / totalValue) * 100).toFixed(1) : '0.0'
               return (
-                <div key={`${slice.name}-${idx}`} className="flex items-start justify-between gap-2 min-w-0">
-                  <div className="flex items-start gap-2 min-w-0">
+                <div key={`${slice.name}-${idx}`} className="flex items-center justify-between gap-3 min-w-0">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <span
-                      className="mt-1 h-2.5 w-2.5 rounded-[3px] shrink-0"
+                      className="h-2.5 w-2.5 rounded-[3px] shrink-0"
                       style={{ backgroundColor: color }}
                     />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="text-[12px] font-medium text-foreground truncate leading-tight">
                         {slice.name}
                       </p>

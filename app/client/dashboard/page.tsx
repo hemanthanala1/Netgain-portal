@@ -36,7 +36,15 @@ import { BreakdownTableCard } from '@/components/ui/breakdown-table-card'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import dynamic from 'next/dynamic'
 import useSWR from 'swr'
-import { calculateProjectProgress } from '@/lib/project-execution-types'
+import { calculateProjectProgress, getMilestoneProgressPct } from '@/lib/project-execution-types'
+import {
+  BudgetMode,
+  MonthlyBudgetEntry,
+  formatMonthKeyLabel,
+  getProjectBudgetSummary,
+  hydrateProjectBudgetFields,
+} from '@/lib/project-budget'
+import { MonthlyBudgetLedgerCard } from '@/components/projects/MonthlyBudgetManager'
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { GlobalSearch } from '@/components/ui/global-search'
@@ -106,6 +114,8 @@ interface Project {
   milestones?: string[]
   budget?: number
   spent?: number
+  budgetMode?: BudgetMode
+  monthlyBudgets?: MonthlyBudgetEntry[]
   timeline?: string
   pm?: string
   currentStage?: string
@@ -208,16 +218,6 @@ function ClientDashboardContent() {
   const [newTicketSubject, setNewTicketSubject] = useState('')
   const [newTicketDescription, setNewTicketDescription] = useState('')
   const [newTicketFiles, setNewTicketFiles] = useState<File[]>([])
-
-  useEffect(() => {
-    const fetchTeam = async () => {
-      if (session && isSupabaseConfigured()) {
-        const { data } = await supabase.from('team_members').select('id, name, email, profile_id')
-        setTeamMembers(data || [])
-      }
-    }
-    fetchTeam()
-  }, [session])
 
   const getAssignedManagerName = (assignedToId: string) => {
     if (!assignedToId) return 'Unassigned'
@@ -777,22 +777,23 @@ function ClientDashboardContent() {
         return dClient === clientCompany || dClient === (session.name || '').toLowerCase().trim() || dEmail === clientEmail
       }
 
-      // Batch 1: Core client data, notifications, settings, meetings, and published ads reports in parallel
+      // Batch 1: Core client data, notifications, settings, meetings, team members, and published ads reports in parallel
       const [
         quosRes, sowsRes, agrsRes, invsRes, mrRes, projRes,
-        notifRes, tokensRes, compSettings, clientRes, meetsRes, adsJson
+        notifRes, tokensRes, compSettings, clientRes, meetsRes, teamRes, adsJson
       ] = await Promise.all([
         supabase.from('quotations').select('*'),
         supabase.from('sows').select('*'),
         supabase.from('agreements').select('*'),
         supabase.from('invoices').select('*'),
         supabase.from('marketing_reports').select('*'),
-        supabase.from('projects').select('*'),
+        supabase.from('projects').select('id, doc_id, title, client, status, stack, created_at, history'),
         supabase.from('client_notifications').select('*').or(`client_id.eq."${session.company}",client_id.eq."${session.email}"`).order('created_at', { ascending: false }),
-        supabase.from('document_tokens').select('*').eq('status', 'active'),
+        supabase.from('document_tokens').select('document_type, document_id, token').eq('status', 'active'),
         fetchSharedSettings(),
         session.clientId ? supabase.from('crm_clients').select('website, address, gst').eq('id', session.clientId).maybeSingle() : Promise.resolve({ data: null }),
         supabase.from('meetings').select('*').or(`client_email.eq."${clientEmail}",client_name.eq."${session.company}"`).order('meeting_date', { ascending: false }),
+        supabase.from('team_members').select('id, name, email, profile_id'),
         fetch('/api/ads/client/reports', {
           headers: session.token ? { Authorization: `Bearer ${session.token}` } : {}
         }).then(r => (r.ok ? r.json() : { reports: [] })).catch(() => ({ reports: [] }))
@@ -832,19 +833,23 @@ function ClientDashboardContent() {
       const matchedProjects: Project[] = (projRes.data || []).filter(matchDoc).map((p: any) => {
         let extra: any = { type: 'Web Development', budget: 0, spent: 0, timeline: '', progress: 0, milestones: [] as string[], pm: 'Netgain Team', currentStage: '', sprintGoal: '' }
         if (p.stack) { try { extra = { ...extra, ...JSON.parse(p.stack) } } catch { extra.pm = p.stack } }
+        const budgetInfo = hydrateProjectBudgetFields(extra, Number(extra.budget) || 0, Number(extra.spent) || 0)
         return {
           id: p.id,
           docId: p.doc_id,
           title: p.title,
           client: p.client,
+          type: extra.type,
           stack: p.stack || 'Custom Stack',
           status: p.status || 'active',
           created: p.created_at,
           history: Array.isArray(p.history) ? p.history : [],
           progress: Number(extra.progress) || 0,
           milestones: Array.isArray(extra.milestones) ? extra.milestones : [],
-          budget: Number(extra.budget) || 0,
-          spent: Number(extra.spent) || 0,
+          budget: budgetInfo.budget,
+          spent: budgetInfo.spent,
+          budgetMode: budgetInfo.budgetMode,
+          monthlyBudgets: budgetInfo.monthlyBudgets,
           timeline: extra.timeline,
           pm: extra.pm,
           currentStage: extra.currentStage || '',
@@ -926,6 +931,7 @@ function ClientDashboardContent() {
         tasksList,
         announcementsList,
         notifications: notifRes.data || [],
+        teamMembersList: teamRes?.data || [],
         adsReportsList: adsJson?.reports || []
       }
 
@@ -961,6 +967,7 @@ function ClientDashboardContent() {
       setWorkspaceTasks(swrData.tasksList || [])
       setWorkspaceAnnouncements(swrData.announcementsList || [])
       setNotifications(swrData.notifications)
+      if (swrData.teamMembersList) setTeamMembers(swrData.teamMembersList)
       if (swrData.adsReportsList) setAdsReports(swrData.adsReportsList)
 
       if (swrData.projects.length > 0 && !selectedProjectId) {
@@ -989,10 +996,10 @@ function ClientDashboardContent() {
     }
   }
 
-  const fetchClientData = async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true)
+  const fetchClientData = async (isRefresh = false, silent = false) => {
+    if (isRefresh && !silent) setRefreshing(true)
     await refreshClientData()
-    if (isRefresh) setRefreshing(false)
+    if (isRefresh && !silent) setRefreshing(false)
   }
 
   // Keep selectedDoc in sync with the latest data from docs (fixes status updates not showing immediately)
@@ -1026,7 +1033,7 @@ function ClientDashboardContent() {
     const scheduleRefresh = () => {
       if (refreshTimer) clearTimeout(refreshTimer)
       refreshTimer = setTimeout(() => {
-        fetchClientData(true)
+        fetchClientData(true, true)
       }, 150)
     }
 
@@ -1556,7 +1563,7 @@ function ClientDashboardContent() {
     if (!canvas) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    ctx.strokeStyle = '#D4AF37'
+    ctx.strokeStyle = '#1C1524'
     ctx.lineWidth = 3
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
@@ -2941,7 +2948,7 @@ function ClientDashboardContent() {
                       return {
                         id: proj.id,
                         name: proj.title,
-                        subtitle: `${proj.pm || 'Netgain Team'} · ${proj.currentStage || proj.status}`,
+                        subtitle: `${proj.pm || 'Netgain Team'} · ${proj.status}`,
                         badgeColor: colors[idx % colors.length],
                         countBadge: pMils.length > 0 ? `${doneMils}/${pMils.length} M` : undefined,
                         primaryMetric: `${pTs.length} task(s)`,
@@ -3303,7 +3310,7 @@ function ClientDashboardContent() {
                                       </div>
                                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
                                         <span>PM: {proj.pm || 'Netgain Team'}</span>
-                                        {proj.currentStage && <span>Stage: {proj.currentStage}</span>}
+                                        <span className="capitalize">{proj.status}</span>
                                       </div>
                                       <div className="flex items-center gap-2.5 pt-1">
                                         <Progress value={pct} className="h-1.5 flex-1" />
@@ -3495,23 +3502,23 @@ function ClientDashboardContent() {
                   return (
                     <div className="space-y-5">
                       {/* Project Header Card */}
-                      <div className="bg-gradient-to-r from-[#0f1f17] via-[#162b1f] to-[#0f1f17] border border-border rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                      <div className="hero-kpi-strip rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm">
                         <div className="space-y-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <Badge className="bg-gold/10 text-gold border-gold/30 text-[9px] uppercase tracking-wider">{proj.type || 'Project'}</Badge>
-                            <Badge className={`text-[10px] capitalize ${proj.status === 'active' || proj.status === 'Active' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : proj.status === 'completed' || proj.status === 'Completed' ? 'bg-blue-500/10 text-blue-400 border-blue-500/20' : 'bg-slate-500/10 text-slate-400 border-slate-500/20'}`}>{proj.status}</Badge>
+                            <Badge className="bg-white/15 text-[#A8EB12] border-white/20 text-[9px] uppercase tracking-wider">{proj.type || 'Project'}</Badge>
+                            <Badge className={`text-[10px] capitalize ${proj.status === 'active' || proj.status === 'Active' ? 'bg-[#9FE000]/15 text-[#A8EB12] border-[#9FE000]/30' : proj.status === 'completed' || proj.status === 'Completed' ? 'bg-sky-500/20 text-sky-200 border-sky-400/30' : 'bg-white/10 text-white/80 border-white/20'}`}>{proj.status}</Badge>
                           </div>
-                          <h2 className="text-base sm:text-lg font-bold text-foreground break-words">{proj.title}</h2>
-                          <p className="text-[10px] text-muted-foreground font-mono">Project ID: {proj.docId}</p>
+                          <h2 className="text-base sm:text-lg font-bold text-white break-words">{proj.title}</h2>
+                          <p className="text-[10px] text-[#C5BBD1] font-mono">Project ID: {proj.docId}</p>
                         </div>
-                        <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto sm:text-right border-t sm:border-t-0 border-border/40 pt-3 sm:pt-0 shrink-0">
+                        <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto sm:text-right border-t sm:border-t-0 border-white/15 pt-3 sm:pt-0 shrink-0">
                           <div>
-                            <p className="text-[9px] uppercase text-muted-foreground tracking-wider">Account Executive</p>
-                            <p className="text-sm font-bold text-gold mt-0.5">{proj.pm || 'Netgain Team'}</p>
+                            <p className="text-[9px] uppercase text-[#C5BBD1] tracking-wider">Account Executive</p>
+                            <p className="text-sm font-bold text-white mt-0.5">{proj.pm || 'Netgain Team'}</p>
                           </div>
                           <div className="text-right sm:text-center">
-                            <p className="text-[9px] uppercase text-muted-foreground tracking-wider mb-0.5">Overall Progress</p>
-                            <span className="text-2xl sm:text-3xl font-black text-gold">{overallProgress}%</span>
+                            <p className="text-[9px] uppercase text-[#C5BBD1] tracking-wider mb-0.5">Overall Progress</p>
+                            <span className="text-2xl sm:text-3xl font-black text-[#A8EB12] tabular-nums-lining">{overallProgress}%</span>
                           </div>
                         </div>
                       </div>
@@ -3520,43 +3527,57 @@ function ClientDashboardContent() {
                       <div className="space-y-1.5">
                         <div className="flex justify-between text-xs text-muted-foreground">
                           <span>Delivery Checklist Progress</span>
-                          <span className="text-gold font-bold">{overallProgress}%</span>
+                          <span className="text-primary dark:text-orchid font-bold tabular-nums-lining">{overallProgress}%</span>
                         </div>
-                        <Progress value={overallProgress} className="h-2 bg-black/40" />
+                        <Progress value={overallProgress} className="h-2 bg-muted" />
                       </div>
 
-                      {/* Sprint/Stage Info */}
-                      {(proj.currentStage || proj.sprintGoal) && (
-                        <div className="bg-card border border-border rounded-xl p-4 grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
-                          <div className="min-w-0">
-                            <p className="text-[9px] uppercase text-muted-foreground tracking-wider">Current Stage</p>
-                            <p className="font-bold text-foreground mt-0.5 break-words">{proj.currentStage || '—'}</p>
+                      {/* Schedule & Budget Summary */}
+                      {(proj.created || proj.timeline || (proj.budget && proj.budget > 0)) && (() => {
+                        const bSummary = getProjectBudgetSummary(proj)
+                        return (
+                          <div className="bg-card border border-border rounded-xl p-4 grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
+                            <div>
+                              <p className="text-[9px] uppercase text-muted-foreground tracking-wider">Date Initiated</p>
+                              <p className="font-bold text-foreground mt-0.5">{formatDate(proj.created)}</p>
+                            </div>
+                            <div>
+                              <p className="text-[9px] uppercase text-muted-foreground tracking-wider">Timeline</p>
+                              <p className="font-bold text-foreground mt-0.5">{proj.timeline || '—'}</p>
+                            </div>
+                            {bSummary.totalBudget > 0 && (
+                              <div className="col-span-2 sm:col-span-1">
+                                <p className="text-[9px] uppercase text-muted-foreground tracking-wider">
+                                  {bSummary.mode === 'recurring_monthly' ? 'Cumulative Budget' : 'Project Budget'}
+                                </p>
+                                <p className="font-bold text-primary dark:text-orchid mt-0.5 tabular-nums-lining">
+                                  {formatCurrency(bSummary.totalBudget)}
+                                </p>
+                                {bSummary.mode === 'recurring_monthly' && bSummary.activeMonthEntry && (
+                                  <p className="text-[10px] text-muted-foreground tabular-nums-lining">
+                                    {formatMonthKeyLabel(bSummary.activeMonthEntry.month)}: {formatCurrency(bSummary.activeMonthEntry.budget)}/mo
+                                  </p>
+                                )}
+                              </div>
+                            )}
                           </div>
-                          <div className="col-span-2 md:col-span-1 min-w-0">
-                            <p className="text-[9px] uppercase text-muted-foreground tracking-wider">Sprint Goal</p>
-                            <p className="font-medium text-foreground/90 mt-0.5 break-words">{proj.sprintGoal || '—'}</p>
-                          </div>
-                          <div>
-                            <p className="text-[9px] uppercase text-muted-foreground tracking-wider">Date Initiated</p>
-                            <p className="font-bold text-foreground mt-0.5">{formatDate(proj.created)}</p>
-                          </div>
-                          <div>
-                            <p className="text-[9px] uppercase text-muted-foreground tracking-wider">Timeline</p>
-                            <p className="font-bold text-foreground mt-0.5">{proj.timeline || '—'}</p>
-                          </div>
-                        </div>
-                      )}
+                        )
+                      })()}
 
                       {/* Inner Tabs */}
-                      <div className="flex overflow-x-auto no-scrollbar gap-1.5 border-b border-border pb-2">
+                      <div className="flex overflow-x-auto no-scrollbar gap-1.5 bg-muted/60 p-1 rounded-xl border border-border w-fit max-w-full">
                         {(['overview', 'milestones', 'tasks', 'files', 'timeline'] as const).map(tab => (
                           <Button
                             key={tab}
                             type="button"
                             size="sm"
-                            variant={clientProjectTab === tab ? 'gold' : 'ghost'}
+                            variant="ghost"
                             onClick={() => setClientProjectTab(tab)}
-                            className="h-7 px-3 text-xs font-medium capitalize"
+                            className={`h-7 px-3 text-xs font-medium capitalize rounded-lg transition-all ${
+                              clientProjectTab === tab
+                                ? 'bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 hover:text-primary-foreground'
+                                : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'
+                            }`}
                           >
                             {tab === 'overview' ? 'Overview' : tab === 'milestones' ? `Milestones (${projMilestones.length})` : tab === 'tasks' ? `Tasks (${projTasks.length})` : tab === 'files' ? `Files (${projFiles.length})` : 'Timeline'}
                           </Button>
@@ -3565,28 +3586,27 @@ function ClientDashboardContent() {
 
                       {/* Overview Tab */}
                       {clientProjectTab === 'overview' && (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="space-y-4">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           {/* Milestones Quick View */}
                           <div className="space-y-3">
-                            <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Milestones Status</h4>
+                            <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">Milestones Status</h4>
                             {projMilestones.length === 0 ? (
                               <p className="text-xs text-muted-foreground italic">No milestones added yet.</p>
                             ) : (
                               <div className="space-y-2">
                                 {projMilestones.map((m: any) => {
-                                  const mTasks = projTasks.filter(t => t.milestone_id === m.id)
-                                  const done = mTasks.filter(t => t.status === 'Completed' || t.progress >= 100).length
-                                  const pct = mTasks.length > 0 ? Math.round((done / mTasks.length) * 100) : m.status === 'Completed' ? 100 : 0
+                                  const pct = getMilestoneProgressPct(m, projTasks)
                                   return (
                                     <div key={m.id} className="bg-card border border-border rounded-xl p-3.5 space-y-2">
                                       <div className="flex items-center justify-between">
                                         <div className="flex items-center gap-2">
-                                          <CheckCircle2 className={`h-4 w-4 ${m.status === 'Completed' ? 'text-emerald-400' : 'text-muted-foreground'}`} />
+                                          <CheckCircle2 className={`h-4 w-4 ${m.status === 'Completed' ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground'}`} />
                                           <span className={`text-xs font-bold ${m.status === 'Completed' ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{m.title}</span>
                                         </div>
-                                        <span className="text-xs font-mono font-bold text-gold">{pct}%</span>
+                                        <span className="text-xs font-sans tabular-nums-lining font-bold text-primary dark:text-orchid">{pct}%</span>
                                       </div>
-                                      <Progress value={pct} className="h-1.5 bg-black/30" />
+                                      <Progress value={pct} className="h-1.5 bg-muted" />
                                       {m.description && <p className="text-[10px] text-muted-foreground">{m.description}</p>}
                                     </div>
                                   )
@@ -3599,7 +3619,7 @@ function ClientDashboardContent() {
                           <div className="space-y-3">
                             {projAnnouncements.length > 0 && (
                               <div className="space-y-2">
-                                <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Announcements</h4>
+                                <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">Announcements</h4>
                                 {projAnnouncements.slice(0, 3).map((a: any) => (
                                   <Card key={a.id} className="bg-card border-border p-3.5 space-y-1">
                                     <div className="flex justify-between items-center">
@@ -3613,11 +3633,11 @@ function ClientDashboardContent() {
                             )}
                             {projTimeline.length > 0 && (
                               <div className="space-y-2">
-                                <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Latest Check-ins</h4>
+                                <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">Latest Check-ins</h4>
                                 <div className="bg-card border border-border rounded-xl p-4 space-y-3">
                                   {projTimeline.slice(0, 4).map((item: any, i: number) => (
                                     <div key={i} className="flex gap-3 items-start text-xs">
-                                      <span className="text-gold font-bold shrink-0 mt-0.5">▪</span>
+                                      <span className="text-primary dark:text-orchid font-bold shrink-0 mt-0.5">▪</span>
                                       <div>
                                         <p className="text-foreground/90 leading-snug">{item.action || item.event_type}</p>
                                         {item.notes && <p className="text-[10px] text-muted-foreground mt-0.5">"{item.notes}"</p>}
@@ -3628,6 +3648,15 @@ function ClientDashboardContent() {
                               </div>
                             )}
                           </div>
+                          </div>
+
+                          <MonthlyBudgetLedgerCard
+                            budgetMode={proj.budgetMode}
+                            monthlyBudgets={proj.monthlyBudgets}
+                            fallbackBudget={proj.budget}
+                            fallbackSpent={proj.spent}
+                            editable={false}
+                          />
                         </div>
                       )}
 
@@ -3642,23 +3671,23 @@ function ClientDashboardContent() {
                           ) : projMilestones.map((m: any) => {
                             const mTasks = projTasks.filter(t => t.milestone_id === m.id)
                             const done = mTasks.filter(t => t.status === 'Completed' || t.progress >= 100).length
-                            const pct = mTasks.length > 0 ? Math.round((done / mTasks.length) * 100) : m.status === 'Completed' ? 100 : 0
-                            const statusColor = m.status === 'Completed' ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' : m.status === 'In Progress' ? 'text-blue-400 bg-blue-500/10 border-blue-500/20' : m.status === 'Blocked' ? 'text-red-400 bg-red-500/10 border-red-500/20' : 'text-slate-400 bg-slate-500/10 border-slate-500/20'
+                            const pct = getMilestoneProgressPct(m, projTasks)
+                            const statusColor = m.status === 'Completed' ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/25' : m.status === 'In Progress' ? 'text-sky-700 dark:text-sky-400 bg-sky-500/10 border-sky-500/25' : m.status === 'Blocked' ? 'text-red-700 dark:text-red-400 bg-red-500/10 border-red-500/25' : 'text-muted-foreground bg-muted/60 border-border'
                             return (
                               <div key={m.id} className="bg-card border border-border rounded-xl p-4 space-y-3">
                                 <div className="flex flex-wrap justify-between items-start gap-2">
                                   <div className="flex items-center gap-2">
-                                    <CheckCircle2 className={`h-4 w-4 ${m.status === 'Completed' ? 'text-emerald-400' : 'text-muted-foreground'}`} />
+                                    <CheckCircle2 className={`h-4 w-4 ${m.status === 'Completed' ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground'}`} />
                                     <span className="text-sm font-bold text-foreground">{m.title}</span>
                                   </div>
                                   <div className="flex items-center gap-2">
                                     <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${statusColor}`}>{m.status}</span>
-                                    <span className="text-sm font-black text-gold font-mono">{pct}%</span>
+                                    <span className="text-sm font-bold text-primary dark:text-orchid font-sans tabular-nums-lining">{pct}%</span>
                                   </div>
                                 </div>
                                 {m.description && <p className="text-xs text-muted-foreground">{m.description}</p>}
-                                <Progress value={pct} className="h-2 bg-black/40" />
-                                <div className="flex gap-4 text-[10px] text-muted-foreground">
+                                <Progress value={pct} className="h-2 bg-muted" />
+                                <div className="flex gap-4 text-[10px] text-muted-foreground tabular-nums-lining">
                                   <span>{mTasks.length} tasks</span>
                                   <span>{done} completed</span>
                                   <span>{mTasks.length - done} remaining</span>
@@ -3675,7 +3704,7 @@ function ClientDashboardContent() {
                           <div className="bg-card border border-border rounded-xl overflow-hidden">
                             <Table className="text-xs">
                               <TableHeader>
-                                <TableRow className="border-b border-border text-muted-foreground uppercase text-[10px] bg-black/20 hover:bg-black/20">
+                                <TableRow className="border-b border-border text-muted-foreground uppercase text-[10px] bg-muted/40 hover:bg-muted/40">
                                   <TableHead className="text-left py-2.5 px-3 h-auto text-[10px]">Deliverable</TableHead>
                                   <TableHead className="text-left py-2.5 px-3 h-auto text-[10px]">Milestone</TableHead>
                                   <TableHead className="text-left py-2.5 px-3 h-auto text-[10px]">Status</TableHead>
@@ -3687,9 +3716,9 @@ function ClientDashboardContent() {
                                 {projTasks.length === 0 ? (
                                   <TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground italic">No tasks defined yet.</TableCell></TableRow>
                                 ) : projTasks.map((t: any) => {
-                                  const statusColor = t.status === 'Completed' ? 'text-emerald-400 bg-emerald-500/10' : t.status === 'In Progress' ? 'text-blue-400 bg-blue-500/10' : t.status === 'Review' ? 'text-purple-400 bg-purple-500/10' : t.status === 'Blocked' ? 'text-red-400 bg-red-500/10' : 'text-slate-400 bg-slate-500/10'
+                                  const statusColor = t.status === 'Completed' ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-500/10' : t.status === 'In Progress' ? 'text-sky-700 dark:text-sky-400 bg-sky-500/10' : t.status === 'Review' ? 'text-purple-700 dark:text-purple-400 bg-purple-500/10' : t.status === 'Blocked' ? 'text-red-700 dark:text-red-400 bg-red-500/10' : 'text-muted-foreground bg-muted/60'
                                   return (
-                                    <TableRow key={t.id} className="border-b border-border hover:bg-muted/10 transition-colors">
+                                    <TableRow key={t.id} className="border-b border-border hover:bg-muted/20 transition-colors">
                                       <TableCell className="py-2.5 px-3 font-semibold text-foreground">{t.title}</TableCell>
                                       <TableCell className="py-2.5 px-3 text-muted-foreground">{t.milestone_title || projMilestones.find((m: any) => m.id === t.milestone_id)?.title || '—'}</TableCell>
                                       <TableCell className="py-2.5 px-3">
@@ -3697,8 +3726,8 @@ function ClientDashboardContent() {
                                       </TableCell>
                                       <TableCell className="py-2.5 px-3">
                                         <div className="flex items-center gap-2">
-                                          <Progress value={t.progress || 0} className="h-1.5 w-20 bg-black/40" />
-                                          <span className="font-mono text-gold font-bold">{t.progress || 0}%</span>
+                                          <Progress value={t.progress || 0} className="h-1.5 w-20 bg-muted" />
+                                          <span className="font-sans tabular-nums-lining text-primary dark:text-orchid font-bold">{t.progress || 0}%</span>
                                         </div>
                                       </TableCell>
                                       <TableCell className="py-2.5 px-3 text-muted-foreground">{t.due_date ? formatDate(t.due_date) : '—'}</TableCell>
@@ -3722,12 +3751,12 @@ function ClientDashboardContent() {
                           ) : (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               {projFiles.map((f: any, i: number) => (
-                                <a key={i} href={f.file_path || f.file_url || f.url} target="_blank" rel="noopener noreferrer" className="bg-card border border-border rounded-xl p-3.5 flex items-center gap-3 hover:border-gold/30 transition-colors group">
-                                  <div className="h-9 w-9 bg-gold/10 border border-gold/20 rounded-lg flex items-center justify-center shrink-0">
-                                    {f.url ? <ExternalLink className="h-4 w-4 text-gold" /> : <FileText className="h-4 w-4 text-gold" />}
+                                <a key={i} href={f.file_path || f.file_url || f.url} target="_blank" rel="noopener noreferrer" className="bg-card border border-border rounded-xl p-3.5 flex items-center gap-3 hover:border-primary/30 transition-colors group">
+                                  <div className="h-9 w-9 bg-orchid-soft border border-orchid/25 rounded-lg flex items-center justify-center shrink-0">
+                                    {f.url ? <ExternalLink className="h-4 w-4 text-primary dark:text-orchid" /> : <FileText className="h-4 w-4 text-primary dark:text-orchid" />}
                                   </div>
                                   <div className="min-w-0">
-                                    <p className="text-xs font-semibold text-foreground truncate group-hover:text-gold transition-colors">{f.name || f.title || 'File'}</p>
+                                    <p className="text-xs font-semibold text-foreground truncate group-hover:text-primary dark:group-hover:text-orchid transition-colors">{f.name || f.title || 'File'}</p>
                                     <p className="text-[10px] text-muted-foreground">{f.category || f.label || (f.url ? 'Link' : 'File')}</p>
                                   </div>
                                 </a>
@@ -3749,8 +3778,8 @@ function ClientDashboardContent() {
                             <div className="bg-card border border-border rounded-xl divide-y divide-border overflow-hidden">
                               {projTimeline.map((item: any, i: number) => (
                                 <div key={i} className="flex gap-4 items-start p-4 text-xs">
-                                  <div className="h-7 w-7 rounded-full bg-gold/10 border border-gold/20 flex items-center justify-center shrink-0 mt-0.5">
-                                    <TrendingUp className="h-3.5 w-3.5 text-gold" />
+                                  <div className="h-7 w-7 rounded-full bg-orchid-soft border border-orchid/25 flex items-center justify-center shrink-0 mt-0.5">
+                                    <TrendingUp className="h-3.5 w-3.5 text-primary dark:text-orchid" />
                                   </div>
                                   <div className="min-w-0">
                                     <p className="font-semibold text-foreground">{item.action || item.event_type}</p>
@@ -3858,10 +3887,10 @@ function ClientDashboardContent() {
                               <div className="flex items-center gap-2">
                                 <span className="text-sm font-bold text-foreground">{req.title}</span>
                                 {req.is_required && <Badge className="bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 text-[9px]">Required</Badge>}
-                                <span className={`px-2 py-0.5 rounded-full text-[9px] uppercase font-mono ${req.priority === 'high' ? 'text-red-600 dark:text-red-400 bg-red-500/10' : 'text-muted-foreground bg-slate-500/10'}`}>{req.priority} Priority</span>
+                                <span className={`px-2 py-0.5 rounded-full text-[9px] uppercase font-sans font-medium ${req.priority === 'high' ? 'text-red-700 dark:text-red-400 bg-red-500/10' : 'text-muted-foreground bg-muted/60'}`}>{req.priority} Priority</span>
                               </div>
                               {req.description && <p className="text-muted-foreground text-xs mt-1">{req.description}</p>}
-                              {req.due_date && <p className="text-[10px] text-muted-foreground font-mono mt-1"><Clock className="h-3 w-3 inline mr-1" />Due Date: {formatDate(req.due_date)}</p>}
+                              {req.due_date && <p className="text-[11px] text-muted-foreground font-sans mt-1"><Clock className="h-3 w-3 inline mr-1" />Due Date: {formatDate(req.due_date)}</p>}
                             </div>
 
                             <div className="flex items-center gap-3 shrink-0">
@@ -3928,15 +3957,14 @@ function ClientDashboardContent() {
                   const calculatedProgress = (projTasks.length > 0 || projMilestones.length > 0)
                     ? calculateProjectProgress(projTasks, projMilestones)
                     : (currentProj.progress || 0)
-                  const stage = currentProj.currentStage || (currentProj.status === 'active' ? 'Development & Sprints' : currentProj.status === 'completed' ? 'Completed & Deployed' : 'Planned / Backlog')
 
                   return (
                     <div className="space-y-6 max-w-4xl">
                       <Card className="bg-card border-border/80 p-5 space-y-4">
                         <div className="flex justify-between items-center text-xs">
                           <div>
-                            <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider">Current Project Phase</span>
-                            <h3 className="text-sm font-bold text-foreground mt-0.5">{stage}</h3>
+                            <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider">Project Progress</span>
+                            <h3 className="text-sm font-bold text-foreground mt-0.5">{currentProj.title}</h3>
                           </div>
                           <Badge className="bg-primary/10 text-primary border border-primary/20 text-[10px] capitalize px-2 py-0.5">{currentProj.status}</Badge>
                         </div>
@@ -3944,28 +3972,28 @@ function ClientDashboardContent() {
                         <div className="space-y-2">
                           <div className="flex justify-between text-xs text-muted-foreground">
                             <span>Workspace Checklist Progress</span>
-                            <span className="font-semibold text-gold font-bold">{calculatedProgress}%</span>
+                            <span className="font-bold text-primary dark:text-orchid tabular-nums-lining">{calculatedProgress}%</span>
                           </div>
-                          <Progress value={calculatedProgress} className="h-2 bg-muted/30" />
+                          <Progress value={calculatedProgress} className="h-2 bg-muted" />
                         </div>
                       </Card>
 
                       {/* Real-time Project Milestones */}
                       <div className="space-y-3">
-                        <h3 className="text-sm font-bold text-foreground tracking-wide uppercase text-primary">Project Milestones</h3>
+                        <h3 className="text-sm font-bold text-foreground tracking-wide uppercase">Project Milestones</h3>
                         <div className="grid grid-cols-1 gap-3">
                           {projMilestones.length > 0 ? (
                             projMilestones.map((m: any) => {
                               const mTasks = projTasks.filter(t => t.milestone_id === m.id)
                               const mDone = mTasks.filter(t => t.status === 'Completed' || t.progress >= 100).length
-                              const mPct = mTasks.length > 0 ? Math.round((mDone / mTasks.length) * 100) : m.status === 'Completed' ? 100 : 0
+                              const mPct = getMilestoneProgressPct(m, projTasks)
                               const isCompleted = m.status === 'Completed' || mPct === 100
 
                               return (
-                                <Card key={m.id} className="bg-card border-border/60 p-4 space-y-3 hover:border-gold/30 transition-colors">
+                                <Card key={m.id} className="bg-card border-border/60 p-4 space-y-3 hover:border-primary/30 transition-colors">
                                   <div className="flex items-center justify-between text-xs">
                                     <div className="flex items-center gap-3">
-                                      <span className={`flex h-5 w-5 items-center justify-center rounded-full border ${isCompleted ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400' : 'border-slate-500/50 bg-slate-500/10 text-muted-foreground'}`}>
+                                      <span className={`flex h-5 w-5 items-center justify-center rounded-full border ${isCompleted ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'border-border bg-muted/60 text-muted-foreground'}`}>
                                         <Check className="h-3 w-3" />
                                       </span>
                                       <div>
@@ -3974,15 +4002,15 @@ function ClientDashboardContent() {
                                       </div>
                                     </div>
                                     <div className="flex items-center gap-3">
-                                      <span className="font-mono text-xs font-bold text-gold">{mPct}%</span>
-                                      <Badge className={`text-[9px] ${isCompleted ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : m.status === 'In Progress' ? 'bg-blue-500/10 text-blue-400 border border-blue-500/20' : 'bg-slate-500/10 text-muted-foreground border border-slate-500/20'}`}>{m.status || (isCompleted ? 'Completed' : 'Awaiting')}</Badge>
+                                      <span className="font-sans tabular-nums-lining text-xs font-bold text-primary dark:text-orchid">{mPct}%</span>
+                                      <Badge className={`text-[9px] ${isCompleted ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25' : m.status === 'In Progress' ? 'bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/25' : 'bg-muted/60 text-muted-foreground border border-border'}`}>{m.status || (isCompleted ? 'Completed' : 'Awaiting')}</Badge>
                                     </div>
                                   </div>
-                                  <Progress value={mPct} className="h-1.5 bg-black/30" />
+                                  <Progress value={mPct} className="h-1.5 bg-muted" />
                                   {mTasks.length > 0 && (
-                                    <div className="text-[10px] text-muted-foreground font-mono pt-1 flex gap-4">
+                                    <div className="text-[11px] text-muted-foreground font-sans tabular-nums-lining pt-1 flex gap-4">
                                       <span>{mTasks.length} total tasks</span>
-                                      <span className="text-emerald-400">{mDone} completed</span>
+                                      <span className="text-emerald-700 dark:text-emerald-400">{mDone} completed</span>
                                       <span>{mTasks.length - mDone} remaining</span>
                                     </div>
                                   )}
@@ -3997,11 +4025,11 @@ function ClientDashboardContent() {
                         {/* Tasks & Deliverables Breakdown Table */}
                         {projTasks.length > 0 && (
                           <div className="space-y-3 pt-2">
-                            <h3 className="text-sm font-bold text-foreground tracking-wide uppercase text-primary">Tasks & Deliverables Breakdown</h3>
+                            <h3 className="text-sm font-bold text-foreground tracking-wide uppercase">Tasks & Deliverables Breakdown</h3>
                             <div className="bg-card border border-border rounded-xl overflow-hidden">
                               <Table className="text-xs">
                                 <TableHeader>
-                                  <TableRow className="border-b border-border text-muted-foreground uppercase text-[10px] bg-black/20 hover:bg-black/20">
+                                  <TableRow className="border-b border-border text-muted-foreground uppercase text-[10px] bg-muted/40 hover:bg-muted/40">
                                     <TableHead className="text-left py-2.5 px-3 h-auto text-[10px]">Deliverable</TableHead>
                                     <TableHead className="text-left py-2.5 px-3 h-auto text-[10px]">Milestone</TableHead>
                                     <TableHead className="text-left py-2.5 px-3 h-auto text-[10px]">Status</TableHead>
@@ -4011,9 +4039,9 @@ function ClientDashboardContent() {
                                 </TableHeader>
                                 <TableBody>
                                   {projTasks.map((t: any) => {
-                                    const statusColor = t.status === 'Completed' ? 'text-emerald-400 bg-emerald-500/10' : t.status === 'In Progress' ? 'text-blue-400 bg-blue-500/10' : t.status === 'Review' ? 'text-purple-400 bg-purple-500/10' : t.status === 'Blocked' ? 'text-red-400 bg-red-500/10' : 'text-slate-400 bg-slate-500/10'
+                                    const statusColor = t.status === 'Completed' ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-500/10' : t.status === 'In Progress' ? 'text-sky-700 dark:text-sky-400 bg-sky-500/10' : t.status === 'Review' ? 'text-purple-700 dark:text-purple-400 bg-purple-500/10' : t.status === 'Blocked' ? 'text-red-700 dark:text-red-400 bg-red-500/10' : 'text-muted-foreground bg-muted/60'
                                     return (
-                                      <TableRow key={t.id} className="border-b border-border hover:bg-muted/10 transition-colors">
+                                      <TableRow key={t.id} className="border-b border-border hover:bg-muted/20 transition-colors">
                                         <TableCell className="py-2.5 px-3 font-semibold text-foreground">{t.title}</TableCell>
                                         <TableCell className="py-2.5 px-3 text-muted-foreground">{t.milestone_title || projMilestones.find((m: any) => m.id === t.milestone_id)?.title || '—'}</TableCell>
                                         <TableCell className="py-2.5 px-3">
@@ -4021,8 +4049,8 @@ function ClientDashboardContent() {
                                         </TableCell>
                                         <TableCell className="py-2.5 px-3">
                                           <div className="flex items-center gap-2">
-                                            <Progress value={t.progress || 0} className="h-1.5 w-20 bg-black/40" />
-                                            <span className="font-mono text-gold font-bold">{t.progress || 0}%</span>
+                                            <Progress value={t.progress || 0} className="h-1.5 w-20 bg-muted" />
+                                            <span className="font-sans tabular-nums-lining text-primary dark:text-orchid font-bold">{t.progress || 0}%</span>
                                           </div>
                                         </TableCell>
                                         <TableCell className="py-2.5 px-3 text-muted-foreground">{t.due_date ? formatDate(t.due_date) : '—'}</TableCell>
@@ -4159,10 +4187,10 @@ function ClientDashboardContent() {
                                 <Card key={r.id} className="border-border bg-card hover:border-primary/40 transition-all shadow-sm">
                                   <CardHeader className="pb-2">
                                     <div className="flex items-center justify-between gap-2">
-                                      <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-600 border-emerald-500/30 font-semibold">
+                                      <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25 font-semibold">
                                         Performance Report
                                       </Badge>
-                                      <span className="text-[11px] text-muted-foreground font-mono">
+                                      <span className="text-[11px] text-muted-foreground font-sans tabular-nums-lining">
                                         {r.period_start && r.period_end ? `${r.period_start} to ${r.period_end}` : 'Recent'}
                                       </span>
                                     </div>
@@ -4171,7 +4199,7 @@ function ClientDashboardContent() {
                                     </CardTitle>
                                   </CardHeader>
                                   <CardContent className="space-y-4">
-                                    <div className="grid grid-cols-3 gap-2 p-2.5 rounded-lg bg-muted/40 font-mono text-xs">
+                                    <div className="grid grid-cols-3 gap-2 p-2.5 rounded-lg bg-muted/40 font-sans tabular-nums-lining text-xs">
                                       <div>
                                         <span className="text-[10px] text-muted-foreground block font-sans">Spend</span>
                                         <span className="font-bold text-foreground">{r.currency || '₹'}{Math.round(m.spend || 0).toLocaleString()}</span>
@@ -4375,7 +4403,7 @@ function ClientDashboardContent() {
                               <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full uppercase ${isUpcoming ? 'text-primary bg-primary/10' : 'text-muted-foreground bg-slate-500/10'}`}>{meet.status}</span>
                             </div>
                             <p className="text-muted-foreground font-medium">{dateStr} at {meet.meeting_time.slice(0, 5)} ({meet.meeting_duration} Mins)</p>
-                            {meet.notes && <p className="text-muted-foreground mt-1.5 italic font-mono">Agenda Notes: "{meet.notes}"</p>}
+                            {meet.notes && <p className="text-muted-foreground mt-1.5 italic font-sans">Agenda Notes: "{meet.notes}"</p>}
                           </div>
 
                           {isUpcoming && meet.meet_link && (
@@ -4421,7 +4449,7 @@ function ClientDashboardContent() {
                         onClick={() => { if (!notif.is_read) markClientNotificationRead(notif.id) }}
                         className={`p-4 flex gap-4 items-start hover:bg-accent/20 transition-colors cursor-pointer ${!notif.is_read ? 'bg-primary/5' : ''}`}
                       >
-                        <div className={`p-2 rounded-lg mt-0.5 shrink-0 border ${notif.is_read ? 'bg-background/50 border-slate-700/30 text-muted-foreground' : 'bg-primary/10 border-gold/20 text-primary'}`}>
+                        <div className={`p-2 rounded-lg mt-0.5 shrink-0 border ${notif.is_read ? 'bg-muted/50 border-border text-muted-foreground' : 'bg-primary/10 border-primary/20 text-primary dark:text-orchid'}`}>
                           <Bell className="h-4 w-4" />
                         </div>
                         <div className="flex-1 min-w-0">
@@ -4430,7 +4458,7 @@ function ClientDashboardContent() {
                             {!notif.is_read && <span className="h-2 w-2 rounded-full bg-primary shrink-0" />}
                           </div>
                           <p className="text-xs text-muted-foreground mt-1 leading-relaxed whitespace-pre-line">{notif.message}</p>
-                          <p className="text-[10px] text-muted-foreground mt-2 font-mono">{formatDate(notif.created_at)}</p>
+                          <p className="text-[10px] text-muted-foreground mt-2 font-sans tabular-nums-lining">{formatDate(notif.created_at)}</p>
                         </div>
                       </div>
                     ))}
@@ -4476,7 +4504,7 @@ function ClientDashboardContent() {
                       { type: 'dev_issue', label: 'Development Issue', emoji: '💻', color: 'border-blue-500/20 hover:border-blue-500/50 bg-blue-500/5' },
                       { type: 'feature_req', label: 'Feature Request', emoji: '⚡', color: 'border-amber-500/20 hover:border-amber-500/50 bg-amber-500/5' },
                       { type: 'change_req', label: 'Change Request', emoji: '🔄', color: 'border-emerald-500/20 hover:border-emerald-500/50 bg-emerald-500/5' },
-                      { type: 'billing', label: 'Billing Support', emoji: '💰', color: 'border-gold/20 hover:border-gold/50 bg-gold/5' },
+                      { type: 'billing', label: 'Billing Support', emoji: '💰', color: 'border-primary/20 hover:border-primary/40 bg-primary/5' },
                       { type: 'document', label: 'Document Support', emoji: '📄', color: 'border-sky-500/20 hover:border-sky-500/50 bg-sky-500/5' },
                       { type: 'meeting', label: 'Meeting Request', emoji: '📅', color: 'border-indigo-500/20 hover:border-indigo-500/50 bg-indigo-500/5' },
                       { type: 'general', label: 'General Question', emoji: '❓', color: 'border-slate-500/20 hover:border-slate-500/50 bg-slate-500/5' }
@@ -4496,7 +4524,7 @@ function ClientDashboardContent() {
                         <div className="text-2xl">{card.emoji}</div>
                         <div className="w-full">
                           <div className="flex items-center justify-between">
-                            <span className="font-semibold text-xs text-foreground group-hover:text-gold transition-colors">{card.label}</span>
+                            <span className="font-semibold text-xs text-foreground group-hover:text-primary dark:group-hover:text-orchid transition-colors">{card.label}</span>
                             <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/60 group-hover:translate-x-0.5 transition-transform" />
                           </div>
                         </div>
@@ -4850,7 +4878,7 @@ function ClientDashboardContent() {
                         <div key={msg.id} className={cn('flex items-start gap-3', isMe ? 'justify-end' : '')}>
                           {!isMe && (
                             <Avatar className="h-8 w-8 border border-border shrink-0">
-                              <AvatarFallback className="bg-gold/10 text-gold font-bold text-xs">NG</AvatarFallback>
+                              <AvatarFallback className="bg-orchid-soft text-primary dark:text-orchid font-bold text-xs">NG</AvatarFallback>
                             </Avatar>
                           )}
                           <div className={cn('space-y-1 max-w-[80%]', isMe ? 'text-right' : '')}>
@@ -4861,7 +4889,7 @@ function ClientDashboardContent() {
                             <div className={cn(
                               'p-3 text-left text-xs rounded-xl whitespace-pre-wrap leading-relaxed',
                               isMe
-                                ? 'bg-primary/20 border border-gold/25 text-foreground rounded-tr-none'
+                                ? 'bg-primary/15 border border-primary/25 text-foreground rounded-tr-none'
                                 : 'bg-muted/30 border border-border text-foreground rounded-tl-none'
                             )}>
                               {msg.message}
@@ -4870,8 +4898,8 @@ function ClientDashboardContent() {
                             {msg.attachments && msg.attachments.length > 0 && (
                               <div className={cn('flex flex-wrap gap-1.5 mt-2', isMe ? 'justify-end' : '')}>
                                 {msg.attachments.map((att: any, idx: number) => (
-                                  <a key={idx} href={att.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 px-2.5 py-1.5 border border-border/80 bg-card rounded-lg hover:border-gold/30 hover:bg-muted/10 transition-colors text-[10px]">
-                                    <FileText className="h-3.5 w-3.5 text-primary" />
+                                  <a key={idx} href={att.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 px-2.5 py-1.5 border border-border/80 bg-card rounded-lg hover:border-primary/30 hover:bg-muted/20 transition-colors text-[10px]">
+                                    <FileText className="h-3.5 w-3.5 text-primary dark:text-orchid" />
                                     <span className="truncate max-w-[120px] font-medium text-foreground">{att.name}</span>
                                     <Download className="h-3 w-3 text-muted-foreground" />
                                   </a>
@@ -4881,7 +4909,7 @@ function ClientDashboardContent() {
                           </div>
                           {isMe && (
                             <Avatar className="h-8 w-8 border border-border shrink-0">
-                              <AvatarFallback className="bg-primary/20 text-primary font-bold text-xs">CL</AvatarFallback>
+                              <AvatarFallback className="bg-primary/20 text-primary dark:text-orchid font-bold text-xs">CL</AvatarFallback>
                             </Avatar>
                           )}
                         </div>
@@ -4899,7 +4927,7 @@ function ClientDashboardContent() {
                         {selectedTicket.timeline.map((evt: any, idx: number) => (
                           <div key={idx} className="text-[11px] text-muted-foreground flex justify-between gap-4">
                             <span>• <strong className="text-foreground/80 font-medium">{evt.event}</strong> ({evt.notes || '—'})</span>
-                            <span className="font-mono text-[10px] text-muted-foreground/60">{new Date(evt.date).toLocaleString('en-IN', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}</span>
+                            <span className="font-sans tabular-nums-lining text-[10px] text-muted-foreground/70 shrink-0">{new Date(evt.date).toLocaleString('en-IN', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}</span>
                           </div>
                         ))}
                       </div>
@@ -4915,13 +4943,13 @@ function ClientDashboardContent() {
                         placeholder="Type your response here..."
                         value={chatInput}
                         onChange={e => setChatInput(e.target.value)}
-                        className="flex-1 min-h-[44px] max-h-[120px] bg-muted/10 border-border text-foreground text-xs focus-visible:ring-gold"
+                        className="flex-1 min-h-[44px] max-h-[120px] bg-muted/10 border-border text-foreground text-xs"
                       />
                       <Button
                         type="submit"
-                        variant="gold"
+                        variant="default"
                         disabled={sendingMessage || (!chatInput.trim() && chatFiles.length === 0)}
-                        className="h-11 px-4 font-bold text-xs gap-1.5 shrink-0"
+                        className="h-11 px-4 font-semibold text-xs gap-1.5 shrink-0"
                       >
                         {sendingMessage ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                         Reply
@@ -5014,17 +5042,17 @@ function ClientDashboardContent() {
                   <CardContent className="p-4 sm:p-6 space-y-6">
                     <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
                       <div className="flex items-start gap-3 sm:gap-4 min-w-0">
-                        <div className="h-12 w-12 rounded-xl bg-gold/10 border border-gold/20 flex items-center justify-center shrink-0">
-                          <Cloud className="h-6 w-6 text-gold" />
+                        <div className="h-12 w-12 rounded-xl bg-orchid-soft border border-orchid/25 flex items-center justify-center shrink-0">
+                          <Cloud className="h-6 w-6 text-primary dark:text-orchid" />
                         </div>
                         <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <h3 className="font-semibold text-base">Google Drive</h3>
                             {googleConn ? (
                               googleConn.status === 'connected' ? (
-                                <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20 text-xs font-semibold">Connected</Badge>
+                                <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25 text-xs font-semibold">Connected</Badge>
                               ) : (
-                                <Badge className="bg-red-500/10 text-red-400 border-red-500/20 text-xs font-semibold">Error</Badge>
+                                <Badge className="bg-red-500/10 text-red-700 dark:text-red-400 border-red-500/25 text-xs font-semibold">Error</Badge>
                               )
                             ) : (
                               <Badge variant="outline" className="text-muted-foreground border-border text-xs font-semibold">Not Connected</Badge>
@@ -5041,13 +5069,13 @@ function ClientDashboardContent() {
                               </div>
                               {googleConn.storageTotal > 0 && (
                                 <div className="space-y-1">
-                                  <div className="flex justify-between text-[11px] text-muted-foreground">
+                                  <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums-lining">
                                     <span className="flex items-center gap-1"><HardDrive className="h-3 w-3" /> {(googleConn.storageUsed / (1024 * 1024 * 1024)).toFixed(2)} GB used</span>
                                     <span>{(googleConn.storageTotal / (1024 * 1024 * 1024)).toFixed(0)} GB total</span>
                                   </div>
-                                  <div className="w-full bg-black/40 border border-border h-1.5 rounded-full overflow-hidden">
+                                  <div className="w-full bg-muted border border-border h-1.5 rounded-full overflow-hidden">
                                     <div
-                                      className="bg-gold h-full rounded-full transition-all duration-500"
+                                      className="bg-primary dark:bg-orchid h-full rounded-full transition-all duration-500"
                                       style={{ width: `${Math.min(100, (googleConn.storageUsed / googleConn.storageTotal) * 100)}%` }}
                                     />
                                   </div>
@@ -5076,7 +5104,7 @@ function ClientDashboardContent() {
                               size="sm"
                               onClick={handleConnectGoogle}
                               disabled={actioningConn}
-                              className="gap-1.5 text-xs w-full justify-center text-gold border-gold/20 hover:bg-gold/10"
+                              className="gap-1.5 text-xs w-full justify-center text-primary dark:text-orchid border-primary/25 hover:bg-primary/10"
                             >
                               <RefreshCw className="h-3.5 w-3.5" />
                               Reconnect Account
@@ -5086,7 +5114,7 @@ function ClientDashboardContent() {
                               size="sm"
                               onClick={handleDisconnectGoogle}
                               disabled={actioningConn}
-                              className="gap-1.5 text-xs w-full justify-center text-red-400 border-red-500/20 hover:bg-red-500/10"
+                              className="gap-1.5 text-xs w-full justify-center text-red-700 dark:text-red-400 border-red-500/25 hover:bg-red-500/10"
                             >
                               <Unlink className="h-3.5 w-3.5" />
                               Disconnect Account
@@ -5094,11 +5122,11 @@ function ClientDashboardContent() {
                           </>
                         ) : (
                           <Button
-                            variant="gold"
+                            variant="default"
                             size="sm"
                             onClick={handleConnectGoogle}
                             disabled={actioningConn}
-                            className="gap-1.5 text-xs w-full justify-center font-bold"
+                            className="gap-1.5 text-xs w-full justify-center font-semibold"
                           >
                             {actioningConn ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Cloud className="h-3.5 w-3.5" />}
                             Connect Account
@@ -5125,9 +5153,9 @@ function ClientDashboardContent() {
                       <div className="min-w-0">
                         <h1 className="text-base sm:text-lg font-bold text-foreground flex items-center gap-2 flex-wrap">
                           <span className="break-words">{currentDoc.title}</span>
-                          <Badge className="bg-primary/10 text-primary border border-primary/20 font-mono text-[10px]">V{currentDoc.published_version}</Badge>
+                          <Badge className="bg-primary/10 text-primary dark:text-orchid border border-primary/20 font-sans tabular-nums-lining text-[10px]">V{currentDoc.published_version}</Badge>
                         </h1>
-                        <p className="text-[10px] text-muted-foreground font-mono mt-0.5">Issued: {formatDate(currentDoc.date)} · Ref: {currentDoc.docId}</p>
+                        <p className="text-[11px] text-muted-foreground font-sans mt-0.5">Issued: {formatDate(currentDoc.date)} · Ref: <span className="font-mono">{currentDoc.docId}</span></p>
                       </div>
                     </div>
 
@@ -5142,7 +5170,7 @@ function ClientDashboardContent() {
                   </div>
 
                   {/* Mobile helper banner */}
-                  <div className="lg:hidden bg-primary/10 border border-[#D4AF37]/20 rounded-xl p-3 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-foreground/90">
+                  <div className="lg:hidden bg-primary/10 border border-primary/20 rounded-xl p-3 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-foreground/90">
                     <span className="flex items-center gap-1.5 font-medium">
                       <AlertTriangle className="h-4 w-4 text-primary shrink-0" />
                       Mobile View: If you can only see the first page, open the full document in a new tab.
@@ -5158,7 +5186,7 @@ function ClientDashboardContent() {
 
                   {/* Document body preview with iframe */}
                   <div className="flex flex-col lg:grid lg:grid-cols-4 gap-6">
-                    <div className="lg:col-span-3 bg-black border border-border rounded-2xl overflow-hidden shadow-2xl relative h-[60dvh] sm:h-[68dvh] lg:h-[calc(100dvh-200px)] min-h-[340px]" style={{ colorScheme: 'light' }}>
+                    <div className="lg:col-span-3 bg-muted/30 border border-border rounded-2xl overflow-hidden shadow-lg relative h-[60dvh] sm:h-[68dvh] lg:h-[calc(100dvh-200px)] min-h-[340px]" style={{ colorScheme: 'light' }}>
                       {(() => {
                         const getCacheBuster = (doc: any) => {
                           const times = [
@@ -5200,7 +5228,7 @@ function ClientDashboardContent() {
                             </div>
                             <div className="flex justify-between items-center">
                               <span className="text-xs text-muted-foreground font-medium">Version</span>
-                              <span className="font-mono font-bold text-foreground/90">V{currentDoc.published_version}</span>
+                              <span className="font-sans tabular-nums-lining font-bold text-foreground/90">V{currentDoc.published_version}</span>
                             </div>
                             <div className="flex justify-between items-center">
                               <span className="text-xs text-muted-foreground font-medium">Published</span>
@@ -5264,7 +5292,7 @@ function ClientDashboardContent() {
                           {currentDoc.type === 'Invoice' && currentDoc.status !== 'paid' && (
                             <div className="pt-2">
                               {companySettings?.payment?.razorpayEnabled ? (
-                                <Button onClick={() => handleRazorpayPayment(currentDoc)} variant="gold" className="w-full text-xs font-semibold gap-2 h-9 text-black">
+                                <Button onClick={() => handleRazorpayPayment(currentDoc)} variant="default" className="w-full text-xs font-semibold gap-2 h-9">
                                   Pay with Razorpay
                                 </Button>
                               ) : (
@@ -5339,19 +5367,19 @@ function ClientDashboardContent() {
                       type="single"
                       value={sigType}
                       onValueChange={(v) => { if (v) setSigType(v as 'draw' | 'type') }}
-                      className="flex bg-black border border-border rounded-lg p-0.5 gap-0.5"
+                      className="flex bg-muted/60 border border-border rounded-lg p-0.5 gap-0.5"
                     >
                       <ToggleGroupItem
                         value="draw"
                         size="sm"
-                        className="flex items-center gap-1 h-6 text-[10px] px-2 py-1 rounded-md font-medium data-[state=on]:bg-[#D4AF37] data-[state=on]:text-black data-[state=on]:font-bold"
+                        className="flex items-center gap-1 h-6 text-[10px] px-2 py-1 rounded-md font-medium text-muted-foreground data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:font-semibold"
                       >
                         <PenTool className="h-3 w-3" /> Draw
                       </ToggleGroupItem>
                       <ToggleGroupItem
                         value="type"
                         size="sm"
-                        className="flex items-center gap-1 h-6 text-[10px] px-2 py-1 rounded-md font-medium data-[state=on]:bg-[#D4AF37] data-[state=on]:text-black data-[state=on]:font-bold"
+                        className="flex items-center gap-1 h-6 text-[10px] px-2 py-1 rounded-md font-medium text-muted-foreground data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:font-semibold"
                       >
                         <Type className="h-3 w-3" /> Type
                       </ToggleGroupItem>
@@ -5361,12 +5389,12 @@ function ClientDashboardContent() {
                   {sigType === 'draw' ? (
                     /* Canvas draw pad */
                     <div className="space-y-2">
-                      <div className="border border-border rounded-lg bg-black overflow-hidden relative group">
+                      <div className="border border-border rounded-lg bg-white overflow-hidden relative group">
                         <canvas
                           ref={canvasRef}
                           width={360}
                           height={140}
-                          className="w-full h-[140px] cursor-crosshair block bg-black"
+                          className="w-full h-[140px] cursor-crosshair block bg-white"
                           onMouseDown={startDrawing}
                           onMouseMove={draw}
                           onMouseUp={stopDrawing}
@@ -5376,12 +5404,12 @@ function ClientDashboardContent() {
                           onTouchEnd={stopDrawing}
                         />
                         {!drawSaved && drawHistory.length === 0 && (
-                          <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-muted-foreground text-xs font-mono">
+                          <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-slate-400 text-xs font-sans">
                             Draw signature using Mouse / Touch here
                           </div>
                         )}
                         {drawSaved && (
-                          <div className="absolute inset-0 bg-black/85 flex flex-col items-center justify-center text-emerald-600 dark:text-emerald-400 text-xs font-bold pointer-events-none">
+                          <div className="absolute inset-0 bg-white/90 flex flex-col items-center justify-center text-emerald-700 text-xs font-bold pointer-events-none">
                             <CheckCircle2 className="h-5 w-5 mb-1" /> Signature Locked & Saved
                           </div>
                         )}
@@ -5410,7 +5438,7 @@ function ClientDashboardContent() {
                           type="button"
                           onClick={saveDrawnSignature}
                           variant="outline"
-                          className={`h-7 px-2.5 text-[10px] gap-1 font-bold ${drawSaved ? 'border-emerald-500/20 text-emerald-600 dark:text-emerald-400 bg-emerald-500/5' : 'border-[#D4AF37]/30 text-primary hover:bg-[#D4AF37]/10'}`}
+                          className={`h-7 px-2.5 text-[10px] gap-1 font-bold ${drawSaved ? 'border-emerald-500/25 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10' : 'border-primary/30 text-primary dark:text-orchid hover:bg-primary/10'}`}
                         >
                           {drawSaved ? 'Saved ✔' : 'Save Signature'}
                         </Button>
@@ -5427,15 +5455,15 @@ function ClientDashboardContent() {
                             size="sm"
                             variant="outline"
                             onClick={() => { setSelectedFont(font.value); setTypeSaved(false); }}
-                            className={`h-7 py-1 px-1.5 text-[10px] font-medium ${selectedFont === font.value ? 'border-[#D4AF37] bg-[#D4AF37]/10 text-foreground hover:bg-[#D4AF37]/15' : 'border-border text-muted-foreground hover:text-foreground/90'}`}
+                            className={`h-7 py-1 px-1.5 text-[10px] font-medium ${selectedFont === font.value ? 'border-primary bg-primary/10 text-primary dark:text-orchid hover:bg-primary/15' : 'border-border text-muted-foreground hover:text-foreground/90'}`}
                           >
                             {font.name}
                           </Button>
                         ))}
                       </div>
-                      <div className="border border-border rounded-lg p-4 bg-black h-20 flex items-center justify-center relative overflow-hidden">
+                      <div className="border border-border rounded-lg p-4 bg-white h-20 flex items-center justify-center relative overflow-hidden">
                         <p
-                          className="text-2xl text-center text-primary px-4 truncate"
+                          className="text-2xl text-center text-[#1C1524] px-4 truncate"
                           style={{
                             fontFamily: fonts.find(f => f.value === selectedFont)?.family || 'serif'
                           }}
@@ -5443,7 +5471,7 @@ function ClientDashboardContent() {
                           {signerName || 'Signature Preview'}
                         </p>
                         {typeSaved && (
-                          <div className="absolute inset-0 bg-black/85 flex flex-col items-center justify-center text-emerald-600 dark:text-emerald-400 text-xs font-bold pointer-events-none">
+                          <div className="absolute inset-0 bg-white/90 flex flex-col items-center justify-center text-emerald-700 text-xs font-bold pointer-events-none">
                             <CheckCircle2 className="h-5 w-5 mb-0.5" /> Signature Saved
                           </div>
                         )}
@@ -5453,7 +5481,7 @@ function ClientDashboardContent() {
                           type="button"
                           onClick={saveTypedSignature}
                           variant="outline"
-                          className={`h-7 px-2.5 text-[10px] gap-1 font-bold ${typeSaved ? 'border-emerald-500/20 text-emerald-600 dark:text-emerald-400 bg-emerald-500/5' : 'border-[#D4AF37]/30 text-primary hover:bg-[#D4AF37]/10'}`}
+                          className={`h-7 px-2.5 text-[10px] gap-1 font-bold ${typeSaved ? 'border-emerald-500/25 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10' : 'border-primary/30 text-primary dark:text-orchid hover:bg-primary/10'}`}
                         >
                           {typeSaved ? 'Saved ✔' : 'Save Signature'}
                         </Button>
@@ -5478,7 +5506,7 @@ function ClientDashboardContent() {
                   variant="default"
                   disabled={submittingAction || !signerName.trim() || !signingAgreed || (sigType === 'draw' ? !drawSaved : !typeSaved)}
                   onClick={submitSignature}
-                  className="gap-2 text-black font-semibold"
+                  className="gap-2 font-semibold"
                 >
                   {submittingAction && <Loader2 className="h-4 w-4 animate-spin" />}
                   Confirm Signature

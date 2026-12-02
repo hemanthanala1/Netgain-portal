@@ -175,6 +175,23 @@ export default function ServicesPage() {
       setLoading(false)
     }
     loadServices()
+
+    if (!isSupabaseConfigured()) return
+    let svcTimer: ReturnType<typeof setTimeout> | null = null
+    const scheduleSvcReload = () => {
+      if (svcTimer) clearTimeout(svcTimer)
+      svcTimer = setTimeout(() => { loadServices() }, 200)
+    }
+    const channel = supabase
+      .channel('services_realtime_dashboard')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, scheduleSvcReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'company_settings' }, scheduleSvcReload)
+      .subscribe()
+
+    return () => {
+      if (svcTimer) clearTimeout(svcTimer)
+      supabase.removeChannel(channel)
+    }
   }, [])
 
   async function handleSaveCategories() {

@@ -4,7 +4,7 @@ import * as React from 'react'
 import { motion } from 'framer-motion'
 import {
   Plus, Settings, Loader2, Sparkles, LayoutDashboard, BarChart3,
-  Activity, DollarSign, TrendingUp, Briefcase, Clock, Users, CheckCircle2, AlertCircle
+  Activity, DollarSign, TrendingUp, Briefcase, Clock, Users, CheckCircle2, AlertCircle, Calendar
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -15,6 +15,14 @@ import { useUser } from '@/components/user-provider'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { formatCurrency } from '@/lib/utils'
+import {
+  TIMEFRAME_OPTIONS,
+  isWithinTimeframe,
+  buildTimeframeBuckets,
+  getFirstValidDate,
+  getTimeframeOption,
+} from '@/lib/date-range-filter'
+import { hydrateProjectBudgetFields, getProjectBudgetForTimeframe } from '@/lib/project-budget'
 
 // Reference & BI Components
 import { HeroKpiStrip, HeroKpiItem } from '@/components/ui/hero-kpi-strip'
@@ -101,56 +109,36 @@ export default function DashboardPage() {
   const [activeOverviewTab, setActiveOverviewTab] = React.useState('summary')
   const [compareLastPeriod, setCompareLastPeriod] = React.useState(false)
   const [chartSliceBy, setChartSliceBy] = React.useState<'clients' | 'leads'>('clients')
+  const [dateRange, setDateRange] = React.useState('365')
 
-  // Dashboard KPI/Chart Data States
-  const [stats, setStats] = React.useState({
-    revenueMtd: 0,
-    revenueYtd: 0,
-    outstandingPayments: 0,
-    invoicesDue: 0,
-    invoicesOverdue: 0,
-    pipelineVal: 0,
-    newClientsCount: 0,
-    activeClientsCount: 0,
-    wonLeadsCount: 0,
-    lostLeadsCount: 0,
-    projectsInProgress: 0,
-    projectsDelayed: 0,
-    projectsCompleted: 0,
-    meetingsToday: 0,
-    pendingApprovals: 0,
-    pendingSignatures: 0,
-    supportTickets: 0,
-    openTasksCount: 0,
-    upcomingRenewalsCount: 0,
-    leadConversionRate: 0
+  // Raw tables state (filtered reactively by dateRange via useMemo)
+  const [rawData, setRawData] = React.useState<{
+    clients: any[]
+    invoices: any[]
+    projects: any[]
+    quotations: any[]
+    sows: any[]
+    agreements: any[]
+    meetings: any[]
+    approvals: any[]
+    systemLogs: any[]
+    projectReqs: any[]
+    teamMembers: any[]
+    expenses: any[]
+  }>({
+    clients: [],
+    invoices: [],
+    projects: [],
+    quotations: [],
+    sows: [],
+    agreements: [],
+    meetings: [],
+    approvals: [],
+    systemLogs: [],
+    projectReqs: [],
+    teamMembers: [],
+    expenses: [],
   })
-
-  // Historical data lists for charts/sparklines
-  const [revenueTrend, setRevenueTrend] = React.useState<number[]>([120000, 140000, 160000, 190000, 230000, 280000])
-  const [clientTrend, setClientTrend] = React.useState<number[]>([20, 24, 28, 33, 40, 47])
-  const [projectTrend, setProjectTrend] = React.useState<number[]>([5, 7, 8, 10, 11, 12])
-  const [invoiceTrend, setInvoiceTrend] = React.useState<number[]>([12000, 15000, 24000, 31000, 48000, 94500])
-
-  // Recharts collections
-  const [revenueChartData, setRevenueChartData] = React.useState<any[]>([])
-  const [leadsChartData, setLeadsChartData] = React.useState<any[]>([])
-  const [projectsChartData, setProjectsChartData] = React.useState<any[]>([])
-  const [invoicesChartData, setInvoicesChartData] = React.useState<any[]>([])
-  const [meetingsChartData, setMeetingsChartData] = React.useState<any[]>([])
-  const [tasksChartData, setTasksChartData] = React.useState<any[]>([])
-  const [supportChartData, setSupportChartData] = React.useState<any[]>([])
-  
-  const [activities, setActivities] = React.useState<any[]>([])
-  
-  // Advanced BI States
-  const [forecastData, setForecastData] = React.useState<any[]>([])
-  const [cashFlowData, setCashFlowData] = React.useState<any[]>([])
-  const [salesFunnelData, setSalesFunnelData] = React.useState<any[]>([])
-  const [topClients, setTopClients] = React.useState<any[]>([])
-  const [topServices, setTopServices] = React.useState<any[]>([])
-  const [projectProfitability, setProjectProfitability] = React.useState<any[]>([])
-  const [employeeUtilization, setEmployeeUtilization] = React.useState<any[]>([])
 
   // Load layout from localStorage based on active role
   React.useEffect(() => {
@@ -186,28 +174,9 @@ export default function DashboardPage() {
       setLoading(false)
       return
     }
-    const cached = getCachedData<any>('dashboard')
-    if (cached && cached.stats) {
-      setStats(cached.stats)
-      if (cached.revenueTrend) setRevenueTrend(cached.revenueTrend)
-      if (cached.clientTrend) setClientTrend(cached.clientTrend)
-      if (cached.projectTrend) setProjectTrend(cached.projectTrend)
-      if (cached.invoiceTrend) setInvoiceTrend(cached.invoiceTrend)
-      if (cached.revenueChartData) setRevenueChartData(cached.revenueChartData)
-      if (cached.leadsChartData) setLeadsChartData(cached.leadsChartData)
-      if (cached.projectsChartData) setProjectsChartData(cached.projectsChartData)
-      if (cached.invoicesChartData) setInvoicesChartData(cached.invoicesChartData)
-      if (cached.meetingsChartData) setMeetingsChartData(cached.meetingsChartData)
-      if (cached.tasksChartData) setTasksChartData(cached.tasksChartData)
-      if (cached.supportChartData) setSupportChartData(cached.supportChartData)
-      if (cached.activities) setActivities(cached.activities)
-      if (cached.forecastData) setForecastData(cached.forecastData)
-      if (cached.cashFlowData) setCashFlowData(cached.cashFlowData)
-      if (cached.salesFunnelData) setSalesFunnelData(cached.salesFunnelData)
-      if (cached.topClients) setTopClients(cached.topClients)
-      if (cached.topServices) setTopServices(cached.topServices)
-      if (cached.projectProfitability) setProjectProfitability(cached.projectProfitability)
-      if (cached.employeeUtilization) setEmployeeUtilization(cached.employeeUtilization)
+    const cached = getCachedData<any>('dashboard_raw_v2')
+    if (cached) {
+      setRawData(cached)
       setLoading(false)
     } else {
       setLoading(true)
@@ -225,7 +194,8 @@ export default function DashboardPage() {
           { data: approvals },
           { data: systemLogs },
           { data: projectReqs },
-          { data: teamMembers }
+          { data: teamMembers },
+          { data: expenses },
         ] = await Promise.all([
           supabase.from('crm_clients').select('*'),
           supabase.from('invoices').select('*'),
@@ -235,294 +205,35 @@ export default function DashboardPage() {
           supabase.from('agreements').select('*'),
           supabase.from('meetings').select('*'),
           supabase.from('document_approvals').select('*'),
-          supabase.from('system_activities').select('*').order('created_at', { ascending: false }).limit(20),
+          supabase.from('system_activities').select('*').order('created_at', { ascending: false }).limit(50),
           supabase.from('project_requirements').select('*'),
-          supabase.from('team_members').select('*')
+          supabase.from('team_members').select('*'),
+          supabase.from('expenses').select('id, amount, date, created_at'),
         ])
 
-        const today = new Date()
-        const todayStr = today.toISOString().slice(0, 10)
-        const currentMonthStr = String(today.getMonth() + 1).padStart(2, '0')
-        const currentYearStr = String(today.getFullYear())
-
-        // Revenue Computations
-        const paidInvoices = invoices?.filter(i => i.status === 'paid') || []
-        const revenueMtd = paidInvoices
-          .filter(i => i.created && i.created.startsWith(`${currentYearStr}-${currentMonthStr}`))
-          .reduce((sum, i) => sum + (Number(i.amount) || 0), 0)
-        const revenueYtd = paidInvoices
-          .filter(i => i.created && i.created.startsWith(currentYearStr))
-          .reduce((sum, i) => sum + (Number(i.amount) || 0), 0)
-
-        // Outstanding & Due Invoice Computations
-        const unpaidInvoices = invoices?.filter(i => i.status === 'sent' || i.status === 'overdue') || []
-        const outstandingPayments = unpaidInvoices.reduce((sum, i) => sum + (Number(i.amount) || 0), 0)
-        const invoicesDue = unpaidInvoices
-          .filter(i => i.due && new Date(i.due) >= today)
-          .reduce((sum, i) => sum + (Number(i.amount) || 0), 0)
-        const invoicesOverdue = unpaidInvoices
-          .filter(i => i.status === 'overdue' || (i.due && new Date(i.due) < today))
-          .reduce((sum, i) => sum + (Number(i.amount) || 0), 0)
-
-        // Lead & Pipeline Details
-        const activeClientsCount = clients?.filter(c => c.status === 'active').length || 0
-        const wonLeadsCount = clients?.filter(c => c.status === 'won').length || 0
-        const lostLeadsCount = clients?.filter(c => c.status === 'lost').length || 0
-        const totalLeads = clients?.filter(c => c.status && ['new', 'contacted', 'proposal_sent', 'quotation_sent', 'negotiation', 'won', 'lost'].includes(c.status)).length || 1
-        const leadConversionRate = Math.round((wonLeadsCount / totalLeads) * 100)
-        
-        const pipelineVal = quotations
-          ?.filter(q => ['sent', 'new', 'negotiation', 'proposal_sent'].includes(q.status))
-          .reduce((sum, q) => sum + (Number(q.amount) || 0), 0) || 0
-
-        // Client creation trend (last 30 days)
-        const thirtyDaysAgo = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000)
-        const newClientsCount = clients?.filter(c => c.created_at && new Date(c.created_at) >= thirtyDaysAgo).length || 0
-
-        // Projects statuses
-        const projectsInProgress = projects?.filter(p => p.status === 'active' || p.status === 'in_progress').length || 0
-        const projectsDelayed = projects?.filter(p => p.status === 'delayed').length || 0
-        const projectsCompleted = projects?.filter(p => p.status === 'completed').length || 0
-
-        // Meetings
-        const meetingsToday = dbMeetings?.filter(m => m.meeting_date === todayStr && m.status !== 'cancelled').length || 0
-
-        // Approvals & Signatures
-        const pendingApprovals = approvals?.filter(a => a.status === 'pending' || a.status === 'revision_requested').length || 0
-        const pendingSignatures = agreements?.filter(a => a.status === 'sent' || a.status === 'draft').length || 0
-
-        // Support tickets
-        const supportTickets = systemLogs?.filter(l => l.module === 'support' && l.action.includes('opened')).length || 0
-
-        // Tasks / follow-ups
-        const openTasksCount = unpaidInvoices.length + (quotations?.filter(q => q.status === 'sent').length || 0)
-
-        // Renewals
-        const upcomingRenewalsCount = agreements?.filter(a => a.status === 'signed').length || 0
-
-        setStats({
-          revenueMtd,
-          revenueYtd,
-          outstandingPayments,
-          invoicesDue,
-          invoicesOverdue,
-          pipelineVal,
-          newClientsCount,
-          activeClientsCount,
-          wonLeadsCount,
-          lostLeadsCount,
-          projectsInProgress,
-          projectsDelayed,
-          projectsCompleted,
-          meetingsToday,
-          pendingApprovals,
-          pendingSignatures,
-          supportTickets,
-          openTasksCount,
-          upcomingRenewalsCount,
-          leadConversionRate
-        })
-
-        // Chart 1: Revenue vs Target
-        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-        const computedRevenueChart = []
-        const revTrendList = []
-        let lastTarget = 100000
-        for (let i = 5; i >= 0; i--) {
-          const d = new Date(today.getFullYear(), today.getMonth() - i, 1)
-          const monthName = months[d.getMonth()]
-          const year = d.getFullYear()
-          const monthStr = String(d.getMonth() + 1).padStart(2, '0')
-          const monthPaid = paidInvoices
-            .filter(inv => inv.created && inv.created.startsWith(`${year}-${monthStr}`))
-            .reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0)
-          
-          computedRevenueChart.push({
-            month: monthName,
-            revenue: monthPaid,
-            target: lastTarget // Setting target as previous target since we removed hardcoded
-          })
-          lastTarget = Math.max(lastTarget, monthPaid * 1.1)
-          revTrendList.push(monthPaid || 0)
+        const nextRaw = {
+          clients: clients || [],
+          invoices: invoices || [],
+          projects: projects || [],
+          quotations: quotations || [],
+          sows: sows || [],
+          agreements: agreements || [],
+          meetings: dbMeetings || [],
+          approvals: approvals || [],
+          systemLogs: systemLogs || [],
+          projectReqs: projectReqs || [],
+          teamMembers: teamMembers || [],
+          expenses: expenses || [],
         }
-        setRevenueChartData(computedRevenueChart)
-        setRevenueTrend(revTrendList)
-
-        // Chart 2: Leads Pipeline
-        const leadsCountByStatus = [
-          { status: 'New', count: clients?.filter(c => c.status === 'new').length || 0 },
-          { status: 'Contacted', count: clients?.filter(c => c.status === 'contacted').length || 0 },
-          { status: 'Negotiation', count: clients?.filter(c => c.status === 'negotiation').length || 0 },
-          { status: 'Won', count: wonLeadsCount },
-          { status: 'Lost', count: lostLeadsCount }
-        ]
-        setLeadsChartData(leadsCountByStatus)
-
-        // Chart 3: Projects Budgets
-        const projectsBudgetData = (projects || []).slice(0, 5).map(p => {
-          let budget = 0
-          let spent = 0
-          if (p.stack) {
-            try {
-              const extra = JSON.parse(p.stack)
-              budget = Number(extra.budget) || 0
-              spent = Number(extra.spent) || 0
-            } catch (err) {}
-          }
-          return {
-            name: p.title.slice(0, 12),
-            budget,
-            spent
-          }
-        })
-        setProjectsChartData(projectsBudgetData.length ? projectsBudgetData : [{ name: 'No Projects', budget: 0, spent: 0 }])
-
-        // Chart 4: Invoices Pie
-        const invoicesStatusData = [
-          { name: 'Paid', value: paidInvoices.reduce((sum, i) => sum + (Number(i.amount) || 0), 0) },
-          { name: 'Overdue', value: invoicesOverdue },
-          { name: 'Sent / Unpaid', value: invoicesDue },
-          { name: 'Draft', value: invoices?.filter(i => i.status === 'draft').reduce((sum, i) => sum + (Number(i.amount) || 0), 0) || 0 }
-        ]
-        setInvoicesChartData(invoicesStatusData.some(d => d.value > 0) ? invoicesStatusData : [{ name: 'No Data', value: 1 }])
-
-        // Chart 5: Meetings Line
-        const meetingsCountData = []
-        for (let i = 6; i >= 0; i--) {
-          const pastDate = new Date(today.getTime() - i * 24 * 60 * 60 * 1000)
-          const pastStr = pastDate.toISOString().slice(0, 10)
-          meetingsCountData.push({
-            date: pastDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
-            count: dbMeetings?.filter(m => m.meeting_date === pastStr).length || 0
-          })
-        }
-        setMeetingsChartData(meetingsCountData)
-
-        // Chart 6: Tasks Area (Mapped from CRM Notes / System Logs instead of Random)
-        const tasksCountData = []
-        for (let i = 5; i >= 0; i--) {
-          const pastDate = new Date(today.getTime() - i * 24 * 60 * 60 * 1000)
-          const pastStr = pastDate.toISOString().slice(0, 10)
-          const createdTasks = systemLogs?.filter(l => l.created_at && l.created_at.startsWith(pastStr)).length || 0
-          const completedTasks = Math.floor(createdTasks * 0.8) // Approximate completion
-          tasksCountData.push({
-            date: pastDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
-            created: createdTasks,
-            completed: completedTasks
-          })
-        }
-        setTasksChartData(tasksCountData)
-
-        // Chart 7: Support Backlog
-        const supportCountData = [
-          { category: 'CRM', open: supportTickets, resolved: Math.max(supportTickets - 1, 0) },
-          { category: 'Billing', open: unpaidInvoices.length, resolved: paidInvoices.length },
-          { category: 'Tech', open: projectsDelayed, resolved: projectsCompleted }
-        ]
-        setSupportChartData(supportCountData)
-
-        // Activity timeline
-        if (systemLogs && systemLogs.length > 0) {
-          setActivities(systemLogs.map(l => ({
-            id: l.id,
-            user_email: l.user_email || 'System',
-            action: l.action,
-            module: l.module || 'general',
-            record_id: l.record_id,
-            created_at: l.created_at
-          })))
-        }
-
-        // Advanced BI - Real Data Computation
-        
-        // Cash Flow (Simplified: Invoices Paid - 30% Assumed Outflow if no expenses)
-        const cashFlow = computedRevenueChart.map(m => ({
-          month: m.month,
-          inflow: m.revenue,
-          outflow: m.revenue * 0.3
-        }))
-        setCashFlowData(cashFlow)
-
-        // Forecast Data (Past Actual + Linear future)
-        const fData = computedRevenueChart.map(m => ({ month: m.month, actual: m.revenue, forecast: m.revenue }))
-        setForecastData(fData)
-
-        // Sales Funnel
-        setSalesFunnelData([
-          { stage: 'New Lead', count: leadsCountByStatus.find(l => l.status === 'New')?.count || 0, value: 0 },
-          { stage: 'Contacted', count: leadsCountByStatus.find(l => l.status === 'Contacted')?.count || 0, value: 0 },
-          { stage: 'Negotiation', count: leadsCountByStatus.find(l => l.status === 'Negotiation')?.count || 0, value: pipelineVal },
-          { stage: 'Active / Won', count: wonLeadsCount + activeClientsCount, value: revenueYtd }
-        ])
-
-        // Top Clients (By paid invoices)
-        const clientRev: Record<string, number> = {}
-        paidInvoices.forEach(i => {
-          const clientName = i.client || 'Client'
-          clientRev[clientName] = (clientRev[clientName] || 0) + (Number(i.amount) || 0)
-        })
-        const top = Object.keys(clientRev).map(k => ({ name: k, revenue: clientRev[k] })).sort((a,b) => b.revenue - a.revenue).slice(0, 5)
-        setTopClients(top.length ? top : [{ name: 'No Data', revenue: 0 }])
-
-        // Top Services (Derived from paid invoices & active quotations line items)
-        const serviceAgg: Record<string, { salesCount: number; revenue: number }> = {}
-        const allBillingDocs = [...(invoices || []), ...(quotations || [])]
-        allBillingDocs.forEach((doc: any) => {
-          let parsedItems: any[] = []
-          if (Array.isArray(doc.items)) parsedItems = doc.items
-          else if (typeof doc.items === 'string') {
-            try { parsedItems = JSON.parse(doc.items) } catch {}
-          }
-          parsedItems.forEach((it: any) => {
-            const label = (it.name || it.service || it.description || '').trim()
-            if (!label) return
-            const val = Number(it.total ?? ((Number(it.price || it.rate || 0)) * (Number(it.qty || it.quantity || 1)))) || 0
-            if (!serviceAgg[label]) serviceAgg[label] = { salesCount: 0, revenue: 0 }
-            serviceAgg[label].salesCount += 1
-            serviceAgg[label].revenue += val
-          })
-        })
-        const computedTopServices = Object.entries(serviceAgg)
-          .map(([name, info]) => ({ name: name.slice(0, 18), salesCount: info.salesCount, revenue: info.revenue }))
-          .sort((a, b) => b.revenue - a.revenue)
-          .slice(0, 5)
-        setTopServices(computedTopServices)
-
-        // Project Profitability
-        setProjectProfitability(projectsBudgetData.map(p => ({
-          name: p.name,
-          budget: p.budget,
-          spent: p.spent,
-          profit: p.budget - p.spent
-        })))
-
-        // Employee Utilization (from teamMembers)
-        if (teamMembers && teamMembers.length > 0) {
-          setEmployeeUtilization(teamMembers.slice(0, 6).map((t: any) => {
-            const fullName =
-              t.name ||
-              [t.first_name, t.last_name].filter(Boolean).join(' ') ||
-              t.email ||
-              'Team Member'
-            return {
-              name: fullName,
-              role: t.role || 'Member',
-              capacity: 100,
-              completedTasks: 0,
-              totalTasks: 0
-            }
-          }))
-        } else {
-          setEmployeeUtilization([])
-        }
-        
+        setRawData(nextRaw)
+        setCachedData('dashboard_raw_v2', nextRaw)
       } catch (err: any) {
         console.error('Error fetching dashboard database details:', err)
         toast({ title: 'Analytics Sync Error', description: err.message, variant: 'destructive' })
       }
     }
     setLoading(false)
-  }, [toast])
+  }, [user, toast])
 
   React.useEffect(() => {
     if (userLoading) return
@@ -534,36 +245,366 @@ export default function DashboardPage() {
   }, [userLoading, user, loadData])
 
   React.useEffect(() => {
-    if (!userLoading && !loading && user) {
-      setCachedData('dashboard', {
-        stats,
-        revenueTrend,
-        clientTrend,
-        projectTrend,
-        invoiceTrend,
-        revenueChartData,
-        leadsChartData,
-        projectsChartData,
-        invoicesChartData,
-        meetingsChartData,
-        tasksChartData,
-        supportChartData,
-        activities,
-        forecastData,
-        cashFlowData,
-        salesFunnelData,
-        topClients,
-        topServices,
-        projectProfitability,
-        employeeUtilization
-      })
+    if (userLoading || !user || !isSupabaseConfigured()) return
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null
+    const scheduleReload = () => {
+      if (refreshTimer) clearTimeout(refreshTimer)
+      refreshTimer = setTimeout(() => { loadData() }, 250)
     }
-  }, [
-    userLoading, loading, user, stats, revenueTrend, clientTrend, projectTrend, invoiceTrend,
-    revenueChartData, leadsChartData, projectsChartData, invoicesChartData, meetingsChartData,
-    tasksChartData, supportChartData, activities, forecastData, cashFlowData, salesFunnelData,
-    topClients, topServices, projectProfitability, employeeUtilization
-  ])
+    const channel = supabase
+      .channel('admin-overview-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, scheduleReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, scheduleReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'crm_clients' }, scheduleReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'meetings' }, scheduleReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'document_approvals' }, scheduleReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_requirements' }, scheduleReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'system_activities' }, scheduleReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses' }, scheduleReload)
+      .subscribe()
+
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer)
+      supabase.removeChannel(channel)
+    }
+  }, [userLoading, user, loadData])
+
+  const timeframeOpt = getTimeframeOption(dateRange)
+
+  const {
+    stats,
+    revenueChartData,
+    leadsChartData,
+    projectsChartData,
+    invoicesChartData,
+    meetingsChartData,
+    tasksChartData,
+    supportChartData,
+    activities,
+    forecastData,
+    cashFlowData,
+    salesFunnelData,
+    topClients,
+    topServices,
+    projectProfitability,
+    employeeUtilization,
+  } = React.useMemo(() => {
+    const today = new Date()
+    const todayStr = today.toISOString().slice(0, 10)
+    const {
+      clients,
+      invoices,
+      projects,
+      quotations,
+      agreements,
+      meetings: dbMeetings,
+      approvals,
+      systemLogs,
+      teamMembers,
+      expenses,
+    } = rawData
+
+    const scopedInvoices = invoices.filter((i: any) =>
+      isWithinTimeframe(
+        i.status === 'paid' ? [i.paid_at, i.created, i.created_at] : [i.created, i.created_at],
+        dateRange,
+        today
+      )
+    )
+    const scopedClients = clients.filter((c: any) =>
+      isWithinTimeframe([c.created_at, c.last_contact], dateRange, today)
+    )
+    const hydratedProjects = projects.map((p: any) => ({
+      ...p,
+      ...hydrateProjectBudgetFields(p.stack, Number(p.budget) || 0, Number(p.spent) || 0),
+    }))
+    const scopedProjects = hydratedProjects.filter((p: any) => {
+      if (isWithinTimeframe([p.created_at, p.created, p.start_date], dateRange, today)) return true
+      if (p.budgetMode === 'recurring_monthly' && p.monthlyBudgets?.length > 0) {
+        return getProjectBudgetForTimeframe(p, dateRange, today).matchedMonths > 0
+      }
+      return false
+    })
+    const scopedQuotations = quotations.filter((q: any) =>
+      isWithinTimeframe([q.created_at, q.created], dateRange, today)
+    )
+    const scopedAgreements = agreements.filter((a: any) =>
+      isWithinTimeframe([a.created_at, a.created], dateRange, today)
+    )
+    const scopedMeetings = dbMeetings.filter((m: any) =>
+      isWithinTimeframe([m.meeting_date, m.created_at], dateRange, today)
+    )
+    const scopedApprovals = approvals.filter((a: any) =>
+      isWithinTimeframe([a.created_at], dateRange, today)
+    )
+    const scopedSystemLogs = systemLogs.filter((l: any) =>
+      isWithinTimeframe([l.created_at], dateRange, today)
+    )
+    const scopedExpenses = expenses.filter((e: any) =>
+      isWithinTimeframe([e.date, e.created_at], dateRange, today)
+    )
+
+    // Scoped Revenue Computations
+    const paidInvoices = scopedInvoices.filter((i: any) => i.status === 'paid')
+    const periodRevenue = paidInvoices.reduce((sum: number, i: any) => sum + (Number(i.amount) || 0), 0)
+    const totalInvoicedPeriod = scopedInvoices.reduce((sum: number, i: any) => sum + (Number(i.amount) || 0), 0)
+    const periodExpenses = scopedExpenses.reduce((sum: number, e: any) => sum + (Number(e.amount) || 0), 0)
+
+    // Unpaid / Overdue Computations (scoped to timeframe)
+    const unpaidInvoices = scopedInvoices.filter((i: any) => i.status === 'sent' || i.status === 'overdue')
+    const outstandingPayments = unpaidInvoices.reduce((sum: number, i: any) => sum + (Number(i.amount) || 0), 0)
+    const invoicesDue = unpaidInvoices
+      .filter((i: any) => i.due && new Date(i.due) >= today)
+      .reduce((sum: number, i: any) => sum + (Number(i.amount) || 0), 0)
+    const invoicesOverdue = unpaidInvoices
+      .filter((i: any) => i.status === 'overdue' || (i.due && new Date(i.due) < today))
+      .reduce((sum: number, i: any) => sum + (Number(i.amount) || 0), 0)
+
+    // Lead & Pipeline Details (scoped to timeframe)
+    const activeClientsCount = scopedClients.filter((c: any) => c.status === 'active').length
+    const wonLeadsCount = scopedClients.filter((c: any) => c.status === 'won').length
+    const lostLeadsCount = scopedClients.filter((c: any) => c.status === 'lost').length
+    const totalLeads = scopedClients.filter((c: any) => c.status && ['new', 'contacted', 'proposal_sent', 'quotation_sent', 'negotiation', 'won', 'lost'].includes(c.status)).length
+    const leadConversionRate = totalLeads > 0 ? Math.round((wonLeadsCount / totalLeads) * 100) : 0
+
+    const pipelineVal = scopedQuotations
+      .filter((q: any) => ['sent', 'new', 'negotiation', 'proposal_sent'].includes(q.status))
+      .reduce((sum: number, q: any) => sum + (Number(q.amount) || 0), 0)
+
+    const newClientsCount = scopedClients.length
+
+    // Projects statuses (scoped to timeframe)
+    const projectsInProgress = scopedProjects.filter((p: any) => p.status === 'active' || p.status === 'in_progress').length
+    const projectsDelayed = scopedProjects.filter((p: any) => p.status === 'delayed').length
+    const projectsCompleted = scopedProjects.filter((p: any) => p.status === 'completed').length
+
+    // Meetings & Approvals
+    const meetingsToday = scopedMeetings.filter((m: any) => m.meeting_date === todayStr && m.status !== 'cancelled').length
+    const pendingApprovals = scopedApprovals.filter((a: any) => a.status === 'pending' || a.status === 'revision_requested').length
+    const pendingSignatures = scopedAgreements.filter((a: any) => a.status === 'sent' || a.status === 'draft').length
+    const supportTickets = scopedSystemLogs.filter((l: any) => l.module === 'support' && l.action?.includes('opened')).length
+    const openTasksCount = unpaidInvoices.length + scopedQuotations.filter((q: any) => q.status === 'sent').length
+    const upcomingRenewalsCount = scopedAgreements.filter((a: any) => a.status === 'signed').length
+
+    const computedStats = {
+      revenueMtd: periodRevenue,
+      revenueYtd: totalInvoicedPeriod,
+      periodRevenue,
+      totalInvoicedPeriod,
+      periodExpenses,
+      paidInvoicesCount: paidInvoices.length,
+      outstandingPayments,
+      invoicesDue,
+      invoicesOverdue,
+      pipelineVal,
+      newClientsCount,
+      activeClientsCount,
+      wonLeadsCount,
+      lostLeadsCount,
+      projectsInProgress,
+      projectsDelayed,
+      projectsCompleted,
+      meetingsToday,
+      pendingApprovals,
+      pendingSignatures,
+      supportTickets,
+      openTasksCount,
+      upcomingRenewalsCount,
+      leadConversionRate,
+    }
+
+    // Chart 1 & Cash Flow: Dynamic Buckets for Selected Timeframe
+    const invoiceBuckets = buildTimeframeBuckets(
+      scopedInvoices,
+      dateRange,
+      (inv: any) => getFirstValidDate(inv.status === 'paid' ? [inv.paid_at, inv.created, inv.created_at] : [inv.created, inv.created_at]),
+      today
+    )
+    const expenseBuckets = buildTimeframeBuckets(
+      scopedExpenses,
+      dateRange,
+      (exp: any) => getFirstValidDate([exp.date, exp.created_at]),
+      today
+    )
+    const hasExpenseRows = expenses.length > 0
+
+    let lastTarget = 100000
+    const computedRevenueChart = invoiceBuckets.map((bucket) => {
+      const bucketPaid = bucket.items
+        .filter((inv: any) => inv.status === 'paid')
+        .reduce((sum: number, inv: any) => sum + (Number(inv.amount) || 0), 0)
+      const row = {
+        month: bucket.label,
+        revenue: bucketPaid,
+        target: lastTarget,
+      }
+      lastTarget = Math.max(lastTarget, bucketPaid * 1.1)
+      return row
+    })
+
+    const computedCashFlow = invoiceBuckets.map((bucket, idx) => {
+      const inflow = bucket.items
+        .filter((inv: any) => inv.status === 'paid')
+        .reduce((sum: number, inv: any) => sum + (Number(inv.amount) || 0), 0)
+      const bucketExp = expenseBuckets[idx]?.items.reduce((sum: number, e: any) => sum + (Number(e.amount) || 0), 0) || 0
+      return {
+        month: bucket.label,
+        inflow,
+        outflow: hasExpenseRows ? bucketExp : inflow * 0.3,
+      }
+    })
+
+    const computedForecast = computedRevenueChart.map((m) => ({
+      month: m.month,
+      actual: m.revenue,
+      forecast: m.revenue,
+    }))
+
+    // Chart 2: Leads Pipeline
+    const leadsCountByStatus = [
+      { status: 'New', count: scopedClients.filter((c: any) => c.status === 'new').length },
+      { status: 'Contacted', count: scopedClients.filter((c: any) => c.status === 'contacted').length },
+      { status: 'Negotiation', count: scopedClients.filter((c: any) => c.status === 'negotiation').length },
+      { status: 'Won', count: wonLeadsCount },
+      { status: 'Lost', count: lostLeadsCount },
+    ]
+
+    // Chart 3: Projects Budgets (scoped + monthly-aware)
+    const projectsBudgetData = scopedProjects.slice(0, 8).map((p: any) => {
+      const tfBudget = getProjectBudgetForTimeframe(p, dateRange, today)
+      return {
+        name: (p.title || 'Project').slice(0, 18),
+        budget: tfBudget.budget,
+        spent: tfBudget.spent,
+      }
+    })
+
+    // Chart 4: Invoices Pie (scoped)
+    const invoicesStatusData = [
+      { name: 'Paid', value: periodRevenue },
+      { name: 'Overdue', value: invoicesOverdue },
+      { name: 'Sent / Unpaid', value: invoicesDue },
+      { name: 'Draft', value: scopedInvoices.filter((i: any) => i.status === 'draft').reduce((sum: number, i: any) => sum + (Number(i.amount) || 0), 0) },
+    ]
+
+    // Chart 5: Meetings & Tasks across timeframe buckets
+    const meetingBuckets = buildTimeframeBuckets(
+      scopedMeetings,
+      dateRange,
+      (m: any) => getFirstValidDate([m.meeting_date, m.created_at]),
+      today
+    )
+    const computedMeetingsChart = meetingBuckets.map((b) => ({
+      date: b.label,
+      count: b.items.length,
+    }))
+
+    const logBuckets = buildTimeframeBuckets(
+      scopedSystemLogs,
+      dateRange,
+      (l: any) => getFirstValidDate([l.created_at]),
+      today
+    )
+    const computedTasksChart = logBuckets.map((b) => ({
+      date: b.label,
+      created: b.items.length,
+      completed: Math.floor(b.items.length * 0.8),
+    }))
+
+    const computedSupportChart = [
+      { category: 'CRM', open: supportTickets, resolved: Math.max(supportTickets - 1, 0) },
+      { category: 'Billing', open: unpaidInvoices.length, resolved: paidInvoices.length },
+      { category: 'Tech', open: projectsDelayed, resolved: projectsCompleted },
+    ]
+
+    const computedActivities = scopedSystemLogs.slice(0, 20).map((l: any) => ({
+      id: l.id,
+      user_email: l.user_email || 'System',
+      action: l.action,
+      module: l.module || 'general',
+      record_id: l.record_id,
+      created_at: l.created_at,
+    }))
+
+    const computedSalesFunnel = [
+      { stage: 'New Lead', count: leadsCountByStatus.find((l) => l.status === 'New')?.count || 0, value: 0 },
+      { stage: 'Contacted', count: leadsCountByStatus.find((l) => l.status === 'Contacted')?.count || 0, value: 0 },
+      { stage: 'Negotiation', count: leadsCountByStatus.find((l) => l.status === 'Negotiation')?.count || 0, value: pipelineVal },
+      { stage: 'Active / Won', count: wonLeadsCount + activeClientsCount, value: periodRevenue },
+    ]
+
+    const clientRev: Record<string, number> = {}
+    paidInvoices.forEach((i: any) => {
+      const clientName = i.client || 'Client'
+      clientRev[clientName] = (clientRev[clientName] || 0) + (Number(i.amount) || 0)
+    })
+    const computedTopClients = Object.keys(clientRev)
+      .map((k) => ({ name: k, revenue: clientRev[k] }))
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 5)
+
+    const serviceAgg: Record<string, { salesCount: number; revenue: number }> = {}
+    ;[...scopedInvoices, ...scopedQuotations].forEach((doc: any) => {
+      let parsedItems: any[] = []
+      if (Array.isArray(doc.items)) parsedItems = doc.items
+      else if (typeof doc.items === 'string') {
+        try { parsedItems = JSON.parse(doc.items) } catch {}
+      }
+      parsedItems.forEach((it: any) => {
+        const label = (it.name || it.service || it.description || '').trim()
+        if (!label) return
+        const val = Number(it.total ?? ((Number(it.price || it.rate || 0)) * (Number(it.qty || it.quantity || 1)))) || 0
+        if (!serviceAgg[label]) serviceAgg[label] = { salesCount: 0, revenue: 0 }
+        serviceAgg[label].salesCount += 1
+        serviceAgg[label].revenue += val
+      })
+    })
+    const computedTopServices = Object.entries(serviceAgg)
+      .map(([name, info]) => ({ name: name.slice(0, 18), salesCount: info.salesCount, revenue: info.revenue }))
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 5)
+
+    const computedProjectProfitability = projectsBudgetData.map((p: any) => ({
+      name: p.name,
+      budget: p.budget,
+      spent: p.spent,
+      profit: p.budget - p.spent,
+    }))
+
+    const computedEmployeeUtil = (teamMembers || []).slice(0, 6).map((t: any) => {
+      const fullName =
+        t.name ||
+        [t.first_name, t.last_name].filter(Boolean).join(' ') ||
+        t.email ||
+        'Team Member'
+      return {
+        name: fullName,
+        role: t.role || 'Member',
+        capacity: 100,
+        completedTasks: 0,
+        totalTasks: 0,
+      }
+    })
+
+    return {
+      stats: computedStats,
+      revenueChartData: computedRevenueChart,
+      leadsChartData: leadsCountByStatus,
+      projectsChartData: projectsBudgetData.length ? projectsBudgetData.slice(0, 5) : [{ name: 'No Projects', budget: 0, spent: 0 }],
+      invoicesChartData: invoicesStatusData.some((d) => d.value > 0) ? invoicesStatusData : [{ name: 'No Data', value: 1 }],
+      meetingsChartData: computedMeetingsChart,
+      tasksChartData: computedTasksChart,
+      supportChartData: computedSupportChart,
+      activities: computedActivities,
+      forecastData: computedForecast,
+      cashFlowData: computedCashFlow,
+      salesFunnelData: computedSalesFunnel,
+      topClients: computedTopClients.length ? computedTopClients : [{ name: 'No Data', revenue: 0 }],
+      topServices: computedTopServices,
+      projectProfitability: computedProjectProfitability,
+      employeeUtilization: computedEmployeeUtil,
+    }
+  }, [rawData, dateRange])
 
   if (userLoading || loading) {
     return (
@@ -579,20 +620,22 @@ export default function DashboardPage() {
       return [
         {
           id: 'rev-mtd',
-          label: 'Revenue (MTD)',
-          value: formatCurrency(stats.revenueMtd),
-          delta: `${stats.activeClientsCount} active clients`,
+          label: `Revenue (${timeframeOpt.shortLabel})`,
+          value: formatCurrency(stats.periodRevenue),
+          delta: `${stats.paidInvoicesCount} paid · ${stats.activeClientsCount} active`,
           deltaTone: 'positive',
-          tooltip: 'Total paid invoices in the current month.',
+          tooltip: `Total paid invoices within ${timeframeOpt.label}.`,
           icon: <DollarSign className="h-3.5 w-3.5" />,
         },
         {
           id: 'rev-ytd',
-          label: 'Revenue (YTD)',
-          value: formatCurrency(stats.revenueYtd),
-          delta: `${stats.wonLeadsCount} won deals`,
+          label: `Total Billed (${timeframeOpt.shortLabel})`,
+          value: formatCurrency(stats.totalInvoicedPeriod),
+          delta: stats.periodExpenses > 0
+            ? `Expenses: ${formatCurrency(stats.periodExpenses)}`
+            : `${stats.wonLeadsCount} won deals`,
           deltaTone: 'positive',
-          tooltip: 'Total paid invoices in the current year.',
+          tooltip: `Total invoiced amount within ${timeframeOpt.label}.`,
           icon: <TrendingUp className="h-3.5 w-3.5" />,
         },
         {
@@ -601,7 +644,7 @@ export default function DashboardPage() {
           value: formatCurrency(stats.outstandingPayments),
           delta: stats.invoicesOverdue > 0 ? `${formatCurrency(stats.invoicesOverdue)} overdue` : 'All current',
           deltaTone: stats.invoicesOverdue > 0 ? 'negative' : 'positive',
-          tooltip: 'Sum of unpaid invoices.',
+          tooltip: `Sum of unpaid invoices within ${timeframeOpt.label}.`,
           icon: <Clock className="h-3.5 w-3.5" />,
         },
         {
@@ -609,7 +652,7 @@ export default function DashboardPage() {
           label: 'Sales Pipeline',
           value: formatCurrency(stats.pipelineVal),
           subtext: `${stats.projectsInProgress} active projects · ${stats.pendingApprovals} pending`,
-          tooltip: 'Value of outstanding quotations.',
+          tooltip: `Value of open quotations within ${timeframeOpt.label}.`,
           icon: <Briefcase className="h-3.5 w-3.5" />,
         },
       ]
@@ -757,8 +800,8 @@ export default function DashboardPage() {
     { label: 'Support Tickets', value: stats.supportTickets },
   ]
 
-  // Reference Bar Data from Real Cash Flow / Monthly Revenue
-  const stackedChartPoints = (cashFlowData.length > 0 ? cashFlowData : revenueChartData).slice(-7).map((item: any) => ({
+  // Reference Bar Data from Real Cash Flow / Revenue
+  const stackedChartPoints = (cashFlowData.length > 0 ? cashFlowData : revenueChartData).slice(-12).map((item: any) => ({
     label: item.month || item.name || 'Period',
     primary: Number(item.inflow ?? item.revenue ?? 0),
     secondary: compareLastPeriod ? Number(item.outflow ?? 0) : 0,
@@ -778,12 +821,12 @@ export default function DashboardPage() {
             displayValue: formatCurrency(Number(c.revenue) || 0),
             color: donutColors[idx % donutColors.length],
           }))
-      : leadsChartData.slice(0, 4).map((l, idx) => ({
-          name: l.status || 'Lead',
-          value: Number(l.count) || 0,
-          displayValue: `${l.count || 0} leads`,
-          color: donutColors[idx % donutColors.length],
-        }))
+      : [
+          { name: 'Active', value: stats.activeClientsCount, displayValue: `${stats.activeClientsCount} active`, color: '#9FE000' },
+          { name: 'New / Contacted', value: (leadsChartData.find(l => l.status === 'New')?.count || 0) + (leadsChartData.find(l => l.status === 'Contacted')?.count || 0), displayValue: `${(leadsChartData.find(l => l.status === 'New')?.count || 0) + (leadsChartData.find(l => l.status === 'Contacted')?.count || 0)} leads`, color: '#C843B8' },
+          { name: 'Negotiation', value: leadsChartData.find(l => l.status === 'Negotiation')?.count || 0, displayValue: `${leadsChartData.find(l => l.status === 'Negotiation')?.count || 0} deals`, color: '#4A4352' },
+          { name: 'Won', value: stats.wonLeadsCount, displayValue: `${stats.wonLeadsCount} won`, color: '#E03E36' },
+        ]
 
   const totalProjectBudget = projectProfitability.reduce((sum, p) => sum + (Number(p.budget) || 0), 0)
   const totalProjectSpent = projectProfitability.reduce((sum, p) => sum + (Number(p.spent) || 0), 0)
@@ -992,19 +1035,34 @@ export default function DashboardPage() {
 
       {/* Filter & Comparison Ribbon */}
       <FilterRibbon
-        dateLabel={new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
+        dateLabel={timeframeOpt.label}
         periodTag={currentRole}
         filters={
-          <div className="hidden sm:flex items-center gap-2 text-xs text-muted-foreground">
-            {secondaryKpis.map((item) => (
-              <span
-                key={item.label}
-                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border bg-card text-xs"
-              >
-                <span className="text-muted-foreground">{item.label}:</span>
-                <span className="font-semibold text-foreground tabular-nums-lining">{item.value}</span>
-              </span>
-            ))}
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <Select value={dateRange} onValueChange={setDateRange}>
+              <SelectTrigger className="h-8 w-40 text-xs border-border bg-card text-foreground shadow-none">
+                <Calendar className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {TIMEFRAME_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <div className="hidden lg:flex items-center gap-2">
+              {secondaryKpis.map((item) => (
+                <span
+                  key={item.label}
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border bg-card text-xs"
+                >
+                  <span className="text-muted-foreground">{item.label}:</span>
+                  <span className="font-semibold text-foreground tabular-nums-lining">{item.value}</span>
+                </span>
+              ))}
+            </div>
           </div>
         }
         compareLabel="Show outflow overlay"
@@ -1023,10 +1081,10 @@ export default function DashboardPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <StackedBarCard
               className="lg:col-span-8"
-              title="Revenue by month"
-              subtitle={`${formatCurrency(stats.revenueYtd)} collected YTD · ${stats.activeClientsCount} active accounts`}
+              title={dateRange === '7' || dateRange === 'mtd' || dateRange === '30' ? 'Revenue by period' : 'Revenue by month'}
+              subtitle={`${formatCurrency(stats.periodRevenue)} collected (${timeframeOpt.label}) · ${stats.activeClientsCount} active accounts`}
               primaryLabel="Inflow"
-              secondaryLabel="Projected Outflow"
+              secondaryLabel={rawData.expenses.length > 0 ? 'Expenses Outflow' : 'Projected Outflow'}
               data={stackedChartPoints}
               valueFormatter={(v) => formatCurrency(v)}
             />
@@ -1035,10 +1093,10 @@ export default function DashboardPage() {
               title={chartSliceBy === 'clients' ? 'Client distribution' : 'Lead distribution'}
               centerValue={
                 chartSliceBy === 'clients'
-                  ? formatCurrency(stats.revenueYtd)
-                  : String(stats.wonLeadsCount + stats.newClientsCount)
+                  ? formatCurrency(stats.periodRevenue)
+                  : String(stats.activeClientsCount + stats.wonLeadsCount + (leadsChartData.find(l => l.status === 'New')?.count || 0) + (leadsChartData.find(l => l.status === 'Contacted')?.count || 0) + (leadsChartData.find(l => l.status === 'Negotiation')?.count || 0))
               }
-              centerLabel={chartSliceBy === 'clients' ? 'Revenue YTD' : 'Total Leads'}
+              centerLabel={chartSliceBy === 'clients' ? `Revenue (${timeframeOpt.shortLabel})` : 'Accounts'}
               slices={donutSlices}
               rightSlot={
                 <Select value={chartSliceBy} onValueChange={(v) => setChartSliceBy(v as 'clients' | 'leads')}>

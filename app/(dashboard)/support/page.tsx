@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useMemo, Suspense } from 'react'
+import { useState, useEffect, useMemo, useRef, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -106,25 +106,31 @@ function SupportListContent() {
   const [projectsList, setProjectsList] = useState<any[]>([])
   const [currentUser, setCurrentUser] = useState<any>(null)
   const [selectedTicketIds, setSelectedTicketIds] = useState<Set<string>>(new Set())
+  const selectedTicketRef = useRef<any>(null)
+  selectedTicketRef.current = selectedTicket
 
-  // Load profiles, projects and current user
+  // Load profiles, projects and current user in parallel
   useEffect(() => {
     const initData = async () => {
       if (isSupabaseConfigured()) {
-        const { data: staffData } = await supabase.from('profiles').select('id, full_name, email, role')
+        const [
+          { data: staffData },
+          { data: projs },
+          { data: { user } }
+        ] = await Promise.all([
+          supabase.from('profiles').select('id, full_name, email, role'),
+          supabase.from('projects').select('id, title, client'),
+          supabase.auth.getUser()
+        ])
         setStaff(staffData || [])
-
-        const { data: projs } = await supabase.from('projects').select('id, title, client')
         setProjectsList(projs || [])
-
-        const { data: { user } } = await supabase.auth.getUser()
         setCurrentUser(user)
       }
     }
     initData()
   }, [])
 
-  // Load and subscribe to tickets
+  // Load and subscribe to tickets once
   useEffect(() => {
     loadTickets()
 
@@ -138,23 +144,36 @@ function SupportListContent() {
           if (payload.eventType === 'INSERT') {
             const newTicket = payload.new as SupportTicket
             if (newTicket.client_id !== 'admin') {
-              setTickets(prev => [enrichTicket(newTicket), ...prev])
+              setTickets(prev => {
+                if (prev.some(t => t.id === newTicket.id)) return prev
+                const next = [enrichTicket(newTicket), ...prev]
+                setCachedData('support_tickets', next)
+                return next
+              })
               toast({ title: '🎫 New Support Ticket', description: newTicket.title })
             }
           } else if (payload.eventType === 'UPDATE') {
             const updatedTicket = payload.new as SupportTicket
-            setTickets(prev => prev.map(t => t.id === updatedTicket.id ? enrichTicket(updatedTicket) : t))
-            if (selectedTicket?.id === updatedTicket.id) {
+            setTickets(prev => {
+              const next = prev.map(t => t.id === updatedTicket.id ? enrichTicket(updatedTicket) : t)
+              setCachedData('support_tickets', next)
+              return next
+            })
+            if (selectedTicketRef.current?.id === updatedTicket.id) {
               setSelectedTicket(enrichTicket(updatedTicket))
             }
           } else if (payload.eventType === 'DELETE') {
-            setTickets(prev => prev.filter(t => t.id !== payload.old.id))
+            setTickets(prev => {
+              const next = prev.filter(t => t.id !== payload.old.id)
+              setCachedData('support_tickets', next)
+              return next
+            })
           }
         }
       )
       .subscribe()
     return () => { supabase.removeChannel(channel) }
-  }, [selectedTicket])
+  }, [])
 
   // Load conversational messages for selected ticket
   useEffect(() => {

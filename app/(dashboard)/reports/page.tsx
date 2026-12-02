@@ -24,6 +24,15 @@ import { TableSkeleton } from '@/components/ui/skeletons'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { Progress } from '@/components/ui/progress'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { getCachedData, setCachedData } from '@/lib/data-cache'
+import {
+  TIMEFRAME_OPTIONS,
+  isWithinTimeframe,
+  buildTimeframeBuckets,
+  getFirstValidDate,
+  getTimeframeOption,
+} from '@/lib/date-range-filter'
+import { hydrateProjectBudgetFields, getProjectBudgetForTimeframe } from '@/lib/project-budget'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import { usePermissions } from '@/hooks/use-permissions'
@@ -44,13 +53,6 @@ import {
 
 const CHART_COLORS = ['#9FE000', '#E03E36', '#3A1A48', '#C843B8', '#4A4352', '#7A4499', '#D9A817']
 
-const DATE_RANGES = [
-  { label: 'Last 30 Days', value: '30' },
-  { label: 'Last 90 Days', value: '90' },
-  { label: 'This Year',    value: '365' },
-  { label: 'All Time',     value: 'all' },
-]
-
 // CSV export helper
 function exportCSV(filename: string, headers: string[], rows: any[][]) {
   const content = [headers.join(','), ...rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))].join('\n')
@@ -67,7 +69,7 @@ function handlePrint() { window.print() }
 function ReportsPageContent() {
   const searchParams = useSearchParams()
   const [activeTab, setActiveTab] = useState(() => searchParams.get('tab') || 'revenue')
-  const [dateRange, setDateRange] = useState('90')
+  const [dateRange, setDateRange] = useState('365')
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<any>({
     clients: [], projects: [], invoices: [], expenses: [], salaries: [], meetings: [], tickets: [], team: [], services: []
@@ -84,7 +86,13 @@ function ReportsPageContent() {
   useEffect(() => { loadAll() }, [])
 
   async function loadAll() {
-    setLoading(true)
+    const cached = getCachedData<any>('enterprise_reports_all')
+    if (cached) {
+      setData(cached)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
     if (!isSupabaseConfigured()) { setLoading(false); return }
     try {
       const [clients, projects, invoices, expenses, salaries, meetings, tickets, team, services] = await Promise.all([
@@ -98,9 +106,20 @@ function ReportsPageContent() {
         supabase.from('team_members').select('*'),
         supabase.from('services').select('*'),
       ])
-      setData({
+      const hydratedProjects = (projects.data || []).map((p: any) => {
+        let progress = Number(p.progress) || 0
+        if (p.stack && typeof p.stack === 'string') {
+          try {
+            const extra = JSON.parse(p.stack)
+            if (extra.progress !== undefined) progress = Number(extra.progress) || 0
+          } catch {}
+        }
+        const budgetInfo = hydrateProjectBudgetFields(p.stack, Number(p.budget) || 0, Number(p.spent) || 0)
+        return { ...p, ...budgetInfo, progress }
+      })
+      const nextData = {
         clients: clients.data || [],
-        projects: projects.data || [],
+        projects: hydratedProjects,
         invoices: invoices.data || [],
         expenses: expenses.data || [],
         salaries: salaries.data || [],
@@ -108,7 +127,9 @@ function ReportsPageContent() {
         tickets: tickets.data || [],
         team: team.data || [],
         services: services.data || [],
-      })
+      }
+      setData(nextData)
+      setCachedData('enterprise_reports_all', nextData)
     } catch (e: any) {
       toast({ title: 'Error loading reports', description: e.message, variant: 'destructive' })
     }
@@ -243,8 +264,14 @@ function ReportsPageContent() {
     }
   }
 
+  const scopedPerfReports = useMemo(() => {
+    return perfReports.filter(r =>
+      isWithinTimeframe([r.period_end, r.period_start, r.created_at], dateRange)
+    )
+  }, [perfReports, dateRange])
+
   const filteredPerfReports = useMemo(() => {
-    return perfReports.filter(r => {
+    return scopedPerfReports.filter(r => {
       if (perfSearch.trim()) {
         const q = perfSearch.trim().toLowerCase()
         const matchesName = r.report_name?.toLowerCase().includes(q)
@@ -262,7 +289,7 @@ function ReportsPageContent() {
 
       return true
     })
-  }, [perfReports, perfSearch, perfClientFilter, perfPlatformFilter, perfStatusFilter])
+  }, [scopedPerfReports, perfSearch, perfClientFilter, perfPlatformFilter, perfStatusFilter])
 
   const perfTotals = useMemo(() => {
     let totalSpend = 0
@@ -271,7 +298,7 @@ function ReportsPageContent() {
     let totalResults = 0
     let publishedCount = 0
 
-    perfReports.forEach(r => {
+    scopedPerfReports.forEach(r => {
       const sm = r.summary_metrics || {}
       totalSpend += Number(sm.spend || 0)
       totalImpr += Number(sm.impressions || 0)
@@ -283,7 +310,7 @@ function ReportsPageContent() {
     const overallCtr = totalImpr > 0 ? (totalClicks / totalImpr) * 100 : 0
 
     return {
-      totalReports: perfReports.length,
+      totalReports: scopedPerfReports.length,
       totalSpend,
       totalImpr,
       totalClicks,
@@ -291,39 +318,81 @@ function ReportsPageContent() {
       publishedCount,
       overallCtr
     }
-  }, [perfReports])
+  }, [scopedPerfReports])
 
-  // ── Derived metrics ──────────────────────────────────────────────────────────
+  // ── Derived metrics (scoped to selected timeframe) ───────────────────────────
   const derived = useMemo(() => {
-    const { clients, projects, invoices, expenses, salaries, meetings, tickets, team } = data
+    const { clients, projects, invoices, expenses, salaries, meetings, tickets, team, services } = data
+
+    const scopedInvoices = (invoices || []).filter((i: any) =>
+      isWithinTimeframe(
+        i.status === 'paid' ? [i.paid_at, i.created, i.created_at] : [i.created, i.created_at],
+        dateRange
+      )
+    )
+    const scopedExpenses = (expenses || []).filter((e: any) =>
+      isWithinTimeframe([e.date, e.created_at], dateRange)
+    )
+    const scopedSalaries = (salaries || []).filter((s: any) =>
+      isWithinTimeframe([s.date, s.created_at], dateRange)
+    )
+    const scopedProjects = (projects || [])
+      .filter((p: any) => {
+        if (isWithinTimeframe([p.created_at, p.created, p.start_date], dateRange)) return true
+        if (p.budgetMode === 'recurring_monthly' && p.monthlyBudgets?.length > 0) {
+          return getProjectBudgetForTimeframe(p, dateRange).matchedMonths > 0
+        }
+        return false
+      })
+      .map((p: any) => {
+        const tfBudget = getProjectBudgetForTimeframe(p, dateRange)
+        return {
+          ...p,
+          budget: tfBudget.budget,
+          spent: tfBudget.spent,
+        }
+      })
+    const scopedClients = (clients || []).filter((c: any) =>
+      isWithinTimeframe([c.created_at, c.last_contact], dateRange)
+    )
+    const scopedMeetings = (meetings || []).filter((m: any) =>
+      isWithinTimeframe([m.meeting_date, m.created_at], dateRange)
+    )
+    const scopedTickets = (tickets || []).filter((t: any) =>
+      isWithinTimeframe([t.created_at], dateRange)
+    )
+    const scopedTeam = (team || []).filter((t: any) =>
+      isWithinTimeframe([t.joined, t.created_at], dateRange)
+    )
+    const scopedServices = (services || []).filter((s: any) =>
+      isWithinTimeframe([s.created_at], dateRange)
+    )
 
     // Revenue
-    const paidInv = invoices.filter((i: any) => i.status === 'paid')
+    const paidInv = scopedInvoices.filter((i: any) => i.status === 'paid')
     const totalRevenue = paidInv.reduce((s: number, i: any) => s + (Number(i.amount) || 0), 0)
-    const outstandingRev = invoices.filter((i: any) => i.status !== 'paid').reduce((s: number, i: any) => s + (Number(i.amount) || 0), 0)
+    const outstandingRev = scopedInvoices.filter((i: any) => i.status !== 'paid').reduce((s: number, i: any) => s + (Number(i.amount) || 0), 0)
 
-    // Monthly revenue for chart (last 6 months)
-    const months = Array.from({ length: 6 }, (_, k) => {
-      const d = new Date(); d.setMonth(d.getMonth() - (5 - k))
-      return { month: d.toLocaleString('default', { month: 'short' }), year: d.getFullYear(), monthIdx: d.getMonth() }
-    })
-    const monthlyRevenue = months.map(m => ({
-      month: m.month,
-      revenue: paidInv.filter((i: any) => {
-        const d = new Date(i.created || i.created_at || '')
-        return d.getMonth() === m.monthIdx && d.getFullYear() === m.year
-      }).reduce((s: number, i: any) => s + (Number(i.amount) || 0), 0),
-      invoices: invoices.filter((i: any) => {
-        const d = new Date(i.created || i.created_at || '')
-        return d.getMonth() === m.monthIdx && d.getFullYear() === m.year
-      }).length,
+    // Dynamic period buckets for selected timeframe
+    const invoiceBuckets = buildTimeframeBuckets(
+      scopedInvoices,
+      dateRange,
+      (i: any) => getFirstValidDate(i.status === 'paid' ? [i.paid_at, i.created, i.created_at] : [i.created, i.created_at])
+    )
+    const monthlyRevenue = invoiceBuckets.map(b => ({
+      month: b.label,
+      revenue: b.items
+        .filter((i: any) => i.status === 'paid')
+        .reduce((s: number, i: any) => s + (Number(i.amount) || 0), 0),
+      invoices: b.items.length,
     }))
 
     // Invoice aging
     const now = Date.now()
     const agingBuckets = { 'Current': 0, '1-30 days': 0, '31-60 days': 0, '60+ days': 0 }
-    invoices.filter((i: any) => i.status !== 'paid').forEach((i: any) => {
-      const age = Math.floor((now - new Date(i.created || i.created_at || now).getTime()) / (1000 * 60 * 60 * 24))
+    scopedInvoices.filter((i: any) => i.status !== 'paid').forEach((i: any) => {
+      const invDate = getFirstValidDate([i.created, i.created_at])
+      const age = invDate ? Math.floor((now - invDate.getTime()) / (1000 * 60 * 60 * 24)) : 0
       if (age <= 0) agingBuckets['Current'] += Number(i.amount) || 0
       else if (age <= 30) agingBuckets['1-30 days'] += Number(i.amount) || 0
       else if (age <= 60) agingBuckets['31-60 days'] += Number(i.amount) || 0
@@ -331,49 +400,52 @@ function ReportsPageContent() {
     })
 
     // Expenses
-    const totalExpenses = expenses.reduce((s: number, e: any) => s + (Number(e.amount) || 0), 0)
-    const totalSalaries = salaries.reduce((s: number, e: any) => s + (Number(e.base_salary) || 0) + (Number(e.bonus) || 0), 0)
+    const totalExpenses = scopedExpenses.reduce((s: number, e: any) => s + (Number(e.amount) || 0), 0)
+    const totalSalaries = scopedSalaries.reduce((s: number, e: any) => s + (Number(e.base_salary) || 0) + (Number(e.bonus) || 0), 0)
     const netProfit = totalRevenue - totalExpenses - totalSalaries
 
     const expenseByCategory: Record<string, number> = {}
-    expenses.forEach((e: any) => {
+    scopedExpenses.forEach((e: any) => {
       const cat = e.category || 'Other'
       expenseByCategory[cat] = (expenseByCategory[cat] || 0) + (Number(e.amount) || 0)
     })
 
     // Projects
-    const activeProjects = projects.filter((p: any) => p.status === 'active').length
-    const completedProjects = projects.filter((p: any) => p.status === 'completed').length
-    const delayedProjects = projects.filter((p: any) => p.status === 'paused').length
-    const totalBudget = projects.reduce((s: number, p: any) => s + (Number(p.budget) || 0), 0)
-    const totalSpent = projects.reduce((s: number, p: any) => s + (Number(p.spent) || 0), 0)
+    const activeProjects = scopedProjects.filter((p: any) => p.status === 'active').length
+    const completedProjects = scopedProjects.filter((p: any) => p.status === 'completed').length
+    const delayedProjects = scopedProjects.filter((p: any) => p.status === 'paused').length
+    const totalBudget = scopedProjects.reduce((s: number, p: any) => s + (Number(p.budget) || 0), 0)
+    const totalSpent = scopedProjects.reduce((s: number, p: any) => s + (Number(p.spent) || 0), 0)
 
     const projectsByStatus = [
       { name: 'Active', value: activeProjects },
       { name: 'Completed', value: completedProjects },
       { name: 'Paused', value: delayedProjects },
-      { name: 'Planned', value: projects.filter((p: any) => p.status === 'planned').length },
+      { name: 'Planned', value: scopedProjects.filter((p: any) => p.status === 'planned').length },
     ].filter(p => p.value > 0)
 
     // Client breakdown by status
     const clientsByStatus: Record<string, number> = {}
-    clients.forEach((c: any) => {
+    scopedClients.forEach((c: any) => {
       const s = c.status || 'unknown'
       clientsByStatus[s] = (clientsByStatus[s] || 0) + 1
     })
 
     // Support
-    const openTickets = tickets.filter((t: any) => !t.is_read || (t.status !== 'resolved' && t.status !== 'closed')).length
-    const resolvedTickets = tickets.filter((t: any) => t.status === 'resolved' || t.status === 'closed').length
+    const openTickets = scopedTickets.filter((t: any) => !t.is_read || (t.status !== 'resolved' && t.status !== 'closed')).length
+    const resolvedTickets = scopedTickets.filter((t: any) => t.status === 'resolved' || t.status === 'closed').length
 
     return {
+      scopedInvoices, scopedExpenses, scopedSalaries, scopedProjects,
+      scopedClients, scopedMeetings, scopedTickets, scopedTeam, scopedServices,
+      paidInv,
       totalRevenue, outstandingRev, monthlyRevenue, agingBuckets,
       totalExpenses, totalSalaries, netProfit, expenseByCategory,
       activeProjects, completedProjects, delayedProjects, totalBudget, totalSpent, projectsByStatus,
       clientsByStatus,
       openTickets, resolvedTickets,
     }
-  }, [data])
+  }, [data, dateRange])
 
   const agingChartData = Object.entries(derived.agingBuckets).map(([name, value]) => ({ name, value }))
   const expenseChartData = Object.entries(derived.expenseByCategory).map(([name, value]) => ({ name, value }))
@@ -400,8 +472,8 @@ function ReportsPageContent() {
     </div>
   )
 
-  const collectionRate = data.invoices.length > 0
-    ? Math.round((data.invoices.filter((i: any) => i.status === 'paid').length / data.invoices.length) * 100)
+  const collectionRate = derived.scopedInvoices.length > 0
+    ? Math.round((derived.paidInv.length / derived.scopedInvoices.length) * 100)
     : 0
 
   const monthlyRevBarPoints = derived.monthlyRevenue.map((m: any) => ({
@@ -419,8 +491,8 @@ function ReportsPageContent() {
     color: CHART_COLORS[idx % CHART_COLORS.length],
   }))
 
-  const totalInvoicedAmount = data.invoices.reduce((sum: number, inv: any) => sum + (Number(inv.amount) || 0), 0)
-  const invoiceBreakdownRows = data.invoices.slice(0, 10).map((inv: any, idx: number) => {
+  const totalInvoicedAmount = derived.scopedInvoices.reduce((sum: number, inv: any) => sum + (Number(inv.amount) || 0), 0)
+  const invoiceBreakdownRows = derived.scopedInvoices.slice(0, 10).map((inv: any, idx: number) => {
     const amt = Number(inv.amount) || 0
     const sharePct = totalInvoicedAmount > 0 ? (amt / totalInvoicedAmount) * 100 : 0
     return {
@@ -502,16 +574,16 @@ function ReportsPageContent() {
           />
 
           <FilterRibbon
-            dateLabel={DATE_RANGES.find((r) => r.value === dateRange)?.label || 'Last 90 Days'}
+            dateLabel={getTimeframeOption(dateRange).label}
             periodTag={activeTab.toUpperCase()}
             filters={
               <Select value={dateRange} onValueChange={setDateRange}>
-                <SelectTrigger className="h-8 w-36 text-xs border-border bg-card shadow-none">
+                <SelectTrigger className="h-8 w-40 text-xs border-border bg-card shadow-none">
                   <Calendar className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {DATE_RANGES.map(r => (
+                  {TIMEFRAME_OPTIONS.map(r => (
                     <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>
                   ))}
                 </SelectContent>
@@ -525,16 +597,16 @@ function ReportsPageContent() {
               items={[
                 { id: 'rev-total', label: 'Total Revenue', value: formatCurrency(derived.totalRevenue), delta: `${collectionRate}% collected`, deltaTone: 'positive', icon: <DollarSign className="h-3.5 w-3.5" /> },
                 { id: 'rev-out', label: 'Outstanding', value: formatCurrency(derived.outstandingRev), delta: derived.outstandingRev > 0 ? 'Unpaid balance' : 'Zero balance', deltaTone: derived.outstandingRev > 0 ? 'negative' : 'positive', icon: <Calendar className="h-3.5 w-3.5" /> },
-                { id: 'rev-inv', label: 'Total Invoices', value: data.invoices.length, subtext: `${data.invoices.filter((i: any) => i.status === 'paid').length} paid invoices`, icon: <FileText className="h-3.5 w-3.5" /> },
-                { id: 'rev-rate', label: 'Collection Rate', value: `${collectionRate}%`, subtext: 'Across all issued bills', icon: <TrendingUp className="h-3.5 w-3.5" /> },
+                { id: 'rev-inv', label: 'Total Invoices', value: derived.scopedInvoices.length, subtext: `${derived.paidInv.length} paid invoices`, icon: <FileText className="h-3.5 w-3.5" /> },
+                { id: 'rev-rate', label: 'Collection Rate', value: `${collectionRate}%`, subtext: `${getTimeframeOption(dateRange).label}`, icon: <TrendingUp className="h-3.5 w-3.5" /> },
               ]}
             />
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
               <StackedBarCard
                 className="lg:col-span-8"
-                title="Revenue by month"
-                subtitle={`${formatCurrency(derived.totalRevenue)} collected across ${data.invoices.length} invoices`}
+                title={dateRange === '7' || dateRange === 'mtd' || dateRange === '30' ? 'Revenue by period' : 'Revenue by month'}
+                subtitle={`${formatCurrency(derived.totalRevenue)} collected across ${derived.scopedInvoices.length} invoices (${getTimeframeOption(dateRange).label})`}
                 primaryLabel="Paid Revenue"
                 data={monthlyRevBarPoints}
                 valueFormatter={(v) => formatCurrency(v)}
@@ -554,7 +626,7 @@ function ReportsPageContent() {
               rows={invoiceBreakdownRows}
               totalRow={{
                 label: 'Total',
-                primaryMetric: `${data.invoices.slice(0, 10).length} recent`,
+                primaryMetric: `${derived.scopedInvoices.slice(0, 10).length} recent`,
                 sharePct: '100%',
                 secondaryMetric: formatCurrency(totalInvoicedAmount),
               }}
@@ -566,7 +638,7 @@ function ReportsPageContent() {
                   onClick={() =>
                     exportCSV(
                       'revenue_report',
-                      ['Month', 'Revenue (₹)', 'Invoice Count'],
+                      ['Period', 'Revenue (₹)', 'Invoice Count'],
                       derived.monthlyRevenue.map(m => [m.month, m.revenue, m.invoices])
                     )
                   }
@@ -582,18 +654,18 @@ function ReportsPageContent() {
           <TabsContent value="sales" className="space-y-6">
             <ReportHeader
               title="Sales Pipeline Report"
-              description="Lead conversion, pipeline value, and client acquisition performance."
+              description={`Lead conversion, pipeline value, and client acquisition performance (${getTimeframeOption(dateRange).label}).`}
               onExport={() => exportCSV('sales_report',
                 ['Client', 'Business', 'Status', 'City'],
-                data.clients.map((c: any) => [c.name, c.business, c.status, c.city || ''])
+                derived.scopedClients.map((c: any) => [c.name, c.business, c.status, c.city || ''])
               )}
             />
             <HeroKpiStrip
               items={[
-                { id: 'sales-total', label: 'Total Leads', value: data.clients.length, icon: <Users className="h-3.5 w-3.5" /> },
-                { id: 'sales-active', label: 'Active Clients', value: data.clients.filter((c: any) => c.status === 'active').length, delta: 'Active roster', deltaTone: 'positive', icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
-                { id: 'sales-won', label: 'Won Deals', value: data.clients.filter((c: any) => c.status === 'won').length, deltaTone: 'positive', icon: <TrendingUp className="h-3.5 w-3.5" /> },
-                { id: 'sales-lost', label: 'Lost Deals', value: data.clients.filter((c: any) => c.status === 'lost').length, deltaTone: 'neutral', icon: <XCircle className="h-3.5 w-3.5" /> },
+                { id: 'sales-total', label: 'Total Leads', value: derived.scopedClients.length, icon: <Users className="h-3.5 w-3.5" /> },
+                { id: 'sales-active', label: 'Active Clients', value: derived.scopedClients.filter((c: any) => c.status === 'active').length, delta: 'Active roster', deltaTone: 'positive', icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
+                { id: 'sales-won', label: 'Won Deals', value: derived.scopedClients.filter((c: any) => c.status === 'won').length, deltaTone: 'positive', icon: <TrendingUp className="h-3.5 w-3.5" /> },
+                { id: 'sales-lost', label: 'Lost Deals', value: derived.scopedClients.filter((c: any) => c.status === 'lost').length, deltaTone: 'neutral', icon: <XCircle className="h-3.5 w-3.5" /> },
               ]}
             />
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -619,7 +691,7 @@ function ReportsPageContent() {
                 <CardContent>
                   <div className="space-y-2.5 mt-2">
                     {Object.entries(
-                      data.clients.reduce((acc: any, c: any) => {
+                      derived.scopedClients.reduce((acc: any, c: any) => {
                         const type = c.type || 'Other'
                         acc[type] = (acc[type] || 0) + 1
                         return acc
@@ -628,7 +700,7 @@ function ReportsPageContent() {
                       <div key={type} className="flex items-center gap-2">
                         <span className="text-xs w-36 truncate text-muted-foreground">{type}</span>
                         <div className="flex-1 bg-muted/30 rounded-full h-1.5 overflow-hidden">
-                          <div className="h-full bg-gold rounded-full" style={{ width: `${Math.min((count / data.clients.length) * 100, 100)}%` }} />
+                          <div className="h-full bg-gold rounded-full" style={{ width: `${derived.scopedClients.length > 0 ? Math.min((count / derived.scopedClients.length) * 100, 100) : 0}%` }} />
                         </div>
                         <span className="text-xs font-semibold w-6 text-right">{count}</span>
                       </div>
@@ -643,10 +715,10 @@ function ReportsPageContent() {
           <TabsContent value="projects" className="space-y-6">
             <ReportHeader
               title="Projects Performance Report"
-              description="Delivery tracking, budget analysis, and project health overview."
+              description={`Delivery tracking, budget analysis, and project health overview (${getTimeframeOption(dateRange).label}).`}
               onExport={() => exportCSV('projects_report',
                 ['Title', 'Client', 'Status', 'Progress %', 'Budget (₹)', 'Spent (₹)'],
-                data.projects.map((p: any) => [p.title, p.client, p.status, p.progress, p.budget, p.spent])
+                derived.scopedProjects.map((p: any) => [p.title, p.client, p.status, p.progress, p.budget, p.spent])
               )}
             />
             <HeroKpiStrip
@@ -679,7 +751,7 @@ function ReportsPageContent() {
                 </CardHeader>
                 <CardContent>
                   <ResponsiveContainer width="100%" height={220}>
-                    <BarChart data={data.projects.slice(0, 6).map((p: any) => ({ name: p.title?.slice(0, 12) || 'Project', budget: p.budget || 0, spent: p.spent || 0 }))}>
+                    <BarChart data={derived.scopedProjects.slice(0, 6).map((p: any) => ({ name: p.title?.slice(0, 12) || 'Project', budget: p.budget || 0, spent: p.spent || 0 }))}>
                       <CartesianGrid strokeDasharray="3 3" className="stroke-border/40" />
                       <XAxis dataKey="name" tick={{ fontSize: 9, fill: 'hsl(var(--muted-foreground))' }} />
                       <YAxis tick={{ fontSize: 9, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={v => `₹${(v / 1000).toFixed(0)}k`} />
@@ -709,7 +781,7 @@ function ReportsPageContent() {
                     </TableRow>
                   </TableHeader>
                   <TableBody className="divide-y divide-border/30">
-                    {data.projects.slice(0, 10).map((p: any) => (
+                    {derived.scopedProjects.slice(0, 10).map((p: any) => (
                       <TableRow key={p.id} className="hover:bg-muted/10">
                         <TableCell className="py-2.5 px-3 font-medium text-foreground">{p.title}</TableCell>
                         <TableCell className="py-2.5 px-3 text-muted-foreground">{p.client}</TableCell>
@@ -738,7 +810,7 @@ function ReportsPageContent() {
           <TabsContent value="finance" className="space-y-6">
             <ReportHeader
               title="Financial Report"
-              description="Profit & loss summary, expense breakdown, and salary cost analysis."
+              description={`Profit & loss summary, expense breakdown, and salary cost analysis (${getTimeframeOption(dateRange).label}).`}
               onExport={() => exportCSV('finance_report',
                 ['Category', 'Revenue (₹)', 'Expenses (₹)', 'Salaries (₹)', 'Net Profit (₹)'],
                 [['Total', derived.totalRevenue, derived.totalExpenses, derived.totalSalaries, derived.netProfit]]
@@ -798,18 +870,18 @@ function ReportsPageContent() {
           <TabsContent value="clients" className="space-y-6">
             <ReportHeader
               title="Client Report"
-              description="Client acquisition, retention, and account health analysis."
+              description={`Client acquisition, retention, and account health analysis (${getTimeframeOption(dateRange).label}).`}
               onExport={() => exportCSV('client_report',
                 ['Name', 'Business', 'Type', 'Status', 'City', 'GST'],
-                data.clients.map((c: any) => [c.name, c.business, c.type, c.status, c.city || '', c.gst || ''])
+                derived.scopedClients.map((c: any) => [c.name, c.business, c.type, c.status, c.city || '', c.gst || ''])
               )}
             />
             <HeroKpiStrip
               items={[
-                { id: 'cli-total', label: 'Total Clients', value: data.clients.length, icon: <Users className="h-3.5 w-3.5" /> },
-                { id: 'cli-active', label: 'Active', value: data.clients.filter((c: any) => c.status === 'active').length, deltaTone: 'positive', icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
-                { id: 'cli-won', label: 'Won', value: data.clients.filter((c: any) => c.status === 'won').length, icon: <TrendingUp className="h-3.5 w-3.5" /> },
-                { id: 'cli-lost', label: 'Lost', value: data.clients.filter((c: any) => c.status === 'lost').length, icon: <XCircle className="h-3.5 w-3.5" /> },
+                { id: 'cli-total', label: 'Total Clients', value: derived.scopedClients.length, icon: <Users className="h-3.5 w-3.5" /> },
+                { id: 'cli-active', label: 'Active', value: derived.scopedClients.filter((c: any) => c.status === 'active').length, deltaTone: 'positive', icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
+                { id: 'cli-won', label: 'Won', value: derived.scopedClients.filter((c: any) => c.status === 'won').length, icon: <TrendingUp className="h-3.5 w-3.5" /> },
+                { id: 'cli-lost', label: 'Lost', value: derived.scopedClients.filter((c: any) => c.status === 'lost').length, icon: <XCircle className="h-3.5 w-3.5" /> },
               ]}
             />
             <Card className="bg-card border-border/50">
@@ -828,7 +900,7 @@ function ReportsPageContent() {
                     </TableRow>
                   </TableHeader>
                   <TableBody className="divide-y divide-border/30">
-                    {data.clients.map((c: any) => (
+                    {derived.scopedClients.map((c: any) => (
                       <TableRow key={c.id} className="hover:bg-muted/10">
                         <TableCell className="py-2.5 px-3 font-medium text-foreground">{c.name}</TableCell>
                         <TableCell className="py-2.5 px-3 text-muted-foreground">{c.business}</TableCell>
@@ -851,18 +923,18 @@ function ReportsPageContent() {
           <TabsContent value="support" className="space-y-6">
             <ReportHeader
               title="Support Report"
-              description="Ticket volume, resolution performance, and client satisfaction summary."
+              description={`Ticket volume, resolution performance, and client satisfaction summary (${getTimeframeOption(dateRange).label}).`}
               onExport={() => exportCSV('support_report',
                 ['Title', 'Client', 'Status', 'Priority', 'Date'],
-                data.tickets.map((t: any) => [t.title, t.client_id, t.status || 'open', t.priority || 'medium', formatDate(t.created_at)])
+                derived.scopedTickets.map((t: any) => [t.title, t.client_id, t.status || 'open', t.priority || 'medium', formatDate(t.created_at)])
               )}
             />
             <HeroKpiStrip
               items={[
-                { id: 'sup-total', label: 'Total Tickets', value: data.tickets.length, icon: <LifeBuoy className="h-3.5 w-3.5" /> },
+                { id: 'sup-total', label: 'Total Tickets', value: derived.scopedTickets.length, icon: <LifeBuoy className="h-3.5 w-3.5" /> },
                 { id: 'sup-open', label: 'Open', value: derived.openTickets, deltaTone: derived.openTickets > 0 ? 'negative' : 'positive', icon: <Calendar className="h-3.5 w-3.5" /> },
                 { id: 'sup-res', label: 'Resolved', value: derived.resolvedTickets, deltaTone: 'positive', icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
-                { id: 'sup-rate', label: 'Resolution Rate', value: `${data.tickets.length > 0 ? Math.round((derived.resolvedTickets / data.tickets.length) * 100) : 0}%`, icon: <TrendingUp className="h-3.5 w-3.5" /> },
+                { id: 'sup-rate', label: 'Resolution Rate', value: `${derived.scopedTickets.length > 0 ? Math.round((derived.resolvedTickets / derived.scopedTickets.length) * 100) : 0}%`, icon: <TrendingUp className="h-3.5 w-3.5" /> },
               ]}
             />
             <Card className="bg-card border-border/50">
@@ -881,7 +953,7 @@ function ReportsPageContent() {
                     </TableRow>
                   </TableHeader>
                   <TableBody className="divide-y divide-border/30">
-                    {data.tickets.slice(0, 15).map((t: any) => (
+                    {derived.scopedTickets.slice(0, 15).map((t: any) => (
                       <TableRow key={t.id} className="hover:bg-muted/10">
                         <TableCell className="py-2.5 px-3 font-medium text-foreground max-w-48 truncate">{t.title}</TableCell>
                         <TableCell className="py-2.5 px-3 text-muted-foreground">{t.client_id}</TableCell>
@@ -908,18 +980,18 @@ function ReportsPageContent() {
           <TabsContent value="team" className="space-y-6">
             <ReportHeader
               title="Team Report"
-              description="Staff directory, roles, and project allocation overview."
+              description={`Staff directory, roles, and project allocation overview (${getTimeframeOption(dateRange).label}).`}
               onExport={() => exportCSV('team_report',
                 ['Name', 'Email', 'Role', 'Status', 'Joined Date'],
-                data.team.map((t: any) => [t.name, t.email, t.role, t.status, t.joined])
+                derived.scopedTeam.map((t: any) => [t.name, t.email, t.role, t.status, t.joined])
               )}
             />
             <HeroKpiStrip
               items={[
-                { id: 'team-total', label: 'Total Members', value: data.team.length, icon: <Users className="h-3.5 w-3.5" /> },
-                { id: 'team-active', label: 'Active Status', value: data.team.filter((t: any) => t.status === 'active').length, deltaTone: 'positive', icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
-                { id: 'team-avg', label: 'Average Base Salary', value: formatCurrency(data.salaries.reduce((acc: number, curr: any) => acc + (Number(curr.base_salary) || 0), 0) / (data.salaries.length || 1)), icon: <DollarSign className="h-3.5 w-3.5" /> },
-                { id: 'team-payroll', label: 'Total Monthly Payroll', value: formatCurrency(data.salaries.reduce((acc: number, curr: any) => acc + (Number(curr.base_salary) || 0) + (Number(curr.bonus) || 0), 0)), icon: <BarChart2 className="h-3.5 w-3.5" /> },
+                { id: 'team-total', label: 'Total Members', value: derived.scopedTeam.length, icon: <Users className="h-3.5 w-3.5" /> },
+                { id: 'team-active', label: 'Active Status', value: derived.scopedTeam.filter((t: any) => t.status === 'active').length, deltaTone: 'positive', icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
+                { id: 'team-avg', label: 'Average Base Salary', value: formatCurrency(derived.scopedSalaries.reduce((acc: number, curr: any) => acc + (Number(curr.base_salary) || 0), 0) / (derived.scopedSalaries.length || 1)), icon: <DollarSign className="h-3.5 w-3.5" /> },
+                { id: 'team-payroll', label: 'Total Payroll', value: formatCurrency(derived.totalSalaries), icon: <BarChart2 className="h-3.5 w-3.5" /> },
               ]}
             />
             <Card className="bg-card border-border/50">
@@ -938,7 +1010,7 @@ function ReportsPageContent() {
                     </TableRow>
                   </TableHeader>
                   <TableBody className="divide-y divide-border/30">
-                    {data.team.map((t: any) => (
+                    {derived.scopedTeam.map((t: any) => (
                       <TableRow key={t.id} className="hover:bg-muted/10">
                         <TableCell className="py-2.5 px-3 font-medium text-foreground">{t.name}</TableCell>
                         <TableCell className="py-2.5 px-3 text-muted-foreground">{t.email}</TableCell>
@@ -963,18 +1035,18 @@ function ReportsPageContent() {
           <TabsContent value="services" className="space-y-6">
             <ReportHeader
               title="Services Catalog Report"
-              description="Review of service listings, base pricing, and categories."
+              description={`Review of service listings, base pricing, and categories (${getTimeframeOption(dateRange).label}).`}
               onExport={() => exportCSV('services_report',
                 ['Service Name', 'Category ID', 'Pricing model', 'Base Price (₹)', 'Status'],
-                (data.services || []).map((s: any) => [s.name, s.cat_id, s.pricing, s.base_price, s.status])
+                derived.scopedServices.map((s: any) => [s.name, s.cat_id, s.pricing, s.base_price, s.status])
               )}
             />
             <HeroKpiStrip
               items={[
-                { id: 'srv-total', label: 'Listed Services', value: (data.services || []).length, icon: <FileText className="h-3.5 w-3.5" /> },
-                { id: 'srv-active', label: 'Active Services', value: (data.services || []).filter((s: any) => s.status === 'active').length, deltaTone: 'positive', icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
-                { id: 'srv-avg', label: 'Average Base Price', value: formatCurrency((data.services || []).reduce((acc: number, curr: any) => acc + (Number(curr.base_price) || 0), 0) / ((data.services || []).length || 1)), icon: <DollarSign className="h-3.5 w-3.5" /> },
-                { id: 'srv-custom', label: 'Custom Models', value: (data.services || []).filter((s: any) => s.pricing === 'custom').length, icon: <Sparkles className="h-3.5 w-3.5" /> },
+                { id: 'srv-total', label: 'Listed Services', value: derived.scopedServices.length, icon: <FileText className="h-3.5 w-3.5" /> },
+                { id: 'srv-active', label: 'Active Services', value: derived.scopedServices.filter((s: any) => s.status === 'active').length, deltaTone: 'positive', icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
+                { id: 'srv-avg', label: 'Average Base Price', value: formatCurrency(derived.scopedServices.reduce((acc: number, curr: any) => acc + (Number(curr.base_price) || 0), 0) / (derived.scopedServices.length || 1)), icon: <DollarSign className="h-3.5 w-3.5" /> },
+                { id: 'srv-custom', label: 'Custom Models', value: derived.scopedServices.filter((s: any) => s.pricing === 'custom').length, icon: <Sparkles className="h-3.5 w-3.5" /> },
               ]}
             />
             <Card className="bg-card border-border/50">
@@ -993,7 +1065,7 @@ function ReportsPageContent() {
                     </TableRow>
                   </TableHeader>
                   <TableBody className="divide-y divide-border/30">
-                    {(data.services || []).map((s: any) => (
+                    {derived.scopedServices.map((s: any) => (
                       <TableRow key={s.id} className="hover:bg-muted/10">
                         <TableCell className="py-2.5 px-3 font-medium text-foreground">{s.name}</TableCell>
                         <TableCell className="py-2.5 px-3 text-muted-foreground">{s.cat_id}</TableCell>
@@ -1016,10 +1088,10 @@ function ReportsPageContent() {
           <TabsContent value="marketing" className="space-y-6">
             <ReportHeader
               title="Marketing & Campaigns (Overview)"
-              description="Live analytics aggregated from uploaded campaign performance reports."
+              description={`Live analytics aggregated from uploaded campaign performance reports (${getTimeframeOption(dateRange).label}).`}
               onExport={() => exportCSV('marketing_campaigns_report',
                 ['Report Name', 'Client', 'Platform', 'Spend (₹)', 'Results / Leads', 'Cost Per Result (₹)', 'Status'],
-                perfReports.map((r) => {
+                scopedPerfReports.map((r) => {
                   const sm = r.summary_metrics || {}
                   const spend = Number(sm.spend || 0)
                   const results = Number(sm.results || sm.leads || sm.purchases || 0)
@@ -1044,14 +1116,14 @@ function ReportsPageContent() {
                   <CardDescription className="text-[11px] text-muted-foreground">Results generated vs ad spend by report</CardDescription>
                 </CardHeader>
                 <CardContent className="h-[250px]">
-                  {perfReports.length === 0 ? (
+                  {scopedPerfReports.length === 0 ? (
                     <div className="h-full flex items-center justify-center text-xs text-muted-foreground italic">
-                      No campaign performance reports uploaded yet.
+                      No campaign performance reports match the selected timeframe.
                     </div>
                   ) : (
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart
-                        data={perfReports.slice(0, 8).map((r) => {
+                        data={scopedPerfReports.slice(0, 8).map((r) => {
                           const sm = r.summary_metrics || {}
                           return {
                             name: (r.report_name || 'Report').slice(0, 14),
@@ -1079,13 +1151,13 @@ function ReportsPageContent() {
                   <CardTitle className="text-sm font-semibold text-gold">Campaign Reports Listing</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  {perfReports.length === 0 ? (
+                  {scopedPerfReports.length === 0 ? (
                     <div className="py-10 text-center text-xs text-muted-foreground italic">
-                      Upload a campaign report in Performance Reports to populate live metrics.
+                      No campaign reports in the selected timeframe. Try expanding the date range or upload a new report.
                     </div>
                   ) : (
                     <div className="space-y-3 text-xs">
-                      {perfReports.slice(0, 6).map((r) => {
+                      {scopedPerfReports.slice(0, 6).map((r) => {
                         const sm = r.summary_metrics || {}
                         const spend = Number(sm.spend || 0)
                         const results = Number(sm.results || sm.leads || sm.purchases || 0)
@@ -1232,7 +1304,7 @@ function ReportsPageContent() {
                 <div>
                   <CardTitle className="text-sm font-semibold text-gold">Uploaded Campaign Reports Register</CardTitle>
                   <CardDescription className="text-xs">
-                    Showing {filteredPerfReports.length} of {perfReports.length} total reports
+                    Showing {filteredPerfReports.length} of {scopedPerfReports.length} reports ({getTimeframeOption(dateRange).label})
                   </CardDescription>
                 </div>
               </CardHeader>
@@ -1252,7 +1324,7 @@ function ReportsPageContent() {
                       <p className="text-xs text-muted-foreground">
                         {perfReports.length === 0
                           ? 'Upload your first Meta Ads or Google Ads CSV / Excel report to generate rich KPI summaries and interactive recalculating funnels.'
-                          : 'No reports match your active search or filter criteria. Try clearing filters.'}
+                          : `No reports match your active filters in ${getTimeframeOption(dateRange).label}. Try expanding the timeframe or clearing filters.`}
                       </p>
                     </div>
                     {canManageAds && (

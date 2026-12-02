@@ -165,22 +165,35 @@ export const DEFAULT_EMPLOYEE_RATES: Record<string, { rate: number; role: string
 };
 
 // ── Calculation Utilities ──
+export function getMilestoneProgressPct(milestone: Milestone, tasks: TaskItem[]): number {
+  const milestoneTasks = tasks.filter(t => t.milestone_id === milestone.id);
+  if (milestoneTasks.length > 0) {
+    const total = milestoneTasks.reduce(
+      (sum, t) => sum + (t.status === 'Completed' ? 100 : (Number(t.progress) || 0)),
+      0
+    );
+    return Math.round(total / milestoneTasks.length);
+  }
+  return milestone.status === 'Completed' ? 100 : 0;
+}
+
 export function calculateProjectProgress(tasks: TaskItem[], milestones: Milestone[]): number {
   if (tasks.length === 0 && milestones.length === 0) return 0;
-  
-  // Calculate task based completion percentage
+
   let taskProgressSum = 0;
   if (tasks.length > 0) {
-    taskProgressSum = tasks.reduce((sum, t) => sum + (t.progress || 0), 0) / tasks.length;
+    taskProgressSum = tasks.reduce(
+      (sum, t) => sum + (t.status === 'Completed' ? 100 : (Number(t.progress) || 0)),
+      0
+    ) / tasks.length;
   }
-  
-  // Calculate milestone based completion percentage
+
   let milestoneProgressSum = 0;
   if (milestones.length > 0) {
-    const completedM = milestones.filter(m => m.status === 'Completed').length;
-    milestoneProgressSum = (completedM / milestones.length) * 100;
+    const milestoneTotal = milestones.reduce((sum, m) => sum + getMilestoneProgressPct(m, tasks), 0);
+    milestoneProgressSum = milestoneTotal / milestones.length;
   }
-  
+
   if (tasks.length > 0 && milestones.length > 0) {
     return Math.round(taskProgressSum * 0.7 + milestoneProgressSum * 0.3);
   } else if (tasks.length > 0) {

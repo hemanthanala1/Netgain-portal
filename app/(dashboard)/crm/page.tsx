@@ -180,9 +180,11 @@ function CRMPageContent() {
       if (!cached) setLoading(true)
 
       try {
-        const [clientsRes, invoicesRes] = await Promise.all([
+        const [clientsRes, invoicesRes, accountsRes, bTypesRes] = await Promise.all([
           supabase.from('crm_clients').select('*').order('created_at', { ascending: false }),
-          supabase.from('invoices').select('client, amount, status').in('status', ['paid', 'completed'])
+          supabase.from('invoices').select('client, amount, status').in('status', ['paid', 'completed']),
+          supabase.from('client_accounts').select('client_id'),
+          supabase.from('business_types').select('name').eq('status', 'active').order('name', { ascending: true })
         ])
 
         const { data, error } = clientsRes
@@ -219,16 +221,12 @@ function CRMPageContent() {
             setCachedData('crm_clients', mapped)
           }
 
-          // Fetch Client Portal Accounts
-          const { data: accounts } = await supabase.from('client_accounts').select('client_id')
-          if (accounts) {
-            setPortalAccounts(new Set(accounts.map((a: any) => a.client_id)))
+          if (accountsRes?.data) {
+            setPortalAccounts(new Set(accountsRes.data.map((a: any) => a.client_id)))
           }
 
-          // Fetch Business Types
-          const { data: bData } = await supabase.from('business_types').select('name').eq('status', 'active').order('name', { ascending: true })
-          if (bData && bData.length > 0) {
-            setBusinessTypes(bData.map((b: any) => b.name))
+          if (bTypesRes?.data && bTypesRes.data.length > 0) {
+            setBusinessTypes(bTypesRes.data.map((b: any) => b.name))
           }
         } catch (err: any) {
           toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
@@ -236,6 +234,24 @@ function CRMPageContent() {
       setLoading(false)
     }
     fetchClients()
+
+    if (!isSupabaseConfigured()) return
+    let crmTimer: ReturnType<typeof setTimeout> | null = null
+    const scheduleCrmReload = () => {
+      if (crmTimer) clearTimeout(crmTimer)
+      crmTimer = setTimeout(() => { fetchClients() }, 200)
+    }
+    const channel = supabase
+      .channel('crm_realtime_dashboard')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'crm_clients' }, scheduleCrmReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'client_accounts' }, scheduleCrmReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'business_types' }, scheduleCrmReload)
+      .subscribe()
+
+    return () => {
+      if (crmTimer) clearTimeout(crmTimer)
+      supabase.removeChannel(channel)
+    }
   }, [])
 
   const handleAdd = async () => {

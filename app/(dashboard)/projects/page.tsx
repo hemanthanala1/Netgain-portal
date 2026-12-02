@@ -67,10 +67,61 @@ import {
   Milestone, TaskItem, WorkLog, ActivityTimelineItem, ProjectAnnouncement,
   calculateProjectAnalytics, calculateProjectProgress, TaskStatus, parseAssignees
 } from '@/lib/project-execution-types'
+import {
+  BudgetMode,
+  MonthlyBudgetEntry,
+  formatMonthKeyLabel,
+  getProjectBudgetSummary,
+  hydrateProjectBudgetFields,
+  isRecurringBudgetProjectType,
+} from '@/lib/project-budget'
+import {
+  MonthlyBudgetEditor,
+  MonthlyBudgetLedgerCard,
+  MonthlyBudgetDraft,
+  createDefaultMonthlyDraft,
+  mergeMonthlyDraftIfPresent,
+} from '@/components/projects/MonthlyBudgetManager'
 
 type Project = {
-  id: string; title: string; client: string; type: string; budget: number; spent: number; timeline: string; status: string; progress: number; milestones: string[]; startDate: string; pm: string; history: { date: string; action: string; canDownload?: boolean }[];
+  id: string; title: string; client: string; type: string; budget: number; spent: number;
+  budgetMode?: BudgetMode; monthlyBudgets?: MonthlyBudgetEntry[];
+  timeline: string; status: string; progress: number; milestones: string[]; startDate: string; pm: string; history: { date: string; action: string; canDownload?: boolean }[];
   prompt?: string; approvalStatus?: string; businessDetails?: CampaignStrategyForm; currentStage?: string; sprintGoal?: string
+}
+
+function mapDbProjectRow(p: any): Project {
+  let extra: any = {
+    type: 'Web Development', budget: 0, spent: 0, timeline: '', progress: 0,
+    milestones: [] as string[], startDate: p.created, pm: 'Devon S.',
+    currentStage: '', sprintGoal: '', prompt: '', approvalStatus: 'draft', businessDetails: undefined,
+  }
+  if (p.stack) {
+    try { extra = { ...extra, ...JSON.parse(p.stack) } } catch { extra.pm = p.stack }
+  }
+  const budgetInfo = hydrateProjectBudgetFields(extra, Number(extra.budget) || 0, Number(extra.spent) || 0)
+  return {
+    id: p.id,
+    title: p.title,
+    client: p.client,
+    type: extra.type,
+    budget: budgetInfo.budget,
+    spent: budgetInfo.spent,
+    budgetMode: budgetInfo.budgetMode,
+    monthlyBudgets: budgetInfo.monthlyBudgets,
+    timeline: extra.timeline,
+    status: p.status,
+    progress: Number(extra.progress) || 0,
+    milestones: Array.isArray(extra.milestones) ? extra.milestones : [],
+    startDate: extra.startDate || p.created,
+    pm: extra.pm,
+    currentStage: extra.currentStage || '',
+    sprintGoal: extra.sprintGoal || '',
+    history: Array.isArray(p.history) ? p.history : [],
+    prompt: extra.prompt || '',
+    approvalStatus: extra.approvalStatus || 'draft',
+    businessDetails: extra.businessDetails || undefined,
+  }
 }
 
 const statusColors: Record<string, string> = {
@@ -121,10 +172,13 @@ function CampaignStrategyPageContent() {
 
   const buildProjectStackJson = (proj: Project, overrides: Partial<Project> = {}) => {
     const merged = { ...proj, ...overrides }
+    const budgetSummary = getProjectBudgetSummary(merged)
     return JSON.stringify({
       type: merged.type,
-      budget: merged.budget,
+      budget: budgetSummary.totalBudget,
       spent: merged.spent,
+      budgetMode: budgetSummary.mode,
+      monthlyBudgets: budgetSummary.entries,
       timeline: merged.timeline,
       progress: merged.progress,
       milestones: merged.milestones,
@@ -159,6 +213,49 @@ function CampaignStrategyPageContent() {
       if (error) console.error('Error persisting project stack:', error)
     }
     return updatedProj
+  }
+
+  /** Keep parent milestone status synced when tasks inside it are added, edited, deleted, or updated */
+  const syncParentMilestonesWithTasks = async (
+    tasksList: TaskItem[],
+    milestonesList: Milestone[],
+    targetMilestoneIds?: Array<string | undefined | null>
+  ): Promise<Milestone[]> => {
+    const idFilter = targetMilestoneIds
+      ? new Set(targetMilestoneIds.filter((id): id is string => Boolean(id)))
+      : null
+    if (idFilter && idFilter.size === 0) return milestonesList
+
+    const updatesToPersist: Array<{ id: string; status: Milestone['status'] }> = []
+    const nextMilestones = milestonesList.map(m => {
+      if (idFilter && !idFilter.has(m.id)) return m
+      if (m.status === 'Blocked' || m.status === 'Paused') return m
+
+      const activeTasks = tasksList.filter(t => t.milestone_id === m.id && t.status !== 'Cancelled')
+      if (activeTasks.length === 0) return m
+
+      const allDone = activeTasks.every(t => t.status === 'Completed' || (Number(t.progress) || 0) >= 100)
+      const anyStarted = activeTasks.some(
+        t => (Number(t.progress) || 0) > 0 || ['In Progress', 'Review', 'Completed'].includes(t.status)
+      )
+      const derivedStatus: Milestone['status'] = allDone ? 'Completed' : anyStarted ? 'In Progress' : 'Pending'
+
+      if (m.status !== derivedStatus) {
+        updatesToPersist.push({ id: m.id, status: derivedStatus })
+        return { ...m, status: derivedStatus }
+      }
+      return m
+    })
+
+    if (updatesToPersist.length > 0) {
+      setExecutionMilestones(nextMilestones)
+      if (isSupabaseConfigured()) {
+        await Promise.all(
+          updatesToPersist.map(u => supabase.from('project_milestones').update({ status: u.status }).eq('id', u.id))
+        )
+      }
+    }
+    return nextMilestones
   }
 
   // Handlers for Work Log Approvals & Progress recalculation
@@ -204,7 +301,8 @@ function CampaignStrategyPageContent() {
         setExecutionWorkLogs(updatedLogs)
         setExecutionTasks(updatedTasks)
 
-        const newProjectProgress = calculateProjectProgress(updatedTasks, executionMilestones)
+        const syncedMilestones = await syncParentMilestonesWithTasks(updatedTasks, executionMilestones, [taskObj?.milestone_id || log.milestone_id])
+        const newProjectProgress = calculateProjectProgress(updatedTasks, syncedMilestones)
         const logCost = log.calculated_cost || ((log.hours_spent || 0) * (log.hourly_rate || 500))
         const totalApprovedSpent = Math.round(
           updatedLogs
@@ -305,12 +403,15 @@ function CampaignStrategyPageContent() {
   const handleSubmitWorkLog = async (logData: Partial<WorkLog>) => {
     if (!detailProject?.id || !isSupabaseConfigured()) return
     const actorName = logData.employee_name || currentEmployee || user?.name || 'Team Member'
+    const matchedMemberForLog = teamMembersList.find(
+      m => m.team_member_id === logData.employee_id || m.id === logData.employee_id || m.name?.toLowerCase() === actorName.toLowerCase()
+    )
     try {
       const { data: inserted, error } = await supabase.from('project_work_logs').insert({
         project_id: detailProject.id,
         task_id: logData.task_id,
         milestone_id: logData.milestone_id || null,
-        employee_id: logData.employee_id || null,
+        employee_id: matchedMemberForLog?.team_member_id || null,
         employee_name: actorName,
         work_completed: logData.work_completed,
         progress_before: logData.progress_before || 0,
@@ -452,7 +553,7 @@ function CampaignStrategyPageContent() {
         title: newTask.title || 'New Task',
         description: newTask.description || '',
         assigned_to: newTask.assigned_to || (teamMembersList[0]?.name || 'Unassigned'),
-        assigned_employee_id: matchedSingleMember?.id || null,
+        assigned_employee_id: matchedSingleMember?.team_member_id || null,
         due_date: newTask.due_date || null,
         priority: newTask.priority || 'Medium',
         estimated_hours: newTask.estimated_hours || 0,
@@ -467,7 +568,8 @@ function CampaignStrategyPageContent() {
       const nextTasks = [createdTask, ...executionTasks]
       setExecutionTasks(nextTasks)
 
-      const newProgress = calculateProjectProgress(nextTasks, executionMilestones)
+      const syncedMilestones = await syncParentMilestonesWithTasks(nextTasks, executionMilestones, [inserted.milestone_id])
+      const newProgress = calculateProjectProgress(nextTasks, syncedMilestones)
       await persistProjectProgressAndSpent(detailProject, newProgress)
 
       const noteText = `Assigned task "${createdTask.title}" to ${createdTask.assigned_to} with ${createdTask.priority} Priority (${createdTask.estimated_hours} hrs est.)`
@@ -487,6 +589,7 @@ function CampaignStrategyPageContent() {
   const handleEditTask = async (taskId: string, updates: Partial<TaskItem>) => {
     if (!detailProject?.id || !isSupabaseConfigured()) return
     const actorName = user?.name || 'Admin Manager'
+    const existingTask = executionTasks.find(t => t.id === taskId)
     const assigneesList = parseAssignees(updates.assigned_to || '')
     const matchedSingleMember = assigneesList.length === 1
       ? teamMembersList.find(m => m.name?.toLowerCase() === assigneesList[0].toLowerCase())
@@ -497,7 +600,7 @@ function CampaignStrategyPageContent() {
         title: updates.title,
         description: updates.description || '',
         assigned_to: updates.assigned_to,
-        assigned_employee_id: matchedSingleMember?.id || null,
+        assigned_employee_id: matchedSingleMember?.team_member_id || null,
         milestone_id: updates.milestone_id || null,
         due_date: updates.due_date || null,
         priority: updates.priority,
@@ -510,6 +613,10 @@ function CampaignStrategyPageContent() {
       const milestoneTitle = executionMilestones.find(m => m.id === updatedRow.milestone_id)?.title || 'General'
       const nextTasks = executionTasks.map(t => t.id === taskId ? { ...(updatedRow as TaskItem), milestone_title: milestoneTitle } : t)
       setExecutionTasks(nextTasks)
+
+      const syncedMilestones = await syncParentMilestonesWithTasks(nextTasks, executionMilestones, [existingTask?.milestone_id, updatedRow.milestone_id])
+      const newProgress = calculateProjectProgress(nextTasks, syncedMilestones)
+      await persistProjectProgressAndSpent(detailProject, newProgress)
 
       await supabase.from('project_activity_timeline').insert({
         project_id: detailProject.id,
@@ -543,7 +650,8 @@ function CampaignStrategyPageContent() {
       setExecutionTasks(nextTasks)
       setExecutionWorkLogs(nextLogs)
 
-      const newProgress = calculateProjectProgress(nextTasks, executionMilestones)
+      const syncedMilestones = await syncParentMilestonesWithTasks(nextTasks, executionMilestones, [taskObj?.milestone_id])
+      const newProgress = calculateProjectProgress(nextTasks, syncedMilestones)
       const recalculatedSpent = Math.round(
         nextLogs
           .filter(w => w.status === 'Approved')
@@ -576,7 +684,6 @@ function CampaignStrategyPageContent() {
     } : t)
     setExecutionTasks(updatedTasks)
 
-    const updatedProgress = calculateProjectProgress(updatedTasks, executionMilestones)
     const taskObj = executionTasks.find(t => t.id === taskId)
 
     try {
@@ -587,6 +694,8 @@ function CampaignStrategyPageContent() {
       }).eq('id', taskId)
       if (tErr) throw tErr
 
+      const syncedMilestones = await syncParentMilestonesWithTasks(updatedTasks, executionMilestones, [taskObj?.milestone_id])
+      const updatedProgress = calculateProjectProgress(updatedTasks, syncedMilestones)
       await persistProjectProgressAndSpent(detailProject, updatedProgress)
 
       await supabase.from('project_activity_timeline').insert({
@@ -694,9 +803,24 @@ function CampaignStrategyPageContent() {
       accessor: 'budget',
       sortable: true,
       className: 'text-right',
-      cell: (project: Project) => (
-        <span className="font-semibold text-gold">{formatCurrency(project.budget)}</span>
-      )
+      cell: (project: Project) => {
+        const bSummary = getProjectBudgetSummary(project)
+        return (
+          <div className="text-right">
+            <span className="font-semibold text-primary dark:text-orchid tabular-nums-lining">
+              {formatCurrency(bSummary.totalBudget)}
+            </span>
+            {bSummary.mode === 'recurring_monthly' && (
+              <p className="text-[10px] text-muted-foreground tabular-nums-lining">
+                {bSummary.activeMonthEntry
+                  ? `${formatMonthKeyLabel(bSummary.activeMonthEntry.month)}: ${formatCurrency(bSummary.activeMonthEntry.budget)}/mo`
+                  : 'Recurring monthly'}
+                {bSummary.monthCount > 1 ? ` · ${bSummary.monthCount} mos` : ''}
+              </p>
+            )}
+          </div>
+        )
+      }
     },
     {
       header: 'Progress',
@@ -704,7 +828,7 @@ function CampaignStrategyPageContent() {
       sortable: true,
       cell: (project: Project) => (
         <div className="w-32 space-y-1">
-          <div className="flex justify-between text-[10px] text-muted-foreground">
+          <div className="flex justify-between text-[10px] text-muted-foreground tabular-nums-lining">
             <span>Progress</span>
             <span>{project.progress}%</span>
           </div>
@@ -717,7 +841,7 @@ function CampaignStrategyPageContent() {
       accessor: 'status',
       sortable: true,
       cell: (project: Project) => (
-        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize ${statusColors[project.status] || 'text-muted-foreground bg-slate-500/10'}`}>
+        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize ${statusColors[project.status] || 'text-muted-foreground bg-muted/60'}`}>
           {project.status}
         </span>
       )
@@ -739,7 +863,7 @@ function CampaignStrategyPageContent() {
             variant="ghost"
             size="icon"
             aria-label="Project Reports"
-            className="h-7 w-7 text-cyan-400 hover:text-cyan-300 hover:bg-cyan-500/10"
+            className="h-7 w-7 text-sky-700 dark:text-sky-400 hover:bg-sky-500/10"
             onClick={() => {
               openDetail(project)
               setActiveTab('workspace-reports')
@@ -748,15 +872,19 @@ function CampaignStrategyPageContent() {
           >
             <BarChart3 className="h-3.5 w-3.5" />
           </Button>
-          <Button variant="ghost" size="icon" aria-label="View Details" className="h-7 w-7 hover:text-gold" onClick={() => openDetail(project)} title="View Details">
+          <Button variant="ghost" size="icon" aria-label="View Details" className="h-7 w-7 text-muted-foreground hover:text-primary dark:hover:text-orchid" onClick={() => openDetail(project)} title="View Details">
             <Eye className="h-3.5 w-3.5" />
           </Button>
-          <Button variant="ghost" size="icon" aria-label="Action" className="h-7 w-7 hover:text-gold" onClick={() => {
+          <Button variant="ghost" size="icon" aria-label="Action" className="h-7 w-7 text-muted-foreground hover:text-primary dark:hover:text-orchid" onClick={() => {
+            const bSummary = getProjectBudgetSummary(project)
             setQuickTitle(project.title)
             setQuickClient(project.client)
             setQuickType(project.type)
             setQuickStatus(project.status)
-            setQuickBudget(String(project.budget))
+            setQuickBudget(String(bSummary.totalBudget))
+            setQuickBudgetMode(bSummary.mode)
+            setQuickMonthlyBudgets(bSummary.entries)
+            setQuickMonthlyDraft(createDefaultMonthlyDraft())
             setQuickTimeline(project.timeline)
             setQuickPm(project.pm)
             setQuickCurrentStage(project.currentStage || '')
@@ -840,6 +968,9 @@ function CampaignStrategyPageContent() {
   const [quickType, setQuickType] = useState('Web Development')
   const [quickStatus, setQuickStatus] = useState('planned')
   const [quickBudget, setQuickBudget] = useState('')
+  const [quickBudgetMode, setQuickBudgetMode] = useState<BudgetMode>('fixed')
+  const [quickMonthlyBudgets, setQuickMonthlyBudgets] = useState<MonthlyBudgetEntry[]>([])
+  const [quickMonthlyDraft, setQuickMonthlyDraft] = useState<MonthlyBudgetDraft>(() => createDefaultMonthlyDraft())
   const [quickTimeline, setQuickTimeline] = useState('')
   const [quickPm, setQuickPm] = useState('')
   const [quickCurrentStage, setQuickCurrentStage] = useState('')
@@ -991,6 +1122,10 @@ function CampaignStrategyPageContent() {
   const [editedPm, setEditedPm] = useState('')
   const [editedBudget, setEditedBudget] = useState(0)
   const [editedSpent, setEditedSpent] = useState(0)
+  const [editedBudgetMode, setEditedBudgetMode] = useState<BudgetMode>('fixed')
+  const [editedMonthlyBudgets, setEditedMonthlyBudgets] = useState<MonthlyBudgetEntry[]>([])
+  const [editedMonthlyDraft, setEditedMonthlyDraft] = useState<MonthlyBudgetDraft>(() => createDefaultMonthlyDraft())
+  const [savingMonthlyBudget, setSavingMonthlyBudget] = useState(false)
   const [editedTimeline, setEditedTimeline] = useState('')
   const [editedProgress, setEditedProgress] = useState(0)
   const [editedStatus, setEditedStatus] = useState('')
@@ -1001,9 +1136,13 @@ function CampaignStrategyPageContent() {
   // Keep Overview editor fields synchronized when detailProject updates externally (e.g. approvals, task changes, realtime)
   useEffect(() => {
     if (!detailProject || editingOverview) return
+    const bSummary = getProjectBudgetSummary(detailProject)
     setEditedPm(detailProject.pm || '')
-    setEditedBudget(detailProject.budget || 0)
+    setEditedBudget(bSummary.totalBudget)
     setEditedSpent(detailProject.spent || 0)
+    setEditedBudgetMode(bSummary.mode)
+    setEditedMonthlyBudgets(bSummary.entries)
+    setEditedMonthlyDraft(createDefaultMonthlyDraft())
     setEditedTimeline(detailProject.timeline || '')
     setEditedCurrentStage(detailProject.currentStage || '')
     setEditedSprintGoal(detailProject.sprintGoal || '')
@@ -1082,6 +1221,23 @@ function CampaignStrategyPageContent() {
       setExecutionWorkLogs(hydratedLogs)
       setExecutionTimeline(timeline.data || [])
       setExecutionAnnouncements((announcementsRes.data || []) as ProjectAnnouncement[])
+
+      setCachedData(`workspace_${projectId}`, {
+        workspaceRequirements: reqList,
+        workspaceFiles: files.data || [],
+        workspaceLinks: links.data || [],
+        workspaceReports: reps.data || [],
+        workspaceTimeline: timeline.data || [],
+        workspaceApprovals: approvalsRes.data || [],
+        workspaceRisks: risksRes.data || [],
+        workspaceDependencies: depsRes.data || [],
+        workspaceNotes: notesRes.data || [],
+        executionMilestones: milestonesList,
+        executionTasks: hydratedTasks,
+        executionWorkLogs: hydratedLogs,
+        executionTimeline: timeline.data || [],
+        executionAnnouncements: (announcementsRes.data || []) as ProjectAnnouncement[],
+      })
 
     } catch (e) {
       console.error('Error fetching workspace data:', e)
@@ -1192,27 +1348,82 @@ function CampaignStrategyPageContent() {
   }
 
   const saveProjectDetails = async (updated: Project) => {
+    const budgetSummary = getProjectBudgetSummary(updated)
+    const normalized: Project = {
+      ...updated,
+      budgetMode: budgetSummary.mode,
+      monthlyBudgets: budgetSummary.entries,
+      budget: budgetSummary.totalBudget,
+    }
     if (isSupabaseConfigured()) {
       try {
-        const extraJson = buildProjectStackJson(updated)
+        const extraJson = buildProjectStackJson(normalized)
         const { error } = await supabase.from('projects').update({
-          status: updated.status,
-          stack: extraJson
-        }).eq('id', updated.id)
+          status: normalized.status,
+          stack: extraJson,
+          ...(normalized.history ? { history: normalized.history } : {}),
+        }).eq('id', normalized.id)
 
         if (error) throw error
 
         setProjects(prev => {
-          const next = prev.map(p => p.id === updated.id ? updated : p)
+          const next = prev.map(p => p.id === normalized.id ? normalized : p)
           setCachedData('projects', next)
           return next
         })
-        setDetailProject(updated)
+        invalidateCache('dashboard')
+        setDetailProject(normalized)
         toast({ title: 'Project details updated' })
-        await logWorkspaceActivity(updated.id, 'Project Details Updated', `Status: ${updated.status}, Progress: ${updated.progress}%`)
+        await logWorkspaceActivity(normalized.id, 'Project Details Updated', `Status: ${normalized.status}, Progress: ${normalized.progress}%`)
       } catch (e: any) {
         toast({ title: 'Error updating project', description: e.message, variant: 'destructive' })
       }
+    }
+  }
+
+  const handleSaveMonthlyLedger = async (nextEntries: MonthlyBudgetEntry[], actionSummary: string) => {
+    if (!detailProject) return
+    setSavingMonthlyBudget(true)
+    try {
+      const budgetSummary = getProjectBudgetSummary({
+        budgetMode: 'recurring_monthly',
+        monthlyBudgets: nextEntries,
+      })
+      const newHistory = [
+        ...(detailProject.history || []),
+        { date: new Date().toISOString().slice(0, 10), action: actionSummary, canDownload: false },
+      ]
+      const updated: Project = {
+        ...detailProject,
+        budgetMode: 'recurring_monthly',
+        monthlyBudgets: budgetSummary.entries,
+        budget: budgetSummary.totalBudget,
+        spent: budgetSummary.totalRecordedSpent > 0 ? budgetSummary.totalRecordedSpent : detailProject.spent,
+        history: newHistory,
+      }
+      if (isSupabaseConfigured()) {
+        const { error } = await supabase.from('projects').update({
+          stack: buildProjectStackJson(updated),
+          history: newHistory,
+        }).eq('id', updated.id)
+        if (error) throw error
+      }
+      setProjects(prev => {
+        const next = prev.map(p => p.id === updated.id ? updated : p)
+        setCachedData('projects', next)
+        return next
+      })
+      invalidateCache('dashboard')
+      setDetailProject(updated)
+      setEditedBudgetMode('recurring_monthly')
+      setEditedMonthlyBudgets(budgetSummary.entries)
+      setEditedBudget(budgetSummary.totalBudget)
+      await logWorkspaceActivity(updated.id, 'Monthly Budget Updated', actionSummary)
+      toast({ title: '✅ Monthly Budget Saved', description: actionSummary })
+    } catch (e: any) {
+      toast({ title: 'Error saving monthly budget', description: e.message, variant: 'destructive' })
+    } finally {
+      setSavingMonthlyBudget(false)
     }
   }
 
@@ -1853,23 +2064,41 @@ function CampaignStrategyPageContent() {
 
   useEffect(() => {
     const cached = getCachedData<Project[]>('projects')
+    const cachedMeta = getCachedData<{
+      categories?: string[]
+      projectTypes?: string[]
+      adminStorageSettings?: any
+      teamMembersList?: any[]
+    }>('projects_meta')
     if (cached) { setProjects(cached); setLoading(false) }
+    if (cachedMeta) {
+      if (cachedMeta.categories) setCategories(cachedMeta.categories)
+      if (cachedMeta.projectTypes) setProjectTypes(cachedMeta.projectTypes)
+      if (cachedMeta.adminStorageSettings) setAdminStorageSettings(cachedMeta.adminStorageSettings)
+      if (cachedMeta.teamMembersList) setTeamMembersList(cachedMeta.teamMembersList)
+    }
+
     async function loadProjects() {
       if (!cached) setLoading(true)
       if (isSupabaseConfigured()) {
         try {
-          const { data, error } = await supabase.from('projects').select('*').order('created_at', { ascending: false })
+          const [
+            { data, error },
+            { data: settings },
+            { data: profilesForTeam },
+            { data: teamMembersData }
+          ] = await Promise.all([
+            supabase.from('projects').select('*').order('created_at', { ascending: false }),
+            supabase.from('company_settings').select('docs, storage').limit(1).maybeSingle(),
+            supabase.from('profiles').select('id, full_name, email, role, settings').order('full_name'),
+            supabase.from('team_members').select('id, name, email, role, hourly_rate, phone').order('name')
+          ])
+
           if (!error && data) {
-            const mapped = data.map((p: any) => {
-              let extra: any = { type: 'Web Development', budget: 0, spent: 0, timeline: '', progress: 0, milestones: [] as string[], startDate: p.created, pm: 'Devon S.', currentStage: '', sprintGoal: '', prompt: '', approvalStatus: 'draft', businessDetails: undefined }
-              if (p.stack) { try { extra = { ...extra, ...JSON.parse(p.stack) } } catch { extra.pm = p.stack } }
-              return { id: p.id, title: p.title, client: p.client, type: extra.type, budget: Number(extra.budget) || 0, spent: Number(extra.spent) || 0, timeline: extra.timeline, status: p.status, progress: Number(extra.progress) || 0, milestones: Array.isArray(extra.milestones) ? extra.milestones : [], startDate: extra.startDate || p.created, pm: extra.pm, currentStage: extra.currentStage || '', sprintGoal: extra.sprintGoal || '', history: Array.isArray(p.history) ? p.history : [], prompt: extra.prompt || '', approvalStatus: extra.approvalStatus || 'draft', businessDetails: extra.businessDetails || undefined }
-            })
+            const mapped = data.map(mapDbProjectRow)
             setProjects(mapped); setCachedData('projects', mapped)
           }
 
-          // Fetch custom campaign categories & storage settings
-          const { data: settings } = await supabase.from('company_settings').select('docs, storage').limit(1).maybeSingle()
           if (settings?.docs?.campaignCategories) {
             setCategories(settings.docs.campaignCategories)
           }
@@ -1881,29 +2110,55 @@ function CampaignStrategyPageContent() {
           }
 
           // Fetch team members globally — mirror team page merge logic exactly (profiles first, then team_members not in profiles)
-          const { data: profilesForTeam } = await supabase.from('profiles').select('id, full_name, email, role, settings').order('full_name')
-          const { data: teamMembersData } = await supabase.from('team_members').select('id, name, email, role, hourly_rate, phone').order('name')
           const seenIds = new Set<string>()
           const combined: any[] = []
-          // Add profiles first (auth-linked users with hourly_rate from team_members)
+          // Add profiles first (auth-linked users with hourly_rate & valid team_member_id from team_members)
           if (profilesForTeam) {
             profilesForTeam.forEach((p: any) => {
               seenIds.add(p.id)
               const matchingMember = teamMembersData
-                ? teamMembersData.find((m: any) => m.id === p.id || m.email === p.email)
+                ? teamMembersData.find((m: any) =>
+                    m.id === p.id ||
+                    (m.email && p.email && m.email.toLowerCase() === p.email.toLowerCase()) ||
+                    (m.name && p.full_name && m.name.toLowerCase() === p.full_name.toLowerCase())
+                  )
                 : null
-              combined.push({ id: p.id, name: p.full_name || p.email?.split('@')[0] || 'Unknown', email: p.email || '', role: p.role || 'Team Member', hourly_rate: Number(matchingMember?.hourly_rate || p.settings?.hourly_rate) || 0, phone: matchingMember?.phone || '' })
+              combined.push({
+                id: p.id,
+                team_member_id: matchingMember?.id || null,
+                name: p.full_name || p.email?.split('@')[0] || 'Unknown',
+                email: p.email || '',
+                role: p.role || 'Team Member',
+                hourly_rate: Number(matchingMember?.hourly_rate || p.settings?.hourly_rate) || 0,
+                phone: matchingMember?.phone || '',
+              })
             })
           }
           // Add team_members not already in profiles
           if (teamMembersData) {
             teamMembersData.forEach((m: any) => {
-              if (!seenIds.has(m.id)) {
-                combined.push({ id: m.id, name: m.name, email: m.email || '', role: m.role || 'Team Member', hourly_rate: Number(m.hourly_rate) || 0, phone: m.phone || '' })
+              const alreadyMatched = combined.some(c => c.team_member_id === m.id)
+              if (!seenIds.has(m.id) && !alreadyMatched) {
+                combined.push({
+                  id: m.id,
+                  team_member_id: m.id,
+                  name: m.name,
+                  email: m.email || '',
+                  role: m.role || 'Team Member',
+                  hourly_rate: Number(m.hourly_rate) || 0,
+                  phone: m.phone || '',
+                })
               }
             })
           }
-          setTeamMembersList(combined.sort((a, b) => a.name.localeCompare(b.name)))
+          const sortedTeam = combined.sort((a, b) => a.name.localeCompare(b.name))
+          setTeamMembersList(sortedTeam)
+          setCachedData('projects_meta', {
+            categories: settings?.docs?.campaignCategories || undefined,
+            projectTypes: settings?.docs?.projectTypes || undefined,
+            adminStorageSettings: settings?.storage || undefined,
+            teamMembersList: sortedTeam
+          })
 
         } catch (err: any) { toast({ title: 'Database Error', description: err.message, variant: 'destructive' }) }
       }
@@ -1919,11 +2174,7 @@ function CampaignStrategyPageContent() {
     const reloadProjects = async () => {
       const { data, error } = await supabase.from('projects').select('*').order('created_at', { ascending: false })
       if (!error && data) {
-        const mapped = data.map((p: any) => {
-          let extra: any = { type: 'Web Development', budget: 0, spent: 0, timeline: '', progress: 0, milestones: [] as string[], startDate: p.created, pm: 'Devon S.', currentStage: '', sprintGoal: '', prompt: '', approvalStatus: 'draft', businessDetails: undefined }
-          if (p.stack) { try { extra = { ...extra, ...JSON.parse(p.stack) } } catch { extra.pm = p.stack } }
-          return { id: p.id, title: p.title, client: p.client, type: extra.type, budget: Number(extra.budget) || 0, spent: Number(extra.spent) || 0, timeline: extra.timeline, status: p.status, progress: Number(extra.progress) || 0, milestones: Array.isArray(extra.milestones) ? extra.milestones : [], startDate: extra.startDate || p.created, pm: extra.pm, currentStage: extra.currentStage || '', sprintGoal: extra.sprintGoal || '', history: Array.isArray(p.history) ? p.history : [], prompt: extra.prompt || '', approvalStatus: extra.approvalStatus || 'draft', businessDetails: extra.businessDetails || undefined }
-        })
+        const mapped = data.map(mapDbProjectRow)
         setProjects(mapped)
         setCachedData('projects', mapped)
         if (detailProjectIdRef.current) {
@@ -2047,10 +2298,22 @@ function CampaignStrategyPageContent() {
         ? quickTasks.split('\n').filter(t => t.trim()).map(t => `${t.trim()} ⏳`)
         : ['Kickoff ⏳', 'Development ⏳', 'Review ⏳', 'Delivery ⏳']
 
-      const stackJson = JSON.stringify({
-        type: quickType,
+      const finalMonthly = quickBudgetMode === 'recurring_monthly'
+        ? mergeMonthlyDraftIfPresent(quickMonthlyBudgets, quickMonthlyDraft)
+        : quickMonthlyBudgets
+      const budgetSummary = getProjectBudgetSummary({
+        budgetMode: quickBudgetMode,
+        monthlyBudgets: finalMonthly,
         budget: Number(quickBudget) || 0,
         spent: 0,
+      })
+
+      const stackJson = JSON.stringify({
+        type: quickType,
+        budget: budgetSummary.totalBudget,
+        spent: budgetSummary.totalRecordedSpent,
+        budgetMode: budgetSummary.mode,
+        monthlyBudgets: budgetSummary.entries,
         timeline: quickTimeline,
         progress: 0,
         milestones: taskList,
@@ -2101,8 +2364,10 @@ function CampaignStrategyPageContent() {
           title: data.title,
           client: data.client,
           type: quickType,
-          budget: Number(quickBudget) || 0,
-          spent: 0,
+          budget: budgetSummary.totalBudget,
+          spent: budgetSummary.totalRecordedSpent,
+          budgetMode: budgetSummary.mode,
+          monthlyBudgets: budgetSummary.entries,
           timeline: quickTimeline,
           status: quickStatus,
           progress: 0,
@@ -2125,6 +2390,7 @@ function CampaignStrategyPageContent() {
       setShowQuickCreate(false)
       setQuickTitle(''); setQuickClient(''); setQuickBudget(''); setQuickTimeline(''); setQuickPm(''); setQuickCurrentStage(''); setQuickSprintGoal(''); setQuickTasks('')
       setQuickType('Web Development'); setQuickStatus('planned')
+      setQuickBudgetMode('fixed'); setQuickMonthlyBudgets([]); setQuickMonthlyDraft(createDefaultMonthlyDraft())
       invalidateCache('dashboard')
     } catch (e: any) {
       toast({ title: 'Error creating project', description: e.message, variant: 'destructive' })
@@ -2212,30 +2478,53 @@ function CampaignStrategyPageContent() {
       setActiveTab('overview')
     }
 
-    // Clear prior project execution states
-    setExecutionMilestones([])
-    setExecutionTasks([])
-    setExecutionWorkLogs([])
-    setExecutionTimeline([])
-    setExecutionAnnouncements([])
-    setWorkspaceRisks([])
-    setWorkspaceDependencies([])
-    setWorkspaceNotes([])
+    const cachedWorkspace = getCachedData<any>(`workspace_${p.id}`)
+    if (cachedWorkspace) {
+      setWorkspaceRequirements(cachedWorkspace.workspaceRequirements || [])
+      setWorkspaceFiles(cachedWorkspace.workspaceFiles || [])
+      setWorkspaceLinks(cachedWorkspace.workspaceLinks || [])
+      setWorkspaceReports(cachedWorkspace.workspaceReports || [])
+      setWorkspaceTimeline(cachedWorkspace.workspaceTimeline || [])
+      setWorkspaceApprovals(cachedWorkspace.workspaceApprovals || [])
+      setWorkspaceRisks(cachedWorkspace.workspaceRisks || [])
+      setWorkspaceDependencies(cachedWorkspace.workspaceDependencies || [])
+      setWorkspaceNotes(cachedWorkspace.workspaceNotes || [])
+      setExecutionMilestones(cachedWorkspace.executionMilestones || [])
+      setExecutionTasks(cachedWorkspace.executionTasks || [])
+      setExecutionWorkLogs(cachedWorkspace.executionWorkLogs || [])
+      setExecutionTimeline(cachedWorkspace.executionTimeline || [])
+      setExecutionAnnouncements(cachedWorkspace.executionAnnouncements || [])
+      setLoadingWorkspace(false)
+    } else {
+      // Clear prior project execution states
+      setExecutionMilestones([])
+      setExecutionTasks([])
+      setExecutionWorkLogs([])
+      setExecutionTimeline([])
+      setExecutionAnnouncements([])
+      setWorkspaceRisks([])
+      setWorkspaceDependencies([])
+      setWorkspaceNotes([])
+    }
     setPerfReportScope('client')
     setSelectedPerfReport(null)
     setShowSampleMode(false)
 
     // Initialize workspace editing states
+    const bSummary = getProjectBudgetSummary(p)
     setEditedPm(p.pm || '')
-    setEditedBudget(p.budget || 0)
+    setEditedBudget(bSummary.totalBudget)
     setEditedSpent(p.spent || 0)
+    setEditedBudgetMode(bSummary.mode)
+    setEditedMonthlyBudgets(bSummary.entries)
+    setEditedMonthlyDraft(createDefaultMonthlyDraft())
     setEditedTimeline(p.timeline || '')
     setEditedCurrentStage(p.currentStage || '')
     setEditedSprintGoal(p.sprintGoal || '')
     setEditedProgress(p.progress || 0)
     setEditedStatus(p.status || 'planned')
 
-    fetchProjectWorkspaceData(p.id)
+    fetchProjectWorkspaceData(p.id, { silent: Boolean(cachedWorkspace) })
   }
 
   return (
@@ -2249,18 +2538,25 @@ function CampaignStrategyPageContent() {
         ]}
         primaryAction={{
           label: 'New Project',
-          onClick: () => { setQuickCurrentStage(''); setShowQuickCreate(true) },
+          onClick: () => {
+            setQuickCurrentStage('')
+            setQuickBudget('')
+            setQuickBudgetMode('fixed')
+            setQuickMonthlyBudgets([])
+            setQuickMonthlyDraft(createDefaultMonthlyDraft())
+            setShowQuickCreate(true)
+          },
           icon: Plus,
           variant: 'gold'
         }}
         secondaryActions={
           <div className="flex items-center gap-2">
-            <span className={`inline-flex items-center gap-1 text-[9px] px-2 py-0.5 rounded-full font-semibold border ${realtimeConnected ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-slate-500/10 text-muted-foreground border-slate-500/20'}`}>
-              <span className={`h-1.5 w-1.5 rounded-full ${realtimeConnected ? 'bg-emerald-400 animate-pulse' : 'bg-slate-400'}`} />
+            <span className={`inline-flex items-center gap-1 text-[9px] px-2 py-0.5 rounded-full font-semibold border ${realtimeConnected ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25' : 'bg-muted/60 text-muted-foreground border-border'}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${realtimeConnected ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground'}`} />
               {realtimeConnected ? 'Live' : 'Connecting...'}
             </span>
-            <Button variant="outline" size="sm" onClick={() => setShowManageTypes(true)} className="gap-1.5 border-border hover:bg-[#11241c]/50 hover:text-gold text-muted-foreground">
-              <Settings className="h-4 w-4 text-gold" /> Project Types
+            <Button variant="outline" size="sm" onClick={() => setShowManageTypes(true)} className="gap-1.5 border-border hover:bg-muted hover:text-foreground text-muted-foreground">
+              <Settings className="h-4 w-4 text-primary dark:text-orchid" /> Project Types
             </Button>
           </div>
         }
@@ -2357,7 +2653,20 @@ function CampaignStrategyPageContent() {
             <ClientAutocomplete value={quickClient} onChange={setQuickClient} onSelect={(c) => setQuickClient(c.name)} placeholder="Select or type client name" />
           </div>
 
-          <FormSelect label="Project Type" value={quickType} onChange={e => setQuickType(e.target.value)} options={projectTypes.map(t => ({ label: t, value: t }))} />
+          <FormSelect
+            label="Project Type"
+            value={quickType}
+            onChange={e => {
+              const nextType = e.target.value
+              setQuickType(nextType)
+              if (isRecurringBudgetProjectType(nextType)) {
+                setQuickBudgetMode('recurring_monthly')
+              } else if (quickMonthlyBudgets.length === 0) {
+                setQuickBudgetMode('fixed')
+              }
+            }}
+            options={projectTypes.map(t => ({ label: t, value: t }))}
+          />
           <FormSelect label="Status" value={quickStatus} onChange={e => setQuickStatus(e.target.value)} options={[
             { label: 'Planned', value: 'planned' },
             { label: 'Active', value: 'active' },
@@ -2365,8 +2674,17 @@ function CampaignStrategyPageContent() {
             { label: 'Completed', value: 'completed' }
           ]} />
           
-          <FormInput label="Budget (₹)" type="number" placeholder="e.g. 150000" value={quickBudget} onChange={e => setQuickBudget(e.target.value)} />
-          <FormInput label="Timeline" placeholder="e.g. 3 months, Q3 2025" value={quickTimeline} onChange={e => setQuickTimeline(e.target.value)} />
+          <MonthlyBudgetEditor
+            budgetMode={quickBudgetMode}
+            onBudgetModeChange={setQuickBudgetMode}
+            fixedBudget={quickBudget}
+            onFixedBudgetChange={setQuickBudget}
+            monthlyBudgets={quickMonthlyBudgets}
+            onMonthlyBudgetsChange={setQuickMonthlyBudgets}
+            draft={quickMonthlyDraft}
+            onDraftChange={setQuickMonthlyDraft}
+          />
+          <FormInput label="Timeline" placeholder="e.g. 3 months, Q3 2025, Ongoing Monthly" value={quickTimeline} onChange={e => setQuickTimeline(e.target.value)} />
           
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold">Project Manager</Label>
@@ -2394,8 +2712,8 @@ function CampaignStrategyPageContent() {
       <Dialog open={!!detailProject} onOpenChange={open => { if (!open) { setDetailProject(null); setGeneratedPrompt('') } }}>
         <DialogContent className="w-[calc(100%-2rem)] max-w-6xl max-h-[92vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6">
           <DialogHeader className="min-w-0">
-            <DialogTitle className="flex items-center gap-2 min-w-0 pr-6">
-              <TrendingUp className="h-5 w-5 text-gold shrink-0" />
+            <DialogTitle className="flex items-center gap-2 min-w-0 pr-6 font-semibold tracking-tight">
+              <TrendingUp className="h-5 w-5 text-primary dark:text-orchid shrink-0" />
               <span className="truncate">{detailProject?.title}</span>
             </DialogTitle>
             {detailProject?.approvalStatus && detailProject.approvalStatus !== 'draft' && (
@@ -2403,9 +2721,9 @@ function CampaignStrategyPageContent() {
                 <ApprovalBadge status={detailProject.approvalStatus} />
               </div>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-2 mt-2 pt-2 border-t border-border">
-              <div className="flex flex-wrap items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border">
-                <span className="text-[10px] text-muted-foreground uppercase px-2 font-semibold font-mono">Role View:</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 mt-2 pt-2.5 border-t border-border">
+              <div className="flex flex-wrap items-center gap-1.5 bg-muted/60 p-1 rounded-xl border border-border">
+                <span className="text-[11px] font-sans font-semibold text-muted-foreground tracking-wide px-2">Role View</span>
                 <ToggleGroup
                   type="single"
                   value={viewRoleMode}
@@ -2416,75 +2734,75 @@ function CampaignStrategyPageContent() {
                   }}
                   className="gap-1"
                 >
-                  <ToggleGroupItem value="admin" size="sm" className="h-7 text-xs px-2.5 font-medium data-[state=on]:bg-gold data-[state=on]:text-gold-foreground data-[state=on]:font-semibold">
+                  <ToggleGroupItem value="admin" size="sm" className="h-7 text-xs px-3 rounded-lg font-medium whitespace-nowrap text-muted-foreground hover:text-foreground hover:bg-transparent data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:font-semibold">
                     Admin / PM
                   </ToggleGroupItem>
-                  <ToggleGroupItem value="employee" size="sm" className="h-7 text-xs px-2.5 font-medium data-[state=on]:bg-gold data-[state=on]:text-gold-foreground data-[state=on]:font-semibold">
+                  <ToggleGroupItem value="employee" size="sm" className="h-7 text-xs px-3 rounded-lg font-medium whitespace-nowrap text-muted-foreground hover:text-foreground hover:bg-transparent data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:font-semibold">
                     Employee View
                   </ToggleGroupItem>
-                  <ToggleGroupItem value="client" size="sm" className="h-7 text-xs px-2.5 font-medium data-[state=on]:bg-gold data-[state=on]:text-black data-[state=on]:font-bold">
+                  <ToggleGroupItem value="client" size="sm" className="h-7 text-xs px-3 rounded-lg font-medium whitespace-nowrap text-muted-foreground hover:text-foreground hover:bg-transparent data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:font-semibold">
                     Client Portal
                   </ToggleGroupItem>
                 </ToggleGroup>
               </div>
 
-              <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize ${statusColors[detailProject?.status || 'planned']}`}>{detailProject?.status}</span>
+              <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full capitalize ${statusColors[detailProject?.status || 'planned']}`}>{detailProject?.status}</span>
             </div>
           </DialogHeader>
 
           <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full min-w-0">
-            <TabsList className="w-full flex flex-wrap justify-start h-auto gap-1 bg-[#11241c]/40 border border-border p-1 rounded-lg">
+            <TabsList className="w-full flex flex-wrap justify-start h-auto gap-1 bg-muted/60 border border-border p-1.5 rounded-xl">
               {viewRoleMode === 'client' ? (
                 <>
-                  <TabsTrigger value="workspace-client-portal" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Client Portal Summary</TabsTrigger>
-                  <TabsTrigger value="workspace-reqs" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Requirements</TabsTrigger>
-                  <TabsTrigger value="workspace-files" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Files & Docs</TabsTrigger>
-                  <TabsTrigger value="workspace-reports" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Reports</TabsTrigger>
-                  <TabsTrigger value="workspace-links" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Links</TabsTrigger>
-                  <TabsTrigger value="workspace-client-approvals" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Approvals</TabsTrigger>
+                  <TabsTrigger value="workspace-client-portal" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Client Portal Summary</TabsTrigger>
+                  <TabsTrigger value="workspace-reqs" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Requirements</TabsTrigger>
+                  <TabsTrigger value="workspace-files" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Files & Docs</TabsTrigger>
+                  <TabsTrigger value="workspace-reports" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Reports</TabsTrigger>
+                  <TabsTrigger value="workspace-links" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Links</TabsTrigger>
+                  <TabsTrigger value="workspace-client-approvals" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Approvals</TabsTrigger>
                 </>
               ) : viewRoleMode === 'employee' ? (
                 <>
-                  <TabsTrigger value="workspace-employee" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">My Workspace & Daily Log</TabsTrigger>
-                  <TabsTrigger value="workspace-tasks" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">All Tasks</TabsTrigger>
-                  <TabsTrigger value="workspace-files" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Files</TabsTrigger>
-                  <TabsTrigger value="workspace-timeline" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Timeline</TabsTrigger>
-                  <TabsTrigger value="workspace-risks" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Risks</TabsTrigger>
-                  <TabsTrigger value="workspace-dependencies" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Dependencies</TabsTrigger>
-                  <TabsTrigger value="workspace-notes" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Internal Notes</TabsTrigger>
+                  <TabsTrigger value="workspace-employee" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">My Workspace & Daily Log</TabsTrigger>
+                  <TabsTrigger value="workspace-tasks" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">All Tasks</TabsTrigger>
+                  <TabsTrigger value="workspace-files" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Files</TabsTrigger>
+                  <TabsTrigger value="workspace-timeline" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Timeline</TabsTrigger>
+                  <TabsTrigger value="workspace-risks" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Risks</TabsTrigger>
+                  <TabsTrigger value="workspace-dependencies" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Dependencies</TabsTrigger>
+                  <TabsTrigger value="workspace-notes" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Internal Notes</TabsTrigger>
                 </>
               ) : (
                 <>
-                  <TabsTrigger value="overview" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Overview</TabsTrigger>
-                  <TabsTrigger value="workspace-tasks" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Milestones & Tasks</TabsTrigger>
-                  <TabsTrigger value="workspace-approvals" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black relative">
+                  <TabsTrigger value="overview" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Overview</TabsTrigger>
+                  <TabsTrigger value="workspace-tasks" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Milestones & Tasks</TabsTrigger>
+                  <TabsTrigger value="workspace-approvals" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs relative">
                     Approvals Queue
                     {executionWorkLogs.filter(w => w.status === 'Pending').length > 0 && (
-                      <span className="ml-1.5 px-1.5 py-0.2 rounded-full bg-amber-500 text-black font-bold text-[9px]">
+                      <span className="ml-1.5 px-1.5 py-0.2 rounded-full bg-orchid text-white font-bold text-[9px]">
                         {executionWorkLogs.filter(w => w.status === 'Pending').length}
                       </span>
                     )}
                   </TabsTrigger>
-                  <TabsTrigger value="workspace-analytics" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Analytics & Costing</TabsTrigger>
-                  <TabsTrigger value="workspace-productivity" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Employee Productivity</TabsTrigger>
-                  <TabsTrigger value="workspace-client-portal" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Client View Preview</TabsTrigger>
-                  <TabsTrigger value="workspace-timeline" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Activity Timeline</TabsTrigger>
-                  <TabsTrigger value="workspace-reqs" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Requirements</TabsTrigger>
-                  <TabsTrigger value="workspace-files" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Files & Docs</TabsTrigger>
-                  <TabsTrigger value="workspace-reports" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Reports</TabsTrigger>
-                  <TabsTrigger value="workspace-links" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Links</TabsTrigger>
-                  <TabsTrigger value="workspace-risks" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Risks</TabsTrigger>
-                  <TabsTrigger value="workspace-dependencies" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Dependencies</TabsTrigger>
-                  <TabsTrigger value="workspace-notes" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Internal Notes</TabsTrigger>
-                  <TabsTrigger value="workspace-client-approvals" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black relative">
+                  <TabsTrigger value="workspace-analytics" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Analytics & Costing</TabsTrigger>
+                  <TabsTrigger value="workspace-productivity" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Employee Productivity</TabsTrigger>
+                  <TabsTrigger value="workspace-client-portal" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Client View Preview</TabsTrigger>
+                  <TabsTrigger value="workspace-timeline" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Activity Timeline</TabsTrigger>
+                  <TabsTrigger value="workspace-reqs" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Requirements</TabsTrigger>
+                  <TabsTrigger value="workspace-files" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Files & Docs</TabsTrigger>
+                  <TabsTrigger value="workspace-reports" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Reports</TabsTrigger>
+                  <TabsTrigger value="workspace-links" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Links</TabsTrigger>
+                  <TabsTrigger value="workspace-risks" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Risks</TabsTrigger>
+                  <TabsTrigger value="workspace-dependencies" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Dependencies</TabsTrigger>
+                  <TabsTrigger value="workspace-notes" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Internal Notes</TabsTrigger>
+                  <TabsTrigger value="workspace-client-approvals" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs relative">
                     Client Approvals
                     {workspaceApprovals.filter(a => a.status === 'Pending').length > 0 && (
-                      <span className="ml-1.5 px-1.5 py-0.2 rounded-full bg-gold text-black font-bold text-[9px]">
+                      <span className="ml-1.5 px-1.5 py-0.2 rounded-full bg-primary text-primary-foreground font-bold text-[9px]">
                         {workspaceApprovals.filter(a => a.status === 'Pending').length}
                       </span>
                     )}
                   </TabsTrigger>
-                  <TabsTrigger value="workspace-future" className="text-xs px-3 py-1.5 data-[state=active]:bg-gold data-[state=active]:text-black">Future Integrations</TabsTrigger>
+                  <TabsTrigger value="workspace-future" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Future Integrations</TabsTrigger>
                 </>
               )}
             </TabsList>
@@ -2492,6 +2810,7 @@ function CampaignStrategyPageContent() {
             {/* ── OVERVIEW TAB ── */}
             <TabsContent value="overview" className="mt-4 space-y-4">
               {detailProject && (() => {
+                const budgetSummary = getProjectBudgetSummary(detailProject)
                 const approvedLogs = executionWorkLogs.filter(w => w.status === 'Approved')
                 const totalLoggedHrs = Math.round(approvedLogs.reduce((sum, l) => sum + (Number(l.hours_spent) || 0), 0) * 100) / 100
                 const totalEstHrs = Math.round(executionTasks.reduce((sum, t) => sum + (Number(t.estimated_hours) || 0), 0) * 100) / 100
@@ -2499,10 +2818,15 @@ function CampaignStrategyPageContent() {
                 const liveProgress = (executionTasks.length > 0 || executionMilestones.length > 0)
                   ? projectAnalytics.overall_completion_pct
                   : (detailProject.progress || 0)
-                const liveSpent = approvedLogs.length > 0
-                  ? totalBillableCost
-                  : (detailProject.spent || 0)
-                const projBudget = detailProject.budget ?? 0
+                const recordedMonthlySpent = budgetSummary.mode === 'recurring_monthly' ? budgetSummary.totalRecordedSpent : 0
+                const liveSpent = recordedMonthlySpent > 0 && approvedLogs.length > 0
+                  ? totalBillableCost + recordedMonthlySpent
+                  : recordedMonthlySpent > 0
+                    ? recordedMonthlySpent
+                    : approvedLogs.length > 0
+                      ? totalBillableCost
+                      : (detailProject.spent || 0)
+                const projBudget = budgetSummary.totalBudget
                 const burnRatePct = projBudget > 0
                   ? Math.round((liveSpent / projBudget) * 100)
                   : (totalEstHrs > 0 ? Math.round((totalLoggedHrs / totalEstHrs) * 100) : 0)
@@ -2512,22 +2836,37 @@ function CampaignStrategyPageContent() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                       <Card className="bg-card border-border min-w-0">
                         <CardContent className="p-3.5">
-                          <p className="text-[10px] text-muted-foreground uppercase">Budget</p>
-                          <p className="text-base font-bold text-gold mt-0.5 truncate">{formatCurrency(projBudget)}</p>
+                          <p className="text-[10px] text-muted-foreground uppercase">
+                            {budgetSummary.mode === 'recurring_monthly' ? 'Cumulative Budget' : 'Budget'}
+                          </p>
+                          <p className="text-base font-bold text-primary dark:text-orchid mt-0.5 truncate tabular-nums-lining">{formatCurrency(projBudget)}</p>
+                          {budgetSummary.mode === 'recurring_monthly' && (
+                            <p className="text-[10px] text-muted-foreground mt-0.5 truncate tabular-nums-lining">
+                              {budgetSummary.activeMonthEntry
+                                ? `${formatMonthKeyLabel(budgetSummary.activeMonthEntry.month)}: ${formatCurrency(budgetSummary.activeMonthEntry.budget)}/mo`
+                                : 'Recurring monthly'}
+                              {budgetSummary.monthCount > 0 ? ` · ${budgetSummary.monthCount} ${budgetSummary.monthCount === 1 ? 'mo' : 'mos'}` : ''}
+                            </p>
+                          )}
                         </CardContent>
                       </Card>
                       <Card className="bg-card border-border min-w-0">
                         <CardContent className="p-3.5">
                           <p className="text-[10px] text-muted-foreground uppercase">Spent</p>
-                          <p className={`text-base font-bold mt-0.5 truncate ${projBudget > 0 && liveSpent > projBudget ? 'text-red-400' : 'text-foreground'}`}>
+                          <p className={`text-base font-bold mt-0.5 truncate tabular-nums-lining ${projBudget > 0 && liveSpent > projBudget ? 'text-destructive' : 'text-foreground'}`}>
                             {formatCurrency(liveSpent)}
                           </p>
+                          {recordedMonthlySpent > 0 && approvedLogs.length > 0 && (
+                            <p className="text-[10px] text-muted-foreground mt-0.5 truncate tabular-nums-lining">
+                              Worklogs: {formatCurrency(totalBillableCost)} · Monthly: {formatCurrency(recordedMonthlySpent)}
+                            </p>
+                          )}
                         </CardContent>
                       </Card>
                       <Card className="bg-card border-border min-w-0">
                         <CardContent className="p-3.5">
                           <p className="text-[10px] text-muted-foreground uppercase">Progress</p>
-                          <p className="text-base font-bold text-emerald-400 mt-0.5">{liveProgress}%</p>
+                          <p className="text-base font-bold text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums-lining">{liveProgress}%</p>
                         </CardContent>
                       </Card>
                       <Card className="bg-card border-border min-w-0">
@@ -2540,16 +2879,16 @@ function CampaignStrategyPageContent() {
 
                     {/* Cross-module quick links */}
                     <div className="flex flex-wrap gap-2 pt-1">
-                      <a href={`/documents/invoices?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-gold/25 bg-gold/5 text-gold hover:bg-gold/15 transition-colors font-medium">
+                      <a href={`/documents/invoices?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-primary/25 bg-primary/5 text-primary dark:text-orchid hover:bg-primary/10 transition-colors font-medium">
                         <ExternalLink className="h-2.5 w-2.5" />View Invoices
                       </a>
-                      <a href={`/meetings?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-blue-500/25 bg-blue-500/5 text-blue-400 hover:bg-blue-500/15 transition-colors font-medium">
+                      <a href={`/meetings?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-sky-500/25 bg-sky-500/5 text-sky-700 dark:text-sky-400 hover:bg-sky-500/15 transition-colors font-medium">
                         <ExternalLink className="h-2.5 w-2.5" />View Meetings
                       </a>
-                      <a href={`/documents/vault?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-purple-500/25 bg-purple-500/5 text-purple-400 hover:bg-purple-500/15 transition-colors font-medium">
+                      <a href={`/documents/vault?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-purple-500/25 bg-purple-500/5 text-purple-700 dark:text-purple-400 hover:bg-purple-500/15 transition-colors font-medium">
                         <ExternalLink className="h-2.5 w-2.5" />View Documents
                       </a>
-                      <a href={`/crm?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/5 text-emerald-400 hover:bg-emerald-500/15 transition-colors font-medium">
+                      <a href={`/crm?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/15 transition-colors font-medium">
                         <ExternalLink className="h-2.5 w-2.5" />View in CRM
                       </a>
                     </div>
@@ -2558,8 +2897,8 @@ function CampaignStrategyPageContent() {
                       {/* Quick Stats Editor */}
                       <div className="space-y-4 bg-card border border-border rounded-xl p-4 min-w-0">
                         <div className="flex justify-between items-center border-b border-border pb-2">
-                          <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Project Details</h4>
-                          <Button variant="ghost" size="sm" onClick={() => setEditingOverview(!editingOverview)} className="text-gold h-6 text-[10px]">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">Project Details</h4>
+                          <Button variant="ghost" size="sm" onClick={() => setEditingOverview(!editingOverview)} className="text-primary dark:text-orchid h-6 text-[10px]">
                             {editingOverview ? 'Cancel' : 'Edit'}
                           </Button>
                         </div>
@@ -2578,29 +2917,23 @@ function CampaignStrategyPageContent() {
                                 </SelectContent>
                               </Select>
                             </div>
-                            <div className="grid grid-cols-2 gap-2">
-                              <div className="space-y-1">
-                                <Label className="text-[10px]">Budget (₹)</Label>
-                                <Input type="number" value={editedBudget} onChange={e => setEditedBudget(Number(e.target.value))} className="h-8 text-xs bg-muted/30" />
-                              </div>
-                              <div className="space-y-1">
-                                <Label className="text-[10px]">Spent (₹)</Label>
-                                <Input type="number" value={editedSpent} onChange={e => setEditedSpent(Number(e.target.value))} className="h-8 text-xs bg-muted/30" />
-                              </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-2">
-                              <div className="space-y-1">
-                                <Label className="text-[10px]">Timeline (e.g. 8 Weeks)</Label>
-                                <Input value={editedTimeline} onChange={e => setEditedTimeline(e.target.value)} className="h-8 text-xs bg-muted/30" />
-                              </div>
-                              <div className="space-y-1">
-                                <Label className="text-[10px]">Current Stage</Label>
-                                <Input placeholder="e.g. Development & QA" value={editedCurrentStage} onChange={e => setEditedCurrentStage(e.target.value)} className="h-8 text-xs bg-muted/30" />
-                              </div>
-                            </div>
+                            <MonthlyBudgetEditor
+                              compact
+                              budgetMode={editedBudgetMode}
+                              onBudgetModeChange={setEditedBudgetMode}
+                              fixedBudget={editedBudget}
+                              onFixedBudgetChange={val => setEditedBudget(Number(val) || 0)}
+                              fixedSpent={editedSpent}
+                              onFixedSpentChange={val => setEditedSpent(Number(val) || 0)}
+                              showFixedSpent
+                              monthlyBudgets={editedMonthlyBudgets}
+                              onMonthlyBudgetsChange={setEditedMonthlyBudgets}
+                              draft={editedMonthlyDraft}
+                              onDraftChange={setEditedMonthlyDraft}
+                            />
                             <div className="space-y-1">
-                              <Label className="text-[10px]">Sprint Goal</Label>
-                              <Input placeholder="e.g. Complete checkout & client signoff" value={editedSprintGoal} onChange={e => setEditedSprintGoal(e.target.value)} className="h-8 text-xs bg-muted/30" />
+                              <Label className="text-[10px]">Timeline (e.g. 8 Weeks)</Label>
+                              <Input value={editedTimeline} onChange={e => setEditedTimeline(e.target.value)} className="h-8 text-xs bg-muted/30" />
                             </div>
                             <div className="space-y-1">
                               <Label className="text-[10px]">Project Manager</Label>
@@ -2628,18 +2961,30 @@ function CampaignStrategyPageContent() {
                               size="sm"
                               className="w-full h-8 text-xs mt-2"
                               onClick={() => {
-                                const updated = {
-                                  ...detailProject,
-                                  pm: editedPm,
+                                const finalMonthly = editedBudgetMode === 'recurring_monthly'
+                                  ? mergeMonthlyDraftIfPresent(editedMonthlyBudgets, editedMonthlyDraft)
+                                  : editedMonthlyBudgets
+                                const summary = getProjectBudgetSummary({
+                                  budgetMode: editedBudgetMode,
+                                  monthlyBudgets: finalMonthly,
                                   budget: editedBudget,
                                   spent: editedSpent,
+                                })
+                                const updated: Project = {
+                                  ...detailProject,
+                                  pm: editedPm,
+                                  budgetMode: summary.mode,
+                                  monthlyBudgets: summary.entries,
+                                  budget: summary.totalBudget,
+                                  spent: editedBudgetMode === 'recurring_monthly'
+                                    ? (summary.totalRecordedSpent > 0 ? summary.totalRecordedSpent : editedSpent)
+                                    : editedSpent,
                                   timeline: editedTimeline,
-                                  currentStage: editedCurrentStage,
-                                  sprintGoal: editedSprintGoal,
                                   progress: editedProgress,
                                   status: editedStatus
                                 }
                                 saveProjectDetails(updated)
+                                setEditedMonthlyDraft(createDefaultMonthlyDraft())
                                 setEditingOverview(false)
                               }}
                             >
@@ -2648,10 +2993,24 @@ function CampaignStrategyPageContent() {
                           </div>
                         ) : (
                           <div className="space-y-2.5 text-xs font-sans">
-                            <div className="flex justify-between gap-4 border-b border-border pb-1.5"><span className="text-muted-foreground shrink-0">Status</span><span className="capitalize text-emerald-400 font-semibold">{detailProject.status}</span></div>
+                            <div className="flex justify-between gap-4 border-b border-border pb-1.5"><span className="text-muted-foreground shrink-0">Status</span><span className="capitalize text-emerald-700 dark:text-emerald-400 font-semibold">{detailProject.status}</span></div>
+                            <div className="flex justify-between gap-4 border-b border-border pb-1.5">
+                              <span className="text-muted-foreground shrink-0">Budget Model</span>
+                              <span className="font-semibold text-right text-foreground">
+                                {budgetSummary.mode === 'recurring_monthly'
+                                  ? `Recurring Monthly (${budgetSummary.monthCount} ${budgetSummary.monthCount === 1 ? 'mo' : 'mos'})`
+                                  : 'Fixed (One-Time)'}
+                              </span>
+                            </div>
+                            {budgetSummary.mode === 'recurring_monthly' && budgetSummary.activeMonthEntry && (
+                              <div className="flex justify-between gap-4 border-b border-border pb-1.5">
+                                <span className="text-muted-foreground shrink-0">{formatMonthKeyLabel(budgetSummary.activeMonthEntry.month)} Budget</span>
+                                <span className="font-semibold text-right text-primary dark:text-orchid tabular-nums-lining">
+                                  {formatCurrency(budgetSummary.activeMonthEntry.budget)}
+                                </span>
+                              </div>
+                            )}
                             <div className="flex justify-between gap-4 border-b border-border pb-1.5"><span className="text-muted-foreground shrink-0">Timeline</span><span className="font-semibold text-right">{detailProject.timeline || 'Not set'}</span></div>
-                            <div className="flex justify-between gap-4 border-b border-border pb-1.5"><span className="text-muted-foreground shrink-0">Current Stage</span><span className="font-semibold text-right">{detailProject.currentStage || 'Not set'}</span></div>
-                            <div className="flex justify-between gap-4 border-b border-border pb-1.5"><span className="text-muted-foreground shrink-0">Sprint Goal</span><span className="font-semibold text-right break-words max-w-xs">{detailProject.sprintGoal || 'Not set'}</span></div>
                             <div className="flex justify-between gap-4 border-b border-border pb-1.5"><span className="text-muted-foreground shrink-0">Type</span><span className="font-semibold text-muted-foreground text-right">{detailProject.type}</span></div>
                             <div className="flex justify-between gap-4 border-b border-border pb-1.5"><span className="text-muted-foreground shrink-0">Date Created</span><span className="font-semibold text-muted-foreground text-right">{formatDate(detailProject.startDate)}</span></div>
                           </div>
@@ -2661,8 +3020,8 @@ function CampaignStrategyPageContent() {
                       {/* Time Tracking & Execution Snapshot */}
                       <div className="space-y-4 bg-card border border-border rounded-xl p-4 min-w-0">
                         <div className="flex justify-between items-center border-b border-border pb-2">
-                          <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Time Tracking & Timesheets</h4>
-                          <span className="text-[10px] text-muted-foreground font-mono">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">Time Tracking & Timesheets</h4>
+                          <span className="text-[11px] text-muted-foreground font-sans tabular-nums-lining">
                             {projectAnalytics.completed_tasks}/{projectAnalytics.total_tasks} Tasks Done
                           </span>
                         </div>
@@ -2670,50 +3029,60 @@ function CampaignStrategyPageContent() {
                           <Card className="bg-muted/30 border-border min-w-0">
                             <CardContent className="p-3 space-y-1">
                               <p className="text-[10px] text-muted-foreground uppercase">Logged Hours</p>
-                              <p className="text-lg font-bold text-foreground">{totalLoggedHrs} hrs</p>
-                              <p className="text-[9px] text-muted-foreground">Est: {totalEstHrs} hrs</p>
+                              <p className="text-lg font-bold text-foreground tabular-nums-lining">{totalLoggedHrs} hrs</p>
+                              <p className="text-[10px] text-muted-foreground tabular-nums-lining">Est: {totalEstHrs} hrs</p>
                             </CardContent>
                           </Card>
                           <Card className="bg-muted/30 border-border min-w-0">
                             <CardContent className="p-3 space-y-1">
                               <p className="text-[10px] text-muted-foreground uppercase">Burn Rate</p>
-                              <p className={`text-lg font-bold ${burnRatePct > 100 ? 'text-destructive' : 'text-amber-600 dark:text-amber-400'}`}>{burnRatePct}%</p>
-                              <p className="text-[9px] text-muted-foreground">Budget utilisation</p>
+                              <p className={`text-lg font-bold tabular-nums-lining ${burnRatePct > 100 ? 'text-destructive' : 'text-amber-700 dark:text-amber-400'}`}>{burnRatePct}%</p>
+                              <p className="text-[10px] text-muted-foreground">Budget utilisation</p>
                             </CardContent>
                           </Card>
                           <Card className="bg-muted/30 border-border min-w-0">
                             <CardContent className="p-3 space-y-1">
                               <p className="text-[10px] text-muted-foreground uppercase">Billable Cost</p>
-                              <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400 truncate">{formatCurrency(totalBillableCost)}</p>
-                              <p className="text-[9px] text-muted-foreground">Approved timesheets</p>
+                              <p className="text-lg font-bold text-emerald-700 dark:text-emerald-400 truncate tabular-nums-lining">{formatCurrency(totalBillableCost)}</p>
+                              <p className="text-[10px] text-muted-foreground">Approved timesheets</p>
                             </CardContent>
                           </Card>
                         </div>
                         <div className="space-y-1.5 pt-1">
                           <div className="flex justify-between text-[11px]">
                             <span className="text-muted-foreground">Overall Delivery Progress</span>
-                            <span className="text-gold-dark dark:text-gold font-semibold">{liveProgress}%</span>
+                            <span className="text-primary dark:text-orchid font-semibold tabular-nums-lining">{liveProgress}%</span>
                           </div>
                           <Progress value={liveProgress} className="h-2 bg-muted" />
                         </div>
-                        <div className="grid grid-cols-3 gap-2 pt-1 text-center font-mono text-[10px]">
+                        <div className="grid grid-cols-3 gap-2 pt-1 text-center font-sans tabular-nums-lining text-[10px]">
                           <div className="p-2 rounded-lg bg-muted/30 border border-border">
                             <span className="text-muted-foreground block uppercase">Milestones</span>
                             <span className="text-xs font-bold text-foreground">{projectAnalytics.completed_milestones}/{projectAnalytics.total_milestones}</span>
                           </div>
                           <div className="p-2 rounded-lg bg-muted/30 border border-border">
                             <span className="text-muted-foreground block uppercase">Pending Logs</span>
-                            <span className="text-xs font-bold text-amber-600 dark:text-amber-400">{executionWorkLogs.filter(w => w.status === 'Pending').length}</span>
+                            <span className="text-xs font-bold text-amber-700 dark:text-amber-400">{executionWorkLogs.filter(w => w.status === 'Pending').length}</span>
                           </div>
                           <div className="p-2 rounded-lg bg-muted/30 border border-border">
                             <span className="text-muted-foreground block uppercase">Remaining</span>
-                            <span className={`text-xs font-bold truncate block ${projBudget > 0 && liveSpent > projBudget ? 'text-destructive' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                            <span className={`text-xs font-bold truncate block ${projBudget > 0 && liveSpent > projBudget ? 'text-destructive' : 'text-emerald-700 dark:text-emerald-400'}`}>
                               {formatCurrency(Math.max(0, projBudget - liveSpent))}
                             </span>
                           </div>
                         </div>
                       </div>
                     </div>
+
+                    <MonthlyBudgetLedgerCard
+                      budgetMode={budgetSummary.mode}
+                      monthlyBudgets={budgetSummary.entries}
+                      fallbackBudget={detailProject.budget}
+                      fallbackSpent={detailProject.spent}
+                      editable
+                      saving={savingMonthlyBudget}
+                      onSaveEntries={handleSaveMonthlyLedger}
+                    />
                   </>
                 )
               })()}
@@ -2764,7 +3133,29 @@ function CampaignStrategyPageContent() {
 
             {/* ── PROJECT ANALYTICS & COSTING TAB ── */}
             <TabsContent value="workspace-analytics" className="mt-4 space-y-4">
-              <ProjectAnalyticsDashboard analytics={projectAnalytics} />
+              {(() => {
+                const bSummary = detailProject ? getProjectBudgetSummary(detailProject) : null
+                const budgetLabel =
+                  bSummary?.mode === 'recurring_monthly'
+                    ? `Recurring Monthly (${bSummary.monthCount} ${bSummary.monthCount === 1 ? 'mo' : 'mos'} tracked)`
+                    : 'Fixed Client Contract'
+                return (
+                  <>
+                    <ProjectAnalyticsDashboard analytics={projectAnalytics} budgetModeLabel={budgetLabel} />
+                    {detailProject && (
+                      <MonthlyBudgetLedgerCard
+                        budgetMode={bSummary?.mode}
+                        monthlyBudgets={bSummary?.entries}
+                        fallbackBudget={detailProject.budget}
+                        fallbackSpent={detailProject.spent}
+                        editable
+                        saving={savingMonthlyBudget}
+                        onSaveEntries={handleSaveMonthlyLedger}
+                      />
+                    )}
+                  </>
+                )
+              })()}
             </TabsContent>
 
             {/* ── EMPLOYEE PRODUCTIVITY TAB ── */}
@@ -2799,10 +3190,10 @@ function CampaignStrategyPageContent() {
                   {/* Top Header and Toggle Request Form */}
                   <div className="flex flex-wrap justify-between items-center gap-3 bg-card border border-border p-3 rounded-xl">
                     <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Requirements Request System</h4>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">Requirements Request System</h4>
                       <p className="text-[10px] text-muted-foreground mt-0.5">Request guidelines, brand details, logos, or hosting details from the client.</p>
                     </div>
-                    <Button variant="gold" size="sm" onClick={() => setShowReqForm(!showReqForm)} className="h-8 text-xs gap-1 shrink-0">
+                    <Button variant="default" size="sm" onClick={() => setShowReqForm(!showReqForm)} className="h-8 text-xs gap-1 shrink-0">
                       <Plus className="h-3.5 w-3.5" /> {showReqForm ? 'Close Form' : 'Request Info'}
                     </Button>
                   </div>
@@ -2810,7 +3201,7 @@ function CampaignStrategyPageContent() {
                   {/* Create Request Form */}
                   {showReqForm && (
                     <Card className="bg-card border-border p-4 space-y-3">
-                      <h5 className="text-xs font-bold text-gold">New Requirement Details</h5>
+                      <h5 className="text-xs font-bold text-foreground">New Requirement Details</h5>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                         <div className="space-y-1">
                           <Label>Requirement Title *</Label>
@@ -2882,17 +3273,17 @@ function CampaignStrategyPageContent() {
                   {reviewingSub && (
                     <Card className="bg-card border-border p-4 space-y-3 relative">
                       <Button type="button" variant="ghost" size="icon" onClick={() => setReviewingSub(null)} aria-label="Close review" className="absolute top-2 right-2 h-7 w-7 text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></Button>
-                      <h5 className="text-xs font-bold text-[#D4AF37] uppercase">Review Client Submission</h5>
-                      <div className="text-xs space-y-1.5 bg-card p-3 rounded border border-border font-mono">
-                        <div><span className="text-muted-foreground">Submitted By:</span> <span className="text-foreground">{reviewingSub.submitted_by}</span></div>
-                        <div><span className="text-muted-foreground">Submitted At:</span> <span className="text-foreground">{new Date(reviewingSub.submitted_at).toLocaleString('en-IN')}</span></div>
+                      <h5 className="text-xs font-bold text-foreground uppercase">Review Client Submission</h5>
+                      <div className="text-xs space-y-1.5 bg-muted/30 p-3 rounded-lg border border-border font-sans">
+                        <div><span className="text-muted-foreground">Submitted By:</span> <span className="text-foreground font-medium">{reviewingSub.submitted_by}</span></div>
+                        <div><span className="text-muted-foreground">Submitted At:</span> <span className="text-foreground tabular-nums-lining">{new Date(reviewingSub.submitted_at).toLocaleString('en-IN')}</span></div>
                         {reviewingSub.text_response && <div><span className="text-muted-foreground">Text Response:</span> <p className="text-muted-foreground mt-1 italic font-sans">"{reviewingSub.text_response}"</p></div>}
                         {reviewingSub.links && reviewingSub.links.length > 0 && (
                           <div>
                             <span className="text-muted-foreground">Links:</span> 
                             <div className="flex flex-col gap-1 mt-1 font-sans">
                               {reviewingSub.links.map((link: string, i: number) => (
-                                <a key={i} href={link} target="_blank" rel="noopener noreferrer" className="text-gold hover:underline flex items-center gap-1"><ExternalLink className="h-3 w-3 shrink-0" />{link}</a>
+                                <a key={i} href={link} target="_blank" rel="noopener noreferrer" className="text-primary dark:text-orchid hover:underline flex items-center gap-1"><ExternalLink className="h-3 w-3 shrink-0" />{link}</a>
                               ))}
                             </div>
                           </div>
@@ -2902,7 +3293,7 @@ function CampaignStrategyPageContent() {
                             <span className="text-muted-foreground">Uploaded Files:</span> 
                             <div className="flex flex-col gap-1.5 mt-1 font-sans">
                               {reviewingSub.file_paths.map((file: string, i: number) => (
-                                <a key={i} href={file} target="_blank" rel="noopener noreferrer" className="text-emerald-400 hover:underline flex items-center gap-1.5 border border-border p-1.5 rounded bg-black/40"><Download className="h-3.5 w-3.5" />{file.split('/').pop()}</a>
+                                <a key={i} href={file} target="_blank" rel="noopener noreferrer" className="text-emerald-700 dark:text-emerald-400 hover:underline flex items-center gap-1.5 border border-border p-1.5 rounded bg-muted/40"><Download className="h-3.5 w-3.5" />{file.split('/').pop()}</a>
                               ))}
                             </div>
                           </div>
@@ -2921,8 +3312,8 @@ function CampaignStrategyPageContent() {
                       </div>
                       <div className="flex gap-2 justify-end pt-2 border-t border-border">
                         <Button variant="outline" size="sm" onClick={() => setReviewingSub(null)} className="h-8 text-xs">Close</Button>
-                        <Button variant="outline" size="sm" onClick={() => handleReviewSubmission(detailProject.id, detailProject.client, reviewingSub.id, reviewingSub.requirement_id, 'Decline')} className="h-8 text-xs text-red-400 border-red-500/20 hover:bg-red-500/10">Request Revision</Button>
-                        <Button variant="gold" size="sm" onClick={() => handleReviewSubmission(detailProject.id, detailProject.client, reviewingSub.id, reviewingSub.requirement_id, 'Approve')} className="h-8 text-xs px-4">Approve submission</Button>
+                        <Button variant="outline" size="sm" onClick={() => handleReviewSubmission(detailProject.id, detailProject.client, reviewingSub.id, reviewingSub.requirement_id, 'Decline')} className="h-8 text-xs text-red-700 dark:text-red-400 border-red-500/25 hover:bg-red-500/10">Request Revision</Button>
+                        <Button variant="default" size="sm" onClick={() => handleReviewSubmission(detailProject.id, detailProject.client, reviewingSub.id, reviewingSub.requirement_id, 'Approve')} className="h-8 text-xs px-4">Approve submission</Button>
                       </div>
                     </Card>
                   )}
@@ -2931,7 +3322,7 @@ function CampaignStrategyPageContent() {
                   <div className="border border-border rounded-xl overflow-hidden bg-card">
                     <Table className="text-xs min-w-[700px]">
                       <TableHeader>
-                        <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/10 hover:bg-black/10">
+                        <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/40 hover:bg-muted/40">
                           <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Title</TableHead>
                           <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Category</TableHead>
                           <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Priority</TableHead>
@@ -2944,30 +3335,30 @@ function CampaignStrategyPageContent() {
                         {workspaceRequirements.map((req: any) => {
                           const sub = workspaceSubmissions.find(s => s.requirement_id === req.id)
                           return (
-                            <TableRow key={req.id} className="border-b border-border hover:bg-[#11241c]/10">
+                            <TableRow key={req.id} className="border-b border-border hover:bg-muted/30">
                               <TableCell className="py-2.5 px-3">
                                 <p className="font-semibold text-foreground">{req.title}</p>
                                 {req.description && <p className="text-[10px] text-muted-foreground truncate max-w-[200px]">{req.description}</p>}
                               </TableCell>
-                              <TableCell className="py-2.5 px-3"><Badge variant="outline" className="px-1.5 py-0.5 border-border bg-black/20 text-muted-foreground text-[10px]">{req.category}</Badge></TableCell>
+                              <TableCell className="py-2.5 px-3"><Badge variant="outline" className="px-1.5 py-0.5 border-border bg-muted/50 text-muted-foreground text-[10px]">{req.category}</Badge></TableCell>
                               <TableCell className="py-2.5 px-3">
-                                <span className={`capitalize ${req.priority === 'high' ? 'text-red-400 font-bold' : req.priority === 'medium' ? 'text-yellow-400' : 'text-muted-foreground'}`}>{req.priority}</span>
+                                <span className={`capitalize ${req.priority === 'high' ? 'text-red-700 dark:text-red-400 font-bold' : req.priority === 'medium' ? 'text-amber-700 dark:text-amber-400 font-medium' : 'text-muted-foreground'}`}>{req.priority}</span>
                               </TableCell>
                               <TableCell className="py-2.5 px-3 text-muted-foreground">{req.due_date ? formatDate(req.due_date) : '—'}</TableCell>
                               <TableCell className="py-2.5 px-3">
-                                <Badge variant="outline" className={`text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize border-transparent ${req.status === 'completed' || req.status === 'approved' ? 'text-emerald-400 bg-emerald-500/10' : req.status === 'needs revision' ? 'text-red-400 bg-red-500/10' : req.status === 'submitted' ? 'text-purple-400 bg-purple-500/10' : 'text-muted-foreground bg-slate-500/10'}`}>{req.status}</Badge>
+                                <Badge variant="outline" className={`text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize border-transparent ${req.status === 'completed' || req.status === 'approved' ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-500/10' : req.status === 'needs revision' ? 'text-red-700 dark:text-red-400 bg-red-500/10' : req.status === 'submitted' ? 'text-purple-700 dark:text-purple-400 bg-purple-500/10' : 'text-muted-foreground bg-muted/60'}`}>{req.status}</Badge>
                               </TableCell>
                               <TableCell className="py-2.5 px-3 text-right">
                                 <div className="flex items-center justify-end gap-1.5">
                                   {sub ? (
-                                    <Button variant="outline" size="sm" onClick={() => setReviewingSub(sub)} className="h-7 text-[10px] border-gold/20 text-gold hover:bg-gold/15">Review Submission</Button>
+                                    <Button variant="outline" size="sm" onClick={() => setReviewingSub(sub)} className="h-7 text-[10px] border-primary/25 text-primary dark:text-orchid hover:bg-primary/10">Review Submission</Button>
                                   ) : (
                                     <span className="text-[10px] text-muted-foreground italic pr-1">Awaiting response</span>
                                   )}
                                   <Button
                                     variant="ghost"
                                     size="icon"
-                                    className="h-7 w-7 text-red-400 hover:bg-red-500/10"
+                                    className="h-7 w-7 text-red-600 dark:text-red-400 hover:bg-red-500/10"
                                     onClick={() => handleDeleteRequirement(detailProject.id, req.id, req.title)}
                                     title="Delete Requirement"
                                   >
@@ -3213,7 +3604,7 @@ function CampaignStrategyPageContent() {
                               <div>
                                 <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
                                   <span>Sample Meta Campaign Performance Showcase</span>
-                                  <Badge className="bg-cyan-500/20 text-cyan-300 border-cyan-500/30 text-[10px]">Demo Mode</Badge>
+                                  <Badge className="bg-sky-500/15 text-sky-700 dark:text-sky-400 border-sky-500/25 text-[10px]">Demo Mode</Badge>
                                 </h3>
                                 <p className="text-[11px] text-muted-foreground">Demonstrating full breakdown, interactive funnels, audience matrix and creative intelligence</p>
                               </div>
@@ -3341,7 +3732,7 @@ function CampaignStrategyPageContent() {
                             <div className="border border-border rounded-xl overflow-hidden bg-card">
                               <Table className="text-xs min-w-[760px]">
                                 <TableHeader>
-                                  <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/10 hover:bg-black/10">
+                                  <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/40 hover:bg-muted/40">
                                     <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Report Name</TableHead>
                                     <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Platform</TableHead>
                                     <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Period</TableHead>
@@ -3360,14 +3751,14 @@ function CampaignStrategyPageContent() {
                                     const ctr = metrics.ctr || 0
                                     const leads = metrics.leads || metrics.results || 0
                                     return (
-                                      <TableRow key={r.id} className="border-b border-border hover:bg-[#11241c]/10 transition-colors">
+                                      <TableRow key={r.id} className="border-b border-border hover:bg-muted/30 transition-colors">
                                         <TableCell className="py-2.5 px-3 font-semibold text-foreground max-w-[240px]">
                                           <div className="truncate font-medium text-sm text-foreground" title={r.report_name}>
                                             {r.report_name}
                                           </div>
                                           <div className="text-[10px] text-muted-foreground flex items-center gap-1.5 flex-wrap mt-0.5">
                                             {r.client && (
-                                              <span className="font-semibold text-cyan-400">
+                                              <span className="font-semibold text-sky-700 dark:text-sky-400">
                                                 {r.client.name || r.client.business}
                                               </span>
                                             )}
@@ -3466,7 +3857,7 @@ function CampaignStrategyPageContent() {
                                                 setShowUploadPerfModal(true)
                                               }}
                                               title="Replace Report"
-                                              className="h-7 w-7 text-muted-foreground hover:text-gold"
+                                              className="h-7 w-7 text-muted-foreground hover:text-primary dark:hover:text-orchid"
                                             >
                                               <RefreshCw className="h-3.5 w-3.5" />
                                             </Button>
@@ -3499,11 +3890,11 @@ function CampaignStrategyPageContent() {
                       {/* Upload Reports form */}
                       <Card className="bg-card border-border p-4 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h4 className="text-xs font-bold text-gold uppercase">Upload Audit / Manual Excel & PDF Report</h4>
+                          <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">Upload Audit / Manual Excel & PDF Report</h4>
                           <Button
                             variant="outline"
                             size="sm"
-                            className="h-7 text-[11px] border-gold/30 text-gold hover:bg-gold/10 gap-1.5"
+                            className="h-7 text-[11px] border-primary/25 text-primary dark:text-orchid hover:bg-primary/10 gap-1.5"
                             onClick={() => handleOpenImportDriveDialog(detailProject.id)}
                           >
                             <ExternalLink className="h-3 w-3" /> Import from Google Drive
@@ -3576,7 +3967,7 @@ function CampaignStrategyPageContent() {
                       <div className="border border-border rounded-xl overflow-hidden bg-card">
                         <Table className="text-xs min-w-[700px]">
                           <TableHeader>
-                            <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/10 hover:bg-black/10">
+                            <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/40 hover:bg-muted/40">
                               <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Report Title</TableHead>
                               <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Type</TableHead>
                               <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Version</TableHead>
@@ -3589,17 +3980,17 @@ function CampaignStrategyPageContent() {
                             {workspaceReports.map((rep: any) => {
                               const isDrive = rep.file_path?.includes('drive.google.com') || rep.file_path?.includes('googleapis.com')
                               return (
-                                <TableRow key={rep.id} className="border-b border-border hover:bg-[#11241c]/10">
+                                <TableRow key={rep.id} className="border-b border-border hover:bg-muted/30">
                                   <TableCell className="py-2 px-3 font-semibold text-foreground truncate max-w-[220px]" title={rep.title}>
                                     <div className="flex items-center gap-1.5">
                                       <span className="truncate">{rep.title}</span>
                                       {isDrive && (
-                                        <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20 text-[9px] px-1 py-0 shrink-0 font-medium">Drive</Badge>
+                                        <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25 text-[9px] px-1 py-0 shrink-0 font-medium">Drive</Badge>
                                       )}
                                     </div>
                                   </TableCell>
                                   <TableCell className="py-2 px-3 text-muted-foreground">{rep.report_type}</TableCell>
-                                  <TableCell className="py-2 px-3 text-muted-foreground">V{rep.version}</TableCell>
+                                  <TableCell className="py-2 px-3 text-muted-foreground tabular-nums-lining">V{rep.version}</TableCell>
                                   <TableCell className="py-2 px-3 text-muted-foreground">{formatDate(rep.uploaded_at)}</TableCell>
                                   <TableCell className="py-2 px-3">
                                     <Select value={rep.visibility} onValueChange={v => handleUpdateReportVisibility(detailProject.id, rep.id, rep.title, v)}>
@@ -3615,7 +4006,7 @@ function CampaignStrategyPageContent() {
                                     <div className="flex items-center justify-end gap-1">
                                       {isDrive && (
                                         <a href={rep.file_path} target="_blank" rel="noopener noreferrer" title="Open in Google Drive">
-                                          <Button variant="ghost" size="icon" aria-label="Open in Google Drive" className="h-7 w-7 text-emerald-400 hover:bg-emerald-500/15"><ExternalLink className="h-3.5 w-3.5" /></Button>
+                                          <Button variant="ghost" size="icon" aria-label="Open in Google Drive" className="h-7 w-7 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/15"><ExternalLink className="h-3.5 w-3.5" /></Button>
                                         </a>
                                       )}
                                       <Button
@@ -3623,7 +4014,7 @@ function CampaignStrategyPageContent() {
                                         size="icon"
                                         aria-label="Download"
                                         title="Download file"
-                                        className="h-7 w-7 text-gold hover:bg-gold/15"
+                                        className="h-7 w-7 text-primary dark:text-orchid hover:bg-primary/10"
                                         onClick={async () => {
                                           try {
                                             if (isDrive) {
@@ -3686,13 +4077,13 @@ function CampaignStrategyPageContent() {
                                     <div
                                       key={f.id}
                                       onClick={() => { setSelectedDriveFile(f); if (!reportTitle) setReportTitle(f.name) }}
-                                      className={`p-2.5 flex items-center justify-between cursor-pointer transition-colors ${selectedDriveFile?.id === f.id ? 'bg-gold/15 border-gold/40' : 'hover:bg-muted/10'}`}
+                                      className={`p-2.5 flex items-center justify-between cursor-pointer transition-colors ${selectedDriveFile?.id === f.id ? 'bg-primary/10 border-primary/30' : 'hover:bg-muted/20'}`}
                                     >
                                       <div className="truncate pr-2">
                                         <p className="font-medium text-foreground truncate">{f.name}</p>
                                         <p className="text-[10px] text-muted-foreground">{f.mimeType}</p>
                                       </div>
-                                      {selectedDriveFile?.id === f.id && <Badge className="bg-gold text-black text-[9px]">Selected</Badge>}
+                                      {selectedDriveFile?.id === f.id && <Badge className="bg-primary text-primary-foreground text-[9px]">Selected</Badge>}
                                     </div>
                                   ))}
                                 </div>
@@ -3817,7 +4208,7 @@ function CampaignStrategyPageContent() {
                             </TableCell>
                             <TableCell className="py-2 px-3 text-muted-foreground">{link.category}</TableCell>
                             <TableCell className="py-2 px-3 truncate max-w-[200px]" title={link.url}>
-                              <a href={link.url} target="_blank" rel="noopener noreferrer" className="text-gold-dark dark:text-gold hover:underline flex items-center gap-1 font-mono text-[10px]"><Link2 className="h-3 w-3 shrink-0" /> {link.url}</a>
+                              <a href={link.url} target="_blank" rel="noopener noreferrer" className="text-primary dark:text-orchid hover:underline flex items-center gap-1 font-sans text-[11px]"><Link2 className="h-3 w-3 shrink-0" /> {link.url}</a>
                             </TableCell>
                             <TableCell className="py-2 px-3">
                               <Select value={link.visibility} onValueChange={v => handleUpdateLinkVisibility(detailProject.id, link.id, link.title, v)}>
@@ -3838,7 +4229,7 @@ function CampaignStrategyPageContent() {
                                   variant="ghost"
                                   size="icon"
                                   aria-label="Delete Link"
-                                  className="h-7 w-7 text-red-400 hover:bg-red-500/10"
+                                  className="h-7 w-7 text-red-600 dark:text-red-400 hover:bg-red-500/10"
                                   onClick={() => handleDeleteLink(detailProject.id, link.id, link.title)}
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
@@ -3861,7 +4252,7 @@ function CampaignStrategyPageContent() {
             <TabsContent value="workspace-timeline" className="mt-4 space-y-3">
               {detailProject && (
                 <div className="space-y-4">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-gold mb-3">Project Audit & Timeline Logs</h4>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-foreground mb-3">Project Audit & Timeline Logs</h4>
                   <UniversalTimeline
                     enableFilters={true}
                     entries={workspaceTimeline.map((item: any) => ({
@@ -3882,7 +4273,7 @@ function CampaignStrategyPageContent() {
               {detailProject && (
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Risk Register</h4>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">Risk Register</h4>
                     <p className="text-[10px] text-muted-foreground">Track project risks, blockers and mitigation strategies</p>
                   </div>
                   {/* Risk input form */}
@@ -4046,7 +4437,7 @@ function CampaignStrategyPageContent() {
               {detailProject && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Internal Notes</h4>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">Internal Notes</h4>
                     <p className="text-[10px] text-muted-foreground">Private team-facing notes — not visible to client</p>
                   </div>
                   <Card className="bg-card border-border">
@@ -4071,7 +4462,7 @@ function CampaignStrategyPageContent() {
                             </SelectContent>
                           </Select>
                         </div>
-                        <Button variant="gold" size="sm" className="h-8 text-xs shrink-0" disabled={!noteContent.trim()} onClick={async () => {
+                        <Button variant="default" size="sm" className="h-8 text-xs shrink-0" disabled={!noteContent.trim()} onClick={async () => {
                           if (!noteContent.trim()) return
                           try {
                             const { data: inserted, error } = await supabase.from('project_notes').insert({
@@ -4107,13 +4498,13 @@ function CampaignStrategyPageContent() {
                           <div className="flex items-start justify-between gap-3">
                             <div className="space-y-1 flex-1">
                               <div className="flex items-center gap-2 flex-wrap text-[10px] text-muted-foreground">
-                                <span className="font-bold text-gold">{n.author}</span>
+                                <span className="font-bold text-primary dark:text-orchid">{n.author}</span>
                                 <span>· {new Date(n.created_at).toLocaleString('en-IN')}</span>
                                 {assigneeName && <Badge className="text-[9px] bg-muted border-border text-foreground">Assigned: {assigneeName}</Badge>}
                               </div>
                               <p className="text-xs text-foreground whitespace-pre-wrap">{n.content}</p>
                             </div>
-                            <Button variant="ghost" size="icon" className="h-7 w-7 text-red-400 hover:bg-red-500/10 shrink-0" onClick={async () => {
+                            <Button variant="ghost" size="icon" className="h-7 w-7 text-red-600 dark:text-red-400 hover:bg-red-500/10 shrink-0" onClick={async () => {
                               const { error } = await supabase.from('project_notes').delete().eq('id', n.id)
                               if (!error) {
                                 setWorkspaceNotes(prev => prev.filter(x => x.id !== n.id))
@@ -4289,17 +4680,17 @@ function CampaignStrategyPageContent() {
                 <div className="space-y-4">
                   <div className="flex flex-wrap justify-between items-center gap-2 border-b border-border pb-2">
                     <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Client Sign-Off & Approvals Queue</h4>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">Client Sign-Off & Approvals Queue</h4>
                       <p className="text-[10px] text-muted-foreground mt-0.5">Track sign-offs, SOW approvals, and milestone deliverables with the client</p>
                     </div>
-                    <Button variant="gold" size="sm" className="h-8 text-[11px] font-bold shrink-0" onClick={() => setShowApprovalForm(!showApprovalForm)}>
+                    <Button variant="default" size="sm" className="h-8 text-[11px] font-semibold shrink-0" onClick={() => setShowApprovalForm(!showApprovalForm)}>
                       {showApprovalForm ? 'Cancel' : 'Request Approval'}
                     </Button>
                   </div>
                   
                   {showApprovalForm && (
                     <Card className="bg-card border-border p-4 space-y-3">
-                      <h4 className="text-xs font-bold text-gold uppercase">New Approval Request</h4>
+                      <h4 className="text-xs font-bold text-foreground uppercase">New Approval Request</h4>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                         <div className="space-y-1">
                           <Label>Approval Title *</Label>
@@ -4311,8 +4702,8 @@ function CampaignStrategyPageContent() {
                         </div>
                         <div className="sm:col-span-2 flex justify-end">
                           <Button 
-                            variant="gold" 
-                            className="h-8 text-xs font-bold px-6" 
+                            variant="default" 
+                            className="h-8 text-xs font-semibold px-6" 
                             onClick={() => handleAddApproval(detailProject.id, detailProject.client)}
                             disabled={creatingApproval || !approvalTitle.trim()}
                           >
@@ -4438,13 +4829,27 @@ function CampaignStrategyPageContent() {
               const target = projects.find(p => p.id === editId)
               if (!target) return
               const newHistory = [...target.history, { date: new Date().toISOString().slice(0, 10), action: 'Project details updated', canDownload: false }]
+              const finalMonthly = quickBudgetMode === 'recurring_monthly'
+                ? mergeMonthlyDraftIfPresent(quickMonthlyBudgets, quickMonthlyDraft)
+                : quickMonthlyBudgets
+              const budgetSummary = getProjectBudgetSummary({
+                budgetMode: quickBudgetMode,
+                monthlyBudgets: finalMonthly,
+                budget: Number(quickBudget) || 0,
+                spent: target.spent || 0,
+              })
               
               const updated: Project = {
                 ...target,
                 title: quickTitle,
                 client: quickClient,
                 type: quickType,
-                budget: Number(quickBudget) || 0,
+                budgetMode: budgetSummary.mode,
+                monthlyBudgets: budgetSummary.entries,
+                budget: budgetSummary.totalBudget,
+                spent: quickBudgetMode === 'recurring_monthly' && budgetSummary.totalRecordedSpent > 0
+                  ? budgetSummary.totalRecordedSpent
+                  : (target.spent || 0),
                 timeline: quickTimeline,
                 pm: quickPm || 'Netgain Team',
                 currentStage: quickCurrentStage,
@@ -4466,7 +4871,7 @@ function CampaignStrategyPageContent() {
               const updatedList = projects.map(p => p.id === editId ? updated : p)
               setProjects(updatedList); setCachedData('projects', updatedList); invalidateCache('dashboard')
               if (detailProject?.id === editId) setDetailProject(updated)
-              setEditId(null); toast({ title: '✅ Project Updated' })
+              setEditId(null); setQuickMonthlyDraft(createDefaultMonthlyDraft()); toast({ title: '✅ Project Updated' })
             }}>Save Changes</Button>
           </>
         }
@@ -4493,10 +4898,17 @@ function CampaignStrategyPageContent() {
               { label: 'Completed', value: 'completed' }
             ]} />
             
-            <FormInput label="Budget (₹)" type="number" value={quickBudget} onChange={e => setQuickBudget(e.target.value)} />
+            <MonthlyBudgetEditor
+              budgetMode={quickBudgetMode}
+              onBudgetModeChange={setQuickBudgetMode}
+              fixedBudget={quickBudget}
+              onFixedBudgetChange={setQuickBudget}
+              monthlyBudgets={quickMonthlyBudgets}
+              onMonthlyBudgetsChange={setQuickMonthlyBudgets}
+              draft={quickMonthlyDraft}
+              onDraftChange={setQuickMonthlyDraft}
+            />
             <FormInput label="Timeline" value={quickTimeline} onChange={e => setQuickTimeline(e.target.value)} />
-            <FormInput label="Current Stage" placeholder="e.g. Development & Integration" value={quickCurrentStage} onChange={e => setQuickCurrentStage(e.target.value)} />
-            <FormTextarea label="Sprint Goal" placeholder="e.g. Final API integrations and validation checks." value={quickSprintGoal} onChange={e => setQuickSprintGoal(e.target.value)} className="min-h-20" />
             
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">Project Manager</Label>

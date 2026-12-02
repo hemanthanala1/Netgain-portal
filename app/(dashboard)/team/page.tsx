@@ -205,6 +205,24 @@ export default function TeamPage() {
       setLoading(false)
     }
     loadTeamData()
+
+    if (!isSupabaseConfigured()) return
+    let teamTimer: ReturnType<typeof setTimeout> | null = null
+    const scheduleTeamReload = () => {
+      if (teamTimer) clearTimeout(teamTimer)
+      teamTimer = setTimeout(() => { loadTeamData() }, 200)
+    }
+    const channel = supabase
+      .channel('team_realtime_dashboard')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'team_members' }, scheduleTeamReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'custom_roles' }, scheduleTeamReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, scheduleTeamReload)
+      .subscribe()
+
+    return () => {
+      if (teamTimer) clearTimeout(teamTimer)
+      supabase.removeChannel(channel)
+    }
   }, [])
 
   const handleAddOrEdit = async () => {
