@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import path from 'path'
 import fs from 'fs'
 import { encrypt, decrypt } from '@/lib/crypto-helper'
+import { invalidateServerCache } from '@/lib/server-cache'
 
 const SETTINGS_PATH = path.join(process.cwd(), '.nbos-settings.json')
 
@@ -229,6 +230,7 @@ export async function POST(request: NextRequest) {
         console.error('Supabase upsert error:', error)
         return NextResponse.json({ error: error.message }, { status: 500 })
       }
+      await invalidateServerCache('portal:company_settings')
 
       // Sync founder details
       if (founder) {

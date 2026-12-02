@@ -32,7 +32,7 @@ export function DocumentPreviewModal({
             </div>
             <div>
               <h3 className="font-bold text-foreground text-sm">{title}</h3>
-              <p className="text-xs text-muted-foreground font-mono mt-0.5">{subTitle}</p>
+              <p className="text-xs text-muted-foreground font-sans tabular-nums-lining mt-0.5">{subTitle}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">

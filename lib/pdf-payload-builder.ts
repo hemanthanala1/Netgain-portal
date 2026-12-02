@@ -1,5 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js'
 import { PdfPayload } from './pdf-template'
+import { getOrSetServerCache } from './server-cache'
 
 const formatCurrency = (val: number) => {
   return 'INR ' + val.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -14,11 +15,17 @@ export async function buildPdfPayload(
   doc: any,
   supabase: SupabaseClient
 ): Promise<PdfPayload> {
-  // 1. Fetch Company settings, services, signatures, and document line items
+  // 1. Fetch Company settings, services (cached), signatures, and document line items
   let lineItems: any[] = []
-  const [cRes, svRes, sigRes, itemsRes] = await Promise.all([
-    supabase.from('company_settings').select('*').limit(1).maybeSingle(),
-    supabase.from('services').select('*').neq('status', 'archived'),
+  const [cResData, svResData, sigRes, itemsRes] = await Promise.all([
+    getOrSetServerCache('portal:company_settings', 60, async () => {
+      const { data } = await supabase.from('company_settings').select('*').limit(1).maybeSingle()
+      return data || null
+    }),
+    getOrSetServerCache('portal:services_active', 60, async () => {
+      const { data } = await supabase.from('services').select('*').neq('status', 'archived')
+      return data || []
+    }),
     supabase.from('document_signatures')
       .select('*')
       .eq('document_type', docType)
@@ -37,6 +44,9 @@ export async function buildPdfPayload(
       docType === 'Agreement' ? 'agreement_id' : 'id'
     , doc.id).order('sort_order', { ascending: true })
   ])
+
+  const cRes = { data: cResData }
+  const svRes = { data: svResData }
 
   const companyDocs = cRes.data?.docs || {}
   const paymentSchedules = companyDocs.paymentSchedules || []
@@ -136,14 +146,21 @@ export async function buildPdfPayload(
         const gAmt = roundToTwo(aft * (doc.gst_pct || 18) / 100)
         tot = aft + gAmt
 
-        itemsList = lineItems.map(item => ({
-          serviceName: item.service_name,
-          finalPrice: item.total,
-          category: 'Service',
-          timeline: 'As per SOW',
-          pricing_model: 'fixed',
-          deliverables: []
-        }))
+        itemsList = lineItems.map(item => {
+          const qty = Number(item.quantity) || 1
+          const unitVal = item.unit_price !== undefined && item.unit_price !== null
+            ? Number(item.unit_price)
+            : roundToTwo((Number(item.total) || 0) / qty)
+          return {
+            serviceName: item.service_name,
+            finalPrice: unitVal,
+            quantity: qty,
+            category: 'Service',
+            timeline: 'As per SOW',
+            pricing_model: 'fixed',
+            deliverables: item.description ? item.description.split('\n').map((d: string) => d.trim()).filter(Boolean) : []
+          }
+        })
 
         breakdownLines = lineItems.flatMap((item: any, i: number) => [
           `### ${i + 1}. ${item.service_name}`,
@@ -238,11 +255,15 @@ export async function buildPdfPayload(
         tot = aft + gAmt
 
         scaledItems = lineItems.map(item => {
-          const scaledPrice = roundToTwo(Number(item.unit_price) * scaleFactor)
-          const scaledFinalPrice = roundToTwo(Number(item.total) * scaleFactor)
+          const qty = Number(item.quantity) || 1
+          const unitBase = item.unit_price !== undefined && item.unit_price !== null
+            ? Number(item.unit_price)
+            : roundToTwo((Number(item.total) || 0) / qty)
+          const scaledUnit = roundToTwo(unitBase * scaleFactor)
           return {
             serviceName: paymentScheduleEntry ? `${item.service_name} - ${paymentScheduleEntry}` : item.service_name,
-            finalPrice: scaledFinalPrice,
+            finalPrice: scaledUnit,
+            quantity: qty,
             category: 'Service',
             pricing_model: 'fixed',
             deliverables: item.description ? item.description.split('\n').map((d: string) => d.trim()).filter(Boolean) : []
@@ -332,13 +353,20 @@ export async function buildPdfPayload(
         tot = (sub - dAmt) + lineTax
 
         sowDeliverables = lineItems.map((item: any) => `**${item.service_name}**\n${item.description || ''}`).join('\n\n')
-        itemsList = lineItems.map(item => ({
-          serviceName: item.service_name,
-          finalPrice: item.total,
-          category: 'Service',
-          pricing_model: 'fixed',
-          deliverables: item.description ? item.description.split('\n') : []
-        }))
+        itemsList = lineItems.map(item => {
+          const qty = Number(item.quantity) || 1
+          const unitVal = item.unit_price !== undefined && item.unit_price !== null
+            ? Number(item.unit_price)
+            : roundToTwo((Number(item.total) || 0) / qty)
+          return {
+            serviceName: item.service_name,
+            finalPrice: unitVal,
+            quantity: qty,
+            category: 'Service',
+            pricing_model: 'fixed',
+            deliverables: item.description ? item.description.split('\n').filter(Boolean) : []
+          }
+        })
       } else {
         sowDeliverables = (doc.deliverables || '').split('\n').filter(Boolean).map((d: string) => `- ${d}`).join('\n')
         itemsList = []
@@ -399,13 +427,20 @@ export async function buildPdfPayload(
         tot = (sub - dAmt) + lineTax
 
         servicesCovered = lineItems.map((item: any) => `- ${item.service_name}: ${item.description || ''}`).join('\n')
-        itemsList = lineItems.map(item => ({
-          serviceName: item.service_name,
-          finalPrice: item.total,
-          category: 'Service',
-          pricing_model: 'fixed',
-          deliverables: item.description ? item.description.split('\n') : []
-        }))
+        itemsList = lineItems.map(item => {
+          const qty = Number(item.quantity) || 1
+          const unitVal = item.unit_price !== undefined && item.unit_price !== null
+            ? Number(item.unit_price)
+            : roundToTwo((Number(item.total) || 0) / qty)
+          return {
+            serviceName: item.service_name,
+            finalPrice: unitVal,
+            quantity: qty,
+            category: 'Service',
+            pricing_model: 'fixed',
+            deliverables: item.description ? item.description.split('\n').filter(Boolean) : []
+          }
+        })
       } else {
         servicesCovered = (doc.services || '').split('\n').filter(Boolean).map((s: string) => `- ${s.trim()}`).join('\n')
         itemsList = []

@@ -336,7 +336,7 @@ export default function BlueprintEnginePage() {
             <CardContent className="p-5">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex-1">
-                  <div className="flex items-center gap-2 mb-1"><FileCode2 className="h-4 w-4 text-violet-400" /><span className="font-mono text-xs text-violet-400/70">{p.docId}</span></div>
+                  <div className="flex items-center gap-2 mb-1"><FileCode2 className="h-4 w-4 text-violet-400" /><span className="font-sans tabular-nums-lining text-xs text-violet-400/70">{p.docId}</span></div>
                   <h3 className="font-semibold text-sm">{p.title}</h3>
                   <p className="text-xs text-muted-foreground mt-0.5">{p.client}</p>
                   <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
@@ -427,7 +427,7 @@ export default function BlueprintEnginePage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2"><FileCode2 className="h-5 w-5 text-violet-400" />{detailPrd?.title}</DialogTitle>
             <div className="flex items-center gap-2 mt-1">
-              <span className="font-mono text-xs text-violet-400/70">{detailPrd?.docId}</span>
+              <span className="font-sans tabular-nums-lining text-xs text-violet-400/70">{detailPrd?.docId}</span>
               <ApprovalBadge status={detailPrd?.approvalStatus || 'draft'} />
             </div>
           </DialogHeader>

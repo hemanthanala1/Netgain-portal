@@ -1,10 +1,12 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Eye, CheckCircle2, Star } from 'lucide-react'
+import { Eye, CheckCircle2 } from 'lucide-react'
+import { SYSTEM_TEMPLATES } from '@/lib/document-templates/defaults'
+import { getCachedData, setCachedData } from '@/lib/data-cache'
 
 export type TemplateId = 'modern' | 'corporate' | 'minimal' | 'elegant' | string
 
@@ -76,59 +78,109 @@ interface TemplateSelectorProps {
   category?: 'Quotation' | 'Invoice' | 'SOW' | 'Agreement'
 }
 
+function mapRawTemplate(t: any): TemplateItem {
+  const isGreen = t.category === 'Invoice' || t.category === 'Agreement'
+  const accent = t.accentColor || (isGreen ? '#15945b' : '#2478ed')
+  const bg = t.bgBannerColor || (isGreen ? '#eaf8f0' : '#eaf3ff')
+  return {
+    id: t.id,
+    name: t.name,
+    description: t.description || 'Configured document template.',
+    bg,
+    accent,
+    text: '#1e293b',
+    cardBg: '#ffffff',
+    border: '#dce3ec',
+    badge: isGreen ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' : 'bg-blue-500/15 text-blue-400 border-blue-500/30',
+    isDefault: Boolean(t.isDefault)
+  }
+}
+
+function getCategoryFallbackItems(category?: 'Quotation' | 'Invoice' | 'SOW' | 'Agreement'): TemplateItem[] {
+  if (!category) return SYSTEM_TEMPLATES.filter(t => t.isActive).map(mapRawTemplate)
+  return SYSTEM_TEMPLATES.filter(t => t.category === category && t.isActive).map(mapRawTemplate)
+}
+
+interface CachedTemplateBundle {
+  items: TemplateItem[]
+  defaultId: string | null
+}
+
 export function TemplateSelector({ value, onChange, onPreview, disabled, category }: TemplateSelectorProps) {
-  const [items, setItems] = useState<TemplateItem[]>(FALLBACK_TEMPLATES)
-  const [defaultId, setDefaultId] = useState<string | null>(null)
+  const cacheKey = `doc_templates_${category || 'all'}`
+  const initialCached = getCachedData<CachedTemplateBundle>(cacheKey)
+
+  const [items, setItems] = useState<TemplateItem[]>(() => {
+    if (initialCached?.items?.length) return initialCached.items
+    return getCategoryFallbackItems(category)
+  })
+  const [defaultId, setDefaultId] = useState<string | null>(() => {
+    if (initialCached?.defaultId) return initialCached.defaultId
+    const fallback = getCategoryFallbackItems(category)
+    return fallback.find(t => t.isDefault)?.id || fallback[0]?.id || null
+  })
+  const [loading, setLoading] = useState<boolean>(() => !initialCached?.items?.length)
+  const valueRef = useRef(value)
+  valueRef.current = value
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
 
   useEffect(() => {
     let isMounted = true
+    const cached = getCachedData<CachedTemplateBundle>(cacheKey)
+    if (cached?.items?.length) {
+      setItems(cached.items)
+      setDefaultId(cached.defaultId)
+      setLoading(false)
+    }
+
     const fetchTemplates = async () => {
       try {
         const url = category ? `/api/document-templates?category=${category}` : '/api/document-templates'
         const res = await fetch(url)
         if (!res.ok) return
         const data = await res.json()
-        if (data.templates && Array.isArray(data.templates) && data.templates.length > 0 && isMounted) {
+        if (data.templates && Array.isArray(data.templates) && isMounted) {
           const categoryDefault = category && data.defaults ? data.defaults[category] : null
           setDefaultId(categoryDefault)
 
           const mapped: TemplateItem[] = data.templates
-            .filter((t: any) => t.isActive)
-            .map((t: any) => {
-              const isGreen = t.category === 'Invoice' || t.category === 'Agreement'
-              const accent = t.accentColor || (isGreen ? '#15945b' : '#2478ed')
-              const bg = t.bgBannerColor || (isGreen ? '#eaf8f0' : '#eaf3ff')
-
-              return {
-                id: t.id,
-                name: t.name,
-                description: t.description || 'Configured document template.',
-                bg,
-                accent,
-                text: '#1e293b',
-                cardBg: '#ffffff',
-                border: '#dce3ec',
-                badge: isGreen ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' : 'bg-blue-500/15 text-blue-400 border-blue-500/30',
-                isDefault: Boolean(t.isDefault)
-              }
-            })
+            .filter((t: any) => t.isActive !== false && !t.archivedAt)
+            .map(mapRawTemplate)
 
           if (mapped.length > 0) {
             setItems(mapped)
-            // If current value is generic 'modern' or empty, auto-sync to category default if available
-            if ((!value || value === 'modern') && categoryDefault) {
-              onChange(categoryDefault)
+            setCachedData<CachedTemplateBundle>(cacheKey, { items: mapped, defaultId: categoryDefault })
+            const currVal = valueRef.current
+            const existsInActive = mapped.some(t => t.id === currVal)
+            if ((!currVal || currVal === 'modern' || currVal === 'default' || !existsInActive)) {
+              const nextDefault = (categoryDefault && mapped.some(t => t.id === categoryDefault) ? categoryDefault : null)
+                || mapped.find(t => t.isDefault)?.id
+                || mapped[0].id
+              onChangeRef.current(nextDefault)
             }
           }
         }
       } catch (e) {
-        // Fallback gracefully to default items
+        // Retain category-filtered fallback gracefully
+      } finally {
+        if (isMounted) setLoading(false)
       }
     }
 
     fetchTemplates()
     return () => { isMounted = false }
-  }, [category])
+  }, [category, cacheKey])
+
+  if (loading && items.length === 0) {
+    return (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+        {[0, 1].map((idx) => (
+          <div key={idx} className="h-36 rounded-xl border border-border bg-muted/40 animate-pulse" />
+        ))}
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-2.5">

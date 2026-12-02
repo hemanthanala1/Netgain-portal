@@ -129,7 +129,7 @@ function AgreementsPageContent() {
       sticky: true,
       cell: (a: Agreement) => (
         <div>
-          <span className="font-mono text-xs text-gold font-bold">{a.docId}</span>
+          <span className="font-sans tabular-nums-lining text-xs text-primary dark:text-orchid font-semibold">{a.docId}</span>
           {a.published ? (
             <div className="flex items-center gap-1.5 mt-1 text-[10px]">
               <span className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${a.visibility_status === 'hidden' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-purple-500/10 text-purple-400 border-purple-500/20'}`} title={a.visibility_status === 'hidden' ? 'Hidden from Client Portal' : 'Published to Client Portal'}>
@@ -389,8 +389,8 @@ function AgreementsPageContent() {
         try {
           const [aRes, qRes, iRes, svRes, cRes] = await Promise.all([
             supabase.from('agreements').select('*, agreement_items(*)').order('created_at', { ascending: false }),
-            supabase.from('quotations').select('*').order('created_at', { ascending: false }),
-            supabase.from('invoices').select('*').order('created', { ascending: false }),
+            supabase.from('quotations').select('id, doc_id, client, contact, phone, email, project_title, amount, service_ids').order('created_at', { ascending: false }),
+            supabase.from('invoices').select('id, doc_id, client, contact, phone, email, amount, service_ids').order('created', { ascending: false }),
             supabase.from('services').select('id, name, deliverables').eq('status', 'active'),
             supabase.from('company_settings').select('*').limit(1).maybeSingle()
           ])
@@ -404,11 +404,11 @@ function AgreementsPageContent() {
             setServicesMap(mappedSvMap)
           }
 
-          let docsSettings = null
+          let docsSettings: any = null
           if (cRes.data && cRes.data.docs) {
             docsSettings = cRes.data.docs
             setCompanyDocs(docsSettings)
-            setForm(blank(docsSettings))
+            setForm(prev => (prev.client || (prev.items && prev.items.length > 0) ? prev : blank(docsSettings)))
           }
 
           const docs: any[] = []
@@ -583,24 +583,31 @@ function AgreementsPageContent() {
       tot = (sub - dAmt) + lineTax
 
       servicesStr = agr.items.map((item: any) => `**${item.service_name}**\n${item.description || ''}`).join('\n\n')
-      pdfItems = agr.items.map((item: any) => ({
-        serviceName: item.service_name,
-        finalPrice: item.total,
-        price: item.unit_price,
-        quantity: item.quantity,
-        category: 'Service',
-        pricing_model: 'fixed',
-        deliverables: item.description ? item.description.split('\n') : []
-      }))
+      pdfItems = agr.items.map((item: any) => {
+        const qty = Number(item.quantity) || 1
+        const unitVal = Number(item.unit_price) || 0
+        return {
+          serviceName: item.service_name,
+          finalPrice: unitVal,
+          price: unitVal,
+          quantity: qty,
+          category: 'Service',
+          pricing_model: 'fixed',
+          deliverables: item.description ? item.description.split('\n').filter(Boolean) : []
+        }
+      })
     }
 
     const payload = {
       docType: 'Agreement',
+      docNumber: agr.docId,
+      date: agr.created || new Date().toISOString().slice(0, 10),
+      validUntil: agr.duration || '12 Months',
       templateId,
       clientName: agr.contact || agr.client,
       projectTitle: `${agr.type} - ${agr.client}`,
       companyName: agr.client,
-      clientInfo: { business: agr.type, mobile: agr.phone },
+      clientInfo: { business: agr.type, mobile: agr.phone, email: agr.email },
       content: buildContent({ ...agr, value: tot }, agr.client, tot, servicesStr),
       items: pdfItems,
       subtotal: sub,
@@ -1054,27 +1061,46 @@ function AgreementsPageContent() {
                 value={templateId}
                 onChange={setTemplateId}
                 onPreview={async (id) => {
-                  let sub = Number(form.value) || 0
-                  let tot = Number(form.value) || 0
-                  let servicesStr = form.services || ''
+                  const hasCustomOrValue = (form.items && form.items.length > 0) || Number(form.value) > 0
+                  let sub = hasCustomOrValue ? (Number(form.value) || 0) : 75000
+                  let dAmt = 0
+                  let tot = sub
+                  let servicesStr = form.services || 'Master Digital Strategy & Retainer Services'
+                  let previewItems: any[] = []
                   if (form.items && form.items.length > 0) {
-                    sub = form.items.reduce((sum: number, item: any) => sum + (Number(item.unit_price) * Number(item.quantity)), 0)
-                    const lineDisc = form.items.reduce((sum: number, item: any) => sum + Number(item.discount), 0)
-                    const lineTax = form.items.reduce((sum: number, item: any) => sum + Math.round((((Number(item.unit_price) * Number(item.quantity)) - Number(item.discount)) * (Number(item.tax) / 100)) * 100) / 100, 0)
-                    tot = (sub - lineDisc) + lineTax
+                    sub = form.items.reduce((sum: number, item: any) => sum + (Number(item.unit_price) * Number(item.quantity || 1)), 0)
+                    dAmt = form.items.reduce((sum: number, item: any) => sum + Number(item.discount || 0), 0)
+                    const lineTax = form.items.reduce((sum: number, item: any) => sum + Math.round((((Number(item.unit_price) * Number(item.quantity || 1)) - Number(item.discount || 0)) * (Number(item.tax || 0) / 100)) * 100) / 100, 0)
+                    tot = (sub - dAmt) + lineTax
                     servicesStr = form.items.map((i: any) => i.service_name).join(', ')
+                    previewItems = form.items.map((it: any) => ({
+                      serviceName: it.service_name,
+                      finalPrice: Number(it.unit_price) || 0,
+                      quantity: Number(it.quantity) || 1,
+                      deliverables: it.description ? it.description.split('\n').filter(Boolean) : [],
+                    }))
                   }
 
                   const previewPayload = {
                     docType: 'Agreement' as const,
+                    docNumber: 'PREVIEW-AGR',
+                    date: new Date().toISOString().slice(0, 10),
+                    validUntil: form.duration || '12 Months',
                     templateId: id,
                     clientName: form.contact || form.client || 'Preview Client',
                     projectTitle: 'Agreement Preview',
                     companyName: form.client || 'Preview Company',
-                    clientInfo: { business: form.type },
-                    content: buildContent({ ...form, value: tot }, form.client, tot, servicesStr),
+                    clientInfo: { business: form.type, mobile: form.phone, email: form.email },
+                    items: previewItems,
+                    subtotal: sub,
+                    discountTotal: dAmt,
+                    grandTotal: tot,
+                    content: buildContent({ ...form, duration: form.duration || '12 Months', value: tot }, form.client || 'Preview Client', tot, servicesStr),
+                    docsSettings: {
+                      customTerms: form.customTerms || getAgreementTerms(form, companyDocs),
+                    },
                   }
-                  setPreviewDoc({ ...form, docId: 'PREVIEW', id: 'preview' } as any)
+                  setPreviewDoc({ ...form, docId: 'PREVIEW-AGR', id: 'preview' } as any)
                   setPreviewLoading(true)
                   setPreviewBlobUrl(null)
                   try {
@@ -1196,22 +1222,37 @@ function AgreementsPageContent() {
               <LivePreviewPanel
                 payload={form.client ? (() => {
                   let sub = Number(form.value) || 0
+                  let dAmt = 0
                   let tot = Number(form.value) || 0
                   let servicesStr = form.services || ''
+                  let previewItems: any[] = []
                   if (form.items && form.items.length > 0) {
-                    sub = form.items.reduce((sum: number, item: any) => sum + (Number(item.unit_price) * Number(item.quantity)), 0)
-                    const lineDisc = form.items.reduce((sum: number, item: any) => sum + Number(item.discount), 0)
-                    const lineTax = form.items.reduce((sum: number, item: any) => sum + Math.round((((Number(item.unit_price) * Number(item.quantity)) - Number(item.discount)) * (Number(item.tax) / 100)) * 100) / 100, 0)
-                    tot = (sub - lineDisc) + lineTax
+                    sub = form.items.reduce((sum: number, item: any) => sum + (Number(item.unit_price) * Number(item.quantity || 1)), 0)
+                    dAmt = form.items.reduce((sum: number, item: any) => sum + Number(item.discount || 0), 0)
+                    const lineTax = form.items.reduce((sum: number, item: any) => sum + Math.round((((Number(item.unit_price) * Number(item.quantity || 1)) - Number(item.discount || 0)) * (Number(item.tax || 0) / 100)) * 100) / 100, 0)
+                    tot = (sub - dAmt) + lineTax
                     servicesStr = form.items.map((i: any) => i.service_name).join(', ')
+                    previewItems = form.items.map((it: any) => ({
+                      serviceName: it.service_name,
+                      finalPrice: Number(it.unit_price) || 0,
+                      quantity: Number(it.quantity) || 1,
+                      deliverables: it.description ? it.description.split('\n').filter(Boolean) : [],
+                    }))
                   }
                   return {
                     docType: 'Agreement',
+                    docNumber: 'DRAFT-AGR',
+                    date: new Date().toISOString().slice(0, 10),
+                    validUntil: form.duration || '12 Months',
                     templateId,
                     clientName: form.contact || form.client,
                     projectTitle: `${form.type} - ${form.client}`,
                     companyName: form.client,
-                    clientInfo: { business: form.type, mobile: form.phone },
+                    clientInfo: { business: form.type, mobile: form.phone, email: form.email },
+                    items: previewItems,
+                    subtotal: sub,
+                    discountTotal: dAmt,
+                    grandTotal: tot,
                     content: buildContent({ ...form, value: tot }, form.client, tot, servicesStr),
                   }
                 })() : null}

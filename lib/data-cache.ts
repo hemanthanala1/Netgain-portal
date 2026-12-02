@@ -47,6 +47,25 @@ export function invalidateCache(key: string): void {
   }
 }
 
+export function invalidateCacheByPrefix(prefix: string): void {
+  Object.keys(memoryStore).forEach((k) => {
+    if (k.startsWith(prefix)) delete memoryStore[k]
+  })
+
+  if (!isBrowser) return
+
+  try {
+    const fullPrefix = `nbos_cache_${prefix}`
+    Object.keys(localStorage).forEach((k) => {
+      if (k.startsWith(fullPrefix)) {
+        localStorage.removeItem(k)
+      }
+    })
+  } catch (e) {
+    console.error(`Failed to invalidate cache prefix "${prefix}":`, e)
+  }
+}
+
 export function clearAllCache(): void {
   Object.keys(memoryStore).forEach((k) => delete memoryStore[k])
 

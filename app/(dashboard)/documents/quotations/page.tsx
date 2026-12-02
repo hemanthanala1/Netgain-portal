@@ -393,7 +393,7 @@ function QuotationsPageContent() {
       sticky: true,
       cell: (q: Quote) => (
         <div>
-          <span className="font-mono text-xs text-gold font-bold">{q.docId}</span>
+          <span className="font-sans tabular-nums-lining text-xs text-primary dark:text-orchid font-semibold">{q.docId}</span>
           {q.published ? (
             <div className="flex items-center gap-1.5 mt-1 text-[10px]">
               <span className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${q.visibility_status === 'hidden' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-purple-500/10 text-purple-400 border-purple-500/20'}`} title={q.visibility_status === 'hidden' ? 'Hidden from Client Portal' : 'Published to Client Portal'}>
@@ -650,11 +650,11 @@ function QuotationsPageContent() {
           if (sRes.error) throw sRes.error
 
           let schedules = []
-          let docsSettings = null
+          let docsSettings: any = null
           if (cRes.data && cRes.data.docs) {
             docsSettings = cRes.data.docs
             setCompanyDocs(docsSettings)
-            setForm(blankForm(docsSettings))
+            setForm(prev => (prev.client || (prev.items && prev.items.length > 0) ? prev : blankForm(docsSettings)))
             if (cRes.data.docs.paymentSchedules) {
               schedules = cRes.data.docs.paymentSchedules
               setPaymentSchedules(schedules)
@@ -884,11 +884,13 @@ function QuotationsPageContent() {
       tot = afterOverallDisc + gAmt
 
       data.items.forEach((item: any) => {
+        const qty = Number(item.quantity) || 1
+        const unitVal = Number(item.unit_price) || 0
         pdfItems.push({
           serviceName: item.service_name,
-          finalPrice: item.total,
-          price: item.unit_price,
-          quantity: item.quantity,
+          finalPrice: unitVal,
+          price: unitVal,
+          quantity: qty,
           category: 'Service',
           timeline: 'As per SOW',
           pricing_model: 'fixed',
@@ -970,11 +972,13 @@ function QuotationsPageContent() {
 
     const payload = {
       docType: 'Quotation',
+      docNumber: docId,
+      date: data.created || new Date().toISOString().slice(0, 10),
       templateId,
       clientName: data.contact || data.client,
       projectTitle: title || `Quotation - ${data.client}`,
       companyName: data.client,
-      clientInfo: { business: data.businessType, industry: data.industry, mobile: data.phone, gst: data.gst },
+      clientInfo: { business: data.businessType, industry: data.industry, mobile: data.phone, gst: data.gst, email: data.email },
       content: buildContentBody(data, svcs),
       items: pdfItems,
       subtotal: sub,
@@ -1506,15 +1510,42 @@ function QuotationsPageContent() {
                 value={templateId}
                 onChange={setTemplateId}
                 onPreview={async (id) => {
+                  const hasItems = (form.items && form.items.length > 0) || selSvcs.length > 0
+                  const previewItems = (form.items && form.items.length > 0)
+                    ? form.items.map((it: any) => ({
+                        serviceName: it.service_name,
+                        finalPrice: Number(it.unit_price) || 0,
+                        quantity: Number(it.quantity) || 1,
+                        deliverables: it.description ? it.description.split('\n').filter(Boolean) : [],
+                      }))
+                    : selSvcs.length > 0
+                      ? selSvcs.map((s) => ({ serviceName: s.name, finalPrice: s.price, quantity: 1, deliverables: s.deliverables || [] }))
+                      : [{ serviceName: 'Digital Strategy & Web Platform Development', finalPrice: 45000, quantity: 1, deliverables: ['UI/UX Architecture & Design System', 'Full-Stack Implementation & QA'] }]
+                  const pSub = hasItems ? subtotal : 45000
+                  const pDisc = hasItems ? discAmt : 0
+                  const pGstRate = hasItems ? form.gstPct : (Number(companyDocs?.gstRate) || 18)
+                  const pTot = hasItems ? grandTotal : Math.round(45000 * (1 + pGstRate / 100) * 100) / 100
                   const previewPayload = {
                     docType: 'Quotation' as const,
+                    docNumber: 'PREVIEW-QUO',
+                    date: new Date().toISOString().slice(0, 10),
                     templateId: id,
                     clientName: form.contact || form.client || 'Preview Client',
                     projectTitle: form.projectTitle || 'Quotation Preview',
                     companyName: form.client || 'Preview Company',
-                    clientInfo: { business: form.businessType },
+                    clientInfo: { business: form.businessType || 'Enterprise', industry: form.industry, mobile: form.phone, email: form.email, gst: form.gst },
+                    items: previewItems,
+                    subtotal: pSub,
+                    discountTotal: pDisc,
+                    grandTotal: pTot,
+                    docsSettings: {
+                      gstRate: String(pGstRate),
+                      quotationValidity: String(form.validityDays || companyDocs?.quotationValidity || '14'),
+                      paymentTermsOneTime: form.paymentTermsOneTime || companyDocs?.paymentTermsOneTime,
+                      customTerms: form.customTerms || getQuotationTerms(form, companyDocs),
+                    },
                   }
-                  setPreviewDoc({ ...form, docId: 'PREVIEW', id: 'preview' } as any)
+                  setPreviewDoc({ ...form, docId: 'PREVIEW-QUO', id: 'preview' } as any)
                   setPreviewLoading(true)
                   setPreviewBlobUrl(null)
                   try {
@@ -1536,11 +1567,30 @@ function QuotationsPageContent() {
               <LivePreviewPanel
                 payload={form.client ? {
                   docType: 'Quotation',
+                  docNumber: 'DRAFT-QUO',
+                  date: new Date().toISOString().slice(0, 10),
                   templateId,
                   clientName: form.contact || form.client,
                   projectTitle: form.projectTitle || `Quotation - ${form.client}`,
                   companyName: form.client,
-                  clientInfo: { business: form.businessType, industry: form.industry, mobile: form.phone, gst: form.gst },
+                  clientInfo: { business: form.businessType, industry: form.industry, mobile: form.phone, email: form.email, gst: form.gst },
+                  items: (form.items && form.items.length > 0)
+                    ? form.items.map((it: any) => ({
+                        serviceName: it.service_name,
+                        finalPrice: Number(it.unit_price) || 0,
+                        quantity: Number(it.quantity) || 1,
+                        deliverables: it.description ? it.description.split('\n').filter(Boolean) : [],
+                      }))
+                    : selSvcs.map((s) => ({ serviceName: s.name, finalPrice: s.price, quantity: 1, deliverables: s.deliverables || [] })),
+                  subtotal,
+                  discountTotal: discAmt,
+                  grandTotal,
+                  docsSettings: {
+                    gstRate: String(form.gstPct),
+                    quotationValidity: String(form.validityDays || companyDocs?.quotationValidity || '14'),
+                    paymentTermsOneTime: form.paymentTermsOneTime,
+                    customTerms: form.customTerms || getQuotationTerms(form, companyDocs),
+                  },
                 } : null}
                 visible
               />

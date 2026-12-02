@@ -406,7 +406,7 @@ export default function ClientDashboard({ params }: { params: { token: string } 
                       <h3 className="font-bold text-sm tracking-wide leading-snug line-clamp-1 text-foreground group-hover:text-[#D4AF37] transition-all">
                         {doc.title}
                       </h3>
-                      <p className="text-[10px] text-muted-foreground font-mono mt-1">{doc.docId}</p>
+                      <p className="text-[10px] text-muted-foreground font-sans tabular-nums-lining mt-1">{doc.docId}</p>
                     </div>
 
                     <div className="border-t border-border/60 pt-3 flex justify-between items-center text-xs">

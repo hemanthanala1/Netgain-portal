@@ -353,7 +353,7 @@ export default function MarketingIntelligencePage() {
             <CardContent className="p-5">
               <div className="flex items-start justify-between">
                 <div>
-                  <span className="font-mono text-xs text-cyan-400/70">{r.docId}</span>
+                  <span className="font-sans tabular-nums-lining text-xs text-cyan-400/70">{r.docId}</span>
                   {r.published ? (
                     <div className="flex items-center gap-1.5 mt-1 text-[10px]">
                       <span className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${r.visibility_status === 'hidden' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-purple-500/10 text-purple-400 border-purple-500/20'}`} title={r.visibility_status === 'hidden' ? 'Hidden from Client Portal' : 'Published to Client Portal'}>
@@ -485,7 +485,7 @@ export default function MarketingIntelligencePage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2"><Brain className="h-5 w-5 text-cyan-400" />{detailReport?.client} — {detailReport?.period}</DialogTitle>
             <div className="flex items-center gap-2 mt-1">
-              <span className="font-mono text-xs text-cyan-400/70">{detailReport?.docId}</span>
+              <span className="font-sans tabular-nums-lining text-xs text-cyan-400/70">{detailReport?.docId}</span>
               <ApprovalBadge status={detailReport?.approvalStatus || 'draft'} />
             </div>
           </DialogHeader>

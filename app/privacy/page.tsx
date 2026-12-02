@@ -109,7 +109,7 @@ export default function PrivacyPolicyPage() {
         <section className="space-y-4">
           <h2 className="text-xl font-bold text-foreground">5. Data Retention & Deletion Requests</h2>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            You may request deletion of your account and personal data at any time by contacting our privacy officer at <a href="mailto:privacy@netgainstudio.com" className="text-primary underline font-medium">privacy@netgainstudio.com</a>. Upon verification of your identity, we will permanently purge your personal account records within 30 days, except where retention is legally required.
+            You may request deletion of your account and personal data at any time by contacting our privacy officer at <a href="mailto:mail.netgain@gmail.com" className="text-primary underline font-medium">mail.netgain@gmail.com</a>. Upon verification of your identity, we will permanently purge your personal account records within 30 days, except where retention is legally required.
           </p>
         </section>
 
@@ -122,7 +122,7 @@ export default function PrivacyPolicyPage() {
           <div className="p-4 rounded-xl bg-card border border-border text-xs space-y-1">
             <p className="font-bold text-foreground">Netgain Studio — Privacy & Compliance</p>
             <p className="text-muted-foreground">Website: <a href="https://erp.netgainstudio.com" className="text-primary hover:underline">https://erp.netgainstudio.com/</a></p>
-            <p className="text-muted-foreground">Email: <a href="mailto:support@netgainstudio.com" className="text-primary hover:underline">support@netgainstudio.com</a></p>
+            <p className="text-muted-foreground">Email: <a href="mailto:mail.netgain@gmail.com" className="text-primary hover:underline">mail.netgain@gmail.com</a></p>
           </div>
         </section>
       </main>

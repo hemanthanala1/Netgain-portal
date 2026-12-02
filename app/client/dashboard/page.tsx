@@ -475,7 +475,7 @@ function ClientDashboardContent() {
       accessor: 'docId',
       sortable: true,
       cell: (doc: ClientDoc) => (
-        <span className="font-mono text-primary font-semibold">{doc.docId}</span>
+        <span className="font-sans tabular-nums-lining text-primary font-semibold">{doc.docId}</span>
       )
     },
     {
@@ -3509,7 +3509,7 @@ function ClientDashboardContent() {
                             <Badge className={`text-[10px] capitalize ${proj.status === 'active' || proj.status === 'Active' ? 'bg-[#9FE000]/15 text-[#A8EB12] border-[#9FE000]/30' : proj.status === 'completed' || proj.status === 'Completed' ? 'bg-sky-500/20 text-sky-200 border-sky-400/30' : 'bg-white/10 text-white/80 border-white/20'}`}>{proj.status}</Badge>
                           </div>
                           <h2 className="text-base sm:text-lg font-bold text-white break-words">{proj.title}</h2>
-                          <p className="text-[10px] text-[#C5BBD1] font-mono">Project ID: {proj.docId}</p>
+                          <p className="text-[10px] text-[#C5BBD1] font-sans tabular-nums-lining">Project ID: {proj.docId}</p>
                         </div>
                         <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto sm:text-right border-t sm:border-t-0 border-white/15 pt-3 sm:pt-0 shrink-0">
                           <div>
@@ -5155,7 +5155,7 @@ function ClientDashboardContent() {
                           <span className="break-words">{currentDoc.title}</span>
                           <Badge className="bg-primary/10 text-primary dark:text-orchid border border-primary/20 font-sans tabular-nums-lining text-[10px]">V{currentDoc.published_version}</Badge>
                         </h1>
-                        <p className="text-[11px] text-muted-foreground font-sans mt-0.5">Issued: {formatDate(currentDoc.date)} · Ref: <span className="font-mono">{currentDoc.docId}</span></p>
+                        <p className="text-[11px] text-muted-foreground font-sans mt-0.5">Issued: {formatDate(currentDoc.date)} · Ref: <span className="font-sans tabular-nums-lining font-medium">{currentDoc.docId}</span></p>
                       </div>
                     </div>
 

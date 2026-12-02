@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { getCachedData, setCachedData } from '@/lib/data-cache'
 
 export interface CRMClient {
   id: string
@@ -81,12 +82,18 @@ const mockClients: CRMClient[] = [
 ]
 
 export function useCRMClients() {
-  const [clients, setClients] = useState<CRMClient[]>([])
-  const [loading, setLoading] = useState(true)
+  const initialCached = getCachedData<CRMClient[]>('crm_clients_all')
+  const [clients, setClients] = useState<CRMClient[]>(() => initialCached || [])
+  const [loading, setLoading] = useState<boolean>(() => !initialCached)
   const [error, setError] = useState<any>(null)
 
   useEffect(() => {
     let active = true
+    const cached = getCachedData<CRMClient[]>('crm_clients_all')
+    if (cached) {
+      setClients(cached)
+      setLoading(false)
+    }
 
     async function fetchClients() {
       if (!isSupabaseConfigured()) {
@@ -98,7 +105,7 @@ export function useCRMClients() {
       }
 
       try {
-        setLoading(true)
+        if (!cached) setLoading(true)
         const { data, error: dbError } = await supabase
           .from('crm_clients')
           .select('*')
@@ -126,9 +133,10 @@ export function useCRMClients() {
             pan: c.pan || ''
           }))
           setClients(mapped)
+          setCachedData('crm_clients_all', mapped)
         }
       } catch (err: any) {
-        if (active) {
+        if (active && !cached) {
           setError(err)
           // Fallback to mock data if DB fetch fails
           setClients(mockClients)
@@ -173,7 +181,11 @@ export function useCRMClients() {
                 website: newRecord.website || '',
                 pan: newRecord.pan || ''
               }
-              setClients((prev) => [mapped, ...prev])
+              setClients((prev) => {
+                const next = [mapped, ...prev.filter((c) => c.id !== mapped.id)]
+                setCachedData('crm_clients_all', next)
+                return next
+              })
             } else if (eventType === 'UPDATE' && newRecord) {
               const mapped: CRMClient = {
                 id: newRecord.id,
@@ -191,11 +203,17 @@ export function useCRMClients() {
                 website: newRecord.website || '',
                 pan: newRecord.pan || ''
               }
-              setClients((prev) =>
-                prev.map((c) => (c.id === mapped.id ? mapped : c))
-              )
+              setClients((prev) => {
+                const next = prev.map((c) => (c.id === mapped.id ? mapped : c))
+                setCachedData('crm_clients_all', next)
+                return next
+              })
             } else if (eventType === 'DELETE' && oldRecord) {
-              setClients((prev) => prev.filter((c) => c.id !== oldRecord.id))
+              setClients((prev) => {
+                const next = prev.filter((c) => c.id !== oldRecord.id)
+                setCachedData('crm_clients_all', next)
+                return next
+              })
             }
           }
         )

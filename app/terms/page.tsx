@@ -88,7 +88,7 @@ export default function TermsPage() {
         <section className="space-y-3 pt-4 border-t border-border/40">
           <h2 className="text-xl font-bold text-foreground">6. Contact & Support</h2>
           <p className="text-sm text-muted-foreground">
-            For questions regarding these Terms of Service, please reach out to us at <a href="mailto:support@netgainstudio.com" className="text-primary underline font-medium">support@netgainstudio.com</a>.
+            For questions regarding these Terms of Service, please reach out to us at <a href="mailto:mail.netgain@gmail.com" className="text-primary underline font-medium">mail.netgain@gmail.com</a>.
           </p>
         </section>
       </main>

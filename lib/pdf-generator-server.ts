@@ -6,6 +6,7 @@ import path from 'path'
 import fs from 'fs'
 import QRCode from 'qrcode'
 import { getTemplateById } from './document-templates/store'
+import { getOrSetServerCache } from './server-cache'
 
 const SETTINGS_PATH = path.join(process.cwd(), '.nbos-settings.json')
 
@@ -24,7 +25,10 @@ export async function generatePdfBuffer(payload: PdfPayload, supabase: SupabaseC
 
   if (supabase) {
     try {
-      const { data } = await supabase.from('company_settings').select('*').limit(1).maybeSingle()
+      const data = await getOrSetServerCache('portal:company_settings', 60, async () => {
+        const { data: row } = await supabase.from('company_settings').select('*').limit(1).maybeSingle()
+        return row || null
+      })
       if (data) {
         saved = {
           company: data.company || saved.company,

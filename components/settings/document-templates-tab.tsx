@@ -30,6 +30,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
 import type { DocumentCategory, DocumentTemplate } from '@/lib/document-templates/types'
+import { invalidateCacheByPrefix } from '@/lib/data-cache'
 
 const CATEGORIES: DocumentCategory[] = ['Quotation', 'Invoice', 'SOW', 'Agreement']
 
@@ -65,6 +66,7 @@ export function DocumentTemplatesTab() {
   const loadTemplates = async () => {
     try {
       setLoading(true)
+      invalidateCacheByPrefix('doc_templates_')
       const res = await fetch('/api/document-templates')
       if (!res.ok) throw new Error('Failed to load templates')
       const data = await res.json()

@@ -164,7 +164,7 @@ function VaultListContent() {
             <div className={`rounded-lg p-2 shrink-0 ${colors}`}><Icon className="h-4 w-4" /></div>
             <div>
               <p className="font-semibold text-sm text-foreground leading-tight">{doc.title}</p>
-              <p className="text-[10px] text-muted-foreground font-mono mt-0.5">{doc.docId}</p>
+              <p className="text-[10px] text-muted-foreground font-sans tabular-nums-lining mt-0.5">{doc.docId}</p>
             </div>
           </div>
         )
@@ -1368,7 +1368,7 @@ function VaultListContent() {
                     <h2 className="font-bold text-sm tracking-wide leading-tight truncate max-w-[280px]">
                       {selectedDoc.title}
                     </h2>
-                    <p className="text-[10px] text-muted-foreground font-mono mt-0.5">{selectedDoc.docId}</p>
+                    <p className="text-[10px] text-muted-foreground font-sans tabular-nums-lining mt-0.5">{selectedDoc.docId}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1798,7 +1798,7 @@ function VaultListContent() {
                 </div>
                 <div>
                   <h3 className="font-bold text-foreground text-sm">{selectedDoc.title}</h3>
-                  <p className="text-xs text-muted-foreground font-mono mt-0.5">{selectedDoc.docId}</p>
+                  <p className="text-xs text-muted-foreground font-sans tabular-nums-lining mt-0.5">{selectedDoc.docId}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">

@@ -165,7 +165,7 @@ function InvoicesPageContent() {
       sticky: true,
       cell: (inv: Invoice) => (
         <div>
-          <span className="font-mono text-xs text-gold font-bold">{inv.docId}</span>
+          <span className="font-sans tabular-nums-lining text-xs text-primary dark:text-orchid font-semibold">{inv.docId}</span>
           {inv.published ? (
             <div className="flex items-center gap-1.5 mt-1 text-[10px]">
               <span className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${inv.visibility_status === 'hidden' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-purple-500/10 text-purple-400 border-purple-500/20'}`} title={inv.visibility_status === 'hidden' ? 'Hidden from Client Portal' : 'Published to Client Portal'}>
@@ -473,11 +473,11 @@ function InvoicesPageContent() {
           if (sRes.error) throw sRes.error
 
           let schedules = []
-          let docsSettings = null
+          let docsSettings: any = null
           if (cRes.data && cRes.data.docs) {
             docsSettings = cRes.data.docs
             setCompanyDocs(docsSettings)
-            setForm(blankForm(docsSettings))
+            setForm(prev => (prev.client || (prev.items && prev.items.length > 0) ? prev : blankForm(docsSettings)))
             if (docsSettings.paymentSchedules) {
               schedules = docsSettings.paymentSchedules
               setPaymentSchedules(schedules)
@@ -771,17 +771,17 @@ function InvoicesPageContent() {
       tot = aft + gAmt
 
       inv.items.forEach((item: any) => {
-        const scaledPrice = roundToTwo(Number(item.unit_price) * scaleFactor)
-        const scaledFinalPrice = roundToTwo(Number(item.total) * scaleFactor)
+        const qty = Number(item.quantity) || 1
+        const scaledUnitPrice = roundToTwo(Number(item.unit_price) * scaleFactor)
         scaledItems.push({
           serviceName: paymentScheduleEntry ? `${item.service_name} - ${paymentScheduleEntry}` : item.service_name,
-          finalPrice: scaledFinalPrice,
-          price: scaledPrice,
-          quantity: item.quantity,
+          finalPrice: scaledUnitPrice,
+          price: scaledUnitPrice,
+          quantity: qty,
           category: 'Service',
           pricing_model: 'fixed',
           deliverables: item.description ? item.description.split('\n').filter((d: string) => d.trim().length > 0) : [],
-            tax: roundToTwo(Number(item.tax || 0) * scaleFactor)
+          tax: roundToTwo(Number(item.tax || 0) * scaleFactor)
         })
       })
     } else {
@@ -904,11 +904,14 @@ function InvoicesPageContent() {
 
     const payload = {
       docType: 'Invoice',
+      docNumber: docId,
+      date: inv.created || new Date().toISOString().slice(0, 10),
+      validUntil: dueDate || new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10),
       templateId,
       clientName: inv.contact || inv.client,
       projectTitle: `Invoice - ${docId}`,
       companyName: inv.client,
-      clientInfo: { business: inv.businessType, mobile: inv.phone, gst: inv.gst },
+      clientInfo: { business: inv.businessType, mobile: inv.phone, gst: inv.gst, email: inv.email },
       content: [
         `## Invoice Details`,
         `**Invoice Date:** ${today}  |  **Due Date:** ${dueFormatted}`,
@@ -1494,15 +1497,42 @@ function InvoicesPageContent() {
                 value={templateId}
                 onChange={setTemplateId}
                 onPreview={async (id) => {
+                  const hasItems = (form.items && form.items.length > 0) || selSvcs.length > 0
+                  const previewItems = (form.items && form.items.length > 0)
+                    ? form.items.map((it: any) => ({
+                        serviceName: it.service_name,
+                        finalPrice: Number(it.unit_price) || 0,
+                        quantity: Number(it.quantity) || 1,
+                        deliverables: it.description ? it.description.split('\n').filter(Boolean) : [],
+                      }))
+                    : selSvcs.length > 0
+                      ? selSvcs.map((s) => ({ serviceName: s.name, finalPrice: s.price, quantity: 1, deliverables: s.deliverables || [] }))
+                      : [{ serviceName: 'Growth Retainer & Performance Marketing', finalPrice: 25000, quantity: 1, deliverables: ['Campaign Strategy & Funnel Setup', 'Monthly Creative & Ad Management'] }]
+                  const pSub = hasItems ? subtotal : 25000
+                  const pDisc = hasItems ? discAmt : 0
+                  const pGstRate = hasItems ? form.gstPct : (Number(companyDocs?.gstRate) || 18)
+                  const pTot = hasItems ? invoiceAmount : Math.round(25000 * (1 + pGstRate / 100) * 100) / 100
                   const previewPayload = {
                     docType: 'Invoice' as const,
+                    docNumber: 'PREVIEW-INV',
+                    date: new Date().toISOString().slice(0, 10),
+                    validUntil: form.due || new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10),
                     templateId: id,
                     clientName: form.contact || form.client || 'Preview Client',
                     projectTitle: 'Invoice Preview',
                     companyName: form.client || 'Preview Company',
-                    clientInfo: { business: form.businessType },
+                    clientInfo: { business: form.businessType || 'Digital Business', mobile: form.phone, email: form.email, gst: form.gst },
+                    items: previewItems,
+                    subtotal: pSub,
+                    discountTotal: pDisc,
+                    grandTotal: pTot,
+                    docsSettings: {
+                      gstRate: String(pGstRate),
+                      invoiceNotes: form.notes || companyDocs?.invoiceNotes || '',
+                      customTerms: form.customTerms || getInvoiceTerms(form, companyDocs),
+                    },
                   }
-                  setPreviewDoc({ ...form, docId: 'PREVIEW', id: 'preview' } as any)
+                  setPreviewDoc({ ...form, docId: 'PREVIEW-INV', id: 'preview' } as any)
                   setPreviewLoading(true)
                   setPreviewBlobUrl(null)
                   try {
@@ -1813,11 +1843,30 @@ function InvoicesPageContent() {
               <LivePreviewPanel
                 payload={form.client ? {
                   docType: 'Invoice',
+                  docNumber: (form as any).docId || 'DRAFT-INV',
+                  date: new Date().toISOString().slice(0, 10),
+                  validUntil: form.due || undefined,
                   templateId,
                   clientName: form.contact || form.client,
                   projectTitle: `Invoice - ${(form as any).docId || 'Preview'}`,
                   companyName: form.client,
-                  clientInfo: { business: form.businessType, mobile: form.phone, gst: form.gst },
+                  clientInfo: { business: form.businessType, mobile: form.phone, email: form.email, gst: form.gst },
+                  items: (form.items && form.items.length > 0)
+                    ? form.items.map((it: any) => ({
+                        serviceName: it.service_name,
+                        finalPrice: Number(it.unit_price) || 0,
+                        quantity: Number(it.quantity) || 1,
+                        deliverables: it.description ? it.description.split('\n').filter(Boolean) : [],
+                      }))
+                    : selSvcs.map((s) => ({ serviceName: s.name, finalPrice: s.price, quantity: 1, deliverables: s.deliverables || [] })),
+                  subtotal,
+                  discountTotal: discAmt,
+                  grandTotal: invoiceAmount,
+                  docsSettings: {
+                    gstRate: String(form.gstPct),
+                    invoiceNotes: form.notes,
+                    customTerms: form.customTerms || getInvoiceTerms(form, companyDocs),
+                  },
                 } : null}
                 visible
               />

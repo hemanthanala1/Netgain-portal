@@ -10,6 +10,7 @@ import {
   duplicateTemplate,
   removeTemplate
 } from '@/lib/document-templates/store'
+import { invalidateServerCachePrefix } from '@/lib/server-cache'
 
 export async function GET(
   request: NextRequest,
@@ -33,16 +34,19 @@ export async function PUT(
 
     if (action === 'set-default') {
       const updated = setDefaultTemplate(params.id)
+      await invalidateServerCachePrefix('doc_templates_')
       return NextResponse.json({ success: true, template: updated })
     }
 
     if (action === 'toggle-active') {
       const updated = toggleTemplateActive(params.id, Boolean(body.isActive))
+      await invalidateServerCachePrefix('doc_templates_')
       return NextResponse.json({ success: true, template: updated })
     }
 
     if (action === 'duplicate') {
       const copy = duplicateTemplate(params.id, body.name)
+      await invalidateServerCachePrefix('doc_templates_')
       return NextResponse.json({ success: true, template: copy })
     }
 
@@ -71,6 +75,7 @@ export async function PUT(
     })
 
     saveStoredTemplates(updatedList)
+    await invalidateServerCachePrefix('doc_templates_')
     return NextResponse.json({
       success: true,
       template: updatedList.find(t => t.id === params.id)
@@ -87,6 +92,7 @@ export async function DELETE(
 ) {
   try {
     const result = removeTemplate(params.id)
+    await invalidateServerCachePrefix('doc_templates_')
     return NextResponse.json(result)
   } catch (err: any) {
     console.error('[Document Template DELETE]', err)

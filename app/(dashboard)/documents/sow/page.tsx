@@ -119,7 +119,7 @@ function SOWPageContent() {
       sticky: true,
       cell: (s: SOW) => (
         <div>
-          <span className="font-mono text-xs text-gold font-bold">{s.docId}</span>
+          <span className="font-sans tabular-nums-lining text-xs text-primary dark:text-orchid font-semibold">{s.docId}</span>
           {s.published ? (
             <div className="flex items-center gap-1.5 mt-1 text-[10px]">
               <span className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${s.visibility_status === 'hidden' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-purple-500/10 text-purple-400 border-purple-500/20'}`} title={s.visibility_status === 'hidden' ? 'Hidden from Client Portal' : 'Published to Client Portal'}>
@@ -419,7 +419,7 @@ function SOWPageContent() {
           if (cRes.data && cRes.data.docs) {
             docsSettings = cRes.data.docs
             setCompanyDocs(docsSettings)
-            setForm(prev => ({ ...prev, customTerms: compileDefaultSowTerms(docsSettings) }))
+            setForm(prev => (prev.client || (prev.items && prev.items.length > 0) ? prev : { ...prev, customTerms: compileDefaultSowTerms(docsSettings) }))
           }
 
           const docs: any[] = []
@@ -627,15 +627,19 @@ function SOWPageContent() {
       tot = (sub - dAmt) + lineTax
 
       deliverablesMarkdown = f.items.map((item: any) => `**${item.service_name}**\n${item.description || ''}`).join('\n\n')
-      pdfItems = f.items.map((item: any) => ({
-        serviceName: item.service_name,
-        finalPrice: item.total,
-        price: item.unit_price,
-        quantity: item.quantity,
-        category: 'Service',
-        pricing_model: 'fixed',
-        deliverables: item.description ? item.description.split('\n') : []
-      }))
+      pdfItems = f.items.map((item: any) => {
+        const qty = Number(item.quantity) || 1
+        const unitVal = Number(item.unit_price) || 0
+        return {
+          serviceName: item.service_name,
+          finalPrice: unitVal,
+          price: unitVal,
+          quantity: qty,
+          category: 'Service',
+          pricing_model: 'fixed',
+          deliverables: item.description ? item.description.split('\n').filter(Boolean) : []
+        }
+      })
     } else {
       deliverablesMarkdown = f.deliverables ? f.deliverables.split('\n').filter(Boolean).map((d: string) => d.trim().startsWith('-') || d.trim().startsWith('•') ? d : `- ${d}`).join('\n') : ''
     }
@@ -675,11 +679,13 @@ function SOWPageContent() {
     const content = contentParts.join('\n\n')
     return {
       docType: 'SOW' as const,
+      docNumber: docId,
+      validUntil: f.timeline || 'As agreed',
       templateId,
       clientName: f.contact || clientName,
       projectTitle: project || `SOW - ${clientName}`,
       companyName: clientName,
-      clientInfo: { mobile: f.phone },
+      clientInfo: { mobile: f.phone, email: f.email },
       content,
       items: pdfItems,
       subtotal: sub,
@@ -1094,7 +1100,18 @@ function SOWPageContent() {
                 value={templateId}
                 onChange={setTemplateId}
                 onPreview={async (id) => {
-                  const previewPayload = buildPayload(form, form.client || 'Preview Client', form.project || 'SOW Preview', 'PREVIEW')
+                  const previewPayload = buildPayload(
+                    {
+                      ...form,
+                      value: form.value || (form.items && form.items.length > 0 ? form.value : '60000'),
+                      timeline: form.timeline || '6 Weeks',
+                      objectives: form.objectives || 'Deliver high-converting full-stack web experience and growth architecture.',
+                      deliverables: form.deliverables || 'UI/UX Design System\nResponsive Web Application\nAnalytics & Tracking Setup',
+                    },
+                    form.client || 'Preview Client',
+                    form.project || 'SOW Preview',
+                    'PREVIEW-SOW'
+                  )
                   previewPayload.templateId = id
                   setPreviewDoc({ ...form, docId: 'PREVIEW', id: 'preview' } as any)
                   setPreviewLoading(true)

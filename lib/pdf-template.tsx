@@ -96,44 +96,62 @@ const MarkdownRenderer = ({ content, style }: { content?: string | string[], sty
   return (
     <View style={{ flexDirection: 'column' }}>
       {lines.map((line, i) => {
-        if (!line.trim()) return <View key={i} style={{ height: 6 }} />;
-        
-        let textStyle = { ...style, marginBottom: 4 };
+        const trimmed = line.trim();
+        if (!trimmed) return <View key={i} style={{ height: 5 }} />;
+        // Skip raw markdown table separator rows (e.g. |---|---|)
+        if (/^\|[\s\-:|]+\|$/.test(trimmed)) return null;
+
+        let textStyle = { ...style, marginBottom: 3 };
         let textLine = line;
-        
-        if (textLine.startsWith('### ')) {
-          textStyle = { ...textStyle, fontSize: (style?.fontSize || 10) + 1, fontWeight: 'bold', marginTop: 4 };
-          textLine = textLine.replace('### ', '');
-        } else if (textLine.startsWith('## ')) {
-          textStyle = { ...textStyle, fontSize: (style?.fontSize || 10) + 2, fontWeight: 'bold', marginTop: 6 };
-          textLine = textLine.replace('## ', '');
-        } else if (textLine.startsWith('# ')) {
-          textStyle = { ...textStyle, fontSize: (style?.fontSize || 10) + 4, fontWeight: 'bold', marginTop: 8 };
-          textLine = textLine.replace('# ', '');
+
+        if (trimmed.startsWith('### ')) {
+          textStyle = { ...textStyle, fontSize: (style?.fontSize || 9) + 0.5, fontWeight: 'bold', color: '#111827', marginTop: 5, marginBottom: 2 };
+          textLine = trimmed.replace(/^###\s+/, '');
+        } else if (trimmed.startsWith('## ')) {
+          textStyle = { ...textStyle, fontSize: (style?.fontSize || 9) + 1.5, fontWeight: 'bold', color: '#111827', marginTop: 7, marginBottom: 3 };
+          textLine = trimmed.replace(/^##\s+/, '');
+        } else if (trimmed.startsWith('# ')) {
+          textStyle = { ...textStyle, fontSize: (style?.fontSize || 9) + 3, fontWeight: 'bold', color: '#111827', marginTop: 8, marginBottom: 4 };
+          textLine = trimmed.replace(/^#\s+/, '');
         }
 
-        if (textLine.startsWith('__QR_CODE__')) {
-          const qrUrl = textLine.replace('__QR_CODE__', '').replace('__', '');
+        if (trimmed.startsWith('__QR_CODE__')) {
+          const qrUrl = trimmed.replace('__QR_CODE__', '').replace(/__$/, '');
           return (
-            <View key={i} style={{ marginTop: 10, marginBottom: 10 }}>
-              <Image src={qrUrl} style={{ width: 100, height: 100 }} />
+            <View key={i} style={{ marginTop: 8, marginBottom: 8 }}>
+              <Image src={qrUrl} style={{ width: 90, height: 90 }} />
+            </View>
+          );
+        }
+
+        if (/^-{3,}$/.test(trimmed)) {
+          return <View key={i} style={{ borderBottomWidth: 1, borderBottomColor: '#E5EAF0', marginVertical: 5 }} />;
+        }
+
+        if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+          const cells = trimmed.slice(1, -1).split('|').map(c => c.trim());
+          return (
+            <View key={i} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3, borderBottomWidth: 0.5, borderBottomColor: '#E5EAF0' }}>
+              {cells.map((cell, cIdx) => (
+                <Text key={cIdx} style={{ ...textStyle, flex: 1, marginBottom: 0 }}>{cell}</Text>
+              ))}
             </View>
           );
         }
 
         let isList = false;
-        if (textLine.startsWith('- ')) {
+        if (textLine.trimStart().startsWith('- ')) {
           isList = true;
-          // Safe bullet render
+          textLine = `• ${textLine.trimStart().slice(2)}`;
         }
-        
+
         const parts = textLine.split(/(\*\*.*?\*\*)/g);
-        
+
         return (
-          <Text key={i} style={[textStyle, isList ? { marginLeft: 12 } : {}]}>
+          <Text key={i} style={[textStyle, isList ? { paddingLeft: 10 } : {}]}>
             {parts.map((part, j) => {
               if (part.startsWith('**') && part.endsWith('**')) {
-                return <Text key={j} style={{ fontWeight: 'bold' }}>{part.slice(2, -2)}</Text>
+                return <Text key={j} style={{ fontWeight: 'bold', color: '#111827' }}>{part.slice(2, -2)}</Text>
               }
               return part;
             })}
@@ -220,32 +238,34 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
     fontFamily: 'Helvetica',
     fontSize: 8,
     color: '#1F2937',
-    paddingBottom: 38
+    paddingBottom: 42
   },
   docTop: {
     backgroundColor: bannerBg,
-    borderBottomWidth: 3.5,
+    borderBottomWidth: 3,
     borderBottomColor: brandColor,
-    paddingHorizontal: 30,
-    paddingVertical: 18,
+    paddingHorizontal: 28,
+    paddingVertical: 14,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start'
   },
   topLeft: {
-    width: '52%'
+    width: '51%',
+    paddingRight: 10
   },
   topRight: {
-    width: '45%'
+    width: '47%',
+    alignItems: 'flex-end'
   },
   logoRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 8
+    marginBottom: 6
   },
   companyMark: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: 6,
     backgroundColor: brandColor,
     alignItems: 'center',
@@ -255,16 +275,16 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
   companyMarkText: {
     color: '#FFFFFF',
     fontWeight: 'bold',
-    fontSize: 18
+    fontSize: 16
   },
   companyLogoImg: {
-    height: 36,
-    maxWidth: 90,
+    height: 34,
+    maxWidth: 84,
     objectFit: 'contain',
     marginRight: 9
   },
   companyName: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: 'bold',
     color: '#111827'
   },
@@ -282,13 +302,16 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 2
+    justifyContent: 'flex-end',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 3
   },
   docTitle: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: 'bold',
-    color: '#111827'
+    color: '#111827',
+    textAlign: 'right'
   },
   statusBadge: {
     fontSize: 6.5,
@@ -311,7 +334,8 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
   docSubtitle: {
     fontSize: 8,
     color: '#64748B',
-    marginBottom: 6
+    marginBottom: 5,
+    textAlign: 'right'
   },
   docLabel: {
     fontSize: 6.5,
@@ -319,24 +343,27 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
     color: '#64748B',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
-    marginBottom: 2
+    marginBottom: 2,
+    textAlign: 'right'
   },
   clientName: {
     fontSize: 10,
     fontWeight: 'bold',
     color: '#111827',
-    marginBottom: 1.5
+    marginBottom: 1.5,
+    textAlign: 'right'
   },
   clientDetail: {
     fontSize: 7.5,
     color: '#475569',
-    lineHeight: 1.3
+    lineHeight: 1.3,
+    textAlign: 'right'
   },
   metaGrid: {
     flexDirection: 'row',
-    marginHorizontal: 30,
-    marginTop: 12,
-    marginBottom: 14,
+    marginHorizontal: 28,
+    marginTop: 10,
+    marginBottom: 11,
     justifyContent: 'space-between'
   },
   metaBox: {
@@ -359,8 +386,8 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
   },
   partiesRow: {
     flexDirection: 'row',
-    marginHorizontal: 30,
-    marginBottom: 14,
+    marginHorizontal: 28,
+    marginBottom: 11,
     justifyContent: 'space-between'
   },
   partyBox: {
@@ -390,11 +417,11 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
     lineHeight: 1.3
   },
   projectHeader: {
-    marginHorizontal: 30,
-    marginBottom: 8
+    marginHorizontal: 28,
+    marginBottom: 7
   },
   projectHeaderTitle: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: 'bold',
     color: '#111827'
   },
@@ -404,8 +431,8 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
     marginTop: 1
   },
   table: {
-    marginHorizontal: 30,
-    marginBottom: 12
+    marginHorizontal: 28,
+    marginBottom: 10
   },
   thRow: {
     flexDirection: 'row',
@@ -445,7 +472,7 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
   },
   bottomGrid: {
     flexDirection: 'row',
-    marginHorizontal: 30,
+    marginHorizontal: 28,
     justifyContent: 'space-between',
     marginTop: 4
   },
@@ -579,8 +606,8 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
   footerNote: {
     position: 'absolute',
     bottom: 14,
-    left: 30,
-    right: 30,
+    left: 28,
+    right: 28,
     flexDirection: 'row',
     justifyContent: 'space-between',
     borderTopWidth: 1,
@@ -621,8 +648,13 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
       if (m && m[1]) return m[1].trim()
     }
     const cat = (payload.docType || 'DOC').substring(0, 3).toUpperCase()
-    const client = (payload.clientName || 'CLIENT').replace(/\s+/g, '-').toUpperCase().substring(0, 8)
-    return `${cat}-${new Date().getFullYear()}-${client}`
+    const cleanClient = (payload.clientName || 'CLIENT')
+      .replace(/[^a-zA-Z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .toUpperCase()
+      .substring(0, 10)
+      .replace(/-+$/, '') || 'CLIENT'
+    return `${cat}-${new Date().getFullYear()}-${cleanClient}`
   })()
 
   const formatDocDate = (val?: string) => {
@@ -636,12 +668,19 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
 
   const issueDateStr = formatDocDate(payload.date)
 
-  const subtotal = payload.subtotal || (payload.items || []).reduce((acc, it) => acc + (it.finalPrice * (it.quantity || 1)), 0)
-  const discountTotal = payload.discountTotal || 0
+  const computedItemsSub = (payload.items || []).reduce((acc, it) => acc + ((Number(it.finalPrice) || 0) * (Number(it.quantity) || 1)), 0)
+  const subtotal = payload.subtotal !== undefined && payload.subtotal !== null ? Number(payload.subtotal) : computedItemsSub
+  const discountTotal = Number(payload.discountTotal) || 0
   const taxableAmount = Math.max(0, subtotal - discountTotal)
-  const gstRate = Number(payload.docsSettings?.gstRate) || 18
-  const gstAmount = Math.round((taxableAmount * gstRate / 100) * 100) / 100
-  const grandTotal = payload.grandTotal || (taxableAmount + gstAmount)
+  const rawGstVal = payload.docsSettings?.gstRate
+  const gstRate = (rawGstVal !== undefined && rawGstVal !== '' && !isNaN(Number(rawGstVal))) ? Number(rawGstVal) : 18
+  const computedGstAmount = Math.round((taxableAmount * gstRate / 100) * 100) / 100
+  const hasExplicitGrandTotal = payload.grandTotal !== undefined && payload.grandTotal !== null
+  const grandTotal = hasExplicitGrandTotal ? Number(payload.grandTotal) : (taxableAmount + computedGstAmount)
+  const gstAmount = hasExplicitGrandTotal
+    ? Math.max(0, Math.round((grandTotal - taxableAmount) * 100) / 100)
+    : computedGstAmount
+  const effectiveGstPct = (hasExplicitGrandTotal && gstAmount === 0) ? 0 : gstRate
   const advanceAmount = isQuotation ? Math.round(grandTotal * 0.3) : 0
   const amountWords = payload.amountInWords || toAmountWords(grandTotal, 'INR')
 
@@ -657,7 +696,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
   const rawValidity = payload.validUntil || (isInvoice ? (payload.docsSettings?.invoiceTerms?.match(/\d+\s*days/i)?.[0] || '10 Days') : (payload.docsSettings?.quotationValidity || '14 Days'))
 
   const validityStr = isInvoice
-    ? formatDocDate(rawValidity)
+    ? (payload.validUntil ? formatDocDate(rawValidity) : String(rawValidity))
     : isQuotation
       ? (payload.validUntil ? formatDocDate(payload.validUntil) : (/days/i.test(String(rawValidity)) ? String(rawValidity) : `${rawValidity} Days`))
       : (payload.validUntil || 'As agreed')
@@ -682,13 +721,13 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
                   <Text style={st.companyMarkText}>{(company.name || 'N').charAt(0).toUpperCase()}</Text>
                 </View>
               )}
-              <View>
+              <View style={{ flex: 1 }}>
                 <Text style={st.companyName}>{company.name || 'Netgain Studio'}</Text>
-                <Text style={st.companyTagline}>{docs.tagline || 'Digital experiences · Technology · Growth'}</Text>
+                <Text style={st.companyTagline}>{docs.tagline || 'Your Growth Partner, Powered by AI'}</Text>
               </View>
             </View>
             <Text style={st.headerText}>{company.address || 'Vijayawada, Andhra Pradesh, India'}</Text>
-            <Text style={st.headerText}>{company.email || 'hello@netgainstudio.com'}{company.phone ? ` · ${company.phone}` : ''}</Text>
+            <Text style={st.headerText}>{company.email || 'mail.netgain@gmail.com'}{company.phone ? ` · ${company.phone}` : ''}</Text>
             {company.gst ? <Text style={st.headerText}>GSTIN: {company.gst}</Text> : null}
             {company.panNumber ? <Text style={st.headerText}>PAN: {company.panNumber}</Text> : null}
           </View>
@@ -702,7 +741,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
                 </Text>
               )}
             </View>
-            <Text style={st.docSubtitle}>{payload.projectTitle || ''}</Text>
+            {payload.projectTitle ? <Text style={st.docSubtitle}>{payload.projectTitle}</Text> : null}
             <Text style={st.clientName}>{payload.companyName || payload.clientName || 'Client'}</Text>
             {payload.companyName && payload.clientName && payload.companyName !== payload.clientName ? (
               <Text style={st.clientDetail}>Attn: {payload.clientName}</Text>
@@ -746,7 +785,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
             <Text style={st.partyLabel}>Prepared by</Text>
             <Text style={st.partyName}>{company.name || 'Netgain Studio'}</Text>
             <Text style={st.partyDetail}>{company.address || 'Vijayawada, Andhra Pradesh, India'}</Text>
-            <Text style={st.partyDetail}>{company.email || 'hello@netgainstudio.com'}{company.phone ? ` · ${company.phone}` : ''}</Text>
+            <Text style={st.partyDetail}>{company.email || 'mail.netgain@gmail.com'}{company.phone ? ` · ${company.phone}` : ''}</Text>
             {company.gst ? <Text style={st.partyDetail}>GSTIN: {company.gst}</Text> : null}
           </View>
           <View style={st.partyBox}>
@@ -798,28 +837,28 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
                 <Text style={[st.colQty, { fontSize: 7.5 }]}>{item.quantity || 1}</Text>
                 <Text style={[st.colPrice, { fontSize: 7.5 }]}>{formatCurrency(item.finalPrice)}</Text>
                 <Text style={[st.colAmount, { fontSize: 8, fontWeight: 'bold' }]}>
-                  {formatCurrency((item.finalPrice) * (item.quantity || 1))}
+                  {formatCurrency((Number(item.finalPrice) || 0) * (Number(item.quantity) || 1))}
                 </Text>
               </View>
             ))}
           </View>
         ) : null}
 
-        {/* Content markdown for SOW / Agreement if items are minimal */}
-        {items.length === 0 && payload.content ? (
-          <View style={{ marginHorizontal: 30, marginBottom: 14 }}>
-            <MarkdownRenderer content={payload.content} style={{ fontSize: 7.5, lineHeight: 1.45, color: '#334155' }} />
+        {/* Content markdown: render for SOW / Agreement / PRD / Marketing OR when no line items exist */}
+        {(isSow || isAgreement || payload.docType === 'PRD' || payload.docType === 'MarketingReport' || items.length === 0) && payload.content ? (
+          <View style={{ marginHorizontal: 28, marginBottom: 12 }}>
+            <MarkdownRenderer content={payload.content} style={{ fontSize: 7.5, lineHeight: 1.4, color: '#334155' }} />
           </View>
         ) : null}
 
         {/* Bottom Grid */}
-        <View style={st.bottomGrid} wrap={false}>
+        <View style={st.bottomGrid}>
           {/* Left Column: Terms, Bank Wire, Notes */}
           <View style={st.bottomLeft}>
             {/* Payment terms */}
             <Text style={st.sectionTitle}>Payment Terms</Text>
             <Text style={st.sectionBody}>
-              {docs.paymentTermsOneTime || docs.paymentSchedule || '30% advance to begin. Remaining balance payable before final handover.'}
+              {docs.paymentTermsOneTime || docs.paymentSchedule || '50% advance to begin, 50% balance on final delivery'}
             </Text>
             {isQuotation && advanceAmount > 0 ? (
               <Text style={[st.sectionBody, { fontWeight: 'bold', color: '#111827', marginTop: -4 }]}>
@@ -829,10 +868,10 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
 
             {/* Direct Bank Wire Details for Invoices */}
             {isInvoice && bank.accountNumber ? (
-              <View style={{ marginBottom: 8 }}>
+              <View style={{ marginBottom: 8 }} wrap={false}>
                 <Text style={st.sectionTitle}>Direct Bank Wire / NEFT Transfer</Text>
                 <Text style={st.sectionBody}>
-                  Bank: {bank.bank || 'HDFC Bank'}{'\n'}
+                  Bank: {bank.bank || 'Bank Transfer'}{'\n'}
                   Account Name: {bank.accountName || company.name || 'Netgain Studio'}{'\n'}
                   Account Number: {bank.accountNumber}{'\n'}
                   IFSC Code: {bank.ifsc || ''}
@@ -857,7 +896,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
 
           {/* Right Column: Totals, Total Banner, UPI QR Code, Words, Signature */}
           <View style={st.bottomRight}>
-            <View style={st.totalsTable}>
+            <View style={st.totalsTable} wrap={false}>
               <View style={st.totalsRow}>
                 <Text style={st.totalsLabel}>Subtotal</Text>
                 <Text style={st.totalsVal}>{formatCurrency(subtotal)}</Text>
@@ -873,7 +912,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
                 <Text style={st.totalsVal}>{formatCurrency(taxableAmount)}</Text>
               </View>
               <View style={st.totalsRow}>
-                <Text style={st.totalsLabel}>GST ({gstRate}%)</Text>
+                <Text style={st.totalsLabel}>GST ({effectiveGstPct}%)</Text>
                 <Text style={st.totalsVal}>{formatCurrency(gstAmount)}</Text>
               </View>
               <View style={st.totalsGrandRow}>
@@ -883,7 +922,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
             </View>
 
             {/* Total Banner */}
-            <View style={st.totalBanner}>
+            <View style={st.totalBanner} wrap={false}>
               <Text style={st.totalBannerLabel}>
                 {isInvoice ? 'Total Due Amount' : isQuotation ? 'Quotation Total' : isSow ? 'Contract Value' : 'Agreement Value'}
               </Text>
@@ -892,7 +931,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
 
             {/* UPI QR Payment Box (for Invoices) */}
             {isInvoice && bank.upiId ? (
-              <View style={st.qrCard}>
+              <View style={st.qrCard} wrap={false}>
                 {qrCodeUrl ? (
                   <Image src={qrCodeUrl} style={st.qrImg} />
                 ) : (
@@ -911,13 +950,13 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
             ) : null}
 
             {/* Amount in words */}
-            <View style={{ marginTop: 4, marginBottom: 8 }}>
+            <View style={{ marginTop: 4, marginBottom: 8 }} wrap={false}>
               <Text style={st.sectionTitle}>Amount in words</Text>
               <Text style={{ fontSize: 7.5, fontWeight: 'bold', color: '#111827' }}>{amountWords}</Text>
             </View>
 
             {/* Signature Area */}
-            <View style={st.signatureArea}>
+            <View style={st.signatureArea} wrap={false}>
               <View style={st.signatureLine}>
                 {company.signature ? (
                   <Image src={company.signature} style={st.signatureImg} />
@@ -932,7 +971,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
 
         {/* Fixed Footer Note */}
         <View style={st.footerNote} fixed>
-          <Text style={st.footerText}>{company.name || 'Netgain Studio'} · {company.email || 'hello@netgainstudio.com'}</Text>
+          <Text style={st.footerText}>{company.name || 'Netgain Studio'} · {company.email || 'mail.netgain@gmail.com'}</Text>
           <Text style={st.footerText} render={({ pageNumber, totalPages }) => `${docNumber} · Page ${pageNumber} of ${totalPages} · Netgain Studio`} />
         </View>
 
