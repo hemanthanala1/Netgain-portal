@@ -7,6 +7,7 @@ import fs from 'fs'
 import QRCode from 'qrcode'
 import { getTemplateById } from './document-templates/store'
 import { getOrSetServerCache } from './server-cache'
+import { resolveConfiguredGstRate } from './gst-utils'
 
 const SETTINGS_PATH = path.join(process.cwd(), '.nbos-settings.json')
 
@@ -90,7 +91,7 @@ export async function generatePdfBuffer(payload: PdfPayload, supabase: SupabaseC
     quotationValidity:   saved?.docs?.quotationValidity   || '14',
     paymentTermsOneTime: saved?.docs?.paymentTermsOneTime || '50% advance to begin, 50% balance on final delivery',
     paymentTermsMonthly: saved?.docs?.paymentTermsMonthly || 'Full monthly fee payable in advance each cycle',
-    gstRate:             saved?.docs?.gstRate             || '18',
+    gstRate:             String(resolveConfiguredGstRate(saved?.docs, 18)),
     extraTerms:          saved?.docs?.extraTerms          || '',
     paymentSchedule:     saved?.docs?.paymentSchedule     || '- 50% advance payment to commence work\n- Remaining balance due upon project completion / monthly for retainers\n- All amounts are exclusive of applicable GST',
     invoiceTerms:        saved?.docs?.invoiceTerms        || '',

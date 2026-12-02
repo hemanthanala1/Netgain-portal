@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/crypto-helper'
+import { loadWorkspaceCommSettings, cleanMetaAccessToken } from '@/lib/comm-settings'
 import net from 'net'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -38,20 +39,12 @@ export async function POST(request: NextRequest) {
     const authHeader = request.headers.get('authorization')
     const token = authHeader?.replace('Bearer ', '')
 
-    let existingComm: any = {}
+    let userId: string | undefined
     if (supabase && token) {
       const { data: { user } } = await supabase.auth.getUser(token)
-      if (user) {
-        const { data } = await supabase
-          .from('company_settings')
-          .select('comm')
-          .eq('user_id', user.id)
-          .maybeSingle()
-        if (data) {
-          existingComm = data.comm || {}
-        }
-      }
+      userId = user?.id
     }
+    const existingComm = await loadWorkspaceCommSettings(supabase, userId)
 
     const isMaskedValue = (val: string) => {
       if (!val) return false
@@ -105,19 +98,20 @@ export async function POST(request: NextRequest) {
 
     if (channel === 'whatsapp') {
       if (provider === 'meta') {
-        const tokenVal = getCredValue(credentials.waToken, 'waToken')
-        const phoneId = credentials.waPhoneId || ''
+        const tokenVal = cleanMetaAccessToken(getCredValue(credentials.waToken, 'waToken'))
+        const phoneId = String(credentials.waPhoneId || '').trim()
         if (!tokenVal || !phoneId) {
           return NextResponse.json({ success: false, error: 'Meta Token and Phone ID are required' })
         }
-        const res = await fetch(`https://graph.facebook.com/v17.0/${phoneId}`, {
+        const res = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(phoneId)}?fields=display_phone_number,verified_name,quality_rating`, {
           headers: { Authorization: `Bearer ${tokenVal}` }
         })
+        const metaData = await res.json().catch(() => ({}))
         if (!res.ok) {
-          const err = await res.json().catch(() => ({}))
-          return NextResponse.json({ success: false, error: err.error?.message || 'Invalid Meta credentials' })
+          return NextResponse.json({ success: false, error: metaData.error?.message || 'Invalid Meta credentials' })
         }
-        return NextResponse.json({ success: true, message: 'Meta WhatsApp credentials are valid!' })
+        const phoneLabel = metaData.display_phone_number ? ` (${metaData.verified_name || 'WhatsApp'} • ${metaData.display_phone_number})` : ''
+        return NextResponse.json({ success: true, message: `Meta WhatsApp credentials are valid!${phoneLabel}` })
       }
 
       if (provider === 'twilio') {

@@ -2,6 +2,7 @@ import React from 'react'
 import {
   Document, Page, Text, View, StyleSheet, Font, Image,
 } from '@react-pdf/renderer'
+import { resolveGstRate } from './gst-utils'
 
 // Register cursive fonts for client e-signatures
 Font.register({
@@ -673,7 +674,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
   const discountTotal = Number(payload.discountTotal) || 0
   const taxableAmount = Math.max(0, subtotal - discountTotal)
   const rawGstVal = payload.docsSettings?.gstRate
-  const gstRate = (rawGstVal !== undefined && rawGstVal !== '' && !isNaN(Number(rawGstVal))) ? Number(rawGstVal) : 18
+  const gstRate = resolveGstRate(rawGstVal, 18)
   const computedGstAmount = Math.round((taxableAmount * gstRate / 100) * 100) / 100
   const hasExplicitGrandTotal = payload.grandTotal !== undefined && payload.grandTotal !== null
   const grandTotal = hasExplicitGrandTotal ? Number(payload.grandTotal) : (taxableAmount + computedGstAmount)
@@ -907,14 +908,18 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
                   <Text style={[st.totalsVal, { color: '#DC2626' }]}>- {formatCurrency(discountTotal)}</Text>
                 </View>
               ) : null}
-              <View style={st.totalsRow}>
-                <Text style={st.totalsLabel}>Taxable Amount</Text>
-                <Text style={st.totalsVal}>{formatCurrency(taxableAmount)}</Text>
-              </View>
-              <View style={st.totalsRow}>
-                <Text style={st.totalsLabel}>GST ({effectiveGstPct}%)</Text>
-                <Text style={st.totalsVal}>{formatCurrency(gstAmount)}</Text>
-              </View>
+              {(effectiveGstPct > 0 || gstAmount > 0) ? (
+                <>
+                  <View style={st.totalsRow}>
+                    <Text style={st.totalsLabel}>Taxable Amount</Text>
+                    <Text style={st.totalsVal}>{formatCurrency(taxableAmount)}</Text>
+                  </View>
+                  <View style={st.totalsRow}>
+                    <Text style={st.totalsLabel}>GST ({effectiveGstPct}%)</Text>
+                    <Text style={st.totalsVal}>{formatCurrency(gstAmount)}</Text>
+                  </View>
+                </>
+              ) : null}
               <View style={st.totalsGrandRow}>
                 <Text style={st.totalsGrandLabel}>Total Payable (INR)</Text>
                 <Text style={st.totalsGrandVal}>{formatCurrency(grandTotal)}</Text>
@@ -1146,10 +1151,10 @@ function ModernTemplate({ payload }: { payload: PdfPayload }) {
                   <Text style={[st.totVal, { color: '#EF4444' }]}>-{formatCurrency(payload.discountTotal)}</Text>
                 </View>
               )}
-              {payload.docsSettings?.gstRate && (
+              {resolveGstRate(payload.docsSettings?.gstRate, 0) > 0 && (
                 <View style={st.totRow}>
-                  <Text style={st.totLabel}>GST ({payload.docsSettings.gstRate}%)</Text>
-                  <Text style={st.totVal}>{formatCurrency((payload.grandTotal || 0) - (payload.subtotal || 0) + (payload.discountTotal || 0))}</Text>
+                  <Text style={st.totLabel}>GST ({resolveGstRate(payload.docsSettings?.gstRate, 0)}%)</Text>
+                  <Text style={st.totVal}>{formatCurrency(Math.max(0, (payload.grandTotal || 0) - (payload.subtotal || 0) + (payload.discountTotal || 0)))}</Text>
                 </View>
               )}
               <View style={st.grandRow}>
@@ -1352,7 +1357,7 @@ function CorporateTemplate({ payload }: { payload: PdfPayload }) {
           <View style={st.totalsBox}>
             <View style={[st.totRow, { borderTopWidth: 0 }]}><Text style={st.totLabel}>Subtotal</Text><Text style={st.totVal}>{formatCurrency(payload.subtotal)}</Text></View>
             {(payload.discountTotal || 0) > 0 && <View style={st.totRow}><Text style={st.totLabel}>Discount</Text><Text style={st.totVal}>-{formatCurrency(payload.discountTotal)}</Text></View>}
-            {payload.docsSettings?.gstRate && <View style={st.totRow}><Text style={st.totLabel}>Taxes ({payload.docsSettings.gstRate}%)</Text><Text style={st.totVal}>{formatCurrency((payload.grandTotal || 0) - (payload.subtotal || 0) + (payload.discountTotal || 0))}</Text></View>}
+            {resolveGstRate(payload.docsSettings?.gstRate, 0) > 0 && <View style={st.totRow}><Text style={st.totLabel}>Taxes ({resolveGstRate(payload.docsSettings?.gstRate, 0)}%)</Text><Text style={st.totVal}>{formatCurrency(Math.max(0, (payload.grandTotal || 0) - (payload.subtotal || 0) + (payload.discountTotal || 0)))}</Text></View>}
             <View style={[st.totRow, { backgroundColor: '#F9FAFB' }]}><Text style={st.totLabel}>Grand Total</Text><Text style={[st.totVal, { fontWeight: 'bold' }]}>{formatCurrency(payload.grandTotal)}</Text></View>
           </View>
         </View>
@@ -1493,7 +1498,7 @@ function MinimalTemplate({ payload }: { payload: PdfPayload }) {
 
         <View style={minStyles.totals}>
            <View style={minStyles.totRow}><Text style={minStyles.label}>Subtotal</Text><Text style={minStyles.value}>{formatCurrency(payload.subtotal)}</Text></View>
-           {payload.docsSettings?.gstRate && <View style={minStyles.totRow}><Text style={minStyles.label}>Tax</Text><Text style={minStyles.value}>{formatCurrency((payload.grandTotal || 0) - (payload.subtotal || 0) + (payload.discountTotal || 0))}</Text></View>}
+           {resolveGstRate(payload.docsSettings?.gstRate, 0) > 0 && <View style={minStyles.totRow}><Text style={minStyles.label}>Tax ({resolveGstRate(payload.docsSettings?.gstRate, 0)}%)</Text><Text style={minStyles.value}>{formatCurrency(Math.max(0, (payload.grandTotal || 0) - (payload.subtotal || 0) + (payload.discountTotal || 0)))}</Text></View>}
            <View style={[minStyles.totRow, { marginTop: 10 }]}><Text style={[minStyles.label, { color: '#111827', fontWeight: 'bold' }]}>Total</Text><Text style={[minStyles.value, { fontWeight: 'bold', fontSize: 12 }]}>{formatCurrency(payload.grandTotal)}</Text></View>
         </View>
 

@@ -182,7 +182,7 @@ function SettingsPageContent() {
     resendApiKey: '', sendgridApiKey: '',
     waProvider: 'meta',
     waToken: '', waPhoneId: '',
-    twilioWaSid: '', twilioWaToken: '',
+    twilioWaSid: '', twilioWaToken: '', twilioWaPhoneNumber: '',
     smsProvider: 'MSG91',
     twilioAccountSid: '', twilioAuthToken: '',
     msg91Authkey: '', msg91TemplateId: '', textlocalApiKey: '',
@@ -376,7 +376,8 @@ function SettingsPageContent() {
         } else if (provider === 'twilio') {
           credentials = {
             twilioWaSid: comm.twilioWaSid,
-            twilioWaToken: comm.twilioWaToken
+            twilioWaToken: comm.twilioWaToken,
+            twilioWaPhoneNumber: (comm as any).twilioWaPhoneNumber
           }
         }
       } else if (channel === 'sms') {
@@ -469,6 +470,11 @@ function SettingsPageContent() {
 
       invalidateCache('admin_settings_bundle')
       invalidateCache('company_settings_shared')
+      invalidateCache('invoices')
+      invalidateCache('quotations')
+      invalidateCache('sows')
+      invalidateCache('agreements')
+      invalidateCache('vault')
       setSaved(true)
       setHasUnsavedChanges(false)
       toast({ title: '✅ Settings Saved!', description: 'All PDF documents will use the updated company info.' })
@@ -741,9 +747,9 @@ function SettingsPageContent() {
               <FieldRow label="Monthly Payment Terms">
                 <Textarea className="resize-none" rows={2} value={docs.paymentTermsMonthly} onChange={e => setDocs({ ...docs, paymentTermsMonthly: e.target.value })} placeholder="Full monthly fee payable in advance each cycle" />
               </FieldRow>
-              <FieldRow label="GST Rate">
+              <FieldRow label="GST Rate" hint="Leave blank or 0 to disable GST">
                 <div className="flex items-center gap-2">
-                  <Input className="w-24" type="number" value={docs.gstRate} onChange={e => setDocs({ ...docs, gstRate: e.target.value })} placeholder="18" />
+                  <Input className="w-24" type="number" min="0" max="28" value={docs.gstRate} onChange={e => setDocs({ ...docs, gstRate: e.target.value })} placeholder="0" />
                   <span className="text-sm text-muted-foreground">%</span>
                 </div>
               </FieldRow>
@@ -1079,6 +1085,13 @@ function SettingsPageContent() {
                           placeholder="Auth Token"
                           showKey={showKey}
                           setShowKey={setShowKey}
+                        />
+                      </FieldRow>
+                      <FieldRow label="Twilio WhatsApp From Number" hint="Optional E.164 sender (defaults to Twilio Sandbox +14155238886)">
+                        <Input
+                          placeholder="+14155238886"
+                          value={(comm as any).twilioWaPhoneNumber || ''}
+                          onChange={(e) => setComm({ ...comm, twilioWaPhoneNumber: e.target.value } as any)}
                         />
                       </FieldRow>
                     </>

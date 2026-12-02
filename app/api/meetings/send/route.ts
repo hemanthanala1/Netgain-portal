@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/crypto-helper'
 import { generatePdfBuffer } from '@/lib/pdf-generator-server'
+import { loadWorkspaceCommSettings, dispatchWhatsAppMessage } from '@/lib/comm-settings'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -26,23 +27,18 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json()
-    const { meetingId, channel, recipient, message, subject, pdfPayload } = body
+    const { meetingId, channel, recipient, message, subject, pdfPayload, templateName, templateLanguage } = body
 
-    if (!channel || !recipient || !message) {
+    if (!channel || !recipient || (!message && !templateName)) {
       return NextResponse.json({ error: 'Channel, recipient, and message are required' }, { status: 400 })
     }
 
-    // Retrieve settings
-    const { data: settings } = await supabase
-      .from('company_settings')
-      .select('comm')
-      .eq('user_id', user.id)
-      .maybeSingle()
-
-    const comm = settings?.comm || {}
+    // Retrieve workspace communication settings (active user -> latest workspace -> local fallback)
+    const comm = await loadWorkspaceCommSettings(supabase, user.id)
     let status = 'sent'
     let provider = ''
     let dispatchError = ''
+    let whatsappMessageId: string | undefined
 
     let attachment: { content: string; filename: string } | null = null
     if (channel === 'email' && pdfPayload) {
@@ -161,57 +157,15 @@ export async function POST(request: NextRequest) {
     } else if (status === 'failed') {
       // PDF generation failed
     } else if (channel === 'whatsapp') {
-      provider = comm.waProvider || 'meta'
-
-      if (provider === 'meta') {
-        const waToken = decrypt(comm.waToken)
-        const waPhoneId = comm.waPhoneId
-        if (!waToken || !waPhoneId || waToken.startsWith('mock_')) {
-          console.log('[MOCK WHATSAPP - META] To:', recipient, 'Message:', message)
-        } else {
-          const res = await fetch(`https://graph.facebook.com/v17.0/${waPhoneId}/messages`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${waToken}`
-            },
-            body: JSON.stringify({
-              messaging_product: 'whatsapp',
-              to: recipient,
-              type: 'text',
-              text: { body: message }
-            })
-          })
-          if (!res.ok) {
-            const err = await res.json().catch(() => ({}))
-            dispatchError = err.error?.message || 'Meta API call failed'
-            status = 'failed'
-          }
-        }
-      } else if (provider === 'twilio') {
-        const sid = comm.twilioWaSid
-        const tokenVal = decrypt(comm.twilioWaToken)
-        if (!sid || !tokenVal || tokenVal.startsWith('mock_')) {
-          console.log('[MOCK WHATSAPP - TWILIO] To:', recipient, 'Message:', message)
-        } else {
-          const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/x-www-form-urlencoded',
-              Authorization: 'Basic ' + Buffer.from(sid + ':' + tokenVal).toString('base64')
-            },
-            body: new URLSearchParams({
-              To: `whatsapp:${recipient}`,
-              From: `whatsapp:${comm.twilioWaPhoneNumber || '+14155238886'}`,
-              Body: message
-            })
-          })
-          if (!res.ok) {
-            const err = await res.json().catch(() => ({}))
-            dispatchError = err.message || 'Twilio WhatsApp delivery failed'
-            status = 'failed'
-          }
-        }
+      const waResult = await dispatchWhatsAppMessage(comm, recipient, message || '', {
+        templateName,
+        templateLanguage,
+      })
+      provider = waResult.provider
+      status = waResult.status
+      whatsappMessageId = waResult.messageId
+      if (!waResult.ok) {
+        dispatchError = waResult.error || 'WhatsApp delivery failed'
       }
     } else if (channel === 'sms') {
       provider = (comm.smsProvider || 'MSG91').toLowerCase()
@@ -311,7 +265,7 @@ export async function POST(request: NextRequest) {
       meeting_id: meetingId || null,
       channel,
       recipient,
-      message,
+      message: message || (templateName ? `[Template: ${templateName}]` : ''),
       status,
       provider,
       timestamp: new Date().toISOString()
@@ -321,19 +275,21 @@ export async function POST(request: NextRequest) {
       logData.subject = subject
     }
 
-    const { error: logError } = await supabase
+    const { data: insertedLog, error: logError } = await supabase
       .from('communication_logs')
       .insert(logData)
+      .select()
+      .maybeSingle()
 
     if (logError) {
       console.error('[COMMUNICATION LOG DB INSERT ERROR]', logError.message)
     }
 
     if (status === 'failed') {
-      return NextResponse.json({ success: false, error: dispatchError || 'Message sending failed' }, { status: 500 })
+      return NextResponse.json({ success: false, error: dispatchError || 'Message sending failed', log: insertedLog || logData }, { status: 500 })
     }
 
-    return NextResponse.json({ success: true, message: 'Message sent and logged successfully!' })
+    return NextResponse.json({ success: true, message: 'Message sent and logged successfully!', messageId: whatsappMessageId, log: insertedLog || logData })
   } catch (err: any) {
     console.error('[COMMUNICATION SEND API ERROR]', err)
     return NextResponse.json({ error: err.message }, { status: 500 })

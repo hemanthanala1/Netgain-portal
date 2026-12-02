@@ -65,11 +65,23 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
       }
 
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('company_settings')
         .select('*')
         .eq('user_id', user.id)
         .maybeSingle()
+
+      if ((!data || error?.code === 'PGRST116') && !error) {
+        const latestRes = await supabase
+          .from('company_settings')
+          .select('*')
+          .order('updated_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+        if (latestRes.data) {
+          data = latestRes.data
+        }
+      }
 
       if (error && error.code !== 'PGRST116') {
         console.error('Supabase fetch error:', error)
@@ -175,11 +187,17 @@ export async function POST(request: NextRequest) {
 
       // Process comm fields, merging with existing to preserve keys like Google tokens
       const processedComm = { ...existingComm, ...comm }
+      if (typeof processedComm.waPhoneId === 'string') processedComm.waPhoneId = processedComm.waPhoneId.trim()
+      if (typeof processedComm.twilioWaSid === 'string') processedComm.twilioWaSid = processedComm.twilioWaSid.trim()
+      if (typeof processedComm.twilioWaPhoneNumber === 'string') processedComm.twilioWaPhoneNumber = processedComm.twilioWaPhoneNumber.trim()
       SENSITIVE_FIELDS.comm.forEach(field => {
         if (isMaskedValue(comm[field])) {
           processedComm[field] = existingComm[field] || ''
         } else if (comm[field]) {
-          processedComm[field] = encrypt(comm[field])
+          const rawSecret = field === 'waToken'
+            ? String(comm[field]).replace(/^Bearer\s+/i, '').trim()
+            : String(comm[field]).trim()
+          processedComm[field] = encrypt(rawSecret)
         } else if (comm[field] === '') {
           processedComm[field] = ''
         }

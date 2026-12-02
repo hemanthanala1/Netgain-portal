@@ -32,6 +32,7 @@ import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { LineItemsTable } from '@/components/ui/line-items-table'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
 import { LivePreviewPanel } from '@/components/ui/live-preview-panel'
+import { resolveConfiguredGstRate } from '@/lib/gst-utils'
 
 const AGR_TYPES = ['Service Agreement', 'Retainer Agreement', 'NDA', 'Freelance Contract', 'Partnership Agreement']
 const STATUS_OPTS = ['draft', 'sent', 'published', 'viewed', 'needs revision', 'signed', 'completed', 'expired', 'rejected']
@@ -64,12 +65,14 @@ function compileDefaultAgreementTerms(companyDocs?: any) {
   const paymentTermsOneTime = companyDocs?.paymentTermsOneTime || '50% advance to begin, 50% balance on final delivery'
   const paymentTermsMonthly = companyDocs?.paymentTermsMonthly || 'Full monthly fee payable in advance each cycle'
   const extraTerms = companyDocs?.extraTerms || ''
-  const gstRate = 18
+  const gstRate = companyDocs ? resolveConfiguredGstRate(companyDocs, 18) : 18
   const lines = [
     `One-time services: ${paymentTermsOneTime}.`,
     `Monthly recurring services: ${paymentTermsMonthly}.`,
     'Hosting, domain, ad spend & third-party API fees billed at actuals.',
-    `All prices are in Indian Rupees (INR). GST @ ${gstRate}% extra as applicable.`
+    gstRate > 0
+      ? `All prices are in Indian Rupees (INR). GST @ ${gstRate}% extra as applicable.`
+      : 'All prices are in Indian Rupees (INR).'
   ]
   if (extraTerms) {
     extraTerms.split('\n').map((t: string) => t.trim()).filter(Boolean).forEach((t: string) => lines.push(t))

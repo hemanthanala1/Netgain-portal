@@ -1,6 +1,7 @@
 import { SupabaseClient } from '@supabase/supabase-js'
 import { PdfPayload } from './pdf-template'
 import { getOrSetServerCache } from './server-cache'
+import { resolveConfiguredGstRate, resolveGstRate } from './gst-utils'
 
 const formatCurrency = (val: number) => {
   return 'INR ' + val.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -65,7 +66,11 @@ export async function buildPdfPayload(
     quotationValidity: String(doc.validity_days || companyDocs.quotationValidity || '14'),
     paymentTermsOneTime: doc.payment_terms_one_time || companyDocs.paymentTermsOneTime || '50% advance to begin, 50% balance on final delivery',
     paymentTermsMonthly: doc.payment_terms_monthly || companyDocs.paymentTermsMonthly || 'Full monthly fee payable in advance each cycle',
-    gstRate: String(doc.gst_pct || companyDocs.gstRate || '18'),
+    gstRate: String(
+      doc.gst_pct !== undefined && doc.gst_pct !== null && String(doc.gst_pct).trim() !== ''
+        ? resolveGstRate(doc.gst_pct, 0)
+        : resolveConfiguredGstRate(companyDocs, 18)
+    ),
     extraTerms: doc.extra_terms || companyDocs.extraTerms || '',
     customTerms: doc.custom_terms || '',
     invoiceTerms: doc.invoice_terms || companyDocs.invoiceTerms || '',

@@ -9,7 +9,9 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Plus, MessageSquare, Mail, Phone, Send, Clock, User, Search, History, Edit, Trash2, Loader2 } from 'lucide-react'
+import { Plus, MessageSquare, Mail, Phone, Send, Clock, User, Search, History, Edit, Trash2, Loader2, CheckCircle2, AlertCircle } from 'lucide-react'
+import { Switch } from '@/components/ui/switch'
+import Link from 'next/link'
 import { formatDateTime, getInitials, cn } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
@@ -43,11 +45,59 @@ export default function CommunicationsPage() {
   const [showCreateTemplate, setShowCreateTemplate] = useState(false)
   const [search, setSearch] = useState('')
   const { toast } = useToast()
-  const [form, setForm] = useState({ client: '', recipient: '', channel: 'email', template: '', subject: '', body: '', attachments: [] as File[] })
+  const [form, setForm] = useState({ client: '', recipient: '', channel: 'email', template: '', subject: '', body: '', attachments: [] as File[], useWaTemplate: false, waTemplateName: 'hello_world', waTemplateLanguage: 'en_US' })
+  const [commConfig, setCommConfig] = useState({
+    loaded: false,
+    emailConfigured: false,
+    emailProvider: 'smtp',
+    waConfigured: false,
+    waProvider: 'meta',
+    smsConfigured: false,
+    smsProvider: 'MSG91',
+  })
   
   const [logs, setLogs] = useState<any[]>([])
   const [loadingLogs, setLoadingLogs] = useState(false)
   const [sending, setSending] = useState(false)
+
+  useEffect(() => {
+    async function loadCommConfig() {
+      try {
+        const { data: { session } } = await supabase.auth.getSession()
+        const headers: Record<string, string> = {}
+        if (session?.access_token) headers['Authorization'] = `Bearer ${session.access_token}`
+        const res = await fetch('/api/settings', { headers })
+        if (!res.ok) return
+        const data = await res.json()
+        const comm = data?.comm || {}
+        const emailProvider = String(comm.emailProvider || 'smtp').toLowerCase()
+        const waProvider = String(comm.waProvider || 'meta').toLowerCase()
+        const smsProvider = String(comm.smsProvider || 'MSG91').toLowerCase()
+        setCommConfig({
+          loaded: true,
+          emailProvider,
+          emailConfigured: emailProvider === 'resend'
+            ? Boolean(comm.resendApiKey)
+            : emailProvider === 'sendgrid'
+              ? Boolean(comm.sendgridApiKey)
+              : Boolean(comm.smtpHost && comm.smtpUser),
+          waProvider,
+          waConfigured: waProvider === 'twilio'
+            ? Boolean(comm.twilioWaSid && comm.twilioWaToken)
+            : Boolean(comm.waToken && comm.waPhoneId),
+          smsProvider,
+          smsConfigured: smsProvider === 'twilio'
+            ? Boolean(comm.twilioAccountSid && comm.twilioAuthToken)
+            : smsProvider === 'textlocal'
+              ? Boolean(comm.textlocalApiKey)
+              : Boolean(comm.msg91Authkey && comm.msg91TemplateId),
+        })
+      } catch {
+        setCommConfig(prev => ({ ...prev, loaded: true }))
+      }
+    }
+    loadCommConfig()
+  }, [])
 
   useEffect(() => {
     async function fetchLogs() {
@@ -107,7 +157,7 @@ export default function CommunicationsPage() {
                 sentBy: newRecord.provider || 'System',
                 status: newRecord.status
               }
-              setLogs(prev => [mapped, ...prev])
+              setLogs(prev => prev.some(l => l.id === mapped.id) ? prev : [mapped, ...prev])
             }
           }
         )
@@ -129,9 +179,15 @@ export default function CommunicationsPage() {
   const bodyRef = useRef<HTMLTextAreaElement>(null)
 
   const handleSend = async () => {
-    if (!form.client || !form.recipient || !form.body) { 
-      toast({ title: 'Fill required fields', variant: 'destructive' })
-      return 
+    if (!form.recipient.trim() || (!form.body.trim() && !(form.channel === 'whatsapp' && form.useWaTemplate && form.waTemplateName.trim()))) {
+      toast({
+        title: 'Fill required fields',
+        description: form.channel === 'whatsapp' && form.useWaTemplate
+          ? 'Enter recipient phone number and Meta template name.'
+          : 'Enter recipient contact and message.',
+        variant: 'destructive',
+      })
+      return
     }
     
     setSending(true)
@@ -144,29 +200,47 @@ export default function CommunicationsPage() {
         headers['Authorization'] = `Bearer ${token}`
       }
 
+      const useTemplate = form.channel === 'whatsapp' && form.useWaTemplate && Boolean(form.waTemplateName.trim())
       const res = await fetch('/api/meetings/send', {
         method: 'POST',
         headers,
         body: JSON.stringify({
           channel: form.channel,
-          recipient: form.recipient,
-          message: form.body,
-          subject: form.channel === 'email' ? form.subject || 'Message from Netgain' : undefined
+          recipient: form.recipient.trim(),
+          message: form.body.trim(),
+          subject: form.channel === 'email' ? form.subject || 'Message from Netgain' : undefined,
+          templateName: useTemplate ? form.waTemplateName.trim() : undefined,
+          templateLanguage: useTemplate ? (form.waTemplateLanguage.trim() || 'en_US') : undefined,
         })
       })
 
       const data = await res.json()
+      if (data?.log) {
+        const clientInfo = crmClients.find(c => c.email === data.log.recipient || c.phone === data.log.recipient)
+        const mapped = {
+          id: data.log.id || `local-${Date.now()}`,
+          client: form.client || (clientInfo ? (clientInfo.business || clientInfo.name) : data.log.recipient),
+          channel: data.log.channel,
+          subject: data.log.subject || '',
+          preview: data.log.message,
+          sentAt: data.log.timestamp || new Date().toISOString(),
+          sentBy: data.log.provider || 'System',
+          status: data.log.status,
+        }
+        setLogs(prev => prev.some(l => l.id === mapped.id) ? prev : [mapped, ...prev])
+      }
+
       if (!res.ok) {
         throw new Error(data.error || 'Failed to send message')
       }
 
       toast({ 
         title: 'Message Sent Successfully', 
-        description: `${form.channel.toUpperCase()} sent to ${form.recipient}` 
+        description: `${form.channel.toUpperCase()} sent to ${form.recipient}${data.messageId ? ` (ID: ${String(data.messageId).slice(0, 18)})` : ''}` 
       })
       
       setShowCompose(false)
-      setForm({ client: '', recipient: '', channel: 'email', template: '', subject: '', body: '', attachments: [] })
+      setForm({ client: '', recipient: '', channel: 'email', template: '', subject: '', body: '', attachments: [], useWaTemplate: false, waTemplateName: 'hello_world', waTemplateLanguage: 'en_US' })
     } catch (err: any) {
       console.error(err)
       toast({ 
@@ -409,13 +483,75 @@ export default function CommunicationsPage() {
             </div>
             <div className="space-y-1"><Label>Template (optional)</Label><Select value={form.template} onValueChange={handleTemplateSelect}><SelectTrigger><SelectValue placeholder="Choose a template..." /></SelectTrigger><SelectContent>{templates.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent></Select></div>
             {form.channel === 'email' && <div className="space-y-1"><Label>Subject</Label><Input placeholder="Email subject..." value={form.subject} onChange={e => setForm({...form, subject: e.target.value})} /></div>}
-            <div className="space-y-1"><Label>Message *</Label><Textarea className="h-32 resize-none" placeholder="Type your message... Use {ClientName}, {Date}, {Amount} as placeholders." value={form.body} onChange={e => setForm({...form, body: e.target.value})} /></div>
+            <div className="space-y-1">
+              <Label>Message {form.channel === 'whatsapp' && form.useWaTemplate ? '(preview note)' : '*'}</Label>
+              <Textarea className="h-32 resize-none" placeholder="Type your message... Use {ClientName}, {Date}, {Amount} as placeholders." value={form.body} onChange={e => setForm({...form, body: e.target.value})} />
+            </div>
+            {form.channel === 'whatsapp' && commConfig.waProvider !== 'twilio' && (
+              <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <Label className="text-xs font-medium">Send as Approved Meta Template</Label>
+                    <p className="text-[11px] text-muted-foreground">Required by Meta Cloud API to initiate new chats outside the 24-hour customer reply window.</p>
+                  </div>
+                  <Switch
+                    checked={form.useWaTemplate}
+                    onCheckedChange={(checked) => setForm({ ...form, useWaTemplate: checked })}
+                  />
+                </div>
+                {form.useWaTemplate && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <div className="space-y-1">
+                      <Label className="text-xs">Template Name *</Label>
+                      <Input
+                        placeholder="hello_world"
+                        value={form.waTemplateName}
+                        onChange={e => setForm({ ...form, waTemplateName: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Language Code</Label>
+                      <Input
+                        placeholder="en_US"
+                        value={form.waTemplateLanguage}
+                        onChange={e => setForm({ ...form, waTemplateLanguage: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="space-y-1">
               <Label>Attachments</Label>
               <Input type="file" multiple onChange={e => setForm({...form, attachments: Array.from(e.target.files || [])})} />
               {form.attachments.length > 0 && <p className="text-xs text-muted-foreground mt-1">{form.attachments.length} file(s) attached</p>}
             </div>
-            <p className="text-xs text-muted-foreground">⚡ Live sending will be activated when SMTP / WhatsApp API is configured in Settings.</p>
+            {(() => {
+              const isConfigured = form.channel === 'whatsapp'
+                ? commConfig.waConfigured
+                : form.channel === 'sms'
+                  ? commConfig.smsConfigured
+                  : commConfig.emailConfigured
+              const providerName = form.channel === 'whatsapp'
+                ? (commConfig.waProvider === 'twilio' ? 'Twilio WhatsApp' : 'Meta Cloud API')
+                : form.channel === 'sms'
+                  ? commConfig.smsProvider.toUpperCase()
+                  : commConfig.emailProvider.toUpperCase()
+              if (!commConfig.loaded) {
+                return <p className="text-xs text-muted-foreground">Checking channel configuration...</p>
+              }
+              return isConfigured ? (
+                <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-md px-3 py-2">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>Live sending active via <strong>{providerName}</strong>. {form.channel !== 'email' ? '10-digit numbers automatically include +91.' : ''}</span>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2 text-xs text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-md px-3 py-2">
+                  <span className="flex items-center gap-2"><AlertCircle className="h-3.5 w-3.5 shrink-0" />{providerName} is not configured yet.</span>
+                  <Link href="/settings?tab=comms" className="underline font-medium shrink-0">Configure in Settings</Link>
+                </div>
+              )
+            })()}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowCompose(false)} disabled={sending}>Cancel</Button>

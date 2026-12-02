@@ -32,6 +32,7 @@ import { LineItemsTable } from '@/components/ui/line-items-table'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
 import { LivePreviewPanel } from '@/components/ui/live-preview-panel'
+import { resolveConfiguredGstRate, resolveGstRate } from '@/lib/gst-utils'
 
 
 
@@ -89,7 +90,9 @@ function compileDefaultQuotationTerms(validityDays: number, ptOneTime: string, p
     `One-time services: ${ptOneTime}.`,
     `Monthly recurring services: ${ptMonthly}.`,
     'Hosting, domain, ad spend & third-party API fees billed at actuals.',
-    `All prices are in Indian Rupees (INR). GST @ ${gstPct}% extra as applicable.`,
+    gstPct > 0
+      ? `All prices are in Indian Rupees (INR). GST @ ${gstPct}% extra as applicable.`
+      : 'All prices are in Indian Rupees (INR).',
     'This quotation contains estimated pricing based on the current project scope. Final pricing will be confirmed after requirement discussions.',
     'The final Scope of Work (SOW) and Service Agreement will be shared and approved before project commencement.'
   ]
@@ -107,7 +110,9 @@ function getQuotationTerms(q: Quote | any, companyDocs?: any) {
   const paymentTermsOneTime = q.paymentTermsOneTime || companyDocs?.paymentTermsOneTime || '50% advance to begin, 50% balance on final delivery'
   const paymentTermsMonthly = q.paymentTermsMonthly || companyDocs?.paymentTermsMonthly || 'Full monthly fee payable in advance each cycle'
   const extraTerms = q.extraTerms || companyDocs?.extraTerms || ''
-  const gstPct = q.gstPct !== undefined && q.gstPct !== null ? q.gstPct : 18
+  const gstPct = q.gstPct !== undefined && q.gstPct !== null
+    ? resolveGstRate(q.gstPct, 0)
+    : resolveConfiguredGstRate(companyDocs, 18)
   
   return compileDefaultQuotationTerms(validityDays, paymentTermsOneTime, paymentTermsMonthly, gstPct, extraTerms)
 }
@@ -117,7 +122,7 @@ function blankForm(initialDocs?: any) {
   const paymentTermsOneTime = initialDocs?.paymentTermsOneTime || '50% advance to begin, 50% balance on final delivery'
   const paymentTermsMonthly = initialDocs?.paymentTermsMonthly || 'Full monthly fee payable in advance each cycle'
   const extraTerms = initialDocs?.extraTerms || ''
-  const gstPct = 18
+  const gstPct = initialDocs ? resolveConfiguredGstRate(initialDocs, 18) : 18
 
   return {
     projectTitle: '',
@@ -1523,7 +1528,7 @@ function QuotationsPageContent() {
                       : [{ serviceName: 'Digital Strategy & Web Platform Development', finalPrice: 45000, quantity: 1, deliverables: ['UI/UX Architecture & Design System', 'Full-Stack Implementation & QA'] }]
                   const pSub = hasItems ? subtotal : 45000
                   const pDisc = hasItems ? discAmt : 0
-                  const pGstRate = hasItems ? form.gstPct : (Number(companyDocs?.gstRate) || 18)
+                  const pGstRate = resolveGstRate(form.gstPct, 0)
                   const pTot = hasItems ? grandTotal : Math.round(45000 * (1 + pGstRate / 100) * 100) / 100
                   const previewPayload = {
                     docType: 'Quotation' as const,

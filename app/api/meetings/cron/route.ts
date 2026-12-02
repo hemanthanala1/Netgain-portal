@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/crypto-helper'
+import { dispatchWhatsAppMessage } from '@/lib/comm-settings'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -64,29 +65,11 @@ async function dispatchMessage(supabaseClient: any, meeting: any, channel: 'emai
         console.log('[CRON SIMULATED SMTP EMAIL] To:', recipient, 'Subject:', subject)
       }
     } else if (channel === 'whatsapp') {
-      provider = commSettings.waProvider || 'meta'
-      if (provider === 'meta') {
-        const waToken = decrypt(commSettings.waToken)
-        const waPhoneId = commSettings.waPhoneId
-        if (!waToken || !waPhoneId || waToken.startsWith('mock_')) {
-          console.log('[CRON MOCK WHATSAPP - META] To:', recipient)
-        } else {
-          const res = await fetch(`https://graph.facebook.com/v17.0/${waPhoneId}/messages`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${waToken}` },
-            body: JSON.stringify({
-              messaging_product: 'whatsapp',
-              to: recipient,
-              type: 'text',
-              text: { body: message }
-            })
-          })
-          if (!res.ok) {
-            const err = await res.json().catch(() => ({}))
-            dispatchError = err.error?.message || 'Meta failure'
-            status = 'failed'
-          }
-        }
+      const waResult = await dispatchWhatsAppMessage(commSettings, recipient, message)
+      provider = waResult.provider
+      status = waResult.status
+      if (!waResult.ok) {
+        dispatchError = waResult.error || 'WhatsApp dispatch failure'
       }
     } else if (channel === 'sms') {
       provider = (commSettings.smsProvider || 'MSG91').toLowerCase()

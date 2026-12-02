@@ -32,6 +32,7 @@ import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { LineItemsTable } from '@/components/ui/line-items-table'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
 import { LivePreviewPanel } from '@/components/ui/live-preview-panel'
+import { resolveConfiguredGstRate, resolveGstRate } from '@/lib/gst-utils'
 
 const STATUS_OPTS = ['draft', 'sent', 'published', 'viewed', 'paid', 'overdue', 'completed', 'rejected']
 const STATUS_LABELS: Record<string, string> = { draft: 'Draft', sent: 'Sent', published: 'Published', viewed: 'Viewed', paid: 'Paid', overdue: 'Overdue', completed: 'Completed', rejected: 'Rejected' }
@@ -79,7 +80,9 @@ function compileDefaultInvoiceTerms(invoiceTerms: string, ptOneTime: string, ptM
     `One-time services: ${ptOneTime}.`,
     `Monthly recurring services: ${ptMonthly}.`,
     'Hosting, domain, ad spend & third-party API fees billed at actuals.',
-    `All prices are in Indian Rupees (INR). GST @ ${gstPct}% extra as applicable.`
+    gstPct > 0
+      ? `All prices are in Indian Rupees (INR). GST @ ${gstPct}% extra as applicable.`
+      : 'All prices are in Indian Rupees (INR).'
   ]
   if (extraTerms) {
     extraTerms.split('\n').map(t => t.trim()).filter(Boolean).forEach(t => lines.push(t))
@@ -95,7 +98,9 @@ function getInvoiceTerms(inv: Invoice | any, companyDocs?: any) {
   const paymentTermsOneTime = companyDocs?.paymentTermsOneTime || '50% advance to begin, 50% balance on final delivery'
   const paymentTermsMonthly = companyDocs?.paymentTermsMonthly || 'Full monthly fee payable in advance each cycle'
   const extraTerms = companyDocs?.extraTerms || ''
-  const gstPct = inv.gstPct !== undefined && inv.gstPct !== null ? inv.gstPct : 18
+  const gstPct = inv.gstPct !== undefined && inv.gstPct !== null
+    ? resolveGstRate(inv.gstPct, 0)
+    : resolveConfiguredGstRate(companyDocs, 18)
 
   return compileDefaultInvoiceTerms(invoiceTerms, paymentTermsOneTime, paymentTermsMonthly, gstPct, extraTerms)
 }
@@ -105,7 +110,7 @@ function blankForm(initialDocs?: any) {
   const paymentTermsOneTime = initialDocs?.paymentTermsOneTime || '50% advance to begin, 50% balance on final delivery'
   const paymentTermsMonthly = initialDocs?.paymentTermsMonthly || 'Full monthly fee payable in advance each cycle'
   const extraTerms = initialDocs?.extraTerms || ''
-  const gstPct = 18
+  const gstPct = initialDocs ? resolveConfiguredGstRate(initialDocs, 18) : 18
 
   return { 
     client: '', 
@@ -1510,7 +1515,7 @@ function InvoicesPageContent() {
                       : [{ serviceName: 'Growth Retainer & Performance Marketing', finalPrice: 25000, quantity: 1, deliverables: ['Campaign Strategy & Funnel Setup', 'Monthly Creative & Ad Management'] }]
                   const pSub = hasItems ? subtotal : 25000
                   const pDisc = hasItems ? discAmt : 0
-                  const pGstRate = hasItems ? form.gstPct : (Number(companyDocs?.gstRate) || 18)
+                  const pGstRate = resolveGstRate(form.gstPct, 0)
                   const pTot = hasItems ? invoiceAmount : Math.round(25000 * (1 + pGstRate / 100) * 100) / 100
                   const previewPayload = {
                     docType: 'Invoice' as const,

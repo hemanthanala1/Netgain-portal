@@ -7,6 +7,7 @@
 import QRCode from 'qrcode'
 import type { DocumentCategory, DocumentRenderData, DocumentTemplate } from './types'
 import type { PdfPayload } from '../pdf-template'
+import { resolveConfiguredGstRate } from '../gst-utils'
 
 export function esc(s: any): string {
   if (s === null || s === undefined) return ''
@@ -149,7 +150,7 @@ export async function convertPdfPayloadToRenderData(payload: PdfPayload): Promis
 
   const subtotal = Number(payload.subtotal) || items.reduce((acc, it) => acc + (it.finalPrice * (it.quantity || 1)), 0)
   const discountAmount = Number(payload.discountTotal) || 0
-  const gstRate = Number(docs.gstRate) || 18
+  const gstRate = resolveConfiguredGstRate(docs, 18)
   const taxableAmount = Math.max(0, subtotal - discountAmount)
   const gstAmount = Math.round((taxableAmount * gstRate / 100) * 100) / 100
   const totalAmount = Number(payload.grandTotal) || (taxableAmount + gstAmount)
@@ -326,14 +327,16 @@ export async function renderDocumentHtml(
           <td style="color:#dc2626;">− ${formatMoney(data.discountAmount || 0, currency)}</td>
         </tr>
       ` : ''}
-      <tr>
-        <td>Taxable Amount</td>
-        <td>${formatMoney(data.taxableAmount || (data.subtotal - (data.discountAmount || 0)), currency)}</td>
-      </tr>
-      <tr>
-        <td>GST (${data.gstPercent || 18}%)</td>
-        <td>${formatMoney(data.gstAmount || 0, currency)}</td>
-      </tr>
+      ${((Number(data.gstPercent) || 0) > 0 || (Number(data.gstAmount) || 0) > 0) ? `
+        <tr>
+          <td>Taxable Amount</td>
+          <td>${formatMoney(data.taxableAmount || (data.subtotal - (data.discountAmount || 0)), currency)}</td>
+        </tr>
+        <tr>
+          <td>GST (${Number(data.gstPercent) || 0}%)</td>
+          <td>${formatMoney(data.gstAmount || 0, currency)}</td>
+        </tr>
+      ` : ''}
       <tr class="total">
         <td>Total Payable (${currency})</td>
         <td>${formatMoney(data.totalAmount, currency)}</td>

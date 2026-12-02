@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic'
 import { getTemplateById } from '@/lib/document-templates/store'
 import { renderDocumentHtml } from '@/lib/document-templates/renderer'
 import type { DocumentCategory, DocumentRenderData } from '@/lib/document-templates/types'
+import { resolveConfiguredGstRate } from '@/lib/gst-utils'
 import path from 'path'
 import fs from 'fs'
 
@@ -53,7 +54,7 @@ export async function POST(request: NextRequest) {
     const subtotal = 40000
     const discountAmount = 2000
     const taxableAmount = 38000
-    const gstRate = Number(docs.gstRate) || 18
+    const gstRate = resolveConfiguredGstRate(docs, 18)
     const gstAmount = Math.round(taxableAmount * gstRate / 100)
     const totalAmount = taxableAmount + gstAmount
 

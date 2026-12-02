@@ -19,6 +19,7 @@ import { Search, Plus, Download, Copy, Archive, ArchiveRestore, MoreHorizontal, 
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import { buildPdfPayload } from '@/lib/pdf-payload-builder'
+import { resolveGstRate } from '@/lib/gst-utils'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { useUser } from '@/components/user-provider'
@@ -694,7 +695,8 @@ function VaultListContent() {
     const sub = svcs.reduce((a, s) => a + s.price, 0)
     const dAmt = Math.round((sub * (raw.discount_pct || 0) / 100) * 100) / 100
     const aft = sub - dAmt
-    const gAmt = Math.round((aft * (raw.gst_pct || 18) / 100) * 100) / 100
+    const qGstPct = resolveGstRate(raw.gst_pct, 0)
+    const gAmt = Math.round((aft * qGstPct / 100) * 100) / 100
     const tot = aft + gAmt
 
     const buildQuoteContent = (q: any, svList: any[]) => {
@@ -748,7 +750,7 @@ function VaultListContent() {
       fullSubtotal: sub,
       paymentScheduleObj: raw.payment_schedule_id ? paymentSchedules.find(p => p.id === raw.payment_schedule_id) : null,
       docsSettings: {
-        gstRate: String(raw.gst_pct || 18),
+        gstRate: String(qGstPct),
         quotationValidity: String(raw.validity_days !== undefined && raw.validity_days !== null ? raw.validity_days : (companyDocs?.quotationValidity || '14')),
         paymentTermsOneTime: raw.payment_terms_one_time || companyDocs?.paymentTermsOneTime || '50% advance to begin, 50% balance on final delivery',
         paymentTermsMonthly: raw.payment_terms_monthly || companyDocs?.paymentTermsMonthly || 'Full monthly fee payable in advance each cycle',
