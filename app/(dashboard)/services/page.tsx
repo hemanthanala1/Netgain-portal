@@ -10,6 +10,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
+import { Checkbox } from '@/components/ui/checkbox'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import {
   Search, Plus, Upload, Edit, Trash2, Clock, IndianRupee,
   List, Grid, Loader2, FileText, CheckCircle2, XCircle, AlertTriangle,
@@ -540,22 +542,28 @@ export default function ServicesPage() {
 
       {/* ── Category Pills ── */}
       <div className="flex gap-2 flex-wrap items-center">
-        <button
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
           onClick={() => setSelectedCat('all')}
-          className={`rounded-lg px-3 py-1.5 text-xs font-medium border transition-colors ${selectedCat === 'all' ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border bg-card hover:bg-accent text-muted-foreground hover:text-foreground'}`}
+          className={`h-8 rounded-lg px-3 text-xs font-medium ${selectedCat === 'all' ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary' : 'border-border bg-card hover:bg-accent text-muted-foreground hover:text-foreground'}`}
         >
           All ({svcs.length})
-        </button>
+        </Button>
         {categories.map(cat => {
           const cnt = svcs.filter(s => s.catId === cat.id).length
           return (
-            <button
+            <Button
               key={cat.id}
+              type="button"
+              size="sm"
+              variant="outline"
               onClick={() => setSelectedCat(cat.id)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium border transition-colors ${selectedCat === cat.id ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border bg-card hover:bg-accent text-muted-foreground hover:text-foreground'}`}
+              className={`h-8 rounded-lg px-3 text-xs font-medium ${selectedCat === cat.id ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary' : 'border-border bg-card hover:bg-accent text-muted-foreground hover:text-foreground'}`}
             >
               {cat.icon} {cat.name} ({cnt})
-            </button>
+            </Button>
           )
         })}
         <Button variant="ghost" size="sm" onClick={() => { setCatDrafts([...categories]); setShowManageCats(true); }} className="h-7 text-xs text-muted-foreground ml-2">
@@ -566,32 +574,28 @@ export default function ServicesPage() {
       {/* ── Search + View Toggle ── */}
       <div className="flex gap-3 items-center">
         <div className="flex items-center gap-2 px-3 shrink-0 border border-input rounded-md h-10 bg-muted/20 hover:bg-muted/40 transition-colors">
-          <input
-            type="checkbox"
-            className="h-3.5 w-3.5 rounded border-gray-300 text-gold focus:ring-gold cursor-pointer"
-            checked={filtered.length > 0 && filtered.every(s => selectedSvcs.includes(s.id))}
-            ref={(el) => {
-              if (el) {
-                const allSelected = filtered.length > 0 && filtered.every(s => selectedSvcs.includes(s.id))
-                const someSelected = filtered.some(s => selectedSvcs.includes(s.id))
-                el.indeterminate = someSelected && !allSelected
-              }
-            }}
-            onChange={(e) => {
-              if (e.target.checked) {
-                // Select all filtered services
+          <Checkbox
+            id="select-all-services"
+            checked={
+              filtered.length > 0 && filtered.every(s => selectedSvcs.includes(s.id))
+                ? true
+                : filtered.some(s => selectedSvcs.includes(s.id))
+                ? 'indeterminate'
+                : false
+            }
+            onCheckedChange={(checked) => {
+              if (checked === true) {
                 const newSelections = new Set([...selectedSvcs, ...filtered.map(s => s.id)])
                 setSelectedSvcs(Array.from(newSelections))
               } else {
-                // Deselect all filtered services
                 const filteredIds = filtered.map(s => s.id)
                 setSelectedSvcs(selectedSvcs.filter(id => !filteredIds.includes(id)))
               }
             }}
           />
-          <span className="text-xs text-muted-foreground select-none font-medium pr-1">
+          <Label htmlFor="select-all-services" className="text-xs text-muted-foreground select-none font-medium pr-1 cursor-pointer">
             {filtered.length > 0 && filtered.every(s => selectedSvcs.includes(s.id)) ? 'Deselect All' : 'Select All'}
-          </span>
+          </Label>
         </div>
 
         <div className="relative flex-1">
@@ -640,12 +644,11 @@ export default function ServicesPage() {
                   <div className="flex-1 min-w-0">
                     {/* Name + status */}
                     <div className="flex items-start gap-2 flex-wrap">
-                      <input
-                        type="checkbox"
-                        className="mt-1 h-3.5 w-3.5 rounded border-gray-300 text-gold focus:ring-gold"
+                      <Checkbox
+                        className="mt-0.5"
                         checked={selectedSvcs.includes(svc.id)}
-                        onChange={(e) => {
-                          if (e.target.checked) setSelectedSvcs([...selectedSvcs, svc.id])
+                        onCheckedChange={(checked) => {
+                          if (checked) setSelectedSvcs([...selectedSvcs, svc.id])
                           else setSelectedSvcs(selectedSvcs.filter(id => id !== svc.id))
                         }}
                       />
@@ -976,11 +979,12 @@ export default function ServicesPage() {
                   {extracted.map((svc, i) => {
                     const sel = selectedExtracted.includes(i)
                     return (
-                      <button
+                      <Button
                         key={i}
                         type="button"
+                        variant="outline"
                         onClick={() => setSelectedExtracted(sel ? selectedExtracted.filter(x => x !== i) : [...selectedExtracted, i])}
-                        className={`w-full text-left flex items-start gap-3 rounded-lg border p-3 transition-all ${sel ? 'border-gold/50 bg-gold/5' : 'border-border hover:border-gold/20'}`}
+                        className={`w-full h-auto justify-start text-left flex items-start gap-3 rounded-lg border p-3 font-normal whitespace-normal ${sel ? 'border-gold/50 bg-gold/5 hover:bg-gold/10' : 'border-border hover:border-gold/20'}`}
                       >
                         {sel
                           ? <CheckCircle2 className="h-4 w-4 text-gold shrink-0 mt-0.5" />
@@ -1003,7 +1007,7 @@ export default function ServicesPage() {
                             <p className="text-[10px] text-muted-foreground mt-1">{svc.deliverables.slice(0, 3).join(' · ')}{svc.deliverables.length > 3 ? ` +${svc.deliverables.length - 3} more` : ''}</p>
                           )}
                         </div>
-                      </button>
+                      </Button>
                     )
                   })}
                 </div>
@@ -1048,29 +1052,29 @@ export default function ServicesPage() {
                 </div>
               ))}
             </div>
-            <div className="space-y-3 pt-2">
-              <label className="flex items-center gap-3 cursor-pointer p-2 border border-border rounded-lg hover:bg-muted/10 transition-colors">
-                <input type="radio" name="dupAction" checked={duplicateAction === 'keep'} onChange={() => setDuplicateAction('keep')} className="accent-gold" />
+            <RadioGroup value={duplicateAction} onValueChange={(v) => setDuplicateAction(v as 'keep' | 'merge' | 'ignore')} className="space-y-3 pt-2">
+              <label className="flex items-center gap-3 cursor-pointer p-2.5 border border-border rounded-lg hover:bg-muted/10 transition-colors">
+                <RadioGroupItem value="keep" id="dup-keep" />
                 <div>
                   <p className="text-sm font-medium">Keep Both</p>
                   <p className="text-xs text-muted-foreground">Import as new services alongside existing ones.</p>
                 </div>
               </label>
-              <label className="flex items-center gap-3 cursor-pointer p-2 border border-border rounded-lg hover:bg-muted/10 transition-colors">
-                <input type="radio" name="dupAction" checked={duplicateAction === 'merge'} onChange={() => setDuplicateAction('merge')} className="accent-gold" />
+              <label className="flex items-center gap-3 cursor-pointer p-2.5 border border-border rounded-lg hover:bg-muted/10 transition-colors">
+                <RadioGroupItem value="merge" id="dup-merge" />
                 <div>
                   <p className="text-sm font-medium">Merge (Overwrite)</p>
                   <p className="text-xs text-muted-foreground">Update existing services with new pricing and deliverables.</p>
                 </div>
               </label>
-              <label className="flex items-center gap-3 cursor-pointer p-2 border border-border rounded-lg hover:bg-muted/10 transition-colors">
-                <input type="radio" name="dupAction" checked={duplicateAction === 'ignore'} onChange={() => setDuplicateAction('ignore')} className="accent-gold" />
+              <label className="flex items-center gap-3 cursor-pointer p-2.5 border border-border rounded-lg hover:bg-muted/10 transition-colors">
+                <RadioGroupItem value="ignore" id="dup-ignore" />
                 <div>
                   <p className="text-sm font-medium">Ignore Duplicates</p>
                   <p className="text-xs text-muted-foreground">Skip these and only import completely new services.</p>
                 </div>
               </label>
-            </div>
+            </RadioGroup>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => { setDuplicateConflicts([]); setPendingImport(null); }} disabled={submitting}>Cancel</Button>

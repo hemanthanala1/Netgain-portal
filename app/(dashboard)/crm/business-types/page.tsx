@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { ArrowLeft, Search, Plus, Pencil, Trash2, Archive, Loader2, CheckCircle2, XCircle } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -215,61 +216,59 @@ export default function BusinessTypesPage() {
               No business types found. Add a new one to get started.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left text-muted-foreground min-w-[700px]">
-                <thead className="bg-muted/40 text-[11px] font-semibold uppercase text-muted-foreground border-b border-border">
-                  <tr>
-                    <th className="py-3 px-4">Name</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {filtered.map(t => (
-                    <tr key={t.id} className="hover:bg-muted/10 transition-colors">
-                      <td className="py-3.5 px-4 font-medium text-foreground">{t.name}</td>
-                      <td className="py-3.5 px-4">
-                        <Badge variant={t.status === 'active' ? 'default' : 'secondary'} className="capitalize text-[10px]">
-                          {t.status}
-                        </Badge>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="flex justify-end gap-1.5">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-blue-400 hover:text-blue-300"
-                            onClick={() => {
-                              setEditingType(t)
-                              setEditTypeName(t.name)
-                            }}
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className={`h-7 w-7 ${t.status === 'active' ? 'text-amber-500 hover:text-amber-400' : 'text-emerald-500 hover:text-emerald-400'}`}
-                            title={t.status === 'active' ? 'Archive Type' : 'Restore Type'}
-                            onClick={() => handleToggleStatus(t)}
-                          >
-                            <Archive className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-red-400 hover:text-red-300"
-                            onClick={() => setDeleteId(t.id)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <Table className="text-sm text-left text-muted-foreground min-w-[700px]">
+              <TableHeader className="bg-muted/40 text-[11px] font-semibold uppercase text-muted-foreground border-b border-border">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="py-3 px-4 h-auto text-[11px] font-semibold">Name</TableHead>
+                  <TableHead className="py-3 px-4 h-auto text-[11px] font-semibold">Status</TableHead>
+                  <TableHead className="py-3 px-4 h-auto text-[11px] font-semibold text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="divide-y divide-border">
+                {filtered.map(t => (
+                  <TableRow key={t.id} className="hover:bg-muted/10 transition-colors">
+                    <TableCell className="py-3.5 px-4 font-medium text-foreground">{t.name}</TableCell>
+                    <TableCell className="py-3.5 px-4">
+                      <Badge variant={t.status === 'active' ? 'default' : 'secondary'} className="capitalize text-[10px]">
+                        {t.status}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="py-3.5 px-4">
+                      <div className="flex justify-end gap-1.5">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 text-blue-400 hover:text-blue-300"
+                          onClick={() => {
+                            setEditingType(t)
+                            setEditTypeName(t.name)
+                          }}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className={`h-7 w-7 ${t.status === 'active' ? 'text-amber-500 hover:text-amber-400' : 'text-emerald-500 hover:text-emerald-400'}`}
+                          title={t.status === 'active' ? 'Archive Type' : 'Restore Type'}
+                          onClick={() => handleToggleStatus(t)}
+                        >
+                          <Archive className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 text-red-400 hover:text-red-300"
+                          onClick={() => setDeleteId(t.id)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           )}
         </CardContent>
       </Card>

@@ -1,32 +1,47 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { cn, getInitials } from '@/lib/utils'
 import { useUser } from '@/components/user-provider'
 import {
   LayoutDashboard, Users, Briefcase, FileText, Receipt, ClipboardList, HandshakeIcon,
   FolderOpen, Cpu, TrendingUp, MessageSquare, UserCog, Settings, PanelLeftClose,
   PanelLeftOpen, Zap, FileCode2, X, DollarSign, Calendar, Sparkles, BookOpen,
-  Brain, LifeBuoy, PieChart, Search, ChevronDown
+  Brain, LifeBuoy, PieChart, Plus, ChevronDown, Home, BarChart3, Layers
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 
 const navGroups = [
   {
     id: 'workspace',
     label: 'Workspace',
+    railIcon: Home,
+    defaultHref: '/dashboard',
     items: [
       { href: '/dashboard', icon: LayoutDashboard, label: 'Overview' },
+      { href: '/reports', icon: PieChart, label: 'Enterprise Reports' },
+      { href: '/support', icon: LifeBuoy, label: 'Approvals & Support' },
     ],
   },
   {
     id: 'business',
     label: 'Business',
+    railIcon: Briefcase,
+    defaultHref: '/crm',
     items: [
-      { href: '/crm', icon: Users, label: 'CRM' },
-      { href: '/services', icon: Briefcase, label: 'Services Library' },
+      { href: '/crm', icon: Users, label: 'CRM & Clients' },
+      { href: '/services', icon: Layers, label: 'Services Library' },
       { href: '/documents/quotations', icon: FileText, label: 'Quotations' },
       { href: '/documents/invoices', icon: Receipt, label: 'Invoices' },
       { href: '/documents/sow', icon: ClipboardList, label: 'Scope of Work' },
@@ -38,16 +53,19 @@ const navGroups = [
   {
     id: 'operations',
     label: 'Operations',
+    railIcon: Calendar,
+    defaultHref: '/projects',
     items: [
       { href: '/projects', icon: Briefcase, label: 'Project Workspace' },
       { href: '/meetings', icon: Calendar, label: 'Meetings' },
       { href: '/communications', icon: MessageSquare, label: 'Communications' },
-      { href: '/support', icon: LifeBuoy, label: 'Support' },
     ],
   },
   {
     id: 'ai-studio',
     label: 'AI Studio',
+    railIcon: Zap,
+    defaultHref: '/ai-hub',
     items: [
       { href: '/ai-hub', icon: Zap, label: 'AI Hub Dashboard' },
       { href: '/ai-hub/skills', icon: Sparkles, label: 'Skills Library' },
@@ -60,15 +78,10 @@ const navGroups = [
     ],
   },
   {
-    id: 'analytics',
-    label: 'Analytics',
-    items: [
-      { href: '/reports', icon: PieChart, label: 'Enterprise Reports' },
-    ],
-  },
-  {
     id: 'administration',
     label: 'Administration',
+    railIcon: BarChart3,
+    defaultHref: '/team',
     items: [
       { href: '/team', icon: UserCog, label: 'Team Management' },
       { href: '/settings', icon: Settings, label: 'Settings' },
@@ -76,20 +89,29 @@ const navGroups = [
   },
 ]
 
+const QUICK_RECORD_LINKS = [
+  { label: 'New Client / Lead', href: '/crm?autoOpen=true' },
+  { label: 'New Quotation', href: '/documents/quotations?autoOpen=true' },
+  { label: 'New Invoice', href: '/documents/invoices?autoOpen=true' },
+  { label: 'New Project', href: '/projects?autoOpen=true' },
+  { label: 'Schedule Meeting', href: '/meetings?autoOpen=true' },
+]
+
 export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseAction?: () => void }) {
   const pathname = usePathname()
-  const [collapsed, setCollapsed] = useState(false)
+  const router = useRouter()
+  const [drawerCollapsed, setDrawerCollapsed] = useState(false)
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
   const { user } = useUser()
-  const isExpanded = !collapsed || !!onMobileClose
+  const showDrawer = !drawerCollapsed || !!onMobileClose
 
-  const [companyName, setCompanyName] = useState('NETGAIN STUDIO')
+  const [companyName, setCompanyName] = useState('Netgain Studio')
   const [companyLogo, setCompanyLogo] = useState('/logo.png')
 
   useEffect(() => {
-    const savedCollapsed = localStorage.getItem('nbos-sidebar-collapsed')
-    if (savedCollapsed === 'true' && !onMobileClose) {
-      setCollapsed(true)
+    const saved = localStorage.getItem('nbos-sidebar-collapsed')
+    if (saved === 'true' && !onMobileClose) {
+      setDrawerCollapsed(true)
     }
   }, [onMobileClose])
 
@@ -113,204 +135,332 @@ export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseA
     return () => window.removeEventListener('company-settings-updated', handleUpdate)
   }, [])
 
-  const toggleCollapsed = () => {
-    const next = !collapsed
-    setCollapsed(next)
+  const toggleDrawer = () => {
+    const next = !drawerCollapsed
+    setDrawerCollapsed(next)
     localStorage.setItem('nbos-sidebar-collapsed', String(next))
   }
 
   const toggleGroup = (id: string) => {
-    setCollapsedGroups(prev => ({ ...prev, [id]: !prev[id] }))
+    setCollapsedGroups((prev) => ({ ...prev, [id]: !prev[id] }))
   }
 
-  const openCommandPalette = () => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))
-  }
+  const activeGroupId =
+    navGroups.find((g) =>
+      g.items.some((item) =>
+        item.href === '/ai-hub'
+          ? pathname === '/ai-hub'
+          : pathname === item.href || pathname.startsWith(item.href + '/')
+      )
+    )?.id || 'workspace'
 
   return (
-    <aside
-      className={cn(
-        'relative flex h-full flex-col bg-[hsl(var(--sidebar-bg))] border-r border-[hsl(var(--sidebar-border))] transition-[width] duration-200 ease-out shrink-0 select-none',
-        isExpanded ? 'w-[244px]' : 'w-[68px]'
-      )}
-    >
-      {/* ── Brand Header ── */}
-      <div className={cn(
-        'flex h-14 items-center border-b border-[hsl(var(--sidebar-border))] shrink-0 px-3',
-        isExpanded ? 'justify-between' : 'justify-center'
-      )}>
-        {isExpanded ? (
-          <Link href="/dashboard" onClick={onMobileClose} className="flex items-center gap-2.5 min-w-0">
-            <img
-              src={companyLogo}
-              className="h-7 w-7 rounded-lg object-contain shrink-0"
-              alt={`${companyName} Logo`}
-            />
-            <div className="min-w-0">
-              <p className="text-[13px] font-semibold text-foreground truncate tracking-tight uppercase leading-tight">
-                {companyName}
-              </p>
-              <p className="text-[10px] text-primary font-semibold tracking-widest uppercase leading-tight">
-                Business OS
-              </p>
-            </div>
-          </Link>
-        ) : (
-          <button
-            onClick={toggleCollapsed}
-            title="Expand sidebar"
-            className="p-1.5 rounded-lg hover:bg-accent transition-colors"
-          >
-            <img src={companyLogo} className="h-7 w-7 rounded-lg object-contain" alt={`${companyName} Logo`} />
-          </button>
-        )}
+    <TooltipProvider delayDuration={150}>
+      <div className="flex h-full shrink-0 select-none">
+        {/* ── Rail 1: Narrow Primary Utility Bar (Desktop & Tablet md+) ── */}
+        {!onMobileClose && (
+          <div className="hidden md:flex w-[52px] h-full flex-col items-center justify-between py-3 bg-[hsl(var(--sidebar-rail))] border-r border-[hsl(var(--sidebar-border))] shrink-0">
+            <div className="flex flex-col items-center gap-2.5">
+              {/* Brand Plum Square */}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Link
+                    href="/dashboard"
+                    className="h-9 w-9 rounded-xl bg-[#2C1338] text-white flex items-center justify-center shadow-xs hover:bg-[#3D1B4D] transition-colors overflow-hidden p-1.5"
+                    aria-label="Netgain Studio Home"
+                  >
+                    <img
+                      src={companyLogo}
+                      alt={companyName}
+                      className="h-full w-full object-contain rounded-sm brightness-110"
+                    />
+                  </Link>
+                </TooltipTrigger>
+                <TooltipContent side="right">{companyName}</TooltipContent>
+              </Tooltip>
 
-        {isExpanded && !onMobileClose && (
-          <button
-            onClick={toggleCollapsed}
-            title="Collapse sidebar"
-            aria-label="Collapse sidebar"
-            className="hidden md:flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-          >
-            <PanelLeftClose className="h-4 w-4" />
-          </button>
-        )}
+              {/* User Avatar */}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Link href="/profile" className="relative group">
+                    <Avatar className="h-8 w-8 ring-1 ring-border group-hover:ring-primary/40 transition-all">
+                      {user?.avatar_url && <AvatarImage src={user.avatar_url} />}
+                      <AvatarFallback className="bg-orchid-soft text-primary text-[11px] font-semibold">
+                        {user ? getInitials(user.name) : 'U'}
+                      </AvatarFallback>
+                    </Avatar>
+                    <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-[#9FE000] ring-2 ring-[hsl(var(--sidebar-rail))]" />
+                  </Link>
+                </TooltipTrigger>
+                <TooltipContent side="right">
+                  {user?.name || 'My Profile'} · {user?.role || 'Staff'}
+                </TooltipContent>
+              </Tooltip>
 
-        {onMobileClose && (
-          <button
-            onClick={onMobileClose}
-            aria-label="Close navigation menu"
-            className="md:hidden p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-accent transition-colors"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        )}
-      </div>
+              <div className="w-5 h-px bg-border/80 my-0.5" />
 
-      {/* ── Quick Search Trigger ── */}
-      <div className="px-2.5 pt-3 pb-1 shrink-0">
-        <button
-          type="button"
-          onClick={openCommandPalette}
-          title="Quick Search (Ctrl+K)"
-          className={cn(
-            'flex items-center w-full rounded-lg border border-border/80 bg-muted/40 text-xs text-muted-foreground hover:text-foreground hover:bg-accent/70 transition-colors',
-            isExpanded ? 'justify-between px-2.5 h-8' : 'justify-center h-8 w-8 mx-auto'
-          )}
-        >
-          <span className="flex items-center gap-2">
-            <Search className="h-3.5 w-3.5 shrink-0" />
-            {isExpanded && <span>Search</span>}
-          </span>
-          {isExpanded && (
-            <kbd className="text-[10px] font-mono bg-background px-1.5 py-0.5 rounded border border-border text-muted-foreground">
-              ⌘K
-            </kbd>
-          )}
-        </button>
-      </div>
-
-      {/* ── Grouped Navigation ── */}
-      <nav className="flex-1 overflow-y-auto py-2 px-2.5 space-y-4 no-scrollbar" aria-label="Main navigation">
-        {navGroups.map((group) => {
-          const isGroupCollapsed = !!collapsedGroups[group.id]
-          return (
-            <div key={group.id} className="space-y-0.5">
-              {isExpanded ? (
-                <button
-                  type="button"
-                  onClick={() => toggleGroup(group.id)}
-                  className="flex items-center justify-between w-full px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70 hover:text-foreground transition-colors"
-                >
-                  <span>{group.label}</span>
-                  <ChevronDown
-                    className={cn(
-                      'h-3 w-3 transition-transform duration-150',
-                      isGroupCollapsed && '-rotate-90'
-                    )}
-                  />
-                </button>
-              ) : (
-                <div className="my-1.5 mx-auto h-px w-6 bg-border" />
-              )}
-
-              {(!isGroupCollapsed || !isExpanded) && (
-                <div className="space-y-0.5">
-                  {group.items.map((item) => {
-                    const isActive = item.href === '/ai-hub'
-                      ? pathname === '/ai-hub'
-                      : pathname === item.href || pathname.startsWith(item.href + '/')
-                    return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        title={!isExpanded ? item.label : undefined}
-                        onClick={onMobileClose}
-                      >
-                        <div
+              {/* Module Quick-Switch Icons */}
+              <div className="flex flex-col items-center gap-1.5">
+                {navGroups.map((group) => {
+                  const RailIcon = group.railIcon
+                  const isActive = activeGroupId === group.id
+                  return (
+                    <Tooltip key={group.id}>
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => {
+                            if (drawerCollapsed) {
+                              setDrawerCollapsed(false)
+                              localStorage.setItem('nbos-sidebar-collapsed', 'false')
+                            }
+                            router.push(group.defaultHref)
+                          }}
+                          aria-label={group.label}
                           className={cn(
-                            'sidebar-item',
-                            isActive && 'active',
-                            !isExpanded && 'justify-center px-0 py-2'
+                            'h-9 w-9 rounded-xl transition-colors',
+                            isActive
+                              ? 'bg-orchid-soft text-primary dark:bg-orchid/20 dark:text-foreground font-semibold'
+                              : 'text-muted-foreground hover:text-foreground hover:bg-muted'
                           )}
                         >
-                          <item.icon className={cn('shrink-0', !isExpanded ? 'h-[18px] w-[18px]' : 'h-4 w-4')} />
-                          {isExpanded && (
-                            <span className="truncate">{item.label}</span>
-                          )}
-                        </div>
-                      </Link>
-                    )
-                  })}
-                </div>
-              )}
+                          <RailIcon className="h-[18px] w-[18px]" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent side="right">{group.label}</TooltipContent>
+                    </Tooltip>
+                  )
+                })}
+              </div>
             </div>
-          )
-        })}
-      </nav>
 
-      {/* ── Footer (Collapse + User Profile) ── */}
-      <div className="border-t border-[hsl(var(--sidebar-border))] p-2.5 space-y-1.5 shrink-0">
-        {!isExpanded && !onMobileClose && (
-          <button
-            onClick={toggleCollapsed}
-            title="Expand sidebar"
-            aria-label="Expand sidebar"
-            className="hidden md:flex items-center justify-center w-full h-8 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
-          >
-            <PanelLeftOpen className="h-4 w-4" />
-          </button>
+            {/* Bottom Utility Rail Icons */}
+            <div className="flex flex-col items-center gap-1.5">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => router.push('/support')}
+                    aria-label="Support"
+                    className="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
+                  >
+                    <LifeBuoy className="h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right">Support</TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={toggleDrawer}
+                    aria-label={drawerCollapsed ? 'Expand menu panel' : 'Collapse menu panel'}
+                    className="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
+                  >
+                    {drawerCollapsed ? (
+                      <PanelLeftOpen className="h-4 w-4" />
+                    ) : (
+                      <PanelLeftClose className="h-4 w-4" />
+                    )}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right">
+                  {drawerCollapsed ? 'Show sidebar menu' : 'Hide sidebar menu'}
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Link
+                    href="/settings"
+                    aria-label="Workspace Settings"
+                    className="mt-1 h-9 w-9 rounded-xl bg-[#2C1338] text-white hover:bg-[#3D1B4D] flex items-center justify-center transition-colors shadow-xs"
+                  >
+                    <Settings className="h-4 w-4" />
+                  </Link>
+                </TooltipTrigger>
+                <TooltipContent side="right">Settings</TooltipContent>
+              </Tooltip>
+            </div>
+          </div>
         )}
 
-        <Link href="/profile" onClick={onMobileClose} title={!isExpanded ? 'My Profile' : undefined}>
-          <div
+        {/* ── Rail 2: Secondary Workspace Context Drawer ── */}
+        {showDrawer && (
+          <aside
             className={cn(
-              'flex items-center gap-2.5 rounded-lg p-2 hover:bg-accent transition-colors cursor-pointer border border-transparent hover:border-border/60',
-              !isExpanded && 'justify-center p-1.5'
+              'relative flex h-full flex-col bg-[hsl(var(--sidebar-bg))] border-r border-[hsl(var(--sidebar-border))] shrink-0 transition-all duration-200',
+              onMobileClose ? 'w-[252px]' : 'w-[228px]'
             )}
           >
-            <div className="relative shrink-0">
-              <Avatar className="h-7 w-7 ring-1 ring-border">
-                {user?.avatar_url && <AvatarImage src={user.avatar_url} />}
-                <AvatarFallback className="bg-primary text-primary-foreground text-[10px] font-semibold">
-                  {user ? getInitials(user.name) : 'U'}
-                </AvatarFallback>
-              </Avatar>
-              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-[hsl(var(--sidebar-bg))]" />
+            {/* Workspace Header */}
+            <div className="flex h-14 items-center justify-between px-3.5 border-b border-[hsl(var(--sidebar-border))] shrink-0">
+              <Link
+                href="/dashboard"
+                onClick={onMobileClose}
+                className="flex items-center gap-2.5 min-w-0 flex-1"
+              >
+                <div className="h-7 w-7 rounded-lg bg-[#2C1338] text-white flex items-center justify-center shrink-0 p-1">
+                  <img
+                    src={companyLogo}
+                    alt={companyName}
+                    className="h-full w-full object-contain brightness-110"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[13px] font-semibold text-foreground truncate leading-tight">
+                    {companyName}
+                  </p>
+                  <p className="text-[10.5px] text-muted-foreground truncate leading-tight mt-0.5">
+                    Business OS · {user?.role || 'Team'}
+                  </p>
+                </div>
+              </Link>
+
+              {onMobileClose && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={onMobileClose}
+                  aria-label="Close navigation menu"
+                  className="md:hidden h-8 w-8 text-muted-foreground hover:text-foreground hover:bg-muted shrink-0"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              )}
             </div>
-            {isExpanded && (
-              <div className="overflow-hidden flex-1 min-w-0">
-                <p className="text-xs font-semibold text-foreground truncate leading-tight">
-                  {user?.name || 'Staff Member'}
-                </p>
-                <p className="text-[10px] text-muted-foreground truncate leading-tight mt-0.5">
-                  {user?.role || 'Staff'}
-                </p>
+
+            {/* Quick Create CTA Button (Matching Reference "+ New ... [N]") */}
+            <div className="px-3 pt-3 pb-1.5 shrink-0">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full h-8 justify-between px-2.5 rounded-lg border-border bg-card hover:bg-muted/70 text-xs font-medium text-foreground shadow-none"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Plus className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>New record</span>
+                    </span>
+                    <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border border-border/80 leading-none">
+                      N
+                    </kbd>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-48">
+                  <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Quick Create
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {QUICK_RECORD_LINKS.map((item) => (
+                    <DropdownMenuItem key={item.href} asChild className="text-xs cursor-pointer">
+                      <Link href={item.href} onClick={onMobileClose}>
+                        {item.label}
+                      </Link>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            {/* Navigation Groups */}
+            <ScrollArea className="flex-1">
+              <nav className="py-2 px-2.5 space-y-3" aria-label="Workspace navigation">
+                {navGroups.map((group, groupIdx) => {
+                  const isGroupCollapsed = !!collapsedGroups[group.id]
+                  const showHeader = group.id !== 'workspace'
+                  return (
+                    <Collapsible
+                      key={group.id}
+                      open={!isGroupCollapsed}
+                      onOpenChange={() => toggleGroup(group.id)}
+                      className={cn(groupIdx > 0 && 'pt-2 border-t border-border/60')}
+                    >
+                      {showHeader && (
+                        <CollapsibleTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="flex items-center justify-between w-full h-6 px-2 mb-0.5 text-[10px] font-semibold uppercase tracking-[0.07em] text-muted-foreground/80 hover:text-foreground hover:bg-transparent"
+                          >
+                            <span>{group.label}</span>
+                            <ChevronDown
+                              className={cn(
+                                'h-3 w-3 transition-transform duration-150',
+                                isGroupCollapsed && '-rotate-90'
+                              )}
+                            />
+                          </Button>
+                        </CollapsibleTrigger>
+                      )}
+
+                      <CollapsibleContent className="space-y-0.5">
+                        {group.items.map((item) => {
+                          const isActive =
+                            item.href === '/ai-hub'
+                              ? pathname === '/ai-hub'
+                              : pathname === item.href || pathname.startsWith(item.href + '/')
+                          return (
+                            <Link key={item.href} href={item.href} onClick={onMobileClose}>
+                              <div className={cn('sidebar-item', isActive && 'active')}>
+                                <item.icon className="h-[15px] w-[15px] shrink-0" />
+                                <span className="truncate flex-1">{item.label}</span>
+                              </div>
+                            </Link>
+                          )
+                        })}
+                      </CollapsibleContent>
+                    </Collapsible>
+                  )
+                })}
+              </nav>
+            </ScrollArea>
+
+            {/* Bottom Pinned Status Card (Matches Reference Bottom Quota/Status Card) */}
+            <div className="p-3 border-t border-[hsl(var(--sidebar-border))] shrink-0 space-y-2">
+              <div className="rounded-xl border border-border bg-muted/45 p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="h-2 w-2 rounded-full bg-orchid shrink-0" />
+                    <span className="text-[11px] font-semibold text-foreground truncate">
+                      Netgain OS Live
+                    </span>
+                  </div>
+                  <Badge
+                    variant="secondary"
+                    className="h-4 px-1.5 text-[9.5px] font-semibold bg-background border border-border text-muted-foreground"
+                  >
+                    v2.0
+                  </Badge>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-border/80 overflow-hidden">
+                  <div className="h-full w-3/4 rounded-full bg-gradient-to-r from-[#2C1338] to-orchid" />
+                </div>
+                <div className="flex items-center justify-between text-[10.5px]">
+                  <span className="text-muted-foreground truncate">Realtime active</span>
+                  <Link
+                    href="/reports"
+                    onClick={onMobileClose}
+                    className="font-semibold text-orchid hover:underline shrink-0"
+                  >
+                    Reports →
+                  </Link>
+                </div>
               </div>
-            )}
-          </div>
-        </Link>
+            </div>
+          </aside>
+        )}
       </div>
-    </aside>
+    </TooltipProvider>
   )
 }

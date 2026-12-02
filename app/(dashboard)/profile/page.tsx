@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Save, Upload, Eye, EyeOff, Shield, Activity, LogOut, CheckCircle2, Loader2, Camera, Link2, Cloud, RefreshCw, AlertTriangle, Unlink, HardDrive } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -26,6 +27,7 @@ const recentActivity = [
 
 function ProfileContent() {
   const { toast } = useToast()
+  const { confirm: confirmDialog, ConfirmDialog } = useConfirmDialog()
   const router = useRouter()
   const { user, loading, refreshUser } = useUser()
   const [saving, setSaving] = useState(false)
@@ -88,7 +90,13 @@ function ProfileContent() {
   }
 
   const handleDisconnectGoogle = async () => {
-    if (!confirm('Are you sure you want to disconnect your Google Drive account?')) return
+    const confirmed = await confirmDialog({
+      title: 'Disconnect Google Drive',
+      description: 'Are you sure you want to disconnect your Google Drive account?',
+      confirmText: 'Disconnect',
+      variant: 'destructive',
+    })
+    if (!confirmed) return
     setActioningConn(true)
     try {
       const { data: { session } } = await supabase.auth.getSession()
@@ -373,9 +381,16 @@ function ProfileContent() {
                   {user ? getInitials(user.name) : 'U'}
                 </AvatarFallback>
               </Avatar>
-              <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full bg-gold flex items-center justify-center shadow-lg hover:bg-gold/80 transition-colors">
+              <Button
+                type="button"
+                size="icon"
+                variant="gold"
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="Upload profile photo"
+                className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full shadow-lg"
+              >
                 <Camera className="h-3.5 w-3.5 text-black" />
-              </button>
+              </Button>
             </div>
             <div>
               <h2 className="text-xl font-bold">{profile.name || user?.name || 'User'}</h2>
@@ -449,18 +464,18 @@ function ProfileContent() {
                 <Label>Current Password</Label>
                 <div className="relative">
                   <Input type={showPw ? 'text' : 'password'} placeholder="••••••••" value={passwords.current} onChange={e => setPasswords({ ...passwords, current: e.target.value })} className="pr-10" />
-                  <button type="button" onClick={() => setShowPw(!showPw)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                  <Button type="button" variant="ghost" size="icon" aria-label={showPw ? 'Hide password' : 'Show password'} onClick={() => setShowPw(!showPw)} className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground hover:text-foreground">
                     {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
+                  </Button>
                 </div>
               </div>
               <div className="space-y-1">
                 <Label>New Password</Label>
                 <div className="relative">
                   <Input type={showNewPw ? 'text' : 'password'} placeholder="Min 8 characters" value={passwords.newPw} onChange={e => setPasswords({ ...passwords, newPw: e.target.value })} className="pr-10" />
-                  <button type="button" onClick={() => setShowNewPw(!showNewPw)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                  <Button type="button" variant="ghost" size="icon" aria-label={showNewPw ? 'Hide password' : 'Show password'} onClick={() => setShowNewPw(!showNewPw)} className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground hover:text-foreground">
                     {showNewPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
+                  </Button>
                 </div>
               </div>
               <div className="space-y-1">
@@ -621,6 +636,8 @@ function ProfileContent() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      <ConfirmDialog />
     </div>
   )
 }

@@ -7,7 +7,6 @@ import { Badge } from './badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './select'
 import { Maximize2, Minimize2, Download, RefreshCw, AlertTriangle, FileBarChart2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Resizable } from 're-resizable'
 
 interface ChartContainerProps {
   title: string
@@ -110,31 +109,25 @@ export function ChartContainer({
   }
 
   const containerContent = (
-    <Resizable
-      minWidth={200}
-      minHeight={200}
-      className="z-10 bg-card rounded-xl"
-      enable={{ top: true, right: true, bottom: true, left: true, topRight: true, bottomRight: true, bottomLeft: true, topLeft: true }}
-    >
-      <Card className={cn(
-        "w-full h-full border-border bg-card overflow-auto",
-        isFullscreen && "fixed inset-0 z-[9999] w-screen h-screen rounded-none bg-background p-6 flex flex-col justify-between overflow-y-auto"
-      )}>
-      <CardHeader className={cn("p-4 pb-3 border-b border-border/70", isFullscreen && "px-0 pt-0")}>
+    <Card className={cn(
+      "w-full h-full border-border bg-card shadow-none rounded-xl flex flex-col justify-between overflow-hidden",
+      isFullscreen && "fixed inset-0 z-[9999] w-screen h-screen rounded-none bg-background p-6 flex flex-col justify-between overflow-y-auto"
+    )}>
+      <CardHeader className={cn("p-4 pb-3 border-b border-border/70 shrink-0", isFullscreen && "px-0 pt-0")}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-0.5">
-            <CardTitle className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-2">
+          <div className="space-y-0.5 min-w-0">
+            <CardTitle className="text-[14px] font-semibold tracking-[-0.01em] text-foreground flex items-center gap-2 truncate">
               {title}
-              {isFullscreen && <Badge variant="gold" className="text-[10px]">Fullscreen View</Badge>}
+              {isFullscreen && <Badge variant="secondary" className="text-[10px]">Fullscreen View</Badge>}
             </CardTitle>
-            {description && <CardDescription className="text-xs">{description}</CardDescription>}
+            {description && <CardDescription className="text-[11px] truncate">{description}</CardDescription>}
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap shrink-0">
             {/* Custom Filter Select */}
             {filterOptions && onFilterChange && (
               <Select value={filterValue} onValueChange={onFilterChange}>
-                <SelectTrigger className="h-7 text-[11px] w-28 bg-background border-input">
+                <SelectTrigger className="h-7 text-[11px] w-28 bg-background border-input shadow-none">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -148,7 +141,7 @@ export function ChartContainer({
             {/* Date Range Select */}
             {onDateRangeChange && (
               <Select value={dateRangeValue} onValueChange={onDateRangeChange}>
-                <SelectTrigger className="h-7 text-[11px] w-28 bg-background border-input">
+                <SelectTrigger className="h-7 text-[11px] w-28 bg-background border-input shadow-none">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -188,8 +181,7 @@ export function ChartContainer({
       <CardContent className={cn("p-4 pt-4 flex-1 flex items-center justify-center", isFullscreen && "px-0 py-6 overflow-hidden")}>
         {renderContent()}
       </CardContent>
-      </Card>
-    </Resizable>
+    </Card>
   )
 
   return containerContent

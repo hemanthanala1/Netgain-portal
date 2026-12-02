@@ -10,6 +10,9 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { DatePicker } from '@/components/ui/date-picker'
 import Link from 'next/link'
 
 // ─── Universal Timeline ──────────────────────────────────────────────────────
@@ -49,26 +52,26 @@ interface UniversalTimelineProps {
 }
 
 const ACTION_CONFIG: Record<TimelineActionType, { icon: any; color: string; bg: string }> = {
-  created:        { icon: Plus,           color: 'text-emerald-400', bg: 'border-emerald-400/60 bg-emerald-500/10' },
-  updated:        { icon: Edit3,          color: 'text-blue-400',    bg: 'border-blue-400/60 bg-blue-500/10' },
-  deleted:        { icon: XCircle,        color: 'text-red-400',     bg: 'border-red-400/60 bg-red-500/10' },
-  approved:       { icon: CheckCircle2,   color: 'text-emerald-400', bg: 'border-emerald-400/60 bg-emerald-500/10' },
-  rejected:       { icon: XCircle,        color: 'text-red-400',     bg: 'border-red-400/60 bg-red-500/10' },
-  signed:         { icon: FileSignature,  color: 'text-purple-400',  bg: 'border-purple-400/60 bg-purple-500/10' },
-  paid:           { icon: DollarSign,     color: 'text-gold',        bg: 'border-gold/60 bg-gold/10' },
-  sent:           { icon: Send,           color: 'text-blue-400',    bg: 'border-blue-400/60 bg-blue-500/10' },
-  uploaded:       { icon: Upload,         color: 'text-amber-400',   bg: 'border-amber-400/60 bg-amber-500/10' },
-  commented:      { icon: MessageSquare,  color: 'text-muted-foreground',   bg: 'border-slate-400/60 bg-slate-500/10' },
-  archived:       { icon: Archive,        color: 'text-muted-foreground',   bg: 'border-slate-400/60 bg-slate-500/10' },
-  restored:       { icon: RotateCcw,      color: 'text-teal-400',    bg: 'border-teal-400/60 bg-teal-500/10' },
-  viewed:         { icon: Eye,            color: 'text-muted-foreground',   bg: 'border-slate-400/40 bg-slate-500/5' },
-  downloaded:     { icon: Download,       color: 'text-sky-400',     bg: 'border-sky-400/60 bg-sky-500/10' },
-  assigned:       { icon: User,           color: 'text-indigo-400',  bg: 'border-indigo-400/60 bg-indigo-500/10' },
-  status_changed: { icon: RefreshCw,      color: 'text-amber-400',   bg: 'border-amber-400/60 bg-amber-500/10' },
-  note:           { icon: MessageSquare,  color: 'text-muted-foreground',   bg: 'border-slate-400/40 bg-slate-500/5' },
-  login:          { icon: Lock,           color: 'text-emerald-400', bg: 'border-emerald-400/60 bg-emerald-500/10' },
-  logout:         { icon: Lock,           color: 'text-muted-foreground',   bg: 'border-slate-400/40 bg-slate-500/5' },
-  custom:         { icon: Clock,          color: 'text-muted-foreground', bg: 'border-border bg-muted/20' },
+  created:        { icon: Plus,           color: 'text-lime-text', bg: 'border-lime-brand/40 bg-lime-brand/10' },
+  updated:        { icon: Edit3,          color: 'text-primary dark:text-orchid', bg: 'border-primary/25 bg-muted/60' },
+  deleted:        { icon: XCircle,        color: 'text-destructive', bg: 'border-destructive/30 bg-destructive/10' },
+  approved:       { icon: CheckCircle2,   color: 'text-lime-text', bg: 'border-lime-brand/40 bg-lime-brand/10' },
+  rejected:       { icon: XCircle,        color: 'text-destructive', bg: 'border-destructive/30 bg-destructive/10' },
+  signed:         { icon: FileSignature,  color: 'text-orchid',    bg: 'border-orchid/35 bg-orchid-soft' },
+  paid:           { icon: DollarSign,     color: 'text-lime-text', bg: 'border-lime-brand/40 bg-lime-brand/10' },
+  sent:           { icon: Send,           color: 'text-primary dark:text-orchid', bg: 'border-primary/25 bg-muted/60' },
+  uploaded:       { icon: Upload,         color: 'text-orchid',    bg: 'border-orchid/35 bg-orchid-soft' },
+  commented:      { icon: MessageSquare,  color: 'text-muted-foreground', bg: 'border-border bg-muted/40' },
+  archived:       { icon: Archive,        color: 'text-muted-foreground', bg: 'border-border bg-muted/40' },
+  restored:       { icon: RotateCcw,      color: 'text-lime-text', bg: 'border-lime-brand/40 bg-lime-brand/10' },
+  viewed:         { icon: Eye,            color: 'text-muted-foreground', bg: 'border-border bg-muted/40' },
+  downloaded:     { icon: Download,       color: 'text-primary dark:text-orchid', bg: 'border-primary/25 bg-muted/60' },
+  assigned:       { icon: User,           color: 'text-orchid',    bg: 'border-orchid/35 bg-orchid-soft' },
+  status_changed: { icon: RefreshCw,      color: 'text-orchid',    bg: 'border-orchid/35 bg-orchid-soft' },
+  note:           { icon: MessageSquare,  color: 'text-muted-foreground', bg: 'border-border bg-muted/40' },
+  login:          { icon: Lock,           color: 'text-lime-text', bg: 'border-lime-brand/40 bg-lime-brand/10' },
+  logout:         { icon: Lock,           color: 'text-muted-foreground', bg: 'border-border bg-muted/40' },
+  custom:         { icon: Clock,          color: 'text-muted-foreground', bg: 'border-border bg-muted/40' },
 }
 
 function inferActionType(action: string): TimelineActionType {
@@ -150,63 +153,63 @@ export function UniversalTimeline({
         <div className="flex flex-col sm:flex-row flex-wrap gap-2 bg-muted/20 p-3 rounded-xl border border-border/50 text-xs mb-4">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-            <input
+            <Input
               type="text"
               placeholder="Search actions..."
               value={filterAction}
               onChange={e => setFilterAction(e.target.value)}
-              className="w-full bg-background border border-border rounded-lg pl-8 pr-2.5 py-1.5 focus:outline-none focus:border-gold text-xs h-8"
+              className="pl-8 text-xs h-8"
               aria-label="Search actions"
             />
           </div>
           {uniqueUsers.length > 0 && (
-            <select
-              value={filterUser}
-              onChange={e => setFilterUser(e.target.value)}
-              className="bg-background border border-border rounded-lg px-2 py-1 focus:outline-none focus:border-gold text-xs h-8 text-muted-foreground"
-              aria-label="Filter by user"
-            >
-              <option value="">All Users</option>
-              {uniqueUsers.map(u => <option key={u} value={u}>{u}</option>)}
-            </select>
+            <Select value={filterUser || '__all__'} onValueChange={v => setFilterUser(v === '__all__' ? '' : v)}>
+              <SelectTrigger className="h-8 w-[150px] text-xs" aria-label="Filter by user">
+                <SelectValue placeholder="All Users" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All Users</SelectItem>
+                {uniqueUsers.map(u => <SelectItem key={u} value={u}>{u}</SelectItem>)}
+              </SelectContent>
+            </Select>
           )}
           {uniqueModules.length > 0 && (
-            <select
-              value={filterModule}
-              onChange={e => setFilterModule(e.target.value)}
-              className="bg-background border border-border rounded-lg px-2 py-1 focus:outline-none focus:border-gold text-xs h-8 text-muted-foreground"
-              aria-label="Filter by module"
-            >
-              <option value="">All Modules</option>
-              {uniqueModules.map(m => <option key={m} value={m}>{m}</option>)}
-            </select>
+            <Select value={filterModule || '__all__'} onValueChange={v => setFilterModule(v === '__all__' ? '' : v)}>
+              <SelectTrigger className="h-8 w-[150px] text-xs" aria-label="Filter by module">
+                <SelectValue placeholder="All Modules" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All Modules</SelectItem>
+                {uniqueModules.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+              </SelectContent>
+            </Select>
           )}
-          <select
-            value={filterActionType}
-            onChange={e => setFilterActionType(e.target.value)}
-            className="bg-background border border-border rounded-lg px-2 py-1 focus:outline-none focus:border-gold text-xs h-8 text-muted-foreground"
-            aria-label="Filter by action type"
-          >
-            <option value="">All Action Types</option>
-            <option value="created">Created</option>
-            <option value="updated">Updated</option>
-            <option value="deleted">Deleted</option>
-            <option value="approved">Approved</option>
-            <option value="rejected">Rejected</option>
-            <option value="signed">Signed</option>
-            <option value="paid">Paid</option>
-            <option value="sent">Sent</option>
-            <option value="uploaded">Uploaded</option>
-            <option value="commented">Commented</option>
-            <option value="assigned">Assigned</option>
-            <option value="status_changed">Status Changed</option>
-            <option value="note">Note</option>
-          </select>
-          <input
-            type="date"
+          <Select value={filterActionType || '__all__'} onValueChange={v => setFilterActionType(v === '__all__' ? '' : v)}>
+            <SelectTrigger className="h-8 w-[160px] text-xs" aria-label="Filter by action type">
+              <SelectValue placeholder="All Action Types" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">All Action Types</SelectItem>
+              <SelectItem value="created">Created</SelectItem>
+              <SelectItem value="updated">Updated</SelectItem>
+              <SelectItem value="deleted">Deleted</SelectItem>
+              <SelectItem value="approved">Approved</SelectItem>
+              <SelectItem value="rejected">Rejected</SelectItem>
+              <SelectItem value="signed">Signed</SelectItem>
+              <SelectItem value="paid">Paid</SelectItem>
+              <SelectItem value="sent">Sent</SelectItem>
+              <SelectItem value="uploaded">Uploaded</SelectItem>
+              <SelectItem value="commented">Commented</SelectItem>
+              <SelectItem value="assigned">Assigned</SelectItem>
+              <SelectItem value="status_changed">Status Changed</SelectItem>
+              <SelectItem value="note">Note</SelectItem>
+            </SelectContent>
+          </Select>
+          <DatePicker
             value={filterDate}
-            onChange={e => setFilterDate(e.target.value)}
-            className="bg-background border border-border rounded-lg px-2 py-1 focus:outline-none focus:border-gold text-xs h-8 text-muted-foreground"
+            onChange={setFilterDate}
+            placeholder="Filter date"
+            className="h-8 w-[155px] text-xs"
             aria-label="Filter by date"
           />
           {(filterUser || filterModule || filterAction || filterDate || filterActionType) && (

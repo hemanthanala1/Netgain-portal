@@ -61,13 +61,15 @@ export default function ClientLoginPage() {
       <div className="w-full max-w-md space-y-6">
         {/* Brand logo */}
         <div className="flex flex-col items-center space-y-2">
-          <img src="/logo.png" className="h-12 w-12 rounded-lg shrink-0 object-contain shadow-sm" alt="Netgain Portal Logo" />
-          <h1 className="text-2xl font-black text-foreground tracking-wide">Netgain Portal</h1>
-          <p className="text-[10px] text-primary tracking-widest uppercase font-bold">Client Portal</p>
+          <div className="h-12 w-12 rounded-xl bg-primary p-2 flex items-center justify-center shadow-xs">
+            <img src="/logo.png" className="h-full w-full object-contain brightness-110" alt="Netgain Portal Logo" />
+          </div>
+          <h1 className="text-2xl font-bold text-foreground tracking-tight">Netgain Portal</h1>
+          <p className="text-[10.5px] text-orchid tracking-widest uppercase font-semibold">Client Portal</p>
         </div>
 
         {/* Card */}
-        <Card className="border-border bg-card text-card-foreground shadow-lg relative overflow-hidden">
+        <Card className="border-border bg-card text-card-foreground shadow-sm relative overflow-hidden rounded-xl">
           <CardHeader className="space-y-1">
             <CardTitle className="text-xl font-bold flex items-center gap-2">
               <Shield className="h-5 w-5 text-primary" /> Client Login

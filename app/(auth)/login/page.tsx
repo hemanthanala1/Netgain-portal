@@ -110,15 +110,15 @@ export default function LoginPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <div className="flex justify-between items-center"><Label htmlFor="password">Password</Label><button type="button" className="text-xs text-gold hover:underline">Forgot password?</button></div>
+                <div className="flex justify-between items-center"><Label htmlFor="password">Password</Label><Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs text-orchid">Forgot password?</Button></div>
                 <div className="relative">
                   <Input id="password" type={showPass ? 'text' : 'password'} placeholder="••••••••" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" className="pr-10" />
-                  <button type="button" className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" onClick={() => setShowPass(!showPass)}>
+                  <Button type="button" variant="ghost" size="icon" aria-label={showPass ? 'Hide password' : 'Show password'} className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => setShowPass(!showPass)}>
                     {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
+                  </Button>
                 </div>
               </div>
-              <Button type="submit" variant="gold" size="lg" className="w-full mt-2" disabled={loading}>
+              <Button type="submit" variant="default" size="lg" className="w-full mt-2 bg-primary text-primary-foreground hover:bg-primary/90" disabled={loading}>
                 {loading ? <span className="flex items-center gap-2"><div className="h-4 w-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />Signing in...</span> : 'Sign In'}
               </Button>
             </form>

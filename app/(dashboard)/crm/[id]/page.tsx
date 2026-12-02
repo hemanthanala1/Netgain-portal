@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { invalidateCache } from '@/lib/data-cache'
 import { ShareDialog } from '@/components/ui/share-dialog'
 import { PublishDialog } from '@/components/ui/publish-dialog'
@@ -935,35 +936,33 @@ function ClientDetailPage({ id }: { id: string }) {
               {meetings.length === 0 ? (
                 <Card><CardContent className="p-4 text-sm text-muted-foreground text-center py-8">No meetings scheduled.</CardContent></Card>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm border-collapse min-w-[700px]">
-                    <thead>
-                      <tr className="border-b border-border text-left text-xs font-semibold text-muted-foreground uppercase">
-                        <th className="py-2 px-3">Date</th>
-                        <th className="py-2 px-3">Time</th>
-                        <th className="py-2 px-3">Topic / Event</th>
-                        <th className="py-2 px-3">Duration</th>
-                        <th className="py-2 px-3">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {meetings.map((m, idx) => (
-                        <tr key={m.id || idx} className="border-b border-border/50 hover:bg-muted/10">
-                          <td className="py-3 px-3 font-medium">{m.meeting_date}</td>
-                          <td className="py-3 px-3 font-mono text-xs">{m.meeting_time || 'N/A'}</td>
-                          <td className="py-3 px-3">
-                            <p className="font-semibold">{m.event_type || 'General Sync'}</p>
-                            {m.notes && <p className="text-xs text-muted-foreground mt-0.5">{m.notes}</p>}
-                          </td>
-                          <td className="py-3 px-3 text-xs text-muted-foreground">{m.duration || '30 mins'}</td>
-                          <td className="py-3 px-3">
-                            <Badge variant="outline" className="capitalize text-[10px]">{m.status}</Badge>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <Table className="text-sm min-w-[700px]">
+                  <TableHeader>
+                    <TableRow className="border-b border-border text-left text-xs font-semibold text-muted-foreground uppercase hover:bg-transparent">
+                      <TableHead className="py-2 px-3 h-auto">Date</TableHead>
+                      <TableHead className="py-2 px-3 h-auto">Time</TableHead>
+                      <TableHead className="py-2 px-3 h-auto">Topic / Event</TableHead>
+                      <TableHead className="py-2 px-3 h-auto">Duration</TableHead>
+                      <TableHead className="py-2 px-3 h-auto">Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {meetings.map((m, idx) => (
+                      <TableRow key={m.id || idx} className="border-b border-border/50 hover:bg-muted/10">
+                        <TableCell className="py-3 px-3 font-medium">{m.meeting_date}</TableCell>
+                        <TableCell className="py-3 px-3 font-mono text-xs">{m.meeting_time || 'N/A'}</TableCell>
+                        <TableCell className="py-3 px-3">
+                          <p className="font-semibold">{m.event_type || 'General Sync'}</p>
+                          {m.notes && <p className="text-xs text-muted-foreground mt-0.5">{m.notes}</p>}
+                        </TableCell>
+                        <TableCell className="py-3 px-3 text-xs text-muted-foreground">{m.duration || '30 mins'}</TableCell>
+                        <TableCell className="py-3 px-3">
+                          <Badge variant="outline" className="capitalize text-[10px]">{m.status}</Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               )}
             </TabsContent>
 
@@ -1047,38 +1046,36 @@ function ClientDetailPage({ id }: { id: string }) {
               {clientFiles.length === 0 ? (
                 <Card><CardContent className="p-4 text-sm text-muted-foreground text-center py-8">No uploaded files for this client.</CardContent></Card>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-left border-collapse min-w-[700px]">
-                    <thead>
-                      <tr className="border-b border-border text-xs text-muted-foreground font-semibold uppercase">
-                        <th className="py-2 px-3">File Name</th>
-                        <th className="py-2 px-3">Category</th>
-                        <th className="py-2 px-3">Version</th>
-                        <th className="py-2 px-3">Uploaded</th>
-                        <th className="py-2 px-3">Visibility</th>
-                        <th className="py-2 px-3 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {clientFiles.map((file, idx) => (
-                        <tr key={file.id || idx} className="border-b border-border/40 hover:bg-muted/10 text-xs">
-                          <td className="py-3 px-3 font-semibold text-foreground flex items-center gap-2"><Paperclip className="h-3.5 w-3.5 text-gold shrink-0" />{file.file_name}</td>
-                          <td className="py-3 px-3 text-muted-foreground">{file.category}</td>
-                          <td className="py-3 px-3 font-mono">v{file.version || '1'}</td>
-                          <td className="py-3 px-3 text-muted-foreground">{formatDate(file.uploaded_at)}</td>
-                          <td className="py-3 px-3"><Badge variant="outline" className="text-[9px]">{file.visibility}</Badge></td>
-                          <td className="py-3 px-3 text-right">
-                            {file.file_path && (
-                              <a href={file.file_path} target="_blank" rel="noreferrer">
-                                <Button variant="ghost" size="icon" aria-label="Download" className="h-6 w-6"><Download className="h-3 w-3" /></Button>
-                              </a>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <Table className="text-sm text-left min-w-[700px]">
+                  <TableHeader>
+                    <TableRow className="border-b border-border text-xs text-muted-foreground font-semibold uppercase hover:bg-transparent">
+                      <TableHead className="py-2 px-3 h-auto">File Name</TableHead>
+                      <TableHead className="py-2 px-3 h-auto">Category</TableHead>
+                      <TableHead className="py-2 px-3 h-auto">Version</TableHead>
+                      <TableHead className="py-2 px-3 h-auto">Uploaded</TableHead>
+                      <TableHead className="py-2 px-3 h-auto">Visibility</TableHead>
+                      <TableHead className="py-2 px-3 h-auto text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {clientFiles.map((file, idx) => (
+                      <TableRow key={file.id || idx} className="border-b border-border/40 hover:bg-muted/10 text-xs">
+                        <TableCell className="py-3 px-3 font-semibold text-foreground flex items-center gap-2"><Paperclip className="h-3.5 w-3.5 text-gold shrink-0" />{file.file_name}</TableCell>
+                        <TableCell className="py-3 px-3 text-muted-foreground">{file.category}</TableCell>
+                        <TableCell className="py-3 px-3 font-mono">v{file.version || '1'}</TableCell>
+                        <TableCell className="py-3 px-3 text-muted-foreground">{formatDate(file.uploaded_at)}</TableCell>
+                        <TableCell className="py-3 px-3"><Badge variant="outline" className="text-[9px]">{file.visibility}</Badge></TableCell>
+                        <TableCell className="py-3 px-3 text-right">
+                          {file.file_path && (
+                            <a href={file.file_path} target="_blank" rel="noreferrer">
+                              <Button variant="ghost" size="icon" aria-label="Download" className="h-6 w-6"><Download className="h-3 w-3" /></Button>
+                            </a>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               )}
             </TabsContent>
 

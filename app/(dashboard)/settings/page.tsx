@@ -10,6 +10,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Switch } from '@/components/ui/switch'
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { Save, Building2, User, CreditCard, MessageSquare, Cpu, Upload, Eye, EyeOff, CheckCircle2, Loader2, FileText, Trash2, Plus, Calendar, Link, Unlink, Shield, History, Bell, Sparkles, Search, HardDrive, Cloud, Layers } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { supabase } from '@/lib/supabase'
@@ -38,13 +40,16 @@ const SecretField = ({ id, value, onChange, placeholder, showKey, setShowKey }: 
       onChange={e => onChange(e.target.value)}
       className="pr-10"
     />
-    <button
+    <Button
       type="button"
-      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+      variant="ghost"
+      size="icon"
+      aria-label={showKey[id] ? 'Hide key' : 'Show key'}
+      className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground hover:text-foreground"
       onClick={() => setShowKey(k => ({ ...k, [id]: !k[id] }))}
     >
       {showKey[id] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-    </button>
+    </Button>
   </div>
 )
 
@@ -1388,7 +1393,7 @@ function SettingsPageContent() {
                     <Label className="text-xs font-semibold">User Activity Toggles</Label>
                     <p className="text-[10px] text-muted-foreground">Record login successes and logout audit trails.</p>
                   </div>
-                  <Input type="checkbox" className="h-4 w-4 cursor-pointer accent-gold" checked={company.notifyOnLogin} onChange={e => setCompany({ ...company, notifyOnLogin: e.target.checked })} />
+                  <Switch checked={!!company.notifyOnLogin} onCheckedChange={checked => setCompany({ ...company, notifyOnLogin: checked })} />
                 </div>
 
                 <div className="flex items-center justify-between border-b border-border/40 pb-2">
@@ -1396,7 +1401,7 @@ function SettingsPageContent() {
                     <Label className="text-xs font-semibold">Billing & Invoices Toggles</Label>
                     <p className="text-[10px] text-muted-foreground">Record activities when invoices are paid, overdue, or drafted.</p>
                   </div>
-                  <Input type="checkbox" className="h-4 w-4 cursor-pointer accent-gold" checked={company.notifyOnInvoice} onChange={e => setCompany({ ...company, notifyOnInvoice: e.target.checked })} />
+                  <Switch checked={!!company.notifyOnInvoice} onCheckedChange={checked => setCompany({ ...company, notifyOnInvoice: checked })} />
                 </div>
 
                 <div className="flex items-center justify-between border-b border-border/40 pb-2">
@@ -1404,7 +1409,7 @@ function SettingsPageContent() {
                     <Label className="text-xs font-semibold">Project Deliverables Toggles</Label>
                     <p className="text-[10px] text-muted-foreground">Record activities on delays, milestones, and requirement uploads.</p>
                   </div>
-                  <Input type="checkbox" className="h-4 w-4 cursor-pointer accent-gold" checked={company.notifyOnProject} onChange={e => setCompany({ ...company, notifyOnProject: e.target.checked })} />
+                  <Switch checked={!!company.notifyOnProject} onCheckedChange={checked => setCompany({ ...company, notifyOnProject: checked })} />
                 </div>
 
                 <div className="flex items-center justify-between pb-2">
@@ -1412,7 +1417,7 @@ function SettingsPageContent() {
                     <Label className="text-xs font-semibold">Support Tickets Toggles</Label>
                     <p className="text-[10px] text-muted-foreground">Record activities on customer support issues creations or closures.</p>
                   </div>
-                  <Input type="checkbox" className="h-4 w-4 cursor-pointer accent-gold" checked={company.notifyOnSupport} onChange={e => setCompany({ ...company, notifyOnSupport: e.target.checked })} />
+                  <Switch checked={!!company.notifyOnSupport} onCheckedChange={checked => setCompany({ ...company, notifyOnSupport: checked })} />
                 </div>
               </div>
             </CardContent>
@@ -1467,17 +1472,17 @@ function SettingsPageContent() {
               </div>
 
               <div className="rounded-lg border border-border/60 overflow-hidden bg-card/25">
-                <div className="overflow-x-auto max-h-[400px] overflow-y-auto">
-                  <table className="w-full text-[11px] text-left border-collapse min-w-[700px]">
-                    <thead>
-                      <tr className="bg-muted/20 border-b border-border/80 text-muted-foreground font-semibold">
-                        <th className="py-2.5 px-3">Actor</th>
-                        <th className="py-2.5 px-3">Action Description</th>
-                        <th className="py-2.5 px-2">Module</th>
-                        <th className="py-2.5 px-3 text-right">Timestamp</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/20">
+                <div className="max-h-[400px] overflow-auto">
+                  <Table className="text-[11px] text-left min-w-[700px]">
+                    <TableHeader>
+                      <TableRow className="bg-muted/20 border-b border-border/80 text-muted-foreground font-semibold hover:bg-muted/20">
+                        <TableHead className="py-2.5 px-3 h-auto text-[11px]">Actor</TableHead>
+                        <TableHead className="py-2.5 px-3 h-auto text-[11px]">Action Description</TableHead>
+                        <TableHead className="py-2.5 px-2 h-auto text-[11px]">Module</TableHead>
+                        <TableHead className="py-2.5 px-3 h-auto text-[11px] text-right">Timestamp</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody className="divide-y divide-border/20">
                       {auditLogs
                         .filter(l => {
                           const matchesSearch = !auditSearch || 
@@ -1487,15 +1492,15 @@ function SettingsPageContent() {
                           return matchesSearch && matchesModule
                         })
                         .map((log, idx) => (
-                          <tr key={idx} className="hover:bg-muted/5 transition-colors">
-                            <td className="py-2.5 px-3 font-semibold text-foreground truncate max-w-[120px]" title={log.user_name}>{log.user_name}</td>
-                            <td className="py-2.5 px-3 text-muted-foreground">{log.action}</td>
-                            <td className="py-2.5 px-2 uppercase font-mono text-[9px] text-[#D4AF37]">{log.module}</td>
-                            <td className="py-2.5 px-3 text-right text-muted-foreground/60">{new Date(log.created_at).toLocaleString('en-IN', { hour12: true, dateStyle: 'short', timeStyle: 'short' })}</td>
-                          </tr>
+                          <TableRow key={idx} className="hover:bg-muted/5 transition-colors">
+                            <TableCell className="py-2.5 px-3 font-semibold text-foreground truncate max-w-[120px]" title={log.user_name}>{log.user_name}</TableCell>
+                            <TableCell className="py-2.5 px-3 text-muted-foreground">{log.action}</TableCell>
+                            <TableCell className="py-2.5 px-2 uppercase font-mono text-[9px] text-[#D4AF37]">{log.module}</TableCell>
+                            <TableCell className="py-2.5 px-3 text-right text-muted-foreground/60">{new Date(log.created_at).toLocaleString('en-IN', { hour12: true, dateStyle: 'short', timeStyle: 'short' })}</TableCell>
+                          </TableRow>
                         ))}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 </div>
               </div>
             </CardContent>

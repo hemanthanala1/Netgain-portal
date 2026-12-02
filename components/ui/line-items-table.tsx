@@ -6,6 +6,7 @@ import { Button } from './button'
 import { Input } from './input'
 import { Label } from './label'
 import { Textarea } from './textarea'
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from './table'
 import { ServiceAutocomplete } from './service-autocomplete'
 import { Plus, Trash2, ArrowUp, ArrowDown, Search } from 'lucide-react'
 import { formatCurrency, roundToTwo } from '@/lib/utils'
@@ -187,45 +188,51 @@ export function LineItemsTable({
         </div>
       ) : (
         <div className="space-y-3">
-          <div className="overflow-x-auto rounded-lg border border-border">
-            <table className="w-full text-left border-collapse text-xs min-w-[700px]">
-              <thead>
-                <tr className="border-b border-border bg-muted/40 font-semibold text-muted-foreground">
-                  <th className="py-2.5 px-3 w-12 text-center">Sort</th>
-                  <th className="py-2.5 px-3 min-w-[200px]">{isSimple ? 'Service Name' : 'Service / Item Name'}</th>
-                  {!isSimple && <th className="py-2.5 px-3 min-w-[80px] w-20 text-right">Qty</th>}
-                  <th className="py-2.5 px-3 min-w-[100px] w-28 text-right">{isSimple ? 'Price (₹)' : 'Unit Price (₹)'}</th>
-                  <th className="py-2.5 px-3 min-w-[100px] w-28 text-right">Discount (₹)</th>
-                  {!isSimple && <th className="py-2.5 px-3 min-w-[70px] w-20 text-right">Tax (%)</th>}
-                  <th className="py-2.5 px-3 min-w-[100px] w-28 text-right">Total (₹)</th>
-                  <th className="py-2.5 px-3 w-10 text-center">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
+          <div className="rounded-lg border border-border overflow-hidden">
+            <Table className="text-left text-xs min-w-[700px]">
+              <TableHeader>
+                <TableRow className="bg-muted/40 font-semibold text-muted-foreground hover:bg-muted/40">
+                  <TableHead className="py-2.5 px-3 w-12 text-center text-xs h-auto">Sort</TableHead>
+                  <TableHead className="py-2.5 px-3 min-w-[200px] text-xs h-auto">{isSimple ? 'Service Name' : 'Service / Item Name'}</TableHead>
+                  {!isSimple && <TableHead className="py-2.5 px-3 min-w-[80px] w-20 text-right text-xs h-auto">Qty</TableHead>}
+                  <TableHead className="py-2.5 px-3 min-w-[100px] w-28 text-right text-xs h-auto">{isSimple ? 'Price (₹)' : 'Unit Price (₹)'}</TableHead>
+                  <TableHead className="py-2.5 px-3 min-w-[100px] w-28 text-right text-xs h-auto">Discount (₹)</TableHead>
+                  {!isSimple && <TableHead className="py-2.5 px-3 min-w-[70px] w-20 text-right text-xs h-auto">Tax (%)</TableHead>}
+                  <TableHead className="py-2.5 px-3 min-w-[100px] w-28 text-right text-xs h-auto">Total (₹)</TableHead>
+                  <TableHead className="py-2.5 px-3 w-10 text-center text-xs h-auto">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {items.map((item, idx) => (
                   <React.Fragment key={item.id || idx}>
-                    <tr className="border-b border-border/50 hover:bg-muted/10 transition-colors align-top">
-                      <td className="py-3 px-3 text-center">
-                        <div className="flex flex-col gap-1 items-center justify-center pt-1">
-                          <button
+                    <TableRow className="border-b border-border/50 hover:bg-muted/10 transition-colors align-top">
+                      <TableCell className="py-3 px-3 text-center">
+                        <div className="flex flex-col gap-0.5 items-center justify-center pt-1">
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="icon"
                             onClick={() => moveItem(idx, 'up')}
                             disabled={idx === 0}
-                            className="p-0.5 rounded hover:bg-muted disabled:opacity-30 disabled:hover:bg-transparent"
+                            aria-label="Move item up"
+                            className="h-5 w-5"
                           >
                             <ArrowUp className="h-3 w-3" />
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="icon"
                             onClick={() => moveItem(idx, 'down')}
                             disabled={idx === items.length - 1}
-                            className="p-0.5 rounded hover:bg-muted disabled:opacity-30 disabled:hover:bg-transparent"
+                            aria-label="Move item down"
+                            className="h-5 w-5"
                           >
                             <ArrowDown className="h-3 w-3" />
-                          </button>
+                          </Button>
                         </div>
-                      </td>
-                      <td className="py-3 px-3 space-y-1.5">
+                      </TableCell>
+                      <TableCell className="py-3 px-3 space-y-1.5">
                         <Input
                           value={item.service_name}
                           onChange={(e) => updateItem(idx, 'service_name', e.target.value)}
@@ -240,9 +247,9 @@ export function LineItemsTable({
                             placeholder="Item deliverables / description (one per line)"
                           />
                         )}
-                      </td>
+                      </TableCell>
                       {!isSimple && (
-                        <td className="py-3 px-3">
+                        <TableCell className="py-3 px-3">
                           <Input
                             type="number"
                             min="1"
@@ -250,9 +257,9 @@ export function LineItemsTable({
                             onChange={(e) => updateItem(idx, 'quantity', Math.max(1, Number(e.target.value)))}
                             className="h-8 text-xs text-right pt-1"
                           />
-                        </td>
+                        </TableCell>
                       )}
-                      <td className="py-3 px-3">
+                      <TableCell className="py-3 px-3">
                         <Input
                           type="number"
                           min="0"
@@ -260,8 +267,8 @@ export function LineItemsTable({
                           onChange={(e) => updateItem(idx, 'unit_price', Math.max(0, Number(e.target.value)))}
                           className="h-8 text-xs text-right text-gold font-bold pt-1"
                         />
-                      </td>
-                      <td className="py-3 px-3">
+                      </TableCell>
+                      <TableCell className="py-3 px-3">
                         <Input
                           type="number"
                           min="0"
@@ -270,9 +277,9 @@ export function LineItemsTable({
                           onChange={(e) => updateItem(idx, 'discount', Math.min(lineSubtotal(item), Math.max(0, Number(e.target.value))))}
                           className="h-8 text-xs text-right pt-1"
                         />
-                      </td>
+                      </TableCell>
                       {!isSimple && (
-                        <td className="py-3 px-3">
+                        <TableCell className="py-3 px-3">
                           <Input
                             type="number"
                             min="0"
@@ -281,25 +288,28 @@ export function LineItemsTable({
                             onChange={(e) => updateItem(idx, 'tax', Math.min(100, Math.max(0, Number(e.target.value))))}
                             className="h-8 text-xs text-right pt-1"
                           />
-                        </td>
+                        </TableCell>
                       )}
-                      <td className="py-3 px-3 text-right font-semibold text-gold pt-4">
+                      <TableCell className="py-3 px-3 text-right font-semibold text-gold pt-4">
                         {formatCurrency(item.total)}
-                      </td>
-                      <td className="py-3 px-3 text-center pt-3">
-                        <button
+                      </TableCell>
+                      <TableCell className="py-3 px-3 text-center pt-3">
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="icon"
                           onClick={() => deleteItem(idx)}
-                          className="p-1 rounded text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors"
+                          aria-label="Delete line item"
+                          className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
                         >
                           <Trash2 className="h-4 w-4" />
-                        </button>
-                      </td>
-                    </tr>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
                   </React.Fragment>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
 
           {!isSimple && (

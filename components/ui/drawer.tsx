@@ -1,9 +1,18 @@
 'use client'
 
 import * as React from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { X, Loader2 } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { UnsavedChangesDialog } from '@/components/ui/dialog-variants'
 
 interface DrawerProps {
   isOpen: boolean
@@ -12,9 +21,22 @@ interface DrawerProps {
   description?: string
   children: React.ReactNode
   footer?: React.ReactNode
-  widthClass?: string // e.g. max-w-xl
+  widthClass?: string
   loading?: boolean
   hasUnsavedChanges?: boolean
+}
+
+const DRAWER_WIDTH_MAP: Record<string, string> = {
+  'max-w-sm': 'sm:max-w-sm',
+  'max-w-md': 'sm:max-w-md',
+  'max-w-lg': 'sm:max-w-lg',
+  'max-w-xl': 'sm:max-w-xl',
+  'max-w-2xl': 'sm:max-w-2xl',
+  'max-w-3xl': 'sm:max-w-3xl',
+  'max-w-4xl': 'sm:max-w-4xl',
+  'max-w-5xl': 'sm:max-w-5xl',
+  'max-w-6xl': 'sm:max-w-6xl',
+  'max-w-7xl': 'sm:max-w-7xl',
 }
 
 export function Drawer({
@@ -24,93 +46,81 @@ export function Drawer({
   description,
   children,
   footer,
-  widthClass = 'max-w-xl',
+  widthClass = 'sm:max-w-xl',
   loading = false,
   hasUnsavedChanges = false,
 }: DrawerProps) {
-  // Handle unsaved changes warning
-  const handleClose = () => {
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = React.useState(false)
+
+  const resolvedWidthClass = React.useMemo(
+    () =>
+      widthClass
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((cls) => DRAWER_WIDTH_MAP[cls] || cls)
+        .join(' '),
+    [widthClass]
+  )
+
+  const handleRequestClose = React.useCallback(() => {
     if (hasUnsavedChanges) {
-      if (window.confirm('You have unsaved changes. Are you sure you want to close?')) {
-        onClose()
-      }
+      setConfirmDiscardOpen(true)
     } else {
       onClose()
     }
-  }
-
-  // Keyboard accessibility
-  React.useEffect(() => {
-    if (isOpen) {
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          handleClose()
-        }
-      }
-      window.addEventListener('keydown', handleKeyDown)
-      return () => window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [isOpen, hasUnsavedChanges])
+  }, [hasUnsavedChanges, onClose])
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex justify-end">
-          {/* Backdrop Click */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="absolute inset-0 cursor-default"
-            onClick={handleClose}
-          />
+    <>
+      <Sheet
+        open={isOpen}
+        onOpenChange={(open) => {
+          if (!open) handleRequestClose()
+        }}
+      >
+        <SheetContent
+          side="right"
+          className={cn(
+            'w-full sm:max-w-none p-0 flex flex-col gap-0 border-l border-border bg-card text-foreground',
+            resolvedWidthClass
+          )}
+        >
+          {(title || description) && (
+            <SheetHeader className="border-b border-border px-6 py-4 text-left shrink-0 space-y-1">
+              {title && <SheetTitle className="text-base font-bold text-foreground pr-8">{title}</SheetTitle>}
+              {description && <SheetDescription className="text-xs text-muted-foreground">{description}</SheetDescription>}
+            </SheetHeader>
+          )}
 
-          {/* Drawer content */}
-          <motion.div
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={{ type: 'tween', duration: 0.25 }}
-            className={cn(
-              "relative w-full bg-card border-l border-border h-full flex flex-col justify-between shadow-2xl text-foreground z-50",
-              widthClass
-            )}
-          >
-            {/* Header */}
-            <div className="flex items-start justify-between border-b border-border p-5 shrink-0">
-              <div className="space-y-1">
-                {title && <h2 className="text-base font-bold text-foreground">{title}</h2>}
-                {description && <p className="text-xs text-muted-foreground">{description}</p>}
-              </div>
-              <button
-                onClick={handleClose}
-                className="rounded-lg p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
-                aria-label="Close drawer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* Scrollable Body */}
-            <div className="flex-1 overflow-y-auto p-6 relative">
+          <ScrollArea className="flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
+            <div className="p-6 relative min-h-[160px] w-full min-w-0">
               {loading ? (
-                <div className="absolute inset-0 flex items-center justify-center bg-card/60">
-                  <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                <div className="flex items-center justify-center py-16">
+                  <Loader2 className="h-7 w-7 animate-spin text-primary" />
                 </div>
               ) : (
                 children
               )}
             </div>
+          </ScrollArea>
 
-            {/* Footer */}
-            {footer && (
-              <div className="border-t border-border p-4 bg-muted/40 shrink-0 sticky bottom-0 flex justify-end gap-2">
-                {footer}
-              </div>
-            )}
-          </motion.div>
-        </div>
-      )}
-    </AnimatePresence>
+          {footer && (
+            <SheetFooter className="border-t border-border px-6 py-4 bg-muted/30 shrink-0 sm:justify-end gap-2">
+              {footer}
+            </SheetFooter>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      <UnsavedChangesDialog
+        isOpen={confirmDiscardOpen}
+        title="Unsaved Changes"
+        onClose={() => setConfirmDiscardOpen(false)}
+        onConfirm={() => {
+          setConfirmDiscardOpen(false)
+          onClose()
+        }}
+      />
+    </>
   )
 }

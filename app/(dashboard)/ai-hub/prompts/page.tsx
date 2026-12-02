@@ -193,15 +193,28 @@ export default function PromptLibraryPage() {
 
       {/* Category Pills */}
       <div className="flex flex-wrap gap-2">
-        <button onClick={() => setCategoryFilter('all')} className={`text-xs px-3 py-1.5 rounded-lg border transition-colors ${categoryFilter === 'all' ? 'bg-primary/10 text-primary border-primary/40 font-semibold' : 'bg-card border-border text-muted-foreground hover:text-foreground'}`}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => setCategoryFilter('all')}
+          className={`h-8 text-xs px-3 ${categoryFilter === 'all' ? 'bg-primary/10 text-primary border-primary/40 font-semibold hover:bg-primary/15 hover:text-primary' : 'bg-card border-border text-muted-foreground hover:text-foreground'}`}
+        >
           All ({prompts.length})
-        </button>
+        </Button>
         {categories.map(cat => {
           const count = prompts.filter(p => p.category === cat).length
           return (
-            <button key={cat} onClick={() => setCategoryFilter(cat)} className={`text-xs px-3 py-1.5 rounded-lg border transition-colors ${categoryFilter === cat ? 'bg-primary/10 text-primary border-primary/40 font-semibold' : 'bg-card border-border text-muted-foreground hover:text-foreground'}`}>
+            <Button
+              key={cat}
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setCategoryFilter(cat)}
+              className={`h-8 text-xs px-3 ${categoryFilter === cat ? 'bg-primary/10 text-primary border-primary/40 font-semibold hover:bg-primary/15 hover:text-primary' : 'bg-card border-border text-muted-foreground hover:text-foreground'}`}
+            >
               {cat} ({count})
-            </button>
+            </Button>
           )
         })}
       </div>

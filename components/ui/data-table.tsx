@@ -3,9 +3,12 @@ import { cn } from '@/lib/utils'
 import { Button } from './button'
 import { Input } from './input'
 import { Badge } from './badge'
+import { Checkbox } from './checkbox'
 import { Label } from './label'
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from './table'
+import { Pagination, PaginationContent, PaginationItem, PaginationLink, PaginationPrevious, PaginationNext, PaginationEllipsis } from './pagination'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger, DropdownMenuLabel, DropdownMenuSeparator } from './dropdown-menu'
-import { Search, Download, SlidersHorizontal, ChevronDown, ChevronUp, ChevronsUpDown, EyeOff, CheckSquare, Square, X, Calendar, Bookmark, Pin, Trash2, Clock } from 'lucide-react'
+import { Search, Download, SlidersHorizontal, ChevronDown, ChevronUp, ChevronsUpDown, EyeOff, X, Calendar, Bookmark, Pin, Trash2, Clock } from 'lucide-react'
 import { EmptyState } from './empty-state'
 
 export interface ColumnDef<T = any> {
@@ -512,28 +515,37 @@ export function DataTable<T = any>({
                   <div className="py-2 px-2.5 text-xs text-muted-foreground italic text-center">No saved filters yet</div>
                 ) : (
                   savedFilters.map(f => (
-                    <div key={f.name} className="flex items-center justify-between px-2 py-1 hover:bg-gold/5 rounded transition-colors" onClick={e => e.stopPropagation()}>
-                      <button 
+                    <div key={f.name} className="flex items-center justify-between px-1.5 py-0.5 hover:bg-gold/5 rounded transition-colors" onClick={e => e.stopPropagation()}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
                         onClick={() => applySavedFilter(f)}
-                        className="text-xs text-left truncate flex-1 text-foreground hover:text-gold"
+                        className="h-7 px-1.5 text-xs text-left justify-start truncate flex-1 font-normal hover:text-gold hover:bg-transparent"
                       >
                         {f.name}
-                      </button>
-                      <div className="flex items-center gap-1">
-                        <button 
+                      </Button>
+                      <div className="flex items-center gap-0.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
                           onClick={() => handlePinFilter(f.name)}
                           title={f.isPinned ? "Unpin filter" : "Pin as default"}
-                          className={cn("text-muted-foreground hover:text-gold p-1 rounded", f.isPinned && "text-gold")}
+                          className={cn("h-6 w-6 text-muted-foreground hover:text-gold", f.isPinned && "text-gold")}
                         >
                           <Pin className="h-3 w-3" />
-                        </button>
-                        <button 
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
                           onClick={() => handleDeleteFilter(f.name)}
                           title="Delete saved filter"
-                          className="text-muted-foreground hover:text-red-400 p-1 rounded"
+                          className="h-6 w-6 text-muted-foreground hover:text-destructive"
                         >
                           <Trash2 className="h-3 w-3" />
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   ))
@@ -544,13 +556,16 @@ export function DataTable<T = any>({
                     <DropdownMenuSeparator />
                     <DropdownMenuLabel className="text-xs font-semibold text-muted-foreground flex items-center gap-1"><Clock className="h-3 w-3" /> Recents</DropdownMenuLabel>
                     {recentFilters.map((rf, idx) => (
-                      <div key={idx} className="px-2 py-1" onClick={e => e.stopPropagation()}>
-                        <button 
+                      <div key={idx} className="px-1 py-0.5" onClick={e => e.stopPropagation()}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
                           onClick={() => applySavedFilter(rf)}
-                          className="text-xs text-left truncate w-full text-muted-foreground hover:text-gold"
+                          className="h-7 px-1.5 text-xs text-left justify-start truncate w-full font-normal text-muted-foreground hover:text-gold"
                         >
                           Search: "{rf.searchQuery || 'None'}", Date: {rf.datePreset}
-                        </button>
+                        </Button>
                       </div>
                     ))}
                   </>
@@ -723,19 +738,23 @@ export function DataTable<T = any>({
       {activeFilterChips.length > 0 && (
         <div className="flex flex-wrap gap-2 px-1">
           {activeFilterChips.map((chip, i) => (
-            <span
+            <Badge
               key={i}
-              className="inline-flex items-center gap-1 text-[10px] bg-gold/10 text-gold border border-gold/25 rounded-full px-2.5 py-1 font-medium"
+              variant="outline"
+              className="inline-flex items-center gap-1 text-[10px] bg-gold/10 text-gold border-gold/25 rounded-full px-2.5 py-0.5 font-medium"
             >
               {chip.label}
-              <button
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
                 onClick={chip.onRemove}
-                className="ml-0.5 hover:text-foreground transition-colors"
+                className="h-3.5 w-3.5 p-0 ml-0.5 hover:bg-transparent hover:text-foreground transition-colors"
                 aria-label={`Remove filter: ${chip.label}`}
               >
                 <X className="h-2.5 w-2.5" />
-              </button>
-            </span>
+              </Button>
+            </Badge>
           ))}
           <span className="text-[10px] text-muted-foreground/60 self-center">
             {filteredData.length} of {data.length} records
@@ -745,129 +764,117 @@ export function DataTable<T = any>({
 
       {/* Main Table */}
       <div className="rounded-xl border border-border bg-card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm border-collapse min-w-[700px]" role="grid">
-            <thead>
-              <tr className="border-b border-border bg-muted/40">
-                {/* Bulk select header checkbox */}
-                {enableBulkSelect && (
-                  <th className="py-3 px-3 w-10">
-                    <button
-                      onClick={toggleSelectAll}
-                      className="flex items-center justify-center text-muted-foreground hover:text-gold transition-colors"
-                      aria-label={allPageSelected ? 'Deselect all on page' : 'Select all on page'}
-                    >
-                      {allPageSelected
-                        ? <CheckSquare className="h-4 w-4 text-gold" />
-                        : somePageSelected
-                          ? <CheckSquare className="h-4 w-4 text-gold/50" />
-                          : <Square className="h-4 w-4" />
-                      }
-                    </button>
-                  </th>
-                )}
-
-                {columns
-                  .filter(c => visibleColumns.includes(String(c.accessor)))
-                  .map((col, idx) => {
-                    const isSorted = sortConfig?.key === String(col.accessor)
-                    const isSortAsc = sortConfig?.direction === 'asc'
-                    return (
-                      <th
-                        key={idx}
-                        onClick={() => handleSort(String(col.accessor), col.sortable)}
-                        className={cn(
-                          "py-3.5 px-4 text-left text-[10px] font-bold text-muted-foreground/80 uppercase tracking-wider select-none",
-                          col.sortable && "cursor-pointer hover:text-foreground",
-                          col.sticky && "sticky left-0 bg-card shadow-[2px_0_5px_-2px_rgba(0,0,0,0.3)] z-10",
-                          col.className
-                        )}
-                        scope="col"
-                      >
-                        <div className="flex items-center gap-1">
-                          {col.header}
-                          {col.sortable && (
-                            <span className="text-muted-foreground/60">
-                              {isSorted ? (
-                                isSortAsc ? <ChevronUp className="h-3.5 w-3.5 text-gold" /> : <ChevronDown className="h-3.5 w-3.5 text-gold" />
-                              ) : (
-                                <ChevronsUpDown className="h-3.5 w-3.5" />
-                              )}
-                            </span>
-                          )}
-                        </div>
-                      </th>
-                    )
-                  })}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/40">
-              {paginatedData.length === 0 ? (
-                <tr>
-                  <td colSpan={columns.length + (enableBulkSelect ? 1 : 0)} className="p-8">
-                    <EmptyState
-                      icon={emptyIcon || Search}
-                      title={emptyTitle || "No results found"}
-                      description={emptyDescription || "Try adjusting your search query or filters."}
-                      action={emptyAction}
-                    />
-                  </td>
-                </tr>
-              ) : (
-                paginatedData.map((row, rIdx) => {
-                  const key = getKey(row, (currentPage - 1) * pageSize + rIdx)
-                  const isSelected = selectedKeys.has(key)
-                  return (
-                    <tr
-                      key={rIdx}
-                      className={cn(
-                        "border-b border-border/20 hover:bg-muted/15 transition-colors",
-                        onRowClick && "cursor-pointer",
-                        isSelected && "bg-gold/5 border-gold/20"
-                      )}
-                    >
-                      {enableBulkSelect && (
-                        <td className="py-3.5 px-3" onClick={e => { e.stopPropagation(); toggleRow(key) }}>
-                          <button
-                            className="flex items-center justify-center text-muted-foreground hover:text-gold transition-colors"
-                            aria-label={isSelected ? 'Deselect row' : 'Select row'}
-                          >
-                            {isSelected
-                              ? <CheckSquare className="h-4 w-4 text-gold" />
-                              : <Square className="h-4 w-4" />
-                            }
-                          </button>
-                        </td>
-                      )}
-                      {columns
-                        .filter(c => visibleColumns.includes(String(c.accessor)))
-                        .map((col, cIdx) => {
-                          const val = row[col.accessor as keyof T]
-                          return (
-                            <td
-                              key={cIdx}
-                              onClick={() => onRowClick?.(row)}
-                              className={cn(
-                                "py-3 px-4 text-[13px] font-normal text-foreground",
-                                col.sticky && "sticky left-0 bg-card group-hover:bg-muted/40 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)] z-10",
-                                col.className
-                              )}
-                            >
-                              {col.cell ? col.cell(row) : (val !== undefined && val !== null ? String(val) : '—')}
-                            </td>
-                          )
-                        })}
-                    </tr>
-                  )
-                })
+        <Table className="min-w-[700px]" role="grid">
+          <TableHeader>
+            <TableRow className="border-b border-border bg-muted/40 hover:bg-muted/40">
+              {/* Bulk select header checkbox */}
+              {enableBulkSelect && (
+                <TableHead className="py-3 px-3 w-10 h-auto">
+                  <Checkbox
+                    checked={allPageSelected ? true : somePageSelected ? 'indeterminate' : false}
+                    onCheckedChange={() => toggleSelectAll()}
+                    aria-label={allPageSelected ? 'Deselect all on page' : 'Select all on page'}
+                  />
+                </TableHead>
               )}
-            </tbody>
-          </table>
-        </div>
+
+              {columns
+                .filter(c => visibleColumns.includes(String(c.accessor)))
+                .map((col, idx) => {
+                  const isSorted = sortConfig?.key === String(col.accessor)
+                  const isSortAsc = sortConfig?.direction === 'asc'
+                  return (
+                    <TableHead
+                      key={idx}
+                      onClick={() => handleSort(String(col.accessor), col.sortable)}
+                      className={cn(
+                        "py-3.5 px-4 h-auto text-left text-[10px] font-bold text-muted-foreground/80 uppercase tracking-wider select-none",
+                        col.sortable && "cursor-pointer hover:text-foreground",
+                        col.sticky && "sticky left-0 bg-card shadow-[2px_0_5px_-2px_rgba(0,0,0,0.3)] z-10",
+                        col.className
+                      )}
+                      scope="col"
+                    >
+                      <div className="flex items-center gap-1">
+                        {col.header}
+                        {col.sortable && (
+                          <span className="text-muted-foreground/60">
+                            {isSorted ? (
+                              isSortAsc ? <ChevronUp className="h-3.5 w-3.5 text-gold" /> : <ChevronDown className="h-3.5 w-3.5 text-gold" />
+                            ) : (
+                              <ChevronsUpDown className="h-3.5 w-3.5" />
+                            )}
+                          </span>
+                        )}
+                      </div>
+                    </TableHead>
+                  )
+                })}
+            </TableRow>
+          </TableHeader>
+          <TableBody className="divide-y divide-border/40">
+            {paginatedData.length === 0 ? (
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={columns.length + (enableBulkSelect ? 1 : 0)} className="p-8">
+                  <EmptyState
+                    icon={emptyIcon || Search}
+                    title={emptyTitle || "No results found"}
+                    description={emptyDescription || "Try adjusting your search query or filters."}
+                    action={emptyAction}
+                  />
+                </TableCell>
+              </TableRow>
+            ) : (
+              paginatedData.map((row, rIdx) => {
+                const key = getKey(row, (currentPage - 1) * pageSize + rIdx)
+                const isSelected = selectedKeys.has(key)
+                return (
+                  <TableRow
+                    key={rIdx}
+                    data-state={isSelected ? 'selected' : undefined}
+                    className={cn(
+                      "border-b border-border/20 hover:bg-muted/15 transition-colors",
+                      onRowClick && "cursor-pointer",
+                      isSelected && "bg-gold/5 border-gold/20"
+                    )}
+                  >
+                    {enableBulkSelect && (
+                      <TableCell className="py-3.5 px-3" onClick={e => e.stopPropagation()}>
+                        <Checkbox
+                          checked={isSelected}
+                          onCheckedChange={() => toggleRow(key)}
+                          aria-label={isSelected ? 'Deselect row' : 'Select row'}
+                        />
+                      </TableCell>
+                    )}
+                    {columns
+                      .filter(c => visibleColumns.includes(String(c.accessor)))
+                      .map((col, cIdx) => {
+                        const val = row[col.accessor as keyof T]
+                        return (
+                          <TableCell
+                            key={cIdx}
+                            onClick={() => onRowClick?.(row)}
+                            className={cn(
+                              "py-3 px-4 text-[13px] font-normal text-foreground",
+                              col.sticky && "sticky left-0 bg-card group-hover:bg-muted/40 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)] z-10",
+                              col.className
+                            )}
+                          >
+                            {col.cell ? col.cell(row) : (val !== undefined && val !== null ? String(val) : '—')}
+                          </TableCell>
+                        )
+                      })}
+                  </TableRow>
+                )
+              })
+            )}
+          </TableBody>
+        </Table>
 
         {/* Pagination Toolbar */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-between px-5 py-3 border-t border-border bg-muted/20 text-xs text-muted-foreground">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-2 px-5 py-3 border-t border-border bg-muted/20 text-xs text-muted-foreground">
             <div>
               Showing <span className="font-semibold text-foreground">{(currentPage - 1) * pageSize + 1}</span> to{" "}
               <span className="font-semibold text-foreground">
@@ -875,50 +882,68 @@ export function DataTable<T = any>({
               </span>{" "}
               of <span className="font-semibold text-foreground">{sortedData.length}</span> entries
             </div>
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 px-3 text-xs border-border bg-background"
-                disabled={currentPage === 1}
-                onClick={() => setCurrentPage(p => p - 1)}
-                aria-label="Previous page"
-              >
-                Previous
-              </Button>
-              <div className="flex items-center gap-1">
+            <Pagination className="mx-0 w-auto">
+              <PaginationContent className="gap-1">
+                <PaginationItem>
+                  <PaginationPrevious
+                    href="#"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      if (currentPage > 1) setCurrentPage(p => p - 1)
+                    }}
+                    aria-disabled={currentPage === 1}
+                    className={cn(
+                      "h-8 px-2.5 text-xs border border-border bg-background",
+                      currentPage === 1 && "pointer-events-none opacity-50"
+                    )}
+                  />
+                </PaginationItem>
                 {Array.from({ length: Math.min(totalPages, 7) }).map((_, i) => {
                   const pNum = i + 1
+                  const active = currentPage === pNum
                   return (
-                    <Button
-                      key={pNum}
-                      variant={currentPage === pNum ? "default" : "outline"}
-                      size="sm"
-                      className={cn(
-                        "h-8 w-8 text-xs",
-                        currentPage !== pNum && "bg-background border-border"
-                      )}
-                      onClick={() => setCurrentPage(pNum)}
-                      aria-label={`Page ${pNum}`}
-                      aria-current={currentPage === pNum ? 'page' : undefined}
-                    >
-                      {pNum}
-                    </Button>
+                    <PaginationItem key={pNum}>
+                      <PaginationLink
+                        href="#"
+                        isActive={active}
+                        onClick={(e) => {
+                          e.preventDefault()
+                          setCurrentPage(pNum)
+                        }}
+                        aria-label={`Page ${pNum}`}
+                        className={cn(
+                          "h-8 w-8 text-xs",
+                          active
+                            ? "bg-primary text-primary-foreground border-primary hover:bg-primary/90 hover:text-primary-foreground"
+                            : "bg-background border border-border"
+                        )}
+                      >
+                        {pNum}
+                      </PaginationLink>
+                    </PaginationItem>
                   )
                 })}
-                {totalPages > 7 && <span className="text-muted-foreground px-1">…</span>}
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 px-3 text-xs border-border bg-background"
-                disabled={currentPage === totalPages}
-                onClick={() => setCurrentPage(p => p + 1)}
-                aria-label="Next page"
-              >
-                Next
-              </Button>
-            </div>
+                {totalPages > 7 && (
+                  <PaginationItem>
+                    <PaginationEllipsis className="h-8 w-8" />
+                  </PaginationItem>
+                )}
+                <PaginationItem>
+                  <PaginationNext
+                    href="#"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      if (currentPage < totalPages) setCurrentPage(p => p + 1)
+                    }}
+                    aria-disabled={currentPage === totalPages}
+                    className={cn(
+                      "h-8 px-2.5 text-xs border border-border bg-background",
+                      currentPage === totalPages && "pointer-events-none opacity-50"
+                    )}
+                  />
+                </PaginationItem>
+              </PaginationContent>
+            </Pagination>
           </div>
         )}
       </div>

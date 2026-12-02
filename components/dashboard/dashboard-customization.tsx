@@ -116,17 +116,21 @@ export function DashboardCustomization({
                 }`}
               >
                 <div className="flex items-center gap-3">
-                  <button 
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
                     onClick={() => handleToggleVisibility(widget.id)}
-                    className="p-1 rounded hover:bg-muted text-muted-foreground transition-colors"
+                    className="h-7 w-7 text-muted-foreground hover:text-foreground"
                     title={widget.visible ? "Hide Widget" : "Show Widget"}
+                    aria-label={widget.visible ? "Hide Widget" : "Show Widget"}
                   >
                     {widget.visible ? (
                       <Eye className="h-4 w-4 text-gold" />
                     ) : (
                       <EyeOff className="h-4 w-4" />
                     )}
-                  </button>
+                  </Button>
                   <span className="text-xs font-semibold text-foreground">{widget.label}</span>
                 </div>
 

@@ -2,7 +2,10 @@
 
 import * as React from 'react'
 import { motion } from 'framer-motion'
-import { Plus, FileText, Settings, Loader2, Sparkles } from 'lucide-react'
+import {
+  Plus, Settings, Loader2, Sparkles, LayoutDashboard, BarChart3,
+  Activity, DollarSign, TrendingUp, Briefcase, Clock, Users, CheckCircle2, AlertCircle
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
@@ -13,12 +16,14 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { formatCurrency } from '@/lib/utils'
 
-// Custom Components
-import { KPICard } from '@/components/ui/kpi-card'
+// Reference & BI Components
+import { HeroKpiStrip, HeroKpiItem } from '@/components/ui/hero-kpi-strip'
+import { ReferencePageHeader, UnderlineTabs, FilterRibbon } from '@/components/ui/reference-header'
+import { StackedBarCard, DonutDistributionCard } from '@/components/ui/reference-charts'
+import { BreakdownTableCard } from '@/components/ui/breakdown-table-card'
 import { BusinessHealthPanel } from '@/components/ui/business-health'
 import { ActivityFeed } from '@/components/ui/activity-feed'
 import { DashboardCustomization, WidgetConfig } from '@/components/dashboard/dashboard-customization'
-import { PageHeader } from '@/components/ui/page-header'
 import {
   RevenueChart,
   LeadConversionChart,
@@ -93,6 +98,9 @@ export default function DashboardPage() {
   // Personalization Config States
   const [isCustomizing, setIsCustomizing] = React.useState(false)
   const [widgetLayout, setWidgetLayout] = React.useState<WidgetConfig[]>([])
+  const [activeOverviewTab, setActiveOverviewTab] = React.useState('summary')
+  const [compareLastPeriod, setCompareLastPeriod] = React.useState(false)
+  const [chartSliceBy, setChartSliceBy] = React.useState<'clients' | 'leads'>('clients')
 
   // Dashboard KPI/Chart Data States
   const [stats, setStats] = React.useState({
@@ -441,19 +449,44 @@ export default function DashboardPage() {
 
         // Sales Funnel
         setSalesFunnelData([
-          { stage: '1. New Lead', count: leadsCountByStatus.find(l => l.status === 'New')?.count || 0, value: 0 },
-          { stage: '2. Contacted', count: leadsCountByStatus.find(l => l.status === 'Contacted')?.count || 0, value: 0 },
-          { stage: '3. Negotiation', count: leadsCountByStatus.find(l => l.status === 'Negotiation')?.count || 0, value: pipelineVal },
-          { stage: '4. Won', count: wonLeadsCount, value: revenueYtd }
+          { stage: 'New Lead', count: leadsCountByStatus.find(l => l.status === 'New')?.count || 0, value: 0 },
+          { stage: 'Contacted', count: leadsCountByStatus.find(l => l.status === 'Contacted')?.count || 0, value: 0 },
+          { stage: 'Negotiation', count: leadsCountByStatus.find(l => l.status === 'Negotiation')?.count || 0, value: pipelineVal },
+          { stage: 'Active / Won', count: wonLeadsCount + activeClientsCount, value: revenueYtd }
         ])
 
         // Top Clients (By paid invoices)
         const clientRev: Record<string, number> = {}
         paidInvoices.forEach(i => {
-          clientRev[i.client] = (clientRev[i.client] || 0) + (Number(i.amount) || 0)
+          const clientName = i.client || 'Client'
+          clientRev[clientName] = (clientRev[clientName] || 0) + (Number(i.amount) || 0)
         })
         const top = Object.keys(clientRev).map(k => ({ name: k, revenue: clientRev[k] })).sort((a,b) => b.revenue - a.revenue).slice(0, 5)
         setTopClients(top.length ? top : [{ name: 'No Data', revenue: 0 }])
+
+        // Top Services (Derived from paid invoices & active quotations line items)
+        const serviceAgg: Record<string, { salesCount: number; revenue: number }> = {}
+        const allBillingDocs = [...(invoices || []), ...(quotations || [])]
+        allBillingDocs.forEach((doc: any) => {
+          let parsedItems: any[] = []
+          if (Array.isArray(doc.items)) parsedItems = doc.items
+          else if (typeof doc.items === 'string') {
+            try { parsedItems = JSON.parse(doc.items) } catch {}
+          }
+          parsedItems.forEach((it: any) => {
+            const label = (it.name || it.service || it.description || '').trim()
+            if (!label) return
+            const val = Number(it.total ?? ((Number(it.price || it.rate || 0)) * (Number(it.qty || it.quantity || 1)))) || 0
+            if (!serviceAgg[label]) serviceAgg[label] = { salesCount: 0, revenue: 0 }
+            serviceAgg[label].salesCount += 1
+            serviceAgg[label].revenue += val
+          })
+        })
+        const computedTopServices = Object.entries(serviceAgg)
+          .map(([name, info]) => ({ name: name.slice(0, 18), salesCount: info.salesCount, revenue: info.revenue }))
+          .sort((a, b) => b.revenue - a.revenue)
+          .slice(0, 5)
+        setTopServices(computedTopServices)
 
         // Project Profitability
         setProjectProfitability(projectsBudgetData.map(p => ({
@@ -465,13 +498,20 @@ export default function DashboardPage() {
 
         // Employee Utilization (from teamMembers)
         if (teamMembers && teamMembers.length > 0) {
-          setEmployeeUtilization(teamMembers.slice(0, 5).map((t: any) => ({
-            name: `${t.first_name} ${t.last_name}`,
-            role: t.role || 'Member',
-            capacity: 100,
-            completedTasks: 0,
-            totalTasks: 0
-          })))
+          setEmployeeUtilization(teamMembers.slice(0, 6).map((t: any) => {
+            const fullName =
+              t.name ||
+              [t.first_name, t.last_name].filter(Boolean).join(' ') ||
+              t.email ||
+              'Team Member'
+            return {
+              name: fullName,
+              role: t.role || 'Member',
+              capacity: 100,
+              completedTasks: 0,
+              totalTasks: 0
+            }
+          }))
         } else {
           setEmployeeUtilization([])
         }
@@ -528,63 +568,241 @@ export default function DashboardPage() {
   if (userLoading || loading) {
     return (
       <div className="flex flex-col justify-center items-center py-48 gap-3">
-        <Loader2 className="h-8 w-8 animate-spin text-gold" />
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     )
   }
 
-  // Role-based KPI card generators
-  const renderKPICards = () => {
-    const list: React.ReactNode[] = []
-
+  // Role-based 4-cell Dark Plum Hero KPI Strip
+  const getHeroKpis = (): HeroKpiItem[] => {
     if (currentRole === 'Founder') {
-      list.push(
-        <KPICard key="rev-mtd" title="Revenue (MTD)" value={formatCurrency(stats.revenueMtd)} trend="up" change="+15.6%" comparison="vs last month" tooltip="Total paid invoices in the current month." sparklineData={revenueTrend} />,
-        <KPICard key="rev-ytd" title="Revenue (YTD)" value={formatCurrency(stats.revenueYtd)} trend="up" change="+24.2%" comparison="vs last year" tooltip="Total paid invoices in the current year." sparklineData={[400000, 600000, 800000, 1000000, 1200000, stats.revenueYtd]} />,
-        <KPICard key="outstanding" title="Outstanding Payments" value={formatCurrency(stats.outstandingPayments)} trend="down" change={`${stats.invoicesOverdue > 0 ? formatCurrency(stats.invoicesOverdue) + ' overdue' : '0 overdue'}`} status={stats.invoicesOverdue > 0 ? "Action Needed" : "Healthy"} tooltip="Sum of unpaid invoices." sparklineData={invoiceTrend} />,
-        <KPICard key="pipeline" title="Sales Pipeline" value={formatCurrency(stats.pipelineVal)} trend="neutral" change={`${stats.newClientsCount} new leads`} tooltip="Value of outstanding quotations." sparklineData={[200000, 250000, 300000, 350000, 420000, stats.pipelineVal]} />,
-        <KPICard key="active-clients" title="Active Clients" value={stats.activeClientsCount} trend="up" change={`+${stats.newClientsCount}`} comparison="this month" tooltip="Number of active customers in CRM." sparklineData={clientTrend} />,
-        <KPICard key="projects" title="Projects In Progress" value={stats.projectsInProgress} trend="neutral" change={`${stats.projectsDelayed} delayed`} status={stats.projectsDelayed > 0 ? "Delayed" : "On Track"} tooltip="Active deliverables." sparklineData={projectTrend} />,
-        <KPICard key="approvals" title="Pending Approvals" value={stats.pendingApprovals} trend="down" change={`${stats.pendingSignatures} signatures`} status={stats.pendingApprovals > 0 ? "Action Needed" : "Clear"} tooltip="PRDs or quotations awaiting review." sparklineData={[1, 3, 2, 4, 3, stats.pendingApprovals]} />,
-        <KPICard key="support" title="Support Tickets" value={stats.supportTickets} trend="down" change={`${stats.openTasksCount} open tasks`} status={stats.supportTickets > 0 ? "Action Needed" : "Clear"} tooltip="Active customer support requests." sparklineData={[0, 1, 2, 1, 2, stats.supportTickets]} />
-      )
-    } else if (currentRole === 'Admin') {
-      list.push(
-        <KPICard key="outstanding" title="Outstanding Payments" value={formatCurrency(stats.outstandingPayments)} trend="down" change={`${stats.invoicesOverdue > 0 ? formatCurrency(stats.invoicesOverdue) + ' overdue' : '0 overdue'}`} status={stats.invoicesOverdue > 0 ? "Action Needed" : "Healthy"} tooltip="Sum of unpaid invoices." sparklineData={invoiceTrend} />,
-        <KPICard key="active-clients" title="Active Clients" value={stats.activeClientsCount} trend="up" change={`+${stats.newClientsCount}`} comparison="this month" tooltip="Number of active customers in CRM." sparklineData={clientTrend} />,
-        <KPICard key="projects" title="Active Projects" value={stats.projectsInProgress} trend="neutral" change={`${stats.projectsDelayed} delayed`} status={stats.projectsDelayed > 0 ? "Delayed" : "On Track"} tooltip="Active deliverables." sparklineData={projectTrend} />,
-        <KPICard key="approvals" title="Pending Approvals" value={stats.pendingApprovals} trend="down" change={`${stats.pendingSignatures} signatures`} status={stats.pendingApprovals > 0 ? "Action Needed" : "Clear"} tooltip="PRDs or quotations awaiting review." sparklineData={[1, 3, 2, 4, 3, stats.pendingApprovals]} />
-      )
-    } else if (currentRole === 'Project Manager') {
-      list.push(
-        <KPICard key="projects-ip" title="Projects In Progress" value={stats.projectsInProgress} trend="neutral" change={`${stats.projectsDelayed} delayed`} status={stats.projectsDelayed > 0 ? "Delayed" : "On Track"} tooltip="Active deliverables." sparklineData={projectTrend} />,
-        <KPICard key="projects-delayed" title="Delayed Projects" value={stats.projectsDelayed} trend="down" change="Requires PM Review" status="Delayed" tooltip="Delayed projects." sparklineData={[0, 1, 1, 2, 1, stats.projectsDelayed]} />,
-        <KPICard key="projects-done" title="Completed Projects" value={stats.projectsCompleted} trend="up" change="+3 this month" tooltip="Closed deliverables." sparklineData={[10, 11, 12, 13, 13, stats.projectsCompleted]} />,
-        <KPICard key="approvals-pm" title="Pending Approvals" value={stats.pendingApprovals} trend="neutral" tooltip="PRDs or specifications awaiting review." sparklineData={[1, 2, 3, 1, 2, stats.pendingApprovals]} />
-      )
-    } else if (currentRole === 'Sales Executive') {
-      list.push(
-        <KPICard key="pipeline-sales" title="Sales Pipeline" value={formatCurrency(stats.pipelineVal)} trend="neutral" change={`${stats.newClientsCount} new leads`} tooltip="Value of outstanding quotations." sparklineData={[200000, 250000, 300000, 350000, 420000, stats.pipelineVal]} />,
-        <KPICard key="won-leads" title="Won Leads" value={stats.wonLeadsCount} trend="up" change="+4 won" comparison="this month" tooltip="Successfully converted customers." sparklineData={[10, 12, 13, 15, 16, stats.wonLeadsCount]} />,
-        <KPICard key="lost-leads" title="Lost Leads" value={stats.lostLeadsCount} trend="down" tooltip="Lost opportunities." sparklineData={[2, 3, 3, 4, 3, stats.lostLeadsCount]} />,
-        <KPICard key="conversion" title="Conversion Rate" value={`${stats.leadConversionRate}%`} trend="up" change="+2.4%" tooltip="Pipeline win conversion rate." sparklineData={[70, 74, 76, 78, 80, stats.leadConversionRate]} />
-      )
-    } else if (currentRole === 'Employee') {
-      list.push(
-        <KPICard key="tasks-open" title="Open Assigned Tasks" value={stats.openTasksCount} trend="down" change={`${stats.openTasksCount - 2} due this week`} status="Action Needed" tooltip="My active checklist tasks." sparklineData={[5, 7, 6, 8, 7, stats.openTasksCount]} />,
-        <KPICard key="proj-active" title="My Projects" value={stats.projectsInProgress} trend="neutral" tooltip="Projects where you are allocated." sparklineData={projectTrend} />,
-        <KPICard key="meetings-today" title="Meetings Today" value={stats.meetingsToday} trend="neutral" change="Check schedules" tooltip="Calendar events scheduled for today." sparklineData={[1, 2, 2, 3, 2, stats.meetingsToday]} />
-      )
+      return [
+        {
+          id: 'rev-mtd',
+          label: 'Revenue (MTD)',
+          value: formatCurrency(stats.revenueMtd),
+          delta: `${stats.activeClientsCount} active clients`,
+          deltaTone: 'positive',
+          tooltip: 'Total paid invoices in the current month.',
+          icon: <DollarSign className="h-3.5 w-3.5" />,
+        },
+        {
+          id: 'rev-ytd',
+          label: 'Revenue (YTD)',
+          value: formatCurrency(stats.revenueYtd),
+          delta: `${stats.wonLeadsCount} won deals`,
+          deltaTone: 'positive',
+          tooltip: 'Total paid invoices in the current year.',
+          icon: <TrendingUp className="h-3.5 w-3.5" />,
+        },
+        {
+          id: 'outstanding',
+          label: 'Outstanding Payments',
+          value: formatCurrency(stats.outstandingPayments),
+          delta: stats.invoicesOverdue > 0 ? `${formatCurrency(stats.invoicesOverdue)} overdue` : 'All current',
+          deltaTone: stats.invoicesOverdue > 0 ? 'negative' : 'positive',
+          tooltip: 'Sum of unpaid invoices.',
+          icon: <Clock className="h-3.5 w-3.5" />,
+        },
+        {
+          id: 'pipeline',
+          label: 'Sales Pipeline',
+          value: formatCurrency(stats.pipelineVal),
+          subtext: `${stats.projectsInProgress} active projects · ${stats.pendingApprovals} pending`,
+          tooltip: 'Value of outstanding quotations.',
+          icon: <Briefcase className="h-3.5 w-3.5" />,
+        },
+      ]
     }
-
-    return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {list}
-      </div>
-    )
+    if (currentRole === 'Admin') {
+      return [
+        {
+          id: 'outstanding',
+          label: 'Outstanding Payments',
+          value: formatCurrency(stats.outstandingPayments),
+          delta: stats.invoicesOverdue > 0 ? `${formatCurrency(stats.invoicesOverdue)} overdue` : 'Healthy',
+          deltaTone: stats.invoicesOverdue > 0 ? 'negative' : 'positive',
+          icon: <DollarSign className="h-3.5 w-3.5" />,
+        },
+        {
+          id: 'clients',
+          label: 'Active Clients',
+          value: stats.activeClientsCount,
+          delta: `+${stats.newClientsCount} new leads`,
+          deltaTone: 'positive',
+          icon: <Users className="h-3.5 w-3.5" />,
+        },
+        {
+          id: 'projects',
+          label: 'Active Projects',
+          value: stats.projectsInProgress,
+          delta: `${stats.projectsDelayed} delayed`,
+          deltaTone: stats.projectsDelayed > 0 ? 'negative' : 'positive',
+          icon: <Briefcase className="h-3.5 w-3.5" />,
+        },
+        {
+          id: 'approvals',
+          label: 'Pending Approvals',
+          value: stats.pendingApprovals,
+          subtext: `${stats.pendingSignatures} signatures awaiting`,
+          icon: <AlertCircle className="h-3.5 w-3.5" />,
+        },
+      ]
+    }
+    if (currentRole === 'Project Manager') {
+      return [
+        {
+          id: 'proj-ip',
+          label: 'In Progress',
+          value: stats.projectsInProgress,
+          delta: `${stats.projectsCompleted} completed`,
+          deltaTone: 'positive',
+          icon: <Briefcase className="h-3.5 w-3.5" />,
+        },
+        {
+          id: 'proj-delayed',
+          label: 'Delayed Projects',
+          value: stats.projectsDelayed,
+          delta: stats.projectsDelayed > 0 ? 'Requires PM review' : 'On schedule',
+          deltaTone: stats.projectsDelayed > 0 ? 'negative' : 'positive',
+          icon: <AlertCircle className="h-3.5 w-3.5" />,
+        },
+        {
+          id: 'proj-done',
+          label: 'Completed',
+          value: stats.projectsCompleted,
+          subtext: 'Closed deliverables',
+          icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+        },
+        {
+          id: 'approvals-pm',
+          label: 'Pending Approvals',
+          value: stats.pendingApprovals,
+          subtext: `${stats.openTasksCount} open tasks`,
+          icon: <Clock className="h-3.5 w-3.5" />,
+        },
+      ]
+    }
+    if (currentRole === 'Sales Executive') {
+      return [
+        {
+          id: 'pipeline-sales',
+          label: 'Sales Pipeline',
+          value: formatCurrency(stats.pipelineVal),
+          delta: `${stats.newClientsCount} new leads`,
+          deltaTone: 'positive',
+          icon: <TrendingUp className="h-3.5 w-3.5" />,
+        },
+        {
+          id: 'won-leads',
+          label: 'Won Deals',
+          value: stats.wonLeadsCount,
+          delta: `${stats.leadConversionRate}% conversion`,
+          deltaTone: 'positive',
+          icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+        },
+        {
+          id: 'lost-leads',
+          label: 'Lost Deals',
+          value: stats.lostLeadsCount,
+          deltaTone: 'neutral',
+          subtext: 'Closed lost opportunities',
+          icon: <AlertCircle className="h-3.5 w-3.5" />,
+        },
+        {
+          id: 'conversion',
+          label: 'Win Rate',
+          value: `${stats.leadConversionRate}%`,
+          subtext: `${stats.activeClientsCount} active accounts`,
+          icon: <Users className="h-3.5 w-3.5" />,
+        },
+      ]
+    }
+    return [
+      {
+        id: 'tasks-open',
+        label: 'Open Tasks',
+        value: stats.openTasksCount,
+        subtext: 'Assigned active items',
+        icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+      },
+      {
+        id: 'proj-active',
+        label: 'Active Projects',
+        value: stats.projectsInProgress,
+        subtext: 'Workspace allocations',
+        icon: <Briefcase className="h-3.5 w-3.5" />,
+      },
+      {
+        id: 'meetings-today',
+        label: 'Meetings Today',
+        value: stats.meetingsToday,
+        subtext: 'Scheduled sessions',
+        icon: <Clock className="h-3.5 w-3.5" />,
+      },
+      {
+        id: 'support-emp',
+        label: 'Support Tickets',
+        value: stats.supportTickets,
+        subtext: 'Active requests',
+        icon: <AlertCircle className="h-3.5 w-3.5" />,
+      },
+    ]
   }
 
-  // Configured widgets rendering
+  const secondaryKpis = [
+    { label: 'Active Clients', value: stats.activeClientsCount },
+    { label: 'Projects In Progress', value: stats.projectsInProgress },
+    { label: 'Pending Approvals', value: stats.pendingApprovals },
+    { label: 'Support Tickets', value: stats.supportTickets },
+  ]
+
+  // Reference Bar Data from Real Cash Flow / Monthly Revenue
+  const stackedChartPoints = (cashFlowData.length > 0 ? cashFlowData : revenueChartData).slice(-7).map((item: any) => ({
+    label: item.month || item.name || 'Period',
+    primary: Number(item.inflow ?? item.revenue ?? 0),
+    secondary: compareLastPeriod ? Number(item.outflow ?? 0) : 0,
+    displayValue: formatCurrency(Number(item.inflow ?? item.revenue ?? 0)),
+  }))
+
+  // Reference Donut Data from Real Top Clients or Lead Status
+  const donutColors = ['#9FE000', '#E03E36', '#4A4352', '#C843B8']
+  const donutSlices =
+    chartSliceBy === 'clients'
+      ? topClients
+          .filter((c) => c.name !== 'No Data')
+          .slice(0, 4)
+          .map((c, idx) => ({
+            name: c.name,
+            value: Number(c.revenue) || 0,
+            displayValue: formatCurrency(Number(c.revenue) || 0),
+            color: donutColors[idx % donutColors.length],
+          }))
+      : leadsChartData.slice(0, 4).map((l, idx) => ({
+          name: l.status || 'Lead',
+          value: Number(l.count) || 0,
+          displayValue: `${l.count || 0} leads`,
+          color: donutColors[idx % donutColors.length],
+        }))
+
+  const totalProjectBudget = projectProfitability.reduce((sum, p) => sum + (Number(p.budget) || 0), 0)
+  const totalProjectSpent = projectProfitability.reduce((sum, p) => sum + (Number(p.spent) || 0), 0)
+  const breakdownRows = projectProfitability.slice(0, 8).map((p, idx) => {
+    const budget = Number(p.budget) || 0
+    const spent = Number(p.spent) || 0
+    const sharePct = totalProjectBudget > 0 ? (budget / totalProjectBudget) * 100 : 0
+    return {
+      id: `${p.name}-${idx}`,
+      name: p.name,
+      subtitle: `Spent ${formatCurrency(spent)}`,
+      badgeColor: donutColors[idx % donutColors.length],
+      primaryMetric: formatCurrency(spent),
+      sharePct,
+      secondaryMetric: formatCurrency(budget),
+    }
+  })
+
+  // Configured widgets rendering (Symmetric 12-col Grid)
   const renderConfiguredWidgets = () => {
     return widgetLayout
       .filter(w => w.visible)
@@ -592,7 +810,7 @@ export default function DashboardPage() {
         switch (widget.id) {
           case 'founder-intelligence':
             return (
-              <div key={widget.id} className="lg:col-span-3">
+              <div key={widget.id} className="lg:col-span-12">
                 <FounderIntelligence metrics={{
                   revenueMtd: stats.revenueMtd,
                   revenueYtd: stats.revenueYtd,
@@ -607,43 +825,43 @@ export default function DashboardPage() {
             )
           case 'revenue-forecast':
             return (
-              <div key={widget.id} className="lg:col-span-2">
+              <div key={widget.id} className="lg:col-span-8">
                 <RevenueForecastChart data={forecastData} />
               </div>
             )
           case 'cash-flow':
             return (
-              <div key={widget.id} className="lg:col-span-2">
+              <div key={widget.id} className="lg:col-span-7">
                 <CashFlowChart data={cashFlowData} />
               </div>
             )
           case 'sales-funnel':
             return (
-              <div key={widget.id} className="lg:col-span-1">
+              <div key={widget.id} className="lg:col-span-5">
                 <SalesFunnelChart data={salesFunnelData} />
               </div>
             )
           case 'top-clients-services':
             return (
-              <div key={widget.id} className="lg:col-span-3">
+              <div key={widget.id} className="lg:col-span-12">
                 <TopClientsServices clients={topClients} services={topServices} />
               </div>
             )
           case 'project-profitability':
             return (
-              <div key={widget.id} className="lg:col-span-1">
+              <div key={widget.id} className="lg:col-span-6">
                 <ProjectProfitabilityTable projects={projectProfitability} />
               </div>
             )
           case 'employee-utilization':
             return (
-              <div key={widget.id} className="lg:col-span-1">
+              <div key={widget.id} className="lg:col-span-6">
                 <EmployeeUtilizationList utilization={employeeUtilization} />
               </div>
             )
           case 'health':
             return (
-              <div key={widget.id} className="lg:col-span-1">
+              <div key={widget.id} className="lg:col-span-4">
                 <BusinessHealthPanel
                   metrics={{
                     revenueMtd: stats.revenueMtd,
@@ -659,49 +877,49 @@ export default function DashboardPage() {
             )
           case 'revenue-chart':
             return (
-              <div key={widget.id} className="lg:col-span-2">
+              <div key={widget.id} className="lg:col-span-8">
                 <RevenueChart data={revenueChartData} />
               </div>
             )
           case 'leads-chart':
             return (
-              <div key={widget.id} className="lg:col-span-1">
+              <div key={widget.id} className="lg:col-span-6">
                 <LeadConversionChart data={leadsChartData} />
               </div>
             )
           case 'projects-chart':
             return (
-              <div key={widget.id} className="lg:col-span-1">
+              <div key={widget.id} className="lg:col-span-6">
                 <ProjectProgressChart data={projectsChartData} />
               </div>
             )
           case 'invoices-chart':
             return (
-              <div key={widget.id} className="lg:col-span-1">
+              <div key={widget.id} className="lg:col-span-6">
                 <InvoiceStatusChart data={invoicesChartData} />
               </div>
             )
           case 'meetings-chart':
             return (
-              <div key={widget.id} className="lg:col-span-1">
+              <div key={widget.id} className="lg:col-span-6">
                 <MeetingAnalyticsChart data={meetingsChartData} />
               </div>
             )
           case 'tasks-chart':
             return (
-              <div key={widget.id} className="lg:col-span-1">
+              <div key={widget.id} className="lg:col-span-6">
                 <TaskCompletionChart data={tasksChartData} />
               </div>
             )
           case 'support-chart':
             return (
-              <div key={widget.id} className="lg:col-span-1">
+              <div key={widget.id} className="lg:col-span-6">
                 <SupportTicketAnalytics data={supportChartData} />
               </div>
             )
           case 'activity-feed':
             return (
-              <div key={widget.id} className="lg:col-span-2">
+              <div key={widget.id} className="lg:col-span-12">
                 <ActivityFeed activities={activities} onRefresh={loadData} />
               </div>
             )
@@ -720,62 +938,169 @@ export default function DashboardPage() {
   const firstName = user?.name?.split(' ')[0] || 'there'
 
   return (
-    <motion.div variants={stagger} initial="hidden" animate="show" className="space-y-6">
-      {/* Page Header */}
-      <PageHeader
+    <motion.div variants={stagger} initial="hidden" animate="show" className="space-y-4">
+      {/* Page Header (Reference Style) */}
+      <ReferencePageHeader
         title={`${getGreeting()}, ${firstName}`}
-        description={`Executive overview and operational metrics for the ${currentRole} workspace.`}
-        breadcrumbs={[
-          { label: 'Workspace' },
-          { label: 'Overview' }
-        ]}
-        primaryAction={{
-          label: 'Customize Layout',
-          onClick: () => setIsCustomizing(true),
-          icon: Settings,
-          variant: 'outline'
-        }}
-        secondaryActions={
+        icon={<LayoutDashboard className="h-5 w-5" />}
+        actions={
           <div className="flex flex-wrap items-center gap-2">
             {isFounder && (
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] text-muted-foreground font-medium flex items-center gap-1 shrink-0">
-                  <Sparkles className="h-3.5 w-3.5 text-gold" />
-                  View:
-                </span>
-                <Select value={currentRole} onValueChange={(val) => setRoleOverride(val)}>
-                  <SelectTrigger className="h-9 text-xs w-40 bg-card border-border text-foreground font-medium">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Founder">Founder Command</SelectItem>
-                    <SelectItem value="Admin">Admin Overview</SelectItem>
-                    <SelectItem value="Project Manager">Project Manager</SelectItem>
-                    <SelectItem value="Sales Executive">Sales Executive</SelectItem>
-                    <SelectItem value="Employee">Team Employee</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              <Select value={currentRole} onValueChange={(val) => setRoleOverride(val)}>
+                <SelectTrigger className="h-8 text-xs w-40 bg-card border-border text-foreground font-medium shadow-none">
+                  <Sparkles className="h-3.5 w-3.5 text-orchid mr-1.5 shrink-0" />
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Founder">Founder Command</SelectItem>
+                  <SelectItem value="Admin">Admin Overview</SelectItem>
+                  <SelectItem value="Project Manager">Project Manager</SelectItem>
+                  <SelectItem value="Sales Executive">Sales Executive</SelectItem>
+                  <SelectItem value="Employee">Team Employee</SelectItem>
+                </SelectContent>
+              </Select>
             )}
-            <Link href="/documents/quotations?autoOpen=true">
-              <Button variant="default" size="default" className="h-9 gap-1.5">
-                <Plus className="h-4 w-4" />
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 text-xs shadow-none border-border"
+              onClick={() => setIsCustomizing(true)}
+            >
+              <Settings className="h-3.5 w-3.5" />
+              Customize
+            </Button>
+            <Button asChild size="sm" className="h-8 gap-1.5 text-xs bg-primary text-primary-foreground hover:bg-primary/90 shadow-none">
+              <Link href="/documents/quotations?autoOpen=true">
+                <Plus className="h-3.5 w-3.5" />
                 New Quotation
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </div>
         }
       />
 
-      {/* KPI Cards Grids */}
+      {/* Underline Tab Bar */}
+      <UnderlineTabs
+        activeTab={activeOverviewTab}
+        onChange={setActiveOverviewTab}
+        tabs={[
+          { id: 'summary', label: 'Summary', icon: <LayoutDashboard className="h-3.5 w-3.5" /> },
+          { id: 'detailed', label: 'Analytics & BI', icon: <BarChart3 className="h-3.5 w-3.5" />, count: widgetLayout.filter((w) => w.visible).length },
+          { id: 'activity', label: 'Operations & Audit', icon: <Activity className="h-3.5 w-3.5" />, count: activities.length },
+        ]}
+      />
+
+      {/* Filter & Comparison Ribbon */}
+      <FilterRibbon
+        dateLabel={new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
+        periodTag={currentRole}
+        filters={
+          <div className="hidden sm:flex items-center gap-2 text-xs text-muted-foreground">
+            {secondaryKpis.map((item) => (
+              <span
+                key={item.label}
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border bg-card text-xs"
+              >
+                <span className="text-muted-foreground">{item.label}:</span>
+                <span className="font-semibold text-foreground tabular-nums-lining">{item.value}</span>
+              </span>
+            ))}
+          </div>
+        }
+        compareLabel="Show outflow overlay"
+        compareChecked={compareLastPeriod}
+        onCompareChange={setCompareLastPeriod}
+      />
+
+      {/* Signature 4-Cell Dark Plum KPI Hero Strip */}
       <motion.div variants={fadeUp}>
-        {renderKPICards()}
+        <HeroKpiStrip items={getHeroKpis()} />
       </motion.div>
 
-      {/* Layout Configured Widgets */}
-      <motion.div variants={fadeUp} className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
-        {renderConfiguredWidgets()}
-      </motion.div>
+      {/* Tab 1: Reference Summary View (8/4 Charts + Breakdown Table) */}
+      {activeOverviewTab === 'summary' && (
+        <motion.div variants={fadeUp} className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <StackedBarCard
+              className="lg:col-span-8"
+              title="Revenue by month"
+              subtitle={`${formatCurrency(stats.revenueYtd)} collected YTD · ${stats.activeClientsCount} active accounts`}
+              primaryLabel="Inflow"
+              secondaryLabel="Projected Outflow"
+              data={stackedChartPoints}
+              valueFormatter={(v) => formatCurrency(v)}
+            />
+            <DonutDistributionCard
+              className="lg:col-span-4"
+              title={chartSliceBy === 'clients' ? 'Client distribution' : 'Lead distribution'}
+              centerValue={
+                chartSliceBy === 'clients'
+                  ? formatCurrency(stats.revenueYtd)
+                  : String(stats.wonLeadsCount + stats.newClientsCount)
+              }
+              centerLabel={chartSliceBy === 'clients' ? 'Revenue YTD' : 'Total Leads'}
+              slices={donutSlices}
+              rightSlot={
+                <Select value={chartSliceBy} onValueChange={(v) => setChartSliceBy(v as 'clients' | 'leads')}>
+                  <SelectTrigger className="h-7 w-28 text-[11px] border-border bg-card shadow-none">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="clients">Slice: Clients</SelectItem>
+                    <SelectItem value="leads">Slice: Leads</SelectItem>
+                  </SelectContent>
+                </Select>
+              }
+            />
+          </div>
+
+          <BreakdownTableCard
+            title="Project & budget breakdown"
+            colHeaders={['Project', 'Spent', 'Budget Share', 'Total Budget']}
+            rows={breakdownRows}
+            totalRow={{
+              label: 'Total',
+              primaryMetric: formatCurrency(totalProjectSpent),
+              sharePct: '100%',
+              secondaryMetric: formatCurrency(totalProjectBudget),
+            }}
+            rightSlot={
+              <Button variant="outline" size="sm" asChild className="h-7 text-xs shadow-none">
+                <Link href="/projects">View All Projects</Link>
+              </Button>
+            }
+          />
+        </motion.div>
+      )}
+
+      {/* Tab 2: Detailed Configured BI Widgets (Symmetric 12-Col Grid) */}
+      {activeOverviewTab === 'detailed' && (
+        <motion.div variants={fadeUp} className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {renderConfiguredWidgets()}
+        </motion.div>
+      )}
+
+      {/* Tab 3: Operations Health & Real-Time Activity Trail */}
+      {activeOverviewTab === 'activity' && (
+        <motion.div variants={fadeUp} className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          <div className="lg:col-span-4">
+            <BusinessHealthPanel
+              metrics={{
+                revenueMtd: stats.revenueMtd,
+                overdueInvoicesCount: stats.invoicesOverdue > 0 ? 2 : 0,
+                overdueInvoicesVal: stats.invoicesOverdue,
+                delayedProjectsCount: stats.projectsDelayed,
+                meetingsTodayCount: stats.meetingsToday,
+                pendingApprovalsCount: stats.pendingApprovals,
+                pendingSignaturesCount: stats.pendingSignatures,
+              }}
+            />
+          </div>
+          <div className="lg:col-span-8">
+            <ActivityFeed activities={activities} onRefresh={loadData} />
+          </div>
+        </motion.div>
+      )}
 
       {/* Layout Personalization Drawer */}
       <DashboardCustomization

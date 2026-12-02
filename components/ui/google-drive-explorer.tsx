@@ -10,6 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Separator } from '@/components/ui/separator'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useToast } from '@/hooks/use-toast'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { FileItem, mapGoogleFileToItem, mapInternalFileToItem } from '@/lib/storage-provider'
@@ -30,6 +32,7 @@ interface GoogleDriveExplorerProps {
 
 export function GoogleDriveExplorer({ projectId, projectTitle, clientName, adminSettings }: GoogleDriveExplorerProps) {
   const { toast } = useToast()
+  const { confirm: confirmDialog, ConfirmDialog } = useConfirmDialog()
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list')
   const [loading, setLoading] = useState(true)
   const [actioning, setActioning] = useState(false)
@@ -343,7 +346,13 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
 
   // Handle Unlink Google Drive Workspace Folder
   const handleUnlinkFolder = async (folderIdToUnlink?: string) => {
-    if (!confirm('Are you sure you want to unlink this Google Drive folder from the project workspace?')) return
+    const confirmed = await confirmDialog({
+      title: 'Unlink Google Drive Folder',
+      description: 'Are you sure you want to unlink this Google Drive folder from the project workspace?',
+      confirmText: 'Unlink Folder',
+      variant: 'destructive',
+    })
+    if (!confirmed) return
     setActioning(true)
     try {
       const { token } = await resolveSessionAndToken()
@@ -451,7 +460,13 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   }
 
   const handleDelete = async (item: FileItem) => {
-    if (!confirm(`Are you sure you want to delete "${item.name}"? Google Drive files will be moved to the Google Drive Trash.`)) return
+    const confirmed = await confirmDialog({
+      title: 'Delete Google Drive Item',
+      description: `Are you sure you want to delete "${item.name}"? Google Drive files will be moved to the Google Drive Trash.`,
+      confirmText: 'Delete',
+      variant: 'destructive',
+    })
+    if (!confirmed) return
     setActioning(true)
     try {
       const { token } = await resolveSessionAndToken()
@@ -680,7 +695,13 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
 
   // Delete internal file
   const handleDeleteInternalFile = async (file: FileItem) => {
-    if (!confirm(`Delete "${file.name}" from Netgain Storage?`)) return
+    const confirmed = await confirmDialog({
+      title: 'Delete File',
+      description: `Delete "${file.name}" from Netgain Storage?`,
+      confirmText: 'Delete',
+      variant: 'destructive',
+    })
+    if (!confirmed) return
     setActioning(true)
     try {
       const { userName } = await resolveSessionAndToken()
@@ -1081,60 +1102,59 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
           ) : viewMode === 'list' ? (
             
             /* A. LIST VIEW TABLE */
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs min-w-[700px]">
-                <thead>
-                  <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/10">
-                    <th className="text-left py-2.5 px-4 font-semibold">Name</th>
-                    <th className="text-left py-2.5 px-3 font-semibold">Storage Provider</th>
-                    <th className="text-left py-2.5 px-3 font-semibold">Type</th>
-                    <th className="text-left py-2.5 px-3 font-semibold">Size</th>
-                    <th className="text-left py-2.5 px-3 font-semibold">Modified</th>
-                    <th className="text-left py-2.5 px-3 font-semibold">Owner</th>
-                    <th className="text-right py-2.5 px-4 font-semibold">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {mergedFiles.map((file) => (
-                    <tr key={file.id} className="border-b border-border hover:bg-[#11241c]/5 transition-colors">
-                      <td className="py-2.5 px-4 font-semibold text-foreground">
-                        {file.isFolder ? (
-                          <div 
-                            className="flex items-center gap-2 cursor-pointer text-gold hover:underline"
-                            onClick={() => navigateToFolder(file.id, file.name)}
-                          >
-                            <Folder className="h-4 w-4 shrink-0 fill-gold/20" />
-                            <span className="truncate max-w-[200px]" title={file.name}>{file.name}</span>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-2">
-                            <File className="h-4 w-4 shrink-0 text-muted-foreground" />
-                            <span className="truncate max-w-[200px] text-muted-foreground" title={file.name}>{file.name}</span>
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        {file.provider === 'google-drive' ? (
-                          <Badge className="bg-blue-500/10 text-blue-400 border-blue-500/20 text-[10px] font-semibold gap-1">
-                            <Cloud className="h-2.5 w-2.5" /> Google Drive
-                          </Badge>
-                        ) : (
-                          <Badge className="bg-gold/10 text-gold border-gold/20 text-[10px] font-semibold gap-1">
-                            <HardDrive className="h-2.5 w-2.5" /> Netgain Storage
-                          </Badge>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3 text-muted-foreground capitalize">
-                        {file.isFolder ? 'Folder' : file.name.split('.').pop()?.toUpperCase() || 'File'}
-                      </td>
-                      <td className="py-2.5 px-3 text-muted-foreground">
-                        {file.isFolder ? '-' : `${(file.size / 1024).toFixed(0)} KB`}
-                      </td>
-                      <td className="py-2.5 px-3 text-muted-foreground">{formatDate(file.modifiedAt)}</td>
-                      <td className="py-2.5 px-3 text-muted-foreground truncate max-w-[120px]">{file.owner}</td>
-                      
-                      {/* Actions */}
-                      <td className="py-2.5 px-4 text-right">
+            <Table className="text-xs min-w-[700px]">
+              <TableHeader>
+                <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/10 hover:bg-black/10">
+                  <TableHead className="text-left py-2.5 px-4 font-semibold h-auto text-[10px]">Name</TableHead>
+                  <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Storage Provider</TableHead>
+                  <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Type</TableHead>
+                  <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Size</TableHead>
+                  <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Modified</TableHead>
+                  <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Owner</TableHead>
+                  <TableHead className="text-right py-2.5 px-4 font-semibold h-auto text-[10px]">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {mergedFiles.map((file) => (
+                  <TableRow key={file.id} className="border-b border-border hover:bg-[#11241c]/5 transition-colors">
+                    <TableCell className="py-2.5 px-4 font-semibold text-foreground">
+                      {file.isFolder ? (
+                        <div 
+                          className="flex items-center gap-2 cursor-pointer text-gold hover:underline"
+                          onClick={() => navigateToFolder(file.id, file.name)}
+                        >
+                          <Folder className="h-4 w-4 shrink-0 fill-gold/20" />
+                          <span className="truncate max-w-[200px]" title={file.name}>{file.name}</span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <File className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          <span className="truncate max-w-[200px] text-muted-foreground" title={file.name}>{file.name}</span>
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell className="py-2.5 px-3">
+                      {file.provider === 'google-drive' ? (
+                        <Badge className="bg-blue-500/10 text-blue-400 border-blue-500/20 text-[10px] font-semibold gap-1">
+                          <Cloud className="h-2.5 w-2.5" /> Google Drive
+                        </Badge>
+                      ) : (
+                        <Badge className="bg-gold/10 text-gold border-gold/20 text-[10px] font-semibold gap-1">
+                          <HardDrive className="h-2.5 w-2.5" /> Netgain Storage
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="py-2.5 px-3 text-muted-foreground capitalize">
+                      {file.isFolder ? 'Folder' : file.name.split('.').pop()?.toUpperCase() || 'File'}
+                    </TableCell>
+                    <TableCell className="py-2.5 px-3 text-muted-foreground">
+                      {file.isFolder ? '-' : `${(file.size / 1024).toFixed(0)} KB`}
+                    </TableCell>
+                    <TableCell className="py-2.5 px-3 text-muted-foreground">{formatDate(file.modifiedAt)}</TableCell>
+                    <TableCell className="py-2.5 px-3 text-muted-foreground truncate max-w-[120px]">{file.owner}</TableCell>
+                    
+                    {/* Actions */}
+                    <TableCell className="py-2.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           {file.provider === 'google-drive' ? (
                             <>
@@ -1218,12 +1238,11 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                             </div>
                           )}
                         </div>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TableBody>
+              </Table>
           ) : (
             
             /* B. GRID VIEW */
@@ -1470,13 +1489,15 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
               <div className="space-y-1.5 pt-1">
                 <div className="flex items-center justify-between">
                   <Label className="text-xs font-semibold text-foreground">Target Folder in Google Drive</Label>
-                  <button
+                  <Button
                     type="button"
+                    variant="link"
+                    size="sm"
                     onClick={() => { setUploadModalOpen(false); setCreateFolderOpen(true); }}
-                    className="text-[11px] font-semibold text-gold hover:underline"
+                    className="h-auto p-0 text-[11px] font-semibold text-gold"
                   >
                     + Create New Folder
-                  </button>
+                  </Button>
                 </div>
                 <Select value={uploadTargetFolderId} onValueChange={setUploadTargetFolderId}>
                   <SelectTrigger className="h-9 text-xs bg-background border-input"><SelectValue placeholder="Select target folder" /></SelectTrigger>
@@ -1600,6 +1621,8 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog />
     </div>
   )
 }

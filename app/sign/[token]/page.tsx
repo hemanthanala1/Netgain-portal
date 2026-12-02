@@ -7,6 +7,9 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Textarea } from '@/components/ui/textarea'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Loader2, FileText, CheckCircle2, ChevronRight, Download, PenTool, Type, HelpCircle, Shield, AlertTriangle, User, Building2, Mail, Phone, Calendar, Clock, Globe, ShieldCheck } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
@@ -599,22 +602,27 @@ export default function ClientSigningPortal({ params }: { params: { token: strin
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-[#D4AF37]">Signature Input</h3>
-                      <div className="flex bg-background border border-border rounded-lg p-0.5">
-                        <button
-                          type="button"
-                          onClick={() => setSigType('draw')}
-                          className={`flex items-center gap-1 text-[10px] px-2 py-1 rounded-md font-medium transition-all ${sigType === 'draw' ? 'bg-[#D4AF37] text-black font-bold' : 'text-muted-foreground hover:text-foreground'}`}
+                      <ToggleGroup
+                        type="single"
+                        value={sigType}
+                        onValueChange={(v) => { if (v) setSigType(v as 'draw' | 'type') }}
+                        className="flex bg-background border border-border rounded-lg p-0.5 gap-0.5"
+                      >
+                        <ToggleGroupItem
+                          value="draw"
+                          size="sm"
+                          className="flex items-center gap-1 h-6 text-[10px] px-2 py-1 rounded-md font-medium data-[state=on]:bg-[#D4AF37] data-[state=on]:text-black data-[state=on]:font-bold"
                         >
                           <PenTool className="h-3 w-3" /> Draw
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSigType('type')}
-                          className={`flex items-center gap-1 text-[10px] px-2 py-1 rounded-md font-medium transition-all ${sigType === 'type' ? 'bg-[#D4AF37] text-black font-bold' : 'text-muted-foreground hover:text-foreground'}`}
+                        </ToggleGroupItem>
+                        <ToggleGroupItem
+                          value="type"
+                          size="sm"
+                          className="flex items-center gap-1 h-6 text-[10px] px-2 py-1 rounded-md font-medium data-[state=on]:bg-[#D4AF37] data-[state=on]:text-black data-[state=on]:font-bold"
                         >
                           <Type className="h-3 w-3" /> Type
-                        </button>
-                      </div>
+                        </ToggleGroupItem>
+                      </ToggleGroup>
                     </div>
 
                     {sigType === 'draw' ? (
@@ -690,14 +698,16 @@ export default function ClientSigningPortal({ params }: { params: { token: strin
                         </div>
                         <div className="grid grid-cols-3 gap-1">
                           {fonts.map(font => (
-                            <button
+                            <Button
                               key={font.value}
                               type="button"
+                              size="sm"
+                              variant="outline"
                               onClick={() => { setSelectedFont(font.value); setTypeSaved(false); }}
-                              className={`py-1 px-1.5 border rounded-md text-[10px] text-center font-medium transition-all ${selectedFont === font.value ? 'border-[#D4AF37] bg-[#D4AF37]/10 text-foreground' : 'border-border text-muted-foreground hover:text-foreground'}`}
+                              className={`h-7 py-1 px-1.5 text-[10px] font-medium ${selectedFont === font.value ? 'border-[#D4AF37] bg-[#D4AF37]/10 text-foreground hover:bg-[#D4AF37]/15' : 'border-border text-muted-foreground hover:text-foreground'}`}
                             >
                               {font.name}
-                            </button>
+                            </Button>
                           ))}
                         </div>
                         <div className="border border-border rounded-lg p-4 bg-black h-20 flex items-center justify-center relative overflow-hidden">
@@ -736,23 +746,25 @@ export default function ClientSigningPortal({ params }: { params: { token: strin
                       <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">Verification Method</h3>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <button
+                      <Button
                         type="button"
+                        variant="outline"
                         onClick={() => setOtpMethod('email')}
-                        className={`p-2 border rounded-lg text-left transition-all ${otpMethod === 'email' ? 'border-[#D4AF37] bg-[#D4AF37]/5 text-foreground' : 'border-border text-muted-foreground hover:text-foreground'}`}
+                        className={`h-auto flex-col items-start p-2.5 text-left ${otpMethod === 'email' ? 'border-[#D4AF37] bg-[#D4AF37]/5 text-foreground hover:bg-[#D4AF37]/10' : 'border-border text-muted-foreground hover:text-foreground'}`}
                       >
                         <p className="text-xs font-bold">Email OTP</p>
-                        <p className="text-[10px] text-muted-foreground/80 mt-0.5">Coming Soon</p>
-                      </button>
-                      <button
+                        <p className="text-[10px] text-muted-foreground/80 mt-0.5 font-normal">Coming Soon</p>
+                      </Button>
+                      <Button
                         type="button"
+                        variant="outline"
                         onClick={() => setOtpMethod('sms')}
-                        className={`p-2 border rounded-lg text-left transition-all ${otpMethod === 'sms' ? 'border-border text-muted-foreground/80 opacity-60' : 'border-border text-muted-foreground hover:text-foreground'}`}
+                        className="h-auto flex-col items-start p-2.5 text-left border-border text-muted-foreground/80 opacity-60"
                         disabled
                       >
                         <p className="text-xs font-bold">SMS OTP</p>
-                        <p className="text-[10px] text-muted-foreground/80 mt-0.5">Coming Soon</p>
-                      </button>
+                        <p className="text-[10px] text-muted-foreground/80 mt-0.5 font-normal">Coming Soon</p>
+                      </Button>
                     </div>
                   </div>
 
@@ -782,13 +794,14 @@ export default function ClientSigningPortal({ params }: { params: { token: strin
 
               {/* Reject Document Button */}
               <div className="flex justify-center pt-2">
-                <button
+                <Button
                   type="button"
+                  variant="link"
                   onClick={() => setShowRejectModal(true)}
-                  className="text-xs text-red-400/70 hover:text-red-400 font-medium underline transition-all"
+                  className="h-auto p-0 text-xs text-red-400/70 hover:text-red-400 font-medium underline"
                 >
                   Request Document Revision / Decline to Sign
-                </button>
+                </Button>
               </div>
             </>
           )}
@@ -796,51 +809,50 @@ export default function ClientSigningPortal({ params }: { params: { token: strin
       </div>
 
       {/* Reject/Revision Request Dialog Modal */}
-      {showRejectModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <Card className="max-w-md w-full border-border bg-card text-foreground">
-            <CardHeader className="border-b border-border pb-4">
-              <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
-                <AlertTriangle className="h-5 w-5 text-red-400" /> Request Revision
-              </CardTitle>
-              <CardDescription className="text-xs text-muted-foreground">
-                Let the team know what revisions or updates are required.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="pt-6 space-y-4">
-              <div>
-                <Label htmlFor="rejectNotes" className="text-xs text-muted-foreground">Details / Notes</Label>
-                <textarea
-                  id="rejectNotes"
-                  rows={4}
-                  value={rejectNotes}
-                  onChange={e => setRejectNotes(e.target.value)}
-                  placeholder="Describe the changes or corrections required..."
-                  className="w-full bg-background border border-border rounded-md p-3 text-sm focus:outline-none focus:ring-1 focus:ring-[#D4AF37] placeholder-slate-600 text-foreground"
-                />
-              </div>
-              <div className="flex gap-2 justify-end pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShowRejectModal(false)}
-                  className="h-9 text-xs border-border text-muted-foreground hover:text-foreground bg-transparent"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  onClick={handleRejectDocument}
-                  disabled={rejecting}
-                  className="h-9 text-xs bg-red-500 hover:bg-red-600 text-white border-none font-bold"
-                >
-                  {rejecting ? 'Submitting...' : 'Decline & Submit'}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
+      <Dialog open={showRejectModal} onOpenChange={setShowRejectModal}>
+        <DialogContent className="max-w-md border-border bg-card text-foreground">
+          <DialogHeader className="border-b border-border pb-4">
+            <DialogTitle className="text-base font-bold text-foreground flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-red-400" /> Request Revision
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Let the team know what revisions or updates are required.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="pt-2 space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="rejectNotes" className="text-xs text-muted-foreground">Details / Notes</Label>
+              <Textarea
+                id="rejectNotes"
+                rows={4}
+                value={rejectNotes}
+                onChange={e => setRejectNotes(e.target.value)}
+                placeholder="Describe the changes or corrections required..."
+                className="text-sm focus-visible:ring-[#D4AF37]"
+              />
+            </div>
+            <div className="flex gap-2 justify-end pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowRejectModal(false)}
+                className="h-9 text-xs border-border text-muted-foreground hover:text-foreground bg-transparent"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={handleRejectDocument}
+                disabled={rejecting}
+                className="h-9 text-xs font-bold"
+              >
+                {rejecting ? 'Submitting...' : 'Decline & Submit'}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

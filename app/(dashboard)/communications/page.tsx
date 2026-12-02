@@ -448,9 +448,9 @@ export default function CommunicationsPage() {
               <div className="text-[10px] text-muted-foreground pt-1 flex flex-wrap items-center gap-1.5">
                 <span>Click to insert:</span>
                 {['{ClientName}', '{BusinessName}', '{ProjectName}', '{InvoiceID}', '{Amount}', '{DueDate}', '{Date}', '{Time}', '{DocumentLink}', '{DocumentName}', '{DocumentType}', '{ValidUntil}'].map(p => (
-                  <button type="button" key={p} onClick={() => insertPlaceholder(p)} className="hover:opacity-80 transition-opacity">
+                  <Button type="button" key={p} variant="ghost" size="sm" onClick={() => insertPlaceholder(p)} className="h-auto p-0 hover:bg-transparent hover:opacity-80">
                     <Badge variant="secondary" className="text-[10px] px-1.5 py-0 font-mono font-normal cursor-pointer bg-white/5 border-white/10 hover:bg-white/10">{p}</Badge>
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>

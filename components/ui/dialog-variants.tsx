@@ -9,7 +9,17 @@ import {
   DialogDescription,
   DialogFooter,
 } from './dialog'
-import { Button } from './button'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from './alert-dialog'
+import { Button, buttonVariants } from './button'
 import { CheckCircle2, AlertTriangle, AlertCircle, ShieldAlert, HelpCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -24,7 +34,6 @@ interface BaseDialogProps {
   loading?: boolean
 }
 
-// 1. Confirmation Dialog
 export function ConfirmationDialog({
   isOpen,
   onClose,
@@ -36,31 +45,34 @@ export function ConfirmationDialog({
   loading = false,
 }: BaseDialogProps) {
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent>
-        <DialogHeader>
+    <AlertDialog open={isOpen} onOpenChange={(open) => { if (!open) onClose() }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-lg bg-primary/10 text-primary">
               <HelpCircle className="h-5 w-5" />
             </div>
-            <DialogTitle>{title}</DialogTitle>
+            <AlertDialogTitle>{title}</AlertDialogTitle>
           </div>
-          {description && <DialogDescription className="mt-2 text-xs leading-relaxed">{description}</DialogDescription>}
-        </DialogHeader>
-        <DialogFooter className="mt-4">
-          <Button variant="outline" size="sm" onClick={onClose} disabled={loading}>
+          {description && (
+            <AlertDialogDescription className="mt-2 text-xs leading-relaxed">
+              {description}
+            </AlertDialogDescription>
+          )}
+        </AlertDialogHeader>
+        <AlertDialogFooter className="mt-4">
+          <AlertDialogCancel onClick={onClose} disabled={loading}>
             {cancelLabel}
-          </Button>
-          <Button variant="default" size="sm" onClick={onConfirm} disabled={loading}>
+          </AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirm} disabled={loading}>
             {loading ? 'Processing...' : confirmLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 
-// 2. Delete Dialog
 export function DeleteDialog({
   isOpen,
   onClose,
@@ -72,31 +84,38 @@ export function DeleteDialog({
   loading = false,
 }: BaseDialogProps) {
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="border-destructive/35">
-        <DialogHeader>
+    <AlertDialog open={isOpen} onOpenChange={(open) => { if (!open) onClose() }}>
+      <AlertDialogContent className="border-destructive/35">
+        <AlertDialogHeader>
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-lg bg-destructive/10 text-destructive">
               <AlertCircle className="h-5 w-5" />
             </div>
-            <DialogTitle className="text-destructive font-bold">{title}</DialogTitle>
+            <AlertDialogTitle className="text-destructive font-bold">{title}</AlertDialogTitle>
           </div>
-          {description && <DialogDescription className="mt-2 text-xs leading-relaxed">{description}</DialogDescription>}
-        </DialogHeader>
-        <DialogFooter className="mt-4">
-          <Button variant="outline" size="sm" onClick={onClose} disabled={loading}>
+          {description && (
+            <AlertDialogDescription className="mt-2 text-xs leading-relaxed">
+              {description}
+            </AlertDialogDescription>
+          )}
+        </AlertDialogHeader>
+        <AlertDialogFooter className="mt-4">
+          <AlertDialogCancel onClick={onClose} disabled={loading}>
             {cancelLabel}
-          </Button>
-          <Button variant="destructive" size="sm" onClick={onConfirm} disabled={loading}>
+          </AlertDialogCancel>
+          <AlertDialogAction
+            className={cn(buttonVariants({ variant: 'destructive', size: 'sm' }))}
+            onClick={onConfirm}
+            disabled={loading}
+          >
             {loading ? 'Deleting...' : confirmLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 
-// 3. Success Dialog
 export function SuccessDialog({
   isOpen,
   onClose,
@@ -105,12 +124,12 @@ export function SuccessDialog({
   confirmLabel = 'Ok',
 }: BaseDialogProps) {
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent>
         <DialogHeader>
           <div className="flex flex-col items-center text-center space-y-3 py-4">
             <div className="p-3 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 className="h-10 w-10 animate-bounce" />
+              <CheckCircle2 className="h-10 w-10" />
             </div>
             <DialogTitle className="text-xl font-bold">{title}</DialogTitle>
             {description && <DialogDescription className="text-xs">{description}</DialogDescription>}
@@ -126,7 +145,6 @@ export function SuccessDialog({
   )
 }
 
-// 4. Error Dialog
 export function ErrorDialog({
   isOpen,
   onClose,
@@ -135,7 +153,7 @@ export function ErrorDialog({
   confirmLabel = 'Ok',
 }: BaseDialogProps) {
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent className="border-destructive/35">
         <DialogHeader>
           <div className="flex flex-col items-center text-center space-y-3 py-4">
@@ -156,7 +174,6 @@ export function ErrorDialog({
   )
 }
 
-// 5. Warning Dialog
 export function WarningDialog({
   isOpen,
   onClose,
@@ -168,31 +185,38 @@ export function WarningDialog({
   loading = false,
 }: BaseDialogProps) {
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="border-amber-500/35">
-        <DialogHeader>
+    <AlertDialog open={isOpen} onOpenChange={(open) => { if (!open) onClose() }}>
+      <AlertDialogContent className="border-amber-500/35">
+        <AlertDialogHeader>
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-lg bg-amber-500/10 text-amber-500">
               <AlertTriangle className="h-5 w-5" />
             </div>
-            <DialogTitle className="text-amber-500 font-bold">{title}</DialogTitle>
+            <AlertDialogTitle className="text-amber-500 font-bold">{title}</AlertDialogTitle>
           </div>
-          {description && <DialogDescription className="mt-2 text-xs leading-relaxed">{description}</DialogDescription>}
-        </DialogHeader>
-        <DialogFooter className="mt-4">
-          <Button variant="outline" size="sm" onClick={onClose} disabled={loading}>
+          {description && (
+            <AlertDialogDescription className="mt-2 text-xs leading-relaxed">
+              {description}
+            </AlertDialogDescription>
+          )}
+        </AlertDialogHeader>
+        <AlertDialogFooter className="mt-4">
+          <AlertDialogCancel onClick={onClose} disabled={loading}>
             {cancelLabel}
-          </Button>
-          <Button variant="default" size="sm" className="bg-amber-600 hover:bg-amber-700 text-white" onClick={onConfirm} disabled={loading}>
+          </AlertDialogCancel>
+          <AlertDialogAction
+            className="bg-amber-600 hover:bg-amber-700 text-white"
+            onClick={onConfirm}
+            disabled={loading}
+          >
             {loading ? 'Processing...' : confirmLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 
-// 6. Unsaved Changes Dialog
 export function UnsavedChangesDialog({
   isOpen,
   onClose,
@@ -204,31 +228,38 @@ export function UnsavedChangesDialog({
   loading = false,
 }: BaseDialogProps) {
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="border-amber-500/35">
-        <DialogHeader>
+    <AlertDialog open={isOpen} onOpenChange={(open) => { if (!open) onClose() }}>
+      <AlertDialogContent className="border-amber-500/35">
+        <AlertDialogHeader>
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-lg bg-amber-500/10 text-amber-500">
               <AlertTriangle className="h-5 w-5" />
             </div>
-            <DialogTitle className="text-amber-500 font-bold">{title}</DialogTitle>
+            <AlertDialogTitle className="text-amber-500 font-bold">{title}</AlertDialogTitle>
           </div>
-          {description && <DialogDescription className="mt-2 text-xs leading-relaxed">{description}</DialogDescription>}
-        </DialogHeader>
-        <DialogFooter className="mt-4">
-          <Button variant="outline" size="sm" onClick={onClose} disabled={loading}>
+          {description && (
+            <AlertDialogDescription className="mt-2 text-xs leading-relaxed">
+              {description}
+            </AlertDialogDescription>
+          )}
+        </AlertDialogHeader>
+        <AlertDialogFooter className="mt-4">
+          <AlertDialogCancel onClick={onClose} disabled={loading}>
             {cancelLabel}
-          </Button>
-          <Button variant="destructive" size="sm" onClick={onConfirm} disabled={loading}>
+          </AlertDialogCancel>
+          <AlertDialogAction
+            className={cn(buttonVariants({ variant: 'destructive', size: 'sm' }))}
+            onClick={onConfirm}
+            disabled={loading}
+          >
             {confirmLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 
-// 7. Permission Dialog
 export function PermissionDialog({
   isOpen,
   onClose,
@@ -237,12 +268,12 @@ export function PermissionDialog({
   confirmLabel = 'Go Back',
 }: BaseDialogProps) {
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent className="border-destructive/35">
         <DialogHeader>
           <div className="flex flex-col items-center text-center space-y-3 py-4">
             <div className="p-3 rounded-full bg-destructive/10 text-destructive">
-              <ShieldAlert className="h-10 w-10 animate-pulse text-destructive" />
+              <ShieldAlert className="h-10 w-10 text-destructive" />
             </div>
             <DialogTitle className="text-xl font-bold text-destructive">{title}</DialogTitle>
             {description && <DialogDescription className="text-xs">{description}</DialogDescription>}

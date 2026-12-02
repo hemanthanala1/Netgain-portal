@@ -80,7 +80,7 @@ function DashboardAuthGuard({ children }: { children: React.ReactNode }) {
       <div className="flex flex-1 flex-col overflow-hidden min-w-0 bg-background">
         <TopBar onMenuClickAction={() => setMobileMenuOpen(true)} />
         <main className="flex-1 overflow-y-auto bg-background">
-          <div className="px-4 sm:px-6 lg:px-8 py-6 max-w-[1440px] mx-auto">
+          <div className="px-4 sm:px-6 lg:px-7 py-5 max-w-[1440px] mx-auto">
             {children}
           </div>
         </main>

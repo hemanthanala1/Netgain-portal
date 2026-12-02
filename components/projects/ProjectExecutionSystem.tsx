@@ -10,6 +10,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import {
@@ -148,41 +150,24 @@ export function EmployeeDashboardView({
       {/* Tabs Row */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-2">
         <div className="flex flex-wrap gap-1.5 bg-muted/40 p-1 rounded-lg border border-border text-xs">
-          <button
-            type="button"
-            onClick={() => setActiveTab('my')}
-            className={`px-3 py-1.5 rounded-md font-medium transition-colors ${activeTab === 'my' ? 'bg-gold text-black font-bold' : 'text-muted-foreground hover:text-foreground'}`}
-          >
-            My Tasks ({myTasks.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('today')}
-            className={`px-3 py-1.5 rounded-md font-medium transition-colors ${activeTab === 'today' ? 'bg-gold text-black font-bold' : 'text-muted-foreground hover:text-foreground'}`}
-          >
-            Today's Focus ({todayTasks.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('upcoming')}
-            className={`px-3 py-1.5 rounded-md font-medium transition-colors ${activeTab === 'upcoming' ? 'bg-gold text-black font-bold' : 'text-muted-foreground hover:text-foreground'}`}
-          >
-            Upcoming ({upcomingTasks.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('completed')}
-            className={`px-3 py-1.5 rounded-md font-medium transition-colors ${activeTab === 'completed' ? 'bg-gold text-black font-bold' : 'text-muted-foreground hover:text-foreground'}`}
-          >
-            Completed ({completedTasks.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('history')}
-            className={`px-3 py-1.5 rounded-md font-medium transition-colors ${activeTab === 'history' ? 'bg-gold text-black font-bold' : 'text-muted-foreground hover:text-foreground'}`}
-          >
-            My Work Logs ({myLogs.length})
-          </button>
+          {([
+            { id: 'my', label: `My Tasks (${myTasks.length})` },
+            { id: 'today', label: `Today's Focus (${todayTasks.length})` },
+            { id: 'upcoming', label: `Upcoming (${upcomingTasks.length})` },
+            { id: 'completed', label: `Completed (${completedTasks.length})` },
+            { id: 'history', label: `My Work Logs (${myLogs.length})` },
+          ] as const).map(tab => (
+            <Button
+              key={tab.id}
+              type="button"
+              size="sm"
+              variant={activeTab === tab.id ? 'gold' : 'ghost'}
+              onClick={() => setActiveTab(tab.id)}
+              className="h-7 px-3 text-xs font-medium"
+            >
+              {tab.label}
+            </Button>
+          ))}
         </div>
       </div>
 
@@ -190,60 +175,58 @@ export function EmployeeDashboardView({
       {activeTab === 'history' ? (
         <div className="space-y-3">
           <div className="border border-border rounded-xl overflow-hidden bg-card">
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs min-w-[700px]">
-                <thead>
-                  <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30">
-                    <th className="text-left py-2.5 px-3 font-semibold">Date & Time</th>
-                    <th className="text-left py-2.5 px-3 font-semibold">Task</th>
-                    <th className="text-left py-2.5 px-3 font-semibold">Work Completed</th>
-                    <th className="text-left py-2.5 px-3 font-semibold">Progress Delta</th>
-                    <th className="text-left py-2.5 px-3 font-semibold">Time Spent</th>
-                    <th className="text-left py-2.5 px-3 font-semibold">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {myLogs.map(log => (
-                    <tr key={log.id} className="border-b border-border hover:bg-[#11241c]/20">
-                      <td className="py-2.5 px-3 text-muted-foreground">{new Date(log.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
-                      <td className="py-2.5 px-3 font-semibold text-foreground">{log.task_title || tasks.find(t => t.id === log.task_id)?.title || 'Task'}</td>
-                      <td className="py-2.5 px-3">
-                        <p className="text-foreground max-w-xs">{log.work_completed}</p>
-                        {log.files_modified && log.files_modified.length > 0 && (
-                          <div className="flex gap-1 flex-wrap mt-1">
-                            {log.files_modified.map((f, i) => (
-                              <span key={i} className="text-[9px] bg-muted/60 border border-border px-1.5 py-0.5 rounded text-gold font-mono">{f}</span>
-                            ))}
-                          </div>
-                        )}
-                        {log.blockers && (
-                          <p className="text-[10px] text-amber-400 mt-1 italic flex items-center gap-1">
-                            <AlertTriangle className="h-3 w-3 shrink-0" /> Blocker: {log.blockers}
-                          </p>
-                        )}
-                        {log.reviewer_feedback && (
-                          <p className="text-[10px] text-rose-400 mt-1 flex items-center gap-1">
-                            <MessageSquare className="h-3 w-3 shrink-0" /> Reviewer Feedback: "{log.reviewer_feedback}"
-                          </p>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono font-semibold text-gold">
-                        {log.progress_before}% → {log.progress_after}%
-                      </td>
-                      <td className="py-2.5 px-3 text-foreground font-semibold">{log.hours_spent} hrs</td>
-                      <td className="py-2.5 px-3">
-                        <span className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full capitalize border ${log.status === 'Approved' ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' : log.status === 'Rejected' ? 'text-red-400 bg-red-500/10 border-red-500/20' : log.status === 'Changes Requested' ? 'text-amber-400 bg-amber-500/10 border-amber-500/20' : 'text-purple-400 bg-purple-500/10 border-purple-500/20'}`}>
-                          {log.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                  {myLogs.length === 0 && (
-                    <tr><td colSpan={6} className="text-center py-8 text-muted-foreground italic">No work logs submitted yet. Click "Submit Work Log" on any task to log your work.</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <Table className="text-xs min-w-[700px]">
+              <TableHeader>
+                <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30 hover:bg-muted/30">
+                  <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Date & Time</TableHead>
+                  <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Task</TableHead>
+                  <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Work Completed</TableHead>
+                  <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Progress Delta</TableHead>
+                  <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Time Spent</TableHead>
+                  <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {myLogs.map(log => (
+                  <TableRow key={log.id} className="border-b border-border hover:bg-[#11241c]/20">
+                    <TableCell className="py-2.5 px-3 text-muted-foreground">{new Date(log.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</TableCell>
+                    <TableCell className="py-2.5 px-3 font-semibold text-foreground">{log.task_title || tasks.find(t => t.id === log.task_id)?.title || 'Task'}</TableCell>
+                    <TableCell className="py-2.5 px-3">
+                      <p className="text-foreground max-w-xs">{log.work_completed}</p>
+                      {log.files_modified && log.files_modified.length > 0 && (
+                        <div className="flex gap-1 flex-wrap mt-1">
+                          {log.files_modified.map((f, i) => (
+                            <span key={i} className="text-[9px] bg-muted/60 border border-border px-1.5 py-0.5 rounded text-gold font-mono">{f}</span>
+                          ))}
+                        </div>
+                      )}
+                      {log.blockers && (
+                        <p className="text-[10px] text-amber-400 mt-1 italic flex items-center gap-1">
+                          <AlertTriangle className="h-3 w-3 shrink-0" /> Blocker: {log.blockers}
+                        </p>
+                      )}
+                      {log.reviewer_feedback && (
+                        <p className="text-[10px] text-rose-400 mt-1 flex items-center gap-1">
+                          <MessageSquare className="h-3 w-3 shrink-0" /> Reviewer Feedback: "{log.reviewer_feedback}"
+                        </p>
+                      )}
+                    </TableCell>
+                    <TableCell className="py-2.5 px-3 font-mono font-semibold text-gold">
+                      {log.progress_before}% → {log.progress_after}%
+                    </TableCell>
+                    <TableCell className="py-2.5 px-3 text-foreground font-semibold">{log.hours_spent} hrs</TableCell>
+                    <TableCell className="py-2.5 px-3">
+                      <Badge variant="outline" className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full capitalize ${log.status === 'Approved' ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' : log.status === 'Rejected' ? 'text-red-400 bg-red-500/10 border-red-500/20' : log.status === 'Changes Requested' ? 'text-amber-400 bg-amber-500/10 border-amber-500/20' : 'text-purple-400 bg-purple-500/10 border-purple-500/20'}`}>
+                        {log.status}
+                      </Badge>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {myLogs.length === 0 && (
+                  <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground italic">No work logs submitted yet. Click "Submit Work Log" on any task to log your work.</TableCell></TableRow>
+                )}
+              </TableBody>
+            </Table>
           </div>
         </div>
       ) : (
@@ -723,50 +706,48 @@ export function ManagerApprovalsQueue({
         <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Recently Reviewed Logs</h4>
 
         <div className="border border-border rounded-xl overflow-hidden bg-card">
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs min-w-[750px]">
-              <thead>
-                <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30">
-                  <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[130px]">Employee</th>
-                  <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[150px]">Task</th>
-                  <th className="text-left py-2.5 px-3 font-semibold min-w-[200px]">Work Summary</th>
-                  <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[140px]">Hours & Cost</th>
-                  <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[120px]">Reviewer</th>
-                  <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[110px]">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {reviewedLogs.map(log => (
-                  <tr key={log.id} className="border-b border-border hover:bg-[#11241c]/20">
-                    <td className="py-2.5 px-3 font-semibold text-gold">{log.employee_name}</td>
-                    <td className="py-2.5 px-3 font-semibold text-foreground">{resolveTaskTitle(log)}</td>
-                    <td className="py-2.5 px-3 text-muted-foreground max-w-xs">
-                      <p className="truncate">{log.work_completed}</p>
-                      {log.reviewer_feedback && <p className="text-[10px] text-amber-400 truncate">Feedback: {log.reviewer_feedback}</p>}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono">
-                      <span>{log.hours_spent} hrs</span> · <span className="text-emerald-400 font-bold">{formatCurrency(log.calculated_cost)}</span>
-                    </td>
-                    <td className="py-2.5 px-3 text-muted-foreground">{log.reviewed_by || 'Admin Manager'}</td>
-                    <td className="py-2.5 px-3">
-                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize border ${
-                        log.status === 'Approved'
-                          ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
-                          : log.status === 'Changes Requested'
-                          ? 'text-amber-400 bg-amber-500/10 border-amber-500/20'
-                          : 'text-red-400 bg-red-500/10 border-red-500/20'
-                      }`}>
-                        {log.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-                {reviewedLogs.length === 0 && (
-                  <tr><td colSpan={6} className="text-center py-6 text-muted-foreground italic">No reviewed logs yet.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+          <Table className="text-xs min-w-[750px]">
+            <TableHeader>
+              <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30 hover:bg-muted/30">
+                <TableHead className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[130px] h-auto text-[10px]">Employee</TableHead>
+                <TableHead className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[150px] h-auto text-[10px]">Task</TableHead>
+                <TableHead className="text-left py-2.5 px-3 font-semibold min-w-[200px] h-auto text-[10px]">Work Summary</TableHead>
+                <TableHead className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[140px] h-auto text-[10px]">Hours & Cost</TableHead>
+                <TableHead className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[120px] h-auto text-[10px]">Reviewer</TableHead>
+                <TableHead className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[110px] h-auto text-[10px]">Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {reviewedLogs.map(log => (
+                <TableRow key={log.id} className="border-b border-border hover:bg-[#11241c]/20">
+                  <TableCell className="py-2.5 px-3 font-semibold text-gold">{log.employee_name}</TableCell>
+                  <TableCell className="py-2.5 px-3 font-semibold text-foreground">{resolveTaskTitle(log)}</TableCell>
+                  <TableCell className="py-2.5 px-3 text-muted-foreground max-w-xs">
+                    <p className="truncate">{log.work_completed}</p>
+                    {log.reviewer_feedback && <p className="text-[10px] text-amber-400 truncate">Feedback: {log.reviewer_feedback}</p>}
+                  </TableCell>
+                  <TableCell className="py-2.5 px-3 font-mono">
+                    <span>{log.hours_spent} hrs</span> · <span className="text-emerald-400 font-bold">{formatCurrency(log.calculated_cost)}</span>
+                  </TableCell>
+                  <TableCell className="py-2.5 px-3 text-muted-foreground">{log.reviewed_by || 'Admin Manager'}</TableCell>
+                  <TableCell className="py-2.5 px-3">
+                    <Badge variant="outline" className={`text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize ${
+                      log.status === 'Approved'
+                        ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                        : log.status === 'Changes Requested'
+                        ? 'text-amber-400 bg-amber-500/10 border-amber-500/20'
+                        : 'text-red-400 bg-red-500/10 border-red-500/20'
+                    }`}>
+                      {log.status}
+                    </Badge>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {reviewedLogs.length === 0 && (
+                <TableRow><TableCell colSpan={6} className="text-center py-6 text-muted-foreground italic">No reviewed logs yet.</TableCell></TableRow>
+              )}
+            </TableBody>
+          </Table>
         </div>
       </div>
 
@@ -1202,11 +1183,9 @@ export function MilestonesTaskTree({
                   {teamMembers && teamMembers.length > 0 ? (
                     teamMembers.map((m: any) => (
                       <label key={m.id || m.name} className="flex items-center gap-2 text-xs cursor-pointer px-1 py-0.5 rounded hover:bg-muted/30 transition-colors">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={selectedAssignees.includes(m.name)}
-                          onChange={() => toggleAssignee(m.name)}
-                          className="accent-yellow-400 h-3.5 w-3.5"
+                          onCheckedChange={() => toggleAssignee(m.name)}
                         />
                         <span className="text-foreground font-medium">{m.name}</span>
                         <span className="text-muted-foreground">({m.role || 'Member'})</span>
@@ -1460,46 +1439,44 @@ export function EmployeeProductivityCard({ workLogs, tasks, teamMembers }: { wor
       </div>
 
       <div className="border border-border rounded-xl overflow-hidden bg-card">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs min-w-[850px]">
-            <thead>
-              <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30">
-                <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[150px]">Employee</th>
-                <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[110px]">Hourly Rate</th>
-                <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[110px]">Assigned Tasks</th>
-                <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[140px]">Completed / Pending</th>
-                <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[180px]">Work Logs (Sub / Appr / Rej)</th>
-                <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[130px]">Avg Log Progress</th>
-                <th className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[150px]">Approved Cost Generated</th>
-              </tr>
-            </thead>
-            <tbody>
-              {statsList.map(s => (
-                <tr key={s.employee_name} className="border-b border-border hover:bg-[#11241c]/20">
-                  <td className="py-2.5 px-3">
-                    <p className="font-bold text-foreground flex items-center gap-1.5 whitespace-nowrap">
-                      <User className="h-3.5 w-3.5 text-gold" /> {s.employee_name}
-                    </p>
-                    <span className="text-[10px] text-muted-foreground whitespace-nowrap">{s.role}</span>
-                  </td>
-                  <td className="py-2.5 px-3 font-mono font-semibold text-gold whitespace-nowrap">{formatCurrency(s.hourly_rate)}/hr</td>
-                  <td className="py-2.5 px-3 font-bold text-foreground whitespace-nowrap">{s.assigned_tasks}</td>
-                  <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                    <span className="text-emerald-400 font-bold">{s.completed_tasks}</span> / <span className="text-amber-400 font-bold">{s.pending_tasks}</span>
-                  </td>
-                  <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                    <span>{s.work_logs_submitted}</span> / <span className="text-emerald-400 font-bold">{s.work_logs_approved}</span> / <span className="text-red-400 font-bold">{s.work_logs_rejected}</span>
-                  </td>
-                  <td className="py-2.5 px-3 font-bold text-emerald-400 font-mono whitespace-nowrap">+{s.avg_progress_per_day}% / log</td>
-                  <td className="py-2.5 px-3 font-mono font-bold text-gold whitespace-nowrap">{formatCurrency(s.total_cost_generated)}</td>
-                </tr>
-              ))}
-              {statsList.length === 0 && (
-                <tr><td colSpan={7} className="text-center py-8 text-muted-foreground italic">No team members or work logs recorded yet.</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <Table className="text-xs min-w-[850px]">
+          <TableHeader>
+            <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30 hover:bg-muted/30">
+              <TableHead className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[150px] h-auto text-[10px]">Employee</TableHead>
+              <TableHead className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[110px] h-auto text-[10px]">Hourly Rate</TableHead>
+              <TableHead className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[110px] h-auto text-[10px]">Assigned Tasks</TableHead>
+              <TableHead className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[140px] h-auto text-[10px]">Completed / Pending</TableHead>
+              <TableHead className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[180px] h-auto text-[10px]">Work Logs (Sub / Appr / Rej)</TableHead>
+              <TableHead className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[130px] h-auto text-[10px]">Avg Log Progress</TableHead>
+              <TableHead className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[150px] h-auto text-[10px]">Approved Cost Generated</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {statsList.map(s => (
+              <TableRow key={s.employee_name} className="border-b border-border hover:bg-[#11241c]/20">
+                <TableCell className="py-2.5 px-3">
+                  <p className="font-bold text-foreground flex items-center gap-1.5 whitespace-nowrap">
+                    <User className="h-3.5 w-3.5 text-gold" /> {s.employee_name}
+                  </p>
+                  <span className="text-[10px] text-muted-foreground whitespace-nowrap">{s.role}</span>
+                </TableCell>
+                <TableCell className="py-2.5 px-3 font-mono font-semibold text-gold whitespace-nowrap">{formatCurrency(s.hourly_rate)}/hr</TableCell>
+                <TableCell className="py-2.5 px-3 font-bold text-foreground whitespace-nowrap">{s.assigned_tasks}</TableCell>
+                <TableCell className="py-2.5 px-3 font-mono whitespace-nowrap">
+                  <span className="text-emerald-400 font-bold">{s.completed_tasks}</span> / <span className="text-amber-400 font-bold">{s.pending_tasks}</span>
+                </TableCell>
+                <TableCell className="py-2.5 px-3 font-mono whitespace-nowrap">
+                  <span>{s.work_logs_submitted}</span> / <span className="text-emerald-400 font-bold">{s.work_logs_approved}</span> / <span className="text-red-400 font-bold">{s.work_logs_rejected}</span>
+                </TableCell>
+                <TableCell className="py-2.5 px-3 font-bold text-emerald-400 font-mono whitespace-nowrap">+{s.avg_progress_per_day}% / log</TableCell>
+                <TableCell className="py-2.5 px-3 font-mono font-bold text-gold whitespace-nowrap">{formatCurrency(s.total_cost_generated)}</TableCell>
+              </TableRow>
+            ))}
+            {statsList.length === 0 && (
+              <TableRow><TableCell colSpan={7} className="text-center py-8 text-muted-foreground italic">No team members or work logs recorded yet.</TableCell></TableRow>
+            )}
+          </TableBody>
+        </Table>
       </div>
     </div>
   );
@@ -1631,34 +1608,32 @@ export function ClientPortalView({
       <div className="space-y-3">
         <h4 className="text-xs font-bold uppercase tracking-wider text-gold">Module Deliverables</h4>
         <div className="border border-border rounded-xl overflow-hidden bg-card">
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="border-b border-border text-muted-foreground uppercase text-[10px] bg-muted/30">
-                  <th className="text-left py-2.5 px-3">Module</th>
-                  <th className="text-left py-2.5 px-3">Completion Status</th>
-                  <th className="text-left py-2.5 px-3">Target Completion</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tasks.map(t => (
-                  <tr key={t.id} className="border-b border-border">
-                    <td className="py-2.5 px-3 font-semibold text-foreground">{t.title}</td>
-                    <td className="py-2.5 px-3">
-                      <div className="flex items-center gap-2">
-                        <Progress value={t.progress} className="h-1.5 w-20 bg-muted/60" />
-                        <span className="font-mono text-gold font-bold">{t.progress}%</span>
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 text-muted-foreground">{t.due_date ? formatDate(t.due_date) : '—'}</td>
-                  </tr>
-                ))}
-                {tasks.length === 0 && (
-                  <tr><td colSpan={3} className="text-center py-6 text-muted-foreground italic">No deliverables listed yet.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+          <Table className="text-xs">
+            <TableHeader>
+              <TableRow className="border-b border-border text-muted-foreground uppercase text-[10px] bg-muted/30 hover:bg-muted/30">
+                <TableHead className="text-left py-2.5 px-3 h-auto text-[10px]">Module</TableHead>
+                <TableHead className="text-left py-2.5 px-3 h-auto text-[10px]">Completion Status</TableHead>
+                <TableHead className="text-left py-2.5 px-3 h-auto text-[10px]">Target Completion</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {tasks.map(t => (
+                <TableRow key={t.id} className="border-b border-border">
+                  <TableCell className="py-2.5 px-3 font-semibold text-foreground">{t.title}</TableCell>
+                  <TableCell className="py-2.5 px-3">
+                    <div className="flex items-center gap-2">
+                      <Progress value={t.progress} className="h-1.5 w-20 bg-muted/60" />
+                      <span className="font-mono text-gold font-bold">{t.progress}%</span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="py-2.5 px-3 text-muted-foreground">{t.due_date ? formatDate(t.due_date) : '—'}</TableCell>
+                </TableRow>
+              ))}
+              {tasks.length === 0 && (
+                <TableRow><TableCell colSpan={3} className="text-center py-6 text-muted-foreground italic">No deliverables listed yet.</TableCell></TableRow>
+              )}
+            </TableBody>
+          </Table>
         </div>
       </div>
 

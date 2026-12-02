@@ -15,6 +15,8 @@ import { DeleteDialog } from '@/components/ui/dialog-variants'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { Plus, UserCog, Mail, Phone, Shield, MoreHorizontal, Edit, Trash2, Activity, Loader2 } from 'lucide-react'
 import { getInitials, formatDate, cn } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
@@ -630,45 +632,43 @@ export default function TeamPage() {
                   </div>
                 ) : (
                   <div className="rounded-xl border border-border bg-card overflow-hidden">
-                    <div className="overflow-x-auto max-h-[560px]">
-                      <table className="w-full text-xs border-collapse min-w-[780px]">
-                        <thead className="sticky top-0 z-20 bg-card shadow-xs">
-                          <tr className="border-b border-border bg-muted/50">
-                            <th className="sticky left-0 z-30 bg-card py-3 px-4 text-left font-semibold text-foreground min-w-44 border-r border-border">Module / Resource</th>
+                    <div className="max-h-[560px] overflow-auto">
+                      <Table className="text-xs min-w-[780px]">
+                        <TableHeader className="sticky top-0 z-20 bg-card shadow-xs">
+                          <TableRow className="border-b border-border bg-muted/50 hover:bg-muted/50">
+                            <TableHead className="sticky left-0 z-30 bg-card py-3 px-4 h-auto text-left font-semibold text-foreground min-w-44 border-r border-border text-xs">Module / Resource</TableHead>
                             {OPERATIONS.map(op => (
-                              <th key={op} className="py-3 px-2 text-center font-semibold text-foreground uppercase tracking-wider min-w-20">
+                              <TableHead key={op} className="py-3 px-2 h-auto text-center font-semibold text-foreground uppercase tracking-wider min-w-20 text-xs">
                                 {OPERATION_LABELS[op]}
-                              </th>
+                              </TableHead>
                             ))}
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border/60">
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody className="divide-y divide-border/60">
                           {MODULES.map(mod => {
                             return (
-                              <tr key={mod} className="hover:bg-muted/30 transition-colors">
-                                <td className="sticky left-0 z-10 bg-card py-3 px-4 font-semibold text-foreground border-r border-border">
+                              <TableRow key={mod} className="hover:bg-muted/30 transition-colors">
+                                <TableCell className="sticky left-0 z-10 bg-card py-3 px-4 font-semibold text-foreground border-r border-border">
                                   {MODULE_LABELS[mod] || mod}
-                                </td>
+                                </TableCell>
                                 {OPERATIONS.map(op => {
                                   const hasPerm = activeRole.permissions.includes('all') || activeRole.permissions.includes(`${mod}:${op}`)
                                   return (
-                                    <td key={op} className="py-3.5 px-2 text-center">
-                                      <input 
-                                        type="checkbox" 
+                                    <TableCell key={op} className="py-3.5 px-2 text-center">
+                                      <Checkbox
                                         checked={hasPerm}
                                         disabled={isAdmin}
-                                        onChange={() => handleTogglePermission(activeRole.id, mod, op)}
-                                        className="h-4.5 w-4.5 rounded border-border/80 bg-card text-gold focus:ring-gold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                        onCheckedChange={() => handleTogglePermission(activeRole.id, mod, op)}
                                         aria-label={`Toggle ${op} permission for ${mod}`}
                                       />
-                                    </td>
+                                    </TableCell>
                                   )
                                 })}
-                              </tr>
+                              </TableRow>
                             )
                           })}
-                        </tbody>
-                      </table>
+                        </TableBody>
+                      </Table>
                     </div>
                   </div>
                 )}
@@ -742,17 +742,15 @@ export default function TeamPage() {
               <div className="flex items-center justify-between">
                 <Label>Module Access</Label>
                 <label className="flex items-center gap-1.5 cursor-pointer text-xs font-semibold text-gold">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={roleForm.permissions.includes('all')}
-                    onChange={e => {
-                      if (e.target.checked) {
+                    onCheckedChange={checked => {
+                      if (checked) {
                         setRoleForm({ ...roleForm, permissions: ['all'] })
                       } else {
                         setRoleForm({ ...roleForm, permissions: [] })
                       }
                     }}
-                    className="accent-gold rounded"
                   />
                   <span>Full Admin Access</span>
                 </label>
@@ -762,11 +760,9 @@ export default function TeamPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 border border-border rounded-lg bg-muted/20">
                   {MODULES.map(m => (
                     <label key={m} className="flex items-center gap-2 cursor-pointer text-sm">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={roleForm.permissions.includes(m)}
-                        onChange={e => setRoleForm({...roleForm, permissions: e.target.checked ? [...roleForm.permissions, m] : roleForm.permissions.filter(p => p !== m)})}
-                        className="accent-gold rounded"
+                        onCheckedChange={checked => setRoleForm({...roleForm, permissions: checked ? [...roleForm.permissions, m] : roleForm.permissions.filter(p => p !== m)})}
                       />
                       <span>{MODULE_LABELS[m] || m}</span>
                     </label>

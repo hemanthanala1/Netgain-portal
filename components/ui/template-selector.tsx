@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Eye, CheckCircle2, Star } from 'lucide-react'
 
 export type TemplateId = 'modern' | 'corporate' | 'minimal' | 'elegant' | string
@@ -138,14 +139,20 @@ export function TemplateSelector({ value, onChange, onPreview, disabled, categor
             || (t.id === defaultId && (!value || value === 'default'))
 
           return (
-            <button
+            <Card
               key={t.id}
-              type="button"
-              disabled={disabled}
-              onClick={() => onChange(t.id)}
+              role="button"
+              tabIndex={disabled ? -1 : 0}
+              onClick={() => !disabled && onChange(t.id)}
+              onKeyDown={(e) => {
+                if (!disabled && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault()
+                  onChange(t.id)
+                }
+              }}
               className={[
-                'relative flex flex-col gap-0 rounded-xl border text-left transition-all duration-200 overflow-hidden',
-                'hover:shadow-md focus:outline-none',
+                'relative flex flex-col gap-0 rounded-xl border text-left transition-all duration-200 overflow-hidden shadow-none',
+                'hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 isSelected
                   ? 'border-[#D4AF37] shadow-[0_0_0_2px_rgba(212,175,55,0.25)] ring-1 ring-[#D4AF37]/30'
                   : 'border-border hover:border-border/80',
@@ -213,7 +220,7 @@ export function TemplateSelector({ value, onChange, onPreview, disabled, categor
                   </Button>
                 )}
               </div>
-            </button>
+            </Card>
           )
         })}
       </div>

@@ -13,6 +13,7 @@ import { KPICard } from '@/components/ui/kpi-card'
 import { Drawer } from '@/components/ui/drawer'
 import { FormInput, FormTextarea, FormSelect, FormCheckbox } from '@/components/ui/form-inputs'
 import { DeleteDialog } from '@/components/ui/dialog-variants'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Search, Plus, Users, TrendingUp, Phone, Mail, Building2, MoreHorizontal, Eye, Edit, Trash2, Filter, Loader2 } from 'lucide-react'
@@ -46,6 +47,7 @@ function CRMPageContent() {
   const [deleteClient, setDeleteClient] = useState<{id: string, name: string} | null>(null)
   const [view, setView] = useState<'list' | 'kanban'>('list')
   const { toast } = useToast()
+  const { confirm: confirmDialog, ConfirmDialog } = useConfirmDialog()
 
   const [businessTypes, setBusinessTypes] = useState<string[]>([
     'Restaurant', 'Hospital', 'School', 'College', 'Software Company',
@@ -382,7 +384,13 @@ function CRMPageContent() {
 
   const handleBulkAction = async (action: string, selectedRows: any[]) => {
     if (action === 'delete') {
-      if (!window.confirm(`Are you sure you want to delete ${selectedRows.length} clients?`)) return
+      const confirmed = await confirmDialog({
+        title: 'Delete Clients',
+        description: `Are you sure you want to delete ${selectedRows.length} clients?`,
+        confirmText: 'Delete Clients',
+        variant: 'destructive',
+      })
+      if (!confirmed) return
       setLoading(true)
       if (isSupabaseConfigured()) {
         try {
@@ -619,6 +627,8 @@ function CRMPageContent() {
         onConfirm={handleDelete}
         loading={submitting}
       />
+
+      <ConfirmDialog />
     </div>
   )
 }

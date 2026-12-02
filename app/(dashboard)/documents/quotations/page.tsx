@@ -14,6 +14,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { PageHeader } from '@/components/ui/page-header'
 import { Drawer } from '@/components/ui/drawer'
 import { DeleteDialog } from '@/components/ui/dialog-variants'
+import { Switch } from '@/components/ui/switch'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Search, Plus, Download, Send, Trash2, Pencil, Loader2, FileText, History, Globe, MoreHorizontal, Eye } from 'lucide-react'
 import { DocumentPreviewModal } from '@/components/ui/document-preview-modal'
@@ -287,13 +289,10 @@ const FormBody = ({ form, setForm, allSvcs, selSvcs, subtotal, discAmt, gstAmt, 
             <Label className="text-sm font-medium">Bill Ad Budget through Netgain</Label>
             <p className="text-xs text-muted-foreground">Include the ad spend itself in the total payable quotation amount.</p>
           </div>
-          <button
-            type="button"
-            onClick={() => setForm({ ...form, adBudgetBillThrough: !form.adBudgetBillThrough })}
-            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${form.adBudgetBillThrough ? 'bg-gold' : 'bg-muted-foreground/30'}`}
-          >
-            <span className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-black shadow ring-0 transition duration-200 ease-in-out ${form.adBudgetBillThrough ? 'translate-x-4' : 'translate-x-0'}`} />
-          </button>
+          <Switch
+            checked={!!form.adBudgetBillThrough}
+            onCheckedChange={(checked) => setForm({ ...form, adBudgetBillThrough: checked })}
+          />
         </div>
       </div>
     )}
@@ -385,6 +384,7 @@ function QuotationsPageContent() {
   const [templateId, setTemplateId] = useState<TemplateId>('modern')
   const [showPreviewPanel, setShowPreviewPanel] = useState(false)
   const { toast } = useToast()
+  const { confirm: confirmDialog, ConfirmDialog } = useConfirmDialog()
   const columns = useMemo(() => [
     {
       header: 'Quote ID',
@@ -518,7 +518,13 @@ function QuotationsPageContent() {
 
   const handleBulkAction = async (action: string, selectedRows: Quote[]) => {
     if (action === 'delete') {
-      if (!window.confirm(`Are you sure you want to delete ${selectedRows.length} quotations?`)) return
+      const confirmed = await confirmDialog({
+        title: 'Delete Quotations',
+        description: `Are you sure you want to delete ${selectedRows.length} quotations?`,
+        confirmText: 'Delete Quotations',
+        variant: 'destructive',
+      })
+      if (!confirmed) return
       setLoading(true)
       if (isSupabaseConfigured()) {
         try {
@@ -1810,6 +1816,8 @@ function QuotationsPageContent() {
         blobUrl={previewBlobUrl}
         loading={previewLoading}
       />
+
+      <ConfirmDialog />
     </div>
   )
 }

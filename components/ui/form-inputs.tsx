@@ -5,9 +5,12 @@ import { cn } from '@/lib/utils'
 import { Label } from './label'
 import { Input } from './input'
 import { Textarea } from './textarea'
-import { Search, DollarSign, Calendar as CalendarIcon } from 'lucide-react'
+import { Checkbox } from './checkbox'
+import { Switch } from './switch'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './select'
+import { DatePicker } from './date-picker'
+import { DollarSign } from 'lucide-react'
 
-// Base Form Wrapper for Label, Helper Text, and Validation Error
 interface FieldWrapperProps {
   label?: string
   helperText?: string
@@ -15,6 +18,7 @@ interface FieldWrapperProps {
   required?: boolean
   children: React.ReactNode
   className?: string
+  htmlFor?: string
 }
 
 export function FieldWrapper({
@@ -24,30 +28,26 @@ export function FieldWrapper({
   required,
   children,
   className,
+  htmlFor,
 }: FieldWrapperProps) {
   return (
-    <div className={cn("space-y-1.5 w-full", className)}>
+    <div className={cn('space-y-1.5 w-full', className)}>
       {label && (
-        <Label className="text-xs font-semibold text-muted-foreground/90 flex items-center gap-1">
+        <Label htmlFor={htmlFor} className="text-xs font-semibold text-muted-foreground/90 flex items-center gap-1">
           {label}
           {required && <span className="text-destructive font-bold">*</span>}
         </Label>
       )}
       {children}
       {error ? (
-        <p className="text-[11px] font-semibold text-destructive mt-1">
-          {error}
-        </p>
+        <p className="text-[11px] font-semibold text-destructive mt-1">{error}</p>
       ) : helperText ? (
-        <p className="text-[11px] text-muted-foreground/75 leading-normal mt-1">
-          {helperText}
-        </p>
+        <p className="text-[11px] text-muted-foreground/75 leading-normal mt-1">{helperText}</p>
       ) : null}
     </div>
   )
 }
 
-// 1. Text / Email / Password Input
 interface FormInputProps extends React.ComponentPropsWithoutRef<typeof Input> {
   label?: string
   helperText?: string
@@ -55,15 +55,13 @@ interface FormInputProps extends React.ComponentPropsWithoutRef<typeof Input> {
 }
 
 export const FormInput = React.forwardRef<HTMLInputElement, FormInputProps>(
-  ({ label, helperText, error, required, className, ...props }, ref) => {
+  ({ label, helperText, error, required, className, id, ...props }, ref) => {
     return (
-      <FieldWrapper label={label} helperText={helperText} error={error} required={required}>
+      <FieldWrapper label={label} helperText={helperText} error={error} required={required} htmlFor={id}>
         <Input
+          id={id}
           ref={ref}
-          className={cn(
-            error && "border-destructive focus-visible:ring-destructive/30",
-            className
-          )}
+          className={cn(error && 'border-destructive focus-visible:ring-destructive/30', className)}
           required={required}
           {...props}
         />
@@ -73,7 +71,6 @@ export const FormInput = React.forwardRef<HTMLInputElement, FormInputProps>(
 )
 FormInput.displayName = 'FormInput'
 
-// 2. Textarea Input
 interface FormTextareaProps extends React.ComponentPropsWithoutRef<typeof Textarea> {
   label?: string
   helperText?: string
@@ -81,15 +78,13 @@ interface FormTextareaProps extends React.ComponentPropsWithoutRef<typeof Textar
 }
 
 export const FormTextarea = React.forwardRef<HTMLTextAreaElement, FormTextareaProps>(
-  ({ label, helperText, error, required, className, ...props }, ref) => {
+  ({ label, helperText, error, required, className, id, ...props }, ref) => {
     return (
-      <FieldWrapper label={label} helperText={helperText} error={error} required={required}>
+      <FieldWrapper label={label} helperText={helperText} error={error} required={required} htmlFor={id}>
         <Textarea
+          id={id}
           ref={ref}
-          className={cn(
-            error && "border-destructive focus-visible:ring-destructive/30",
-            className
-          )}
+          className={cn(error && 'border-destructive focus-visible:ring-destructive/30', className)}
           required={required}
           {...props}
         />
@@ -99,24 +94,20 @@ export const FormTextarea = React.forwardRef<HTMLTextAreaElement, FormTextareaPr
 )
 FormTextarea.displayName = 'FormTextarea'
 
-// 3. Currency / Value Input
 interface FormCurrencyProps extends Omit<FormInputProps, 'type'> {}
 
 export const FormCurrency = React.forwardRef<HTMLInputElement, FormCurrencyProps>(
-  ({ label, helperText, error, required, className, ...props }, ref) => {
+  ({ label, helperText, error, required, className, id, ...props }, ref) => {
     return (
-      <FieldWrapper label={label} helperText={helperText} error={error} required={required}>
+      <FieldWrapper label={label} helperText={helperText} error={error} required={required} htmlFor={id}>
         <div className="relative">
           <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <Input
+            id={id}
             ref={ref}
             type="number"
             step="0.01"
-            className={cn(
-              "pl-9",
-              error && "border-destructive focus-visible:ring-destructive/30",
-              className
-            )}
+            className={cn('pl-9', error && 'border-destructive focus-visible:ring-destructive/30', className)}
             required={required}
             {...props}
           />
@@ -127,126 +118,199 @@ export const FormCurrency = React.forwardRef<HTMLInputElement, FormCurrencyProps
 )
 FormCurrency.displayName = 'FormCurrency'
 
-// 4. Date Picker Input
-interface FormDatePickerProps extends Omit<FormInputProps, 'type'> {}
-
-export const FormDatePicker = React.forwardRef<HTMLInputElement, FormDatePickerProps>(
-  ({ label, helperText, error, required, className, ...props }, ref) => {
-    return (
-      <FieldWrapper label={label} helperText={helperText} error={error} required={required}>
-        <div className="relative">
-          <CalendarIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-          <Input
-            ref={ref}
-            type="date"
-            className={cn(
-              "pl-9",
-              error && "border-destructive focus-visible:ring-destructive/30",
-              className
-            )}
-            required={required}
-            {...props}
-          />
-        </div>
-      </FieldWrapper>
-    )
-  }
-)
-FormDatePicker.displayName = 'FormDatePicker'
-
-// 5. Select Dropdown Wrapper
-interface FormSelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
+interface FormDatePickerProps {
   label?: string
   helperText?: string
   error?: string
-  options: { label: string; value: string }[]
+  required?: boolean
+  value?: string
+  onChange?: (e: { target: { value: string } }) => void
+  onValueChange?: (val: string) => void
+  placeholder?: string
+  disabled?: boolean
+  className?: string
+  id?: string
 }
 
-export const FormSelect = React.forwardRef<HTMLSelectElement, FormSelectProps>(
-  ({ label, helperText, error, required, options, className, ...props }, ref) => {
+export function FormDatePicker({
+  label,
+  helperText,
+  error,
+  required,
+  value,
+  onChange,
+  onValueChange,
+  placeholder = 'Pick a date',
+  disabled,
+  className,
+  id,
+}: FormDatePickerProps) {
+  return (
+    <FieldWrapper label={label} helperText={helperText} error={error} required={required} htmlFor={id}>
+      <DatePicker
+        id={id}
+        value={value}
+        placeholder={placeholder}
+        disabled={disabled}
+        className={cn(error && 'border-destructive', className)}
+        onChange={(nextVal) => {
+          onValueChange?.(nextVal)
+          onChange?.({ target: { value: nextVal } })
+        }}
+      />
+    </FieldWrapper>
+  )
+}
+
+interface FormSelectProps {
+  label?: string
+  helperText?: string
+  error?: string
+  required?: boolean
+  disabled?: boolean
+  placeholder?: string
+  className?: string
+  id?: string
+  value?: string
+  defaultValue?: string
+  options: { label: string; value: string }[]
+  onValueChange?: (value: string) => void
+  onChange?: (e: { target: { value: string } }) => void
+}
+
+const EMPTY_SENTINEL = '__shadcn_empty__'
+
+export const FormSelect = React.forwardRef<HTMLButtonElement, FormSelectProps>(
+  ({ label, helperText, error, required, disabled, placeholder = 'Select...', options, className, id, value, defaultValue, onValueChange, onChange }, ref) => {
+    const normalizedValue = value === '' ? EMPTY_SENTINEL : value
+    const normalizedDefault = defaultValue === '' ? EMPTY_SENTINEL : defaultValue
+
     return (
-      <FieldWrapper label={label} helperText={helperText} error={error} required={required}>
-        <select
-          ref={ref}
-          className={cn(
-            "flex h-9 w-full rounded-lg border border-input bg-background px-3 py-1 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 text-foreground",
-            error && "border-destructive focus-visible:ring-destructive/30",
-            className
-          )}
-          required={required}
-          {...props}
+      <FieldWrapper label={label} helperText={helperText} error={error} required={required} htmlFor={id}>
+        <Select
+          value={normalizedValue}
+          defaultValue={normalizedDefault}
+          disabled={disabled}
+          onValueChange={(val) => {
+            const resolved = val === EMPTY_SENTINEL ? '' : val
+            onValueChange?.(resolved)
+            onChange?.({ target: { value: resolved } })
+          }}
         >
-          {options.map(opt => (
-            <option key={opt.value} value={opt.value} className="bg-card text-foreground">
-              {opt.label}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger
+            id={id}
+            ref={ref}
+            className={cn(error && 'border-destructive focus:ring-destructive/30', className)}
+          >
+            <SelectValue placeholder={placeholder} />
+          </SelectTrigger>
+          <SelectContent>
+            {options.map((opt) => (
+              <SelectItem key={opt.value || EMPTY_SENTINEL} value={opt.value === '' ? EMPTY_SENTINEL : opt.value}>
+                {opt.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </FieldWrapper>
     )
   }
 )
 FormSelect.displayName = 'FormSelect'
 
-// 6. Checkbox Wrapper
-interface FormCheckboxProps extends React.InputHTMLAttributes<HTMLInputElement> {
+interface FormCheckboxProps {
   label: string
   description?: string
   error?: string
+  checked?: boolean
+  disabled?: boolean
+  className?: string
+  id?: string
+  onCheckedChange?: (checked: boolean) => void
+  onChange?: (e: { target: { checked: boolean } }) => void
 }
 
-export const FormCheckbox = React.forwardRef<HTMLInputElement, FormCheckboxProps>(
-  ({ label, description, error, className, ...props }, ref) => {
-    return (
-      <div className="space-y-1">
-        <label className="flex items-start gap-2.5 cursor-pointer select-none text-xs text-foreground/90 font-medium">
-          <input
-            ref={ref}
-            type="checkbox"
-            className={cn(
-              "h-4 w-4 rounded border-input text-primary bg-background focus:ring-primary focus:ring-offset-background",
-              error && "border-destructive",
-              className
-            )}
-            {...props}
-          />
-          <div className="space-y-0.5">
-            <span>{label}</span>
-            {description && <p className="text-[10px] text-muted-foreground font-normal leading-tight">{description}</p>}
-          </div>
+export function FormCheckbox({
+  label,
+  description,
+  error,
+  checked,
+  disabled,
+  className,
+  id,
+  onCheckedChange,
+  onChange,
+}: FormCheckboxProps) {
+  const autoId = React.useId()
+  const fieldId = id || autoId
+  return (
+    <div className="space-y-1">
+      <div className={cn('flex items-start gap-2.5 text-xs text-foreground/90 font-medium', className)}>
+        <Checkbox
+          id={fieldId}
+          checked={checked}
+          disabled={disabled}
+          onCheckedChange={(state) => {
+            const boolVal = state === true
+            onCheckedChange?.(boolVal)
+            onChange?.({ target: { checked: boolVal } })
+          }}
+          className={cn('mt-0.5', error && 'border-destructive')}
+        />
+        <label htmlFor={fieldId} className="space-y-0.5 cursor-pointer select-none">
+          <span>{label}</span>
+          {description && <p className="text-[10px] text-muted-foreground font-normal leading-tight">{description}</p>}
         </label>
-        {error && <p className="text-[10px] font-medium text-destructive mt-0.5">{error}</p>}
       </div>
-    )
-  }
-)
-FormCheckbox.displayName = 'FormCheckbox'
+      {error && <p className="text-[10px] font-medium text-destructive mt-0.5">{error}</p>}
+    </div>
+  )
+}
 
-// 7. Toggle Switch Component
-interface FormSwitchProps extends React.InputHTMLAttributes<HTMLInputElement> {
+interface FormSwitchProps {
   label: string
   description?: string
+  checked?: boolean
+  disabled?: boolean
+  className?: string
+  id?: string
+  onCheckedChange?: (checked: boolean) => void
+  onChange?: (e: { target: { checked: boolean } }) => void
 }
 
-export const FormSwitch = React.forwardRef<HTMLInputElement, FormSwitchProps>(
-  ({ label, description, className, ...props }, ref) => {
-    return (
-      <label className="flex items-center justify-between gap-4 cursor-pointer select-none p-2 rounded-lg hover:bg-muted/10 transition-colors">
-        <div className="space-y-0.5 text-xs font-semibold text-foreground/95">
-          <p>{label}</p>
-          {description && <p className="text-[10px] text-muted-foreground font-normal leading-normal">{description}</p>}
-        </div>
-        <div className="relative">
-          <input
-            ref={ref}
-            type="checkbox"
-            className="sr-only peer"
-            {...props}
-          />
-          <div className="w-9 h-5 bg-muted peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-border after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary" />
-        </div>
-      </label>
-    )
-  }
-)
-FormSwitch.displayName = 'FormSwitch'
+export function FormSwitch({
+  label,
+  description,
+  checked,
+  disabled,
+  className,
+  id,
+  onCheckedChange,
+  onChange,
+}: FormSwitchProps) {
+  const autoId = React.useId()
+  const fieldId = id || autoId
+  return (
+    <label
+      htmlFor={fieldId}
+      className={cn(
+        'flex items-center justify-between gap-4 cursor-pointer select-none p-2 rounded-lg hover:bg-muted/30 transition-colors',
+        className
+      )}
+    >
+      <div className="space-y-0.5 text-xs font-semibold text-foreground/95">
+        <p>{label}</p>
+        {description && <p className="text-[10px] text-muted-foreground font-normal leading-normal">{description}</p>}
+      </div>
+      <Switch
+        id={fieldId}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={(boolVal) => {
+          onCheckedChange?.(boolVal)
+          onChange?.({ target: { checked: boolVal } })
+        }}
+      />
+    </label>
+  )
+}

@@ -70,7 +70,7 @@ export function KPICard({
     const pathData = `M ${points.join(' L ')}`
     const isUp = trend === 'up'
     const isDown = trend === 'down'
-    const strokeColor = isUp ? '#20A879' : isDown ? '#E05252' : '#D9A817'
+    const strokeColor = isUp ? '#5F8A00' : isDown ? '#E03E36' : '#C843B8'
 
     const areaPoints = [
       `${padding},${height}`,
@@ -147,7 +147,7 @@ export function KPICard({
 
             {status && (
               <span className={cn(
-                'text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wider border',
+                'text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide whitespace-nowrap border',
                 status.toLowerCase().includes('need') || status.toLowerCase().includes('delayed') || status.toLowerCase().includes('overdue')
                   ? 'bg-destructive/10 text-destructive border-destructive/25'
                   : status.toLowerCase().includes('progress') || status.toLowerCase().includes('due')

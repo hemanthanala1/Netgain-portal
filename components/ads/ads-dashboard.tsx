@@ -8,6 +8,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Table, TableHeader, TableBody, TableFooter, TableRow, TableHead, TableCell } from '@/components/ui/table'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
   Select,
   SelectContent,
@@ -303,52 +305,25 @@ export function AdsDashboard({
           )}
 
           {/* Navigation View Switcher */}
-          <div className="inline-flex rounded-lg border border-border bg-muted/40 p-1 text-xs">
-            <button
-              type="button"
-              onClick={() => setActiveView('overview')}
-              className={`px-3 py-1.5 rounded-md font-semibold transition-all ${
-                activeView === 'overview'
-                  ? 'bg-background text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
+          <ToggleGroup
+            type="single"
+            value={activeView}
+            onValueChange={(v) => { if (v) setActiveView(v as any) }}
+            className="inline-flex rounded-lg border border-border bg-muted/40 p-1 text-xs gap-0.5"
+          >
+            <ToggleGroupItem value="overview" size="sm" className="h-7 px-3 text-xs font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm">
               Overview
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('audience')}
-              className={`px-3 py-1.5 rounded-md font-semibold transition-all ${
-                activeView === 'audience'
-                  ? 'bg-background text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
+            </ToggleGroupItem>
+            <ToggleGroupItem value="audience" size="sm" className="h-7 px-3 text-xs font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm">
               Audience
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('table')}
-              className={`px-3 py-1.5 rounded-md font-semibold transition-all ${
-                activeView === 'table'
-                  ? 'bg-background text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
+            </ToggleGroupItem>
+            <ToggleGroupItem value="table" size="sm" className="h-7 px-3 text-xs font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm">
               Campaigns & Ads
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('data')}
-              className={`px-3 py-1.5 rounded-md font-semibold transition-all ${
-                activeView === 'data'
-                  ? 'bg-background text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
+            </ToggleGroupItem>
+            <ToggleGroupItem value="data" size="sm" className="h-7 px-3 text-xs font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm">
               All Fields
-            </button>
-          </div>
+            </ToggleGroupItem>
+          </ToggleGroup>
         </div>
       </div>
 
@@ -1002,78 +977,59 @@ function AudienceSection({
           </div>
 
           {/* Metric Selector Chips */}
-          <div className="inline-flex rounded-lg border border-border bg-muted/40 p-1 text-xs">
+          <ToggleGroup
+            type="single"
+            value={heatMetric}
+            onValueChange={(v) => { if (v) onHeatMetricChange(v as any) }}
+            className="inline-flex rounded-lg border border-border bg-muted/40 p-1 text-xs gap-0.5"
+          >
             {has.spend && (
-              <button
-                type="button"
-                onClick={() => onHeatMetricChange('spend')}
-                className={`px-2.5 py-1 rounded font-semibold ${
-                  heatMetric === 'spend' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'
-                }`}
-              >
+              <ToggleGroupItem value="spend" size="sm" className="h-7 px-2.5 text-xs font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm">
                 Amount Spent
-              </button>
+              </ToggleGroupItem>
             )}
             {eff && (
-              <button
-                type="button"
-                onClick={() => onHeatMetricChange('res')}
-                className={`px-2.5 py-1 rounded font-semibold ${
-                  heatMetric === 'res' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'
-                }`}
-              >
+              <ToggleGroupItem value="res" size="sm" className="h-7 px-2.5 text-xs font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm">
                 {eff.resLabel}
-              </button>
+              </ToggleGroupItem>
             )}
             {eff && (
-              <button
-                type="button"
-                onClick={() => onHeatMetricChange('cost')}
-                className={`px-2.5 py-1 rounded font-semibold ${
-                  heatMetric === 'cost' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'
-                }`}
-              >
+              <ToggleGroupItem value="cost" size="sm" className="h-7 px-2.5 text-xs font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm">
                 {eff.label}
-              </button>
+              </ToggleGroupItem>
             )}
             {has.hasClicks && (
-              <button
-                type="button"
-                onClick={() => onHeatMetricChange('ctr')}
-                className={`px-2.5 py-1 rounded font-semibold ${
-                  heatMetric === 'ctr' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'
-                }`}
-              >
+              <ToggleGroupItem value="ctr" size="sm" className="h-7 px-2.5 text-xs font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm">
                 CTR
-              </button>
+              </ToggleGroupItem>
             )}
-          </div>
+          </ToggleGroup>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto rounded-lg border border-border">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-muted/70 text-foreground font-semibold border-b border-border">
-                <tr>
-                  <th className="py-2.5 px-3">Age Group</th>
+          <div className="rounded-lg border border-border overflow-hidden">
+            <Table className="text-xs text-left">
+              <TableHeader className="bg-muted/70 text-foreground font-semibold border-b border-border">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="py-2.5 px-3 h-auto text-xs font-semibold text-foreground">Age Group</TableHead>
                   {gens.map((g) => (
-                    <th key={g} className="py-2.5 px-3 text-center capitalize">
+                    <TableHead key={g} className="py-2.5 px-3 h-auto text-center capitalize text-xs font-semibold text-foreground">
                       {g}
-                    </th>
+                    </TableHead>
                   ))}
-                  {gens.length > 1 && <th className="py-2.5 px-3 text-center">Total</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
+                  {gens.length > 1 && <TableHead className="py-2.5 px-3 h-auto text-center text-xs font-semibold text-foreground">Total</TableHead>}
+                </TableRow>
+              </TableHeader>
+              <TableBody className="divide-y divide-border">
                 {ages.map((a) => {
                   const rowMatching = rows.filter((r) => !ageOn || (r.age || 'Unknown') === a)
                   const rowAgg = aggregateRows(rowMatching, has)
                   const rowVal = getMetricVal(rowAgg)
 
                   return (
-                    <tr key={a} className="hover:bg-muted/30">
-                      <td className="py-2.5 px-3 font-semibold text-foreground whitespace-nowrap">
+                    <TableRow key={a} className="hover:bg-muted/30">
+                      <TableCell className="py-2.5 px-3 font-semibold text-foreground whitespace-nowrap">
                         {a}
-                      </td>
+                      </TableCell>
                       {gens.map((g) => {
                         const cellAgg = cellMap.get(`${a}|${g}`)
                         const v = cellAgg ? getMetricVal(cellAgg) : null
@@ -1084,7 +1040,7 @@ function AudienceSection({
                         }
 
                         return (
-                          <td
+                          <TableCell
                             key={g}
                             className="py-2.5 px-3 text-center transition-colors"
                             style={{
@@ -1102,19 +1058,19 @@ function AudienceSection({
                                 {formatters.inr(cellAgg.spend, currency)}
                               </span>
                             )}
-                          </td>
+                          </TableCell>
                         )
                       })}
                       {gens.length > 1 && (
-                        <td className="py-2.5 px-3 text-center font-bold bg-muted/40 font-mono">
+                        <TableCell className="py-2.5 px-3 text-center font-bold bg-muted/40 font-mono">
                           {formatMetricVal(rowVal)}
-                        </td>
+                        </TableCell>
                       )}
-                    </tr>
+                    </TableRow>
                   )
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
           <p className="text-[11px] text-muted-foreground mt-2">
             {heatMetric === 'cost' ? 'Darker tint marks lower cost per result.' : 'Darker tint marks higher volume / rate.'}
@@ -1309,20 +1265,23 @@ function CampaignsTableSection({
 
         {/* Level Switcher & Search */}
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex rounded-lg border border-border bg-muted/40 p-1 text-xs">
+          <ToggleGroup
+            type="single"
+            value={groupLevel}
+            onValueChange={(v) => { if (v) onGroupLevelChange(v as any) }}
+            className="inline-flex rounded-lg border border-border bg-muted/40 p-1 text-xs gap-0.5"
+          >
             {availableLevels.map((lvl) => (
-              <button
+              <ToggleGroupItem
                 key={lvl}
-                type="button"
-                onClick={() => onGroupLevelChange(lvl)}
-                className={`px-3 py-1 rounded font-semibold capitalize ${
-                  groupLevel === lvl ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'
-                }`}
+                value={lvl}
+                size="sm"
+                className="h-7 px-3 text-xs font-semibold capitalize data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm"
               >
                 {LEVEL_DEFS[lvl].label}s
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
 
           <div className="relative">
             <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -1337,13 +1296,13 @@ function CampaignsTableSection({
         </div>
       </CardHeader>
       <CardContent>
-        <div className="overflow-x-auto rounded-lg border border-border">
-          <table className="w-full text-xs text-right border-collapse">
-            <thead className="bg-muted/70 text-foreground font-semibold sticky top-0 border-b border-border">
-              <tr>
-                <th
+        <div className="rounded-lg border border-border overflow-hidden">
+          <Table className="text-xs text-right">
+            <TableHeader className="bg-muted/70 text-foreground font-semibold sticky top-0 border-b border-border">
+              <TableRow className="hover:bg-transparent">
+                <TableHead
                   onClick={() => onSort('name')}
-                  className="py-2.5 px-3 text-left sticky left-0 bg-muted/90 backdrop-blur-sm z-10 cursor-pointer select-none"
+                  className="py-2.5 px-3 h-auto text-left sticky left-0 bg-muted/90 backdrop-blur-sm z-10 cursor-pointer select-none text-xs font-semibold text-foreground"
                 >
                   <div className="flex items-center gap-1.5">
                     <span>{L.label}</span>
@@ -1351,12 +1310,12 @@ function CampaignsTableSection({
                       sortDir === 1 ? <ArrowUp className="h-3 w-3 text-primary" /> : <ArrowDown className="h-3 w-3 text-primary" />
                     )}
                   </div>
-                </th>
+                </TableHead>
                 {cols.map((c) => (
-                  <th
+                  <TableHead
                     key={c.k}
                     onClick={() => onSort(c.k)}
-                    className="py-2.5 px-3 cursor-pointer select-none hover:bg-muted whitespace-nowrap"
+                    className="py-2.5 px-3 h-auto cursor-pointer select-none hover:bg-muted whitespace-nowrap text-xs font-semibold text-foreground text-right"
                   >
                     <div className="flex items-center justify-end gap-1">
                       <span>{c.label}</span>
@@ -1364,19 +1323,19 @@ function CampaignsTableSection({
                         sortDir === 1 ? <ArrowUp className="h-3 w-3 text-primary" /> : <ArrowDown className="h-3 w-3 text-primary" />
                       )}
                     </div>
-                  </th>
+                  </TableHead>
                 ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
+              </TableRow>
+            </TableHeader>
+            <TableBody className="divide-y divide-border">
               {groups.map((g) => {
                 const name = L.name(g.first)
                 const sub = L.sub(g.first)
                 const share = tot.spend ? g.spend / tot.spend : 0
 
                 return (
-                  <tr key={g.key} className="hover:bg-muted/40 transition-colors">
-                    <td className="py-2 px-3 text-left sticky left-0 bg-card z-10 max-w-[240px] truncate">
+                  <TableRow key={g.key} className="hover:bg-muted/40 transition-colors">
+                    <TableCell className="py-2 px-3 text-left sticky left-0 bg-card z-10 max-w-[240px] truncate">
                       <span className="font-semibold text-foreground block truncate" title={name}>
                         {name}
                       </span>
@@ -1385,7 +1344,7 @@ function CampaignsTableSection({
                           {sub}
                         </span>
                       )}
-                    </td>
+                    </TableCell>
                     {cols.map((c) => {
                       const val = (g as any)[c.k]
                       let highlightClass = ''
@@ -1394,7 +1353,7 @@ function CampaignsTableSection({
                       }
 
                       return (
-                        <td
+                        <TableCell
                           key={c.k}
                           className={`py-2 px-3 whitespace-nowrap font-mono ${
                             highlightClass === 'good'
@@ -1407,27 +1366,27 @@ function CampaignsTableSection({
                           }`}
                         >
                           {c.fmt(val)}
-                        </td>
+                        </TableCell>
                       )
                     })}
-                  </tr>
+                  </TableRow>
                 )
               })}
-            </tbody>
+            </TableBody>
             {/* Totals Footer */}
-            <tfoot className="bg-muted/60 font-bold border-t-2 border-border text-foreground">
-              <tr>
-                <td className="py-2.5 px-3 text-left sticky left-0 bg-muted/90 z-10">
+            <TableFooter className="bg-muted/60 font-bold border-t-2 border-border text-foreground">
+              <TableRow className="hover:bg-transparent">
+                <TableCell className="py-2.5 px-3 text-left sticky left-0 bg-muted/90 z-10">
                   All Shown ({formatters.int(groups.length)} {L.label.toLowerCase()}s)
-                </td>
+                </TableCell>
                 {cols.map((c) => (
-                  <td key={c.k} className="py-2.5 px-3 font-mono">
+                  <TableCell key={c.k} className="py-2.5 px-3 font-mono">
                     {c.fmt((tot as any)[c.k])}
-                  </td>
+                  </TableCell>
                 ))}
-              </tr>
-            </tfoot>
-          </table>
+              </TableRow>
+            </TableFooter>
+          </Table>
         </div>
         <p className="text-[11px] text-muted-foreground mt-2">
           Rate &amp; cost metrics in the footer are recalculated from overall totals to ensure mathematical accuracy.
@@ -1460,17 +1419,17 @@ function AllFieldsSection({ reportData }: { reportData: ParsedAdsReportData }) {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto rounded-lg border border-border">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-muted/70 text-foreground font-semibold border-b border-border">
-                <tr>
-                  <th className="py-2.5 px-3">Field Name</th>
-                  <th className="py-2.5 px-3">Category</th>
-                  <th className="py-2.5 px-3">Header in Upload</th>
-                  <th className="py-2.5 px-3">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
+          <div className="rounded-lg border border-border overflow-hidden">
+            <Table className="text-xs text-left">
+              <TableHeader className="bg-muted/70 text-foreground font-semibold border-b border-border">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="py-2.5 px-3 h-auto text-xs font-semibold text-foreground">Field Name</TableHead>
+                  <TableHead className="py-2.5 px-3 h-auto text-xs font-semibold text-foreground">Category</TableHead>
+                  <TableHead className="py-2.5 px-3 h-auto text-xs font-semibold text-foreground">Header in Upload</TableHead>
+                  <TableHead className="py-2.5 px-3 h-auto text-xs font-semibold text-foreground">Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="divide-y divide-border">
                 {Object.entries(groups).map(([groupName, fields]) =>
                   fields.map((f, i) => {
                     const colIdx = reportData.map[f.k]
@@ -1478,13 +1437,13 @@ function AllFieldsSection({ reportData }: { reportData: ParsedAdsReportData }) {
                     if (isFound) foundCount++
 
                     return (
-                      <tr key={f.k} className="hover:bg-muted/20">
-                        <td className="py-2 px-3 font-medium text-foreground">{f.label}</td>
-                        <td className="py-2 px-3 text-muted-foreground">{i === 0 ? groupName : ''}</td>
-                        <td className="py-2 px-3 font-mono text-muted-foreground">
+                      <TableRow key={f.k} className="hover:bg-muted/20">
+                        <TableCell className="py-2 px-3 font-medium text-foreground">{f.label}</TableCell>
+                        <TableCell className="py-2 px-3 text-muted-foreground">{i === 0 ? groupName : ''}</TableCell>
+                        <TableCell className="py-2 px-3 font-mono text-muted-foreground">
                           {isFound ? reportData.headers[colIdx] : '—'}
-                        </td>
-                        <td className="py-2 px-3">
+                        </TableCell>
+                        <TableCell className="py-2 px-3">
                           {isFound ? (
                             <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-600 border-emerald-500/30">
                               {f.derived ? 'Recalculated' : 'Ingested'}
@@ -1494,13 +1453,13 @@ function AllFieldsSection({ reportData }: { reportData: ParsedAdsReportData }) {
                               Not Present
                             </Badge>
                           )}
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     )
                   })
                 )}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         </CardContent>
       </Card>
@@ -1514,29 +1473,29 @@ function AllFieldsSection({ reportData }: { reportData: ParsedAdsReportData }) {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto max-h-[380px] rounded-lg border border-border">
-            <table className="w-full text-xs text-left border-collapse">
-              <thead className="bg-muted text-foreground font-semibold sticky top-0">
-                <tr>
+          <div className="max-h-[380px] overflow-auto rounded-lg border border-border">
+            <Table className="text-xs text-left">
+              <TableHeader className="bg-muted text-foreground font-semibold sticky top-0">
+                <TableRow className="hover:bg-transparent">
                   {reportData.headers.map((h, i) => (
-                    <th key={i} className="py-2 px-3 whitespace-nowrap border-b border-border">
+                    <TableHead key={i} className="py-2 px-3 h-auto whitespace-nowrap border-b border-border text-xs font-semibold text-foreground">
                       {h}
-                    </th>
+                    </TableHead>
                   ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border font-mono text-[11px]">
+                </TableRow>
+              </TableHeader>
+              <TableBody className="divide-y divide-border font-mono text-[11px]">
                 {reportData.rawRows.slice(0, 50).map((r, ri) => (
-                  <tr key={ri} className="hover:bg-muted/30">
+                  <TableRow key={ri} className="hover:bg-muted/30">
                     {reportData.headers.map((_, ci) => (
-                      <td key={ci} className="py-1.5 px-3 whitespace-nowrap text-muted-foreground">
+                      <TableCell key={ci} className="py-1.5 px-3 whitespace-nowrap text-muted-foreground">
                         {r[ci] != null ? String(r[ci]) : '—'}
-                      </td>
+                      </TableCell>
                     ))}
-                  </tr>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         </CardContent>
       </Card>

@@ -9,7 +9,11 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Search, Plus, Download, Copy, Archive, ArchiveRestore, MoreHorizontal, Loader2, Folder, File, Eye, ClipboardList, HandshakeIcon, FolderKanban, Trash2, Tag, Database, Expand, HardDrive, FileText, Receipt, FolderOpen } from 'lucide-react'
 import { formatCurrency, formatDate } from '@/lib/utils'
@@ -132,6 +136,7 @@ const mapMarketing = (m: any): VaultDoc => {
 
 function VaultListContent() {
   const { toast } = useToast()
+  const { confirm: confirmDialog, ConfirmDialog } = useConfirmDialog()
   const { user } = useUser()
   const searchParams = useSearchParams()
   const [docs, setDocs] = useState<VaultDoc[]>([])
@@ -1224,7 +1229,13 @@ function VaultListContent() {
       setDocs(prev => prev.map(d => idSet.has(d.id) ? { ...d, status: 'archived' } : d))
       toast({ title: 'Documents Archived', description: `${selectedRows.length} documents have been archived.` })
     } else if (action === 'delete') {
-      if (!window.confirm(`Are you sure you want to permanently delete ${selectedRows.length} documents? This cannot be undone.`)) return
+      const confirmed = await confirmDialog({
+        title: 'Delete Documents',
+        description: `Are you sure you want to permanently delete ${selectedRows.length} documents? This cannot be undone.`,
+        confirmText: 'Delete Permanently',
+        variant: 'destructive',
+      })
+      if (!confirmed) return
       if (isSupabaseConfigured()) {
         try {
           const byType = selectedRows.reduce((acc: Record<string, string[]>, d) => {
@@ -1280,21 +1291,24 @@ function VaultListContent() {
               const isActive = selectedFolder === folder.id
               const count = folder.id === 'all' ? docs.length : docs.filter(d => d.type === folder.id).length
               return (
-                <button
+                <Button
                   key={folder.id}
+                  type="button"
+                  size="sm"
+                  variant="outline"
                   onClick={() => setSelectedFolder(folder.id)}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap border ${
+                  className={`flex items-center gap-2 h-8 px-3.5 rounded-lg text-xs font-medium whitespace-nowrap ${
                     isActive 
-                      ? 'bg-primary/10 border-primary/40 text-primary font-semibold' 
+                      ? 'bg-primary/10 border-primary/40 text-primary font-semibold hover:bg-primary/15 hover:text-primary' 
                       : 'bg-card border-border text-muted-foreground hover:text-foreground hover:bg-accent'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
                   {folder.label}
-                  <span className={`ml-0.5 text-[10px] px-1.5 py-0.5 rounded-md ${isActive ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'}`}>
+                  <Badge variant="secondary" className={`ml-0.5 text-[10px] px-1.5 py-0 border-0 ${isActive ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'}`}>
                     {count}
-                  </span>
-                </button>
+                  </Badge>
+                </Button>
               )
             })}
           </div>
@@ -1574,26 +1588,24 @@ function VaultListContent() {
                       <div className="flex gap-2 items-center bg-card border border-border rounded-xl p-3">
                         <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
                           <div>
-                            <label className="text-[10px] text-muted-foreground block mb-0.5">Version A</label>
-                            <select
-                              value={compVer1}
-                              onChange={e => setCompVer1(e.target.value)}
-                              className="w-full bg-card border border-border rounded p-1 text-muted-foreground outline-none"
-                            >
-                              <option value="">Select version</option>
-                              {versions.map(v => <option key={v.id} value={v.version}>v{v.version}</option>)}
-                            </select>
+                            <Label className="text-[10px] text-muted-foreground block mb-1">Version A</Label>
+                            <Select value={compVer1 || '__none__'} onValueChange={v => setCompVer1(v === '__none__' ? '' : v)}>
+                              <SelectTrigger className="h-8 text-xs bg-card border-border"><SelectValue placeholder="Select version" /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__none__">Select version</SelectItem>
+                                {versions.map(v => <SelectItem key={v.id} value={String(v.version)}>v{v.version}</SelectItem>)}
+                              </SelectContent>
+                            </Select>
                           </div>
                           <div>
-                            <label className="text-[10px] text-muted-foreground block mb-0.5">Version B</label>
-                            <select
-                              value={compVer2}
-                              onChange={e => setCompVer2(e.target.value)}
-                              className="w-full bg-card border border-border rounded p-1 text-muted-foreground outline-none"
-                            >
-                              <option value="">Select version</option>
-                              {versions.map(v => <option key={v.id} value={v.version}>v{v.version}</option>)}
-                            </select>
+                            <Label className="text-[10px] text-muted-foreground block mb-1">Version B</Label>
+                            <Select value={compVer2 || '__none__'} onValueChange={v => setCompVer2(v === '__none__' ? '' : v)}>
+                              <SelectTrigger className="h-8 text-xs bg-card border-border"><SelectValue placeholder="Select version" /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__none__">Select version</SelectItem>
+                                {versions.map(v => <SelectItem key={v.id} value={String(v.version)}>v{v.version}</SelectItem>)}
+                              </SelectContent>
+                            </Select>
                           </div>
                         </div>
                         <Button
@@ -1691,99 +1703,88 @@ function VaultListContent() {
       </AnimatePresence>
 
       {/* Version Comparison Modal */}
-      {showCompare && comparisonResult && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm">
-          <Card className="max-w-2xl w-full border-border bg-card text-foreground">
-            <CardHeader className="border-b border-border pb-4 flex flex-row items-center justify-between">
-              <div>
-                <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
-                  <Layers className="h-5 w-5 text-[#D4AF37]" /> Version Comparison
-                </CardTitle>
-                <CardDescription className="text-xs text-muted-foreground">
-                  Comparing Version {compVer1} vs. Version {compVer2}
-                </CardDescription>
-              </div>
-              <Button variant="outline" size="icon" aria-label="Action" className="h-7 w-7 text-muted-foreground hover:text-foreground border-border bg-transparent" onClick={() => setShowCompare(false)}>
-                <X className="h-4 w-4" />
-              </Button>
-            </CardHeader>
-            <CardContent className="pt-6 space-y-4 max-h-[70vh] overflow-y-auto">
-              <div className="overflow-x-auto text-xs">
-                <table className="w-full text-left min-w-[700px]">
-                  <thead>
-                    <tr className="border-b border-border text-muted-foreground text-[10px] uppercase font-bold font-mono">
-                      <th className="py-2">Property</th>
-                      <th className="py-2">v{compVer1}</th>
-                      <th className="py-2">v{compVer2}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {comparisonResult.map((res, idx) => (
-                      <tr
-                        key={idx}
-                        className={`border-b border-border hover:bg-accent transition-colors ${res.changed ? 'bg-amber-500/5 text-amber-300' : 'text-muted-foreground'}`}
-                      >
-                        <td className="py-2.5 font-bold">{res.label}</td>
-                        <td className="py-2.5 font-mono truncate max-w-[200px]" title={res.val1}>{res.val1}</td>
-                        <td className="py-2.5 font-mono truncate max-w-[200px]" title={res.val2}>{res.val2}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
+      <Dialog open={!!(showCompare && comparisonResult)} onOpenChange={open => { if (!open) setShowCompare(false) }}>
+        <DialogContent className="max-w-2xl bg-card border-border text-foreground max-h-[85vh] overflow-y-auto">
+          <DialogHeader className="border-b border-border pb-4">
+            <DialogTitle className="text-base font-bold text-foreground flex items-center gap-2">
+              <Layers className="h-5 w-5 text-[#D4AF37]" /> Version Comparison
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Comparing Version {compVer1} vs. Version {compVer2}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="pt-2 text-xs">
+            <Table className="min-w-[600px]">
+              <TableHeader>
+                <TableRow className="border-b border-border text-muted-foreground text-[10px] uppercase font-bold font-mono hover:bg-transparent">
+                  <TableHead className="py-2 h-auto">Property</TableHead>
+                  <TableHead className="py-2 h-auto">v{compVer1}</TableHead>
+                  <TableHead className="py-2 h-auto">v{compVer2}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(comparisonResult || []).map((res, idx) => (
+                  <TableRow
+                    key={idx}
+                    className={`border-b border-border hover:bg-accent transition-colors ${res.changed ? 'bg-amber-500/5 text-amber-300' : 'text-muted-foreground'}`}
+                  >
+                    <TableCell className="py-2.5 font-bold">{res.label}</TableCell>
+                    <TableCell className="py-2.5 font-mono truncate max-w-[200px]" title={res.val1}>{res.val1}</TableCell>
+                    <TableCell className="py-2.5 font-mono truncate max-w-[200px]" title={res.val2}>{res.val2}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Revision Request Dialog Modal */}
-      {showRevisionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <Card className="max-w-md w-full border-border bg-card text-foreground">
-            <CardHeader className="border-b border-border pb-4">
-              <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
-                <AlertTriangle className="h-5 w-5 text-amber-500" /> Request Revision
-              </CardTitle>
-              <CardDescription className="text-xs text-muted-foreground">
-                Log the revision request and details for the drafting employee.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="pt-6 space-y-4">
-              <div>
-                <Label htmlFor="revisionNotes" className="text-xs text-muted-foreground">Revision Notes</Label>
-                <textarea
-                  id="revisionNotes"
-                  rows={4}
-                  value={revisionNotes}
-                  onChange={e => setRevisionNotes(e.target.value)}
-                  placeholder="Details of corrections, modifications, or budget adjustments required..."
-                  className="w-full bg-background border border-input rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50 placeholder:text-muted-foreground text-foreground"
-                />
-              </div>
-              <div className="flex gap-2 justify-end pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShowRevisionModal(false)}
-                  className="h-9 text-xs border-border text-muted-foreground hover:text-foreground bg-transparent"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    setShowRevisionModal(false)
-                    handleDocAction('request_revision', revisionNotes)
-                  }}
-                  className="h-9 text-xs bg-amber-600 hover:bg-amber-700 text-white border-none font-bold"
-                >
-                  Submit Notes
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
+      <Dialog open={showRevisionModal} onOpenChange={setShowRevisionModal}>
+        <DialogContent className="max-w-md bg-card border-border text-foreground">
+          <DialogHeader className="border-b border-border pb-4">
+            <DialogTitle className="text-base font-bold text-foreground flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-500" /> Request Revision
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Log the revision request and details for the drafting employee.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="pt-2 space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="revisionNotes" className="text-xs text-muted-foreground">Revision Notes</Label>
+              <Textarea
+                id="revisionNotes"
+                rows={4}
+                value={revisionNotes}
+                onChange={e => setRevisionNotes(e.target.value)}
+                placeholder="Details of corrections, modifications, or budget adjustments required..."
+                className="text-sm resize-none"
+              />
+            </div>
+            <div className="flex gap-2 justify-end pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowRevisionModal(false)}
+                className="h-9 text-xs border-border text-muted-foreground hover:text-foreground bg-transparent"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  setShowRevisionModal(false)
+                  handleDocAction('request_revision', revisionNotes)
+                }}
+                className="h-9 text-xs bg-amber-600 hover:bg-amber-700 text-white border-none font-bold"
+              >
+                Submit Notes
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* File Preview Modal Overlay */}
       {showPreview && selectedDoc && (
@@ -1827,6 +1828,8 @@ function VaultListContent() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog />
     </div>
   )
 }

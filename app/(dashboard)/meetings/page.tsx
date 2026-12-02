@@ -36,6 +36,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { DataTable } from '@/components/ui/data-table'
 import { TableSkeleton } from '@/components/ui/skeletons'
 import { Checkbox } from '@/components/ui/checkbox'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 
 interface Meeting {
@@ -88,6 +89,7 @@ const MEETING_TYPES = [
 
 function MeetingsListContent() {
   const { toast } = useToast()
+  const { confirm: confirmDialog, ConfirmDialog } = useConfirmDialog()
   const [meetings, setMeetings] = useState<Meeting[]>([])
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
@@ -361,7 +363,13 @@ function MeetingsListContent() {
   const handleBulkAction = async (action: string, selectedRows: Meeting[]) => {
     const ids = selectedRows.map(r => r.id)
     if (action === 'delete') {
-      if (!window.confirm(`Delete ${ids.length} meeting(s)?`)) return
+      const confirmed = await confirmDialog({
+        title: 'Delete Meetings',
+        description: `Are you sure you want to delete ${ids.length} meeting(s)?`,
+        confirmText: 'Delete',
+        variant: 'destructive',
+      })
+      if (!confirmed) return
       try {
         const { error } = await supabase.from('meetings').delete().in('id', ids)
         if (error) throw error
@@ -751,6 +759,8 @@ function MeetingsListContent() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog />
     </div>
   )
 }

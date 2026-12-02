@@ -76,16 +76,18 @@ export function ShareDialog({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
-          <button
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => toggleMethod('email')}
-            className={`flex items-center gap-3 w-full p-4 rounded-xl border-2 transition-all ${methods.includes('email') ? 'border-gold bg-gold/5' : 'border-border hover:border-gold/30'}`}
+            className={`flex items-center justify-start gap-3 h-auto w-full p-4 rounded-xl border-2 transition-all font-normal ${methods.includes('email') ? 'border-gold bg-gold/5 hover:bg-gold/10' : 'border-border hover:border-gold/30'}`}
           >
             <div className={`p-2 rounded-lg ${methods.includes('email') ? 'bg-gold text-black' : 'bg-muted text-muted-foreground'}`}><Mail className="h-5 w-5" /></div>
             <div className="text-left">
               <p className="font-semibold text-sm">Send via Email</p>
               <p className="text-xs text-muted-foreground">Send PDF attachment to client email.</p>
             </div>
-          </button>
+          </Button>
 
           {/* Email Composer Fields */}
           {methods.includes('email') && (
@@ -124,27 +126,31 @@ export function ShareDialog({
             </div>
           )}
 
-          <button
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => toggleMethod('whatsapp')}
-            className={`flex items-center gap-3 w-full p-4 rounded-xl border-2 transition-all ${methods.includes('whatsapp') ? 'border-[#25D366] bg-[#25D366]/5' : 'border-border hover:border-[#25D366]/30'}`}
+            className={`flex items-center justify-start gap-3 h-auto w-full p-4 rounded-xl border-2 transition-all font-normal ${methods.includes('whatsapp') ? 'border-[#25D366] bg-[#25D366]/5 hover:bg-[#25D366]/10' : 'border-border hover:border-[#25D366]/30'}`}
           >
             <div className={`p-2 rounded-lg ${methods.includes('whatsapp') ? 'bg-[#25D366] text-foreground' : 'bg-muted text-muted-foreground'}`}><MessageSquare className="h-5 w-5" /></div>
             <div className="text-left">
               <p className="font-semibold text-sm">Send via WhatsApp</p>
               <p className="text-xs text-muted-foreground">Send document link to WhatsApp.</p>
             </div>
-          </button>
+          </Button>
 
-          <button
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => toggleMethod('sms')}
-            className={`flex items-center gap-3 w-full p-4 rounded-xl border-2 transition-all ${methods.includes('sms') ? 'border-blue-500 bg-blue-500/5' : 'border-border hover:border-blue-500/30'}`}
+            className={`flex items-center justify-start gap-3 h-auto w-full p-4 rounded-xl border-2 transition-all font-normal ${methods.includes('sms') ? 'border-blue-500 bg-blue-500/5 hover:bg-blue-500/10' : 'border-border hover:border-blue-500/30'}`}
           >
             <div className={`p-2 rounded-lg ${methods.includes('sms') ? 'bg-blue-500 text-foreground' : 'bg-muted text-muted-foreground'}`}><Phone className="h-5 w-5" /></div>
             <div className="text-left">
               <p className="font-semibold text-sm">Send via SMS</p>
               <p className="text-xs text-muted-foreground">Send document link via text message.</p>
             </div>
-          </button>
+          </Button>
         </div>
 
         <DialogFooter>

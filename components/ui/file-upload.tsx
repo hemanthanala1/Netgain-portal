@@ -1,6 +1,7 @@
 'use client'
 import { useState, useRef, useCallback } from 'react'
 import { cn } from '@/lib/utils'
+import { Button } from './button'
 import { Upload, X, FileText, File } from 'lucide-react'
 import { formatFileSize } from '@/lib/ai-utils'
 
@@ -105,12 +106,16 @@ export function FileUpload({
                   <p className="text-xs font-medium truncate">{file.name}</p>
                   <p className="text-[10px] text-muted-foreground">{formatFileSize(file.size)}</p>
                 </div>
-                <button
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
                   onClick={(e) => { e.stopPropagation(); removeFile(i) }}
-                  className="h-6 w-6 flex items-center justify-center rounded-full text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors opacity-0 group-hover:opacity-100"
+                  aria-label={`Remove ${file.name}`}
+                  className="h-6 w-6 rounded-full text-muted-foreground hover:text-destructive hover:bg-destructive/10 opacity-0 group-hover:opacity-100"
                 >
                   <X className="h-3.5 w-3.5" />
-                </button>
+                </Button>
               </div>
             )
           })}

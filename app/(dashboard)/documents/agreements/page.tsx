@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { PageHeader } from '@/components/ui/page-header'
 import { Drawer } from '@/components/ui/drawer'
 import { DeleteDialog } from '@/components/ui/dialog-variants'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Search, Plus, Download, Send, Trash2, Pencil, Loader2, FileText, History, Globe, MoreHorizontal, Eye, HandshakeIcon } from 'lucide-react'
 import { DocumentPreviewModal } from '@/components/ui/document-preview-modal'
@@ -97,6 +98,7 @@ function AgreementsPageContent() {
   const [editItem, setEditItem] = useState<Agreement | null>(null)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const { toast } = useToast()
+  const { confirm: confirmDialog, ConfirmDialog } = useConfirmDialog()
   const [generating, setGenerating] = useState(false)
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
   const [previewDoc, setPreviewDoc] = useState<Agreement | null>(null)
@@ -236,7 +238,13 @@ function AgreementsPageContent() {
 
   const handleBulkAction = async (action: string, selectedRows: Agreement[]) => {
     if (action === 'delete') {
-      if (!window.confirm(`Are you sure you want to delete ${selectedRows.length} agreements?`)) return
+      const confirmed = await confirmDialog({
+        title: 'Delete Agreements',
+        description: `Are you sure you want to delete ${selectedRows.length} agreements?`,
+        confirmText: 'Delete Agreements',
+        variant: 'destructive',
+      })
+      if (!confirmed) return
       setLoading(true)
       if (isSupabaseConfigured()) {
         try {
@@ -1494,6 +1502,8 @@ function AgreementsPageContent() {
         blobUrl={previewBlobUrl}
         loading={previewLoading}
       />
+
+      <ConfirmDialog />
     </div>
   )
 }

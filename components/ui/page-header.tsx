@@ -4,6 +4,14 @@ import * as React from 'react'
 import Link from 'next/link'
 import { cn } from '@/lib/utils'
 import { Button } from './button'
+import {
+  Breadcrumb,
+  BreadcrumbItem as ShadcnBreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from './breadcrumb'
 
 interface BreadcrumbItem {
   label: string
@@ -40,23 +48,29 @@ export function PageHeader({
   return (
     <div className="space-y-4 mb-6">
       {breadcrumbs && breadcrumbs.length > 0 && (
-        <nav className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium" aria-label="Breadcrumb">
-          {breadcrumbs.map((item, idx) => {
-            const isLast = idx === breadcrumbs.length - 1
-            return (
-              <React.Fragment key={idx}>
-                {item.href && !isLast ? (
-                  <Link href={item.href} className="hover:text-foreground transition-colors">
-                    {item.label}
-                  </Link>
-                ) : (
-                  <span className={cn(isLast && 'text-foreground font-medium')}>{item.label}</span>
-                )}
-                {!isLast && <span className="text-muted-foreground/40">/</span>}
-              </React.Fragment>
-            )
-          })}
-        </nav>
+        <Breadcrumb>
+          <BreadcrumbList className="text-xs">
+            {breadcrumbs.map((item, idx) => {
+              const isLast = idx === breadcrumbs.length - 1
+              return (
+                <React.Fragment key={idx}>
+                  <ShadcnBreadcrumbItem>
+                    {item.href && !isLast ? (
+                      <BreadcrumbLink asChild>
+                        <Link href={item.href}>{item.label}</Link>
+                      </BreadcrumbLink>
+                    ) : (
+                      <BreadcrumbPage className={cn(isLast && 'text-foreground font-medium')}>
+                        {item.label}
+                      </BreadcrumbPage>
+                    )}
+                  </ShadcnBreadcrumbItem>
+                  {!isLast && <BreadcrumbSeparator />}
+                </React.Fragment>
+              )
+            })}
+          </BreadcrumbList>
+        </Breadcrumb>
       )}
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

@@ -424,13 +424,16 @@ export default function Homepage() {
                             autoComplete="current-password"
                             required
                           />
-                          <button
+                          <Button
                             type="button"
-                            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                            className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground hover:text-foreground"
                             onClick={() => setShowPassword(!showPassword)}
                           >
                             {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                          </button>
+                          </Button>
                         </div>
                       </div>
 
@@ -461,21 +464,23 @@ export default function Homepage() {
 
                       {/* DISCREET ADMIN PORTAL TOGGLE (Secret / Unhighlighted) */}
                       <div className="flex items-center justify-center pt-1">
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="sm"
                           onClick={() => {
                             setLoginMode(prev => (prev === 'admin' ? 'client' : 'admin'))
                             setEmail('')
                             setPassword('')
                           }}
-                          className="text-[11px] text-muted-foreground/60 hover:text-muted-foreground flex items-center gap-1 transition-colors group cursor-pointer focus:outline-none"
+                          className="h-auto px-2 py-1 text-[11px] text-muted-foreground/60 hover:text-muted-foreground hover:bg-transparent flex items-center gap-1 group"
                           title="Portal Switcher"
                         >
                           <Lock className="h-3 w-3 opacity-40 group-hover:opacity-100 transition-opacity" />
                           <span>
                             {loginMode === 'client' ? 'Internal System Entry' : 'Return to Client Portal Sign In'}
                           </span>
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   </CardContent>

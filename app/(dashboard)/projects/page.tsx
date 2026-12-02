@@ -16,6 +16,11 @@ import { DeleteDialog } from '@/components/ui/dialog-variants'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Progress } from '@/components/ui/progress'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Slider } from '@/components/ui/slider'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { PromptViewer } from '@/components/ui/prompt-viewer'
 import { ApprovalBadge } from '@/components/ui/approval-badge'
 import { FileUpload } from '@/components/ui/file-upload'
@@ -89,6 +94,7 @@ function CampaignStrategyPageContent() {
   const [showManageCategories, setShowManageCategories] = useState(false)
   const [newCategoryName, setNewCategoryName] = useState('')
   const { toast } = useToast()
+  const { confirm: confirmDialog, ConfirmDialog } = useConfirmDialog()
   const [generating, setGenerating] = useState(false)
   const { user } = useUser()
   const [adminStorageSettings, setAdminStorageSettings] = useState<any>(null)
@@ -398,7 +404,13 @@ function CampaignStrategyPageContent() {
 
   const handleDeleteExecutionMilestone = async (milestoneId: string) => {
     if (!detailProject?.id || !isSupabaseConfigured()) return
-    if (!confirm('Delete this milestone? Tasks inside will become General Tasks.')) return
+    const confirmed = await confirmDialog({
+      title: 'Delete Milestone',
+      description: 'Delete this milestone? Tasks inside will become General Tasks.',
+      confirmText: 'Delete',
+      variant: 'destructive',
+    })
+    if (!confirmed) return
     const actorName = user?.name || 'Admin Manager'
     try {
       const mObj = executionMilestones.find(m => m.id === milestoneId)
@@ -513,7 +525,13 @@ function CampaignStrategyPageContent() {
 
   const handleDeleteTask = async (taskId: string) => {
     if (!detailProject?.id || !isSupabaseConfigured()) return
-    if (!confirm('Delete this task and its associated work logs?')) return
+    const confirmed = await confirmDialog({
+      title: 'Delete Task',
+      description: 'Delete this task and its associated work logs?',
+      confirmText: 'Delete',
+      variant: 'destructive',
+    })
+    if (!confirmed) return
     const actorName = user?.name || 'Admin Manager'
     try {
       const taskObj = executionTasks.find(t => t.id === taskId)
@@ -1271,7 +1289,13 @@ function CampaignStrategyPageContent() {
   }
 
   const handleDeleteRequirement = async (projectId: string, reqId: string, title: string) => {
-    if (!confirm(`Delete requirement "${title}"?`)) return
+    const confirmed = await confirmDialog({
+      title: 'Delete Requirement',
+      description: `Delete requirement "${title}"?`,
+      confirmText: 'Delete',
+      variant: 'destructive',
+    })
+    if (!confirmed) return
     try {
       const { error } = await supabase.from('project_requirements').delete().eq('id', reqId)
       if (error) throw error
@@ -1712,7 +1736,13 @@ function CampaignStrategyPageContent() {
   }
 
   const handleDeleteApproval = async (approvalId: string) => {
-    if (!confirm('Are you sure you want to delete this approval request?')) return
+    const confirmed = await confirmDialog({
+      title: 'Delete Approval Request',
+      description: 'Are you sure you want to delete this approval request?',
+      confirmText: 'Delete',
+      variant: 'destructive',
+    })
+    if (!confirmed) return
     if (isSupabaseConfigured()) {
       const { error } = await supabase.from('project_approvals').delete().eq('id', approvalId)
       if (!error) {
@@ -1762,7 +1792,13 @@ function CampaignStrategyPageContent() {
   }
 
   const handleDeleteLink = async (projectId: string, linkId: string, title: string) => {
-    if (!confirm(`Delete link "${title}"?`)) return
+    const confirmed = await confirmDialog({
+      title: 'Delete Link',
+      description: `Delete link "${title}"?`,
+      confirmText: 'Delete',
+      variant: 'destructive',
+    })
+    if (!confirmed) return
     try {
       const { error } = await supabase.from('project_links').delete().eq('id', linkId)
       if (error) throw error
@@ -2099,7 +2135,13 @@ function CampaignStrategyPageContent() {
 
   const handleBulkAction = async (action: string, selectedRows: Project[]) => {
     if (action === 'delete') {
-      if (!window.confirm(`Are you sure you want to delete ${selectedRows.length} projects?`)) return
+      const confirmed = await confirmDialog({
+        title: 'Delete Projects',
+        description: `Are you sure you want to delete ${selectedRows.length} projects?`,
+        confirmText: 'Delete Projects',
+        variant: 'destructive',
+      })
+      if (!confirmed) return
       setLoading(true)
       if (isSupabaseConfigured()) {
         try {
@@ -2364,27 +2406,26 @@ function CampaignStrategyPageContent() {
             <div className="flex flex-wrap items-center justify-between gap-2 mt-2 pt-2 border-t border-border">
               <div className="flex flex-wrap items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border">
                 <span className="text-[10px] text-muted-foreground uppercase px-2 font-semibold font-mono">Role View:</span>
-                <button
-                  type="button"
-                  onClick={() => { setViewRoleMode('admin'); setActiveTab('overview') }}
-                  className={`text-xs px-2.5 py-1 rounded font-medium transition-colors ${viewRoleMode === 'admin' ? 'bg-gold text-gold-foreground font-semibold' : 'text-muted-foreground hover:text-foreground'}`}
+                <ToggleGroup
+                  type="single"
+                  value={viewRoleMode}
+                  onValueChange={(val) => {
+                    if (val === 'admin') { setViewRoleMode('admin'); setActiveTab('overview') }
+                    else if (val === 'employee') { setViewRoleMode('employee'); setActiveTab('workspace-employee') }
+                    else if (val === 'client') { setViewRoleMode('client'); setActiveTab('workspace-client-portal') }
+                  }}
+                  className="gap-1"
                 >
-                  Admin / PM
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setViewRoleMode('employee'); setActiveTab('workspace-employee') }}
-                  className={`text-xs px-2.5 py-1 rounded font-medium transition-colors ${viewRoleMode === 'employee' ? 'bg-gold text-gold-foreground font-semibold' : 'text-muted-foreground hover:text-foreground'}`}
-                >
-                  Employee View
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setViewRoleMode('client'); setActiveTab('workspace-client-portal') }}
-                  className={`text-xs px-2.5 py-1 rounded font-medium transition-colors ${viewRoleMode === 'client' ? 'bg-gold text-black font-bold' : 'text-muted-foreground hover:text-foreground'}`}
-                >
-                  Client Portal
-                </button>
+                  <ToggleGroupItem value="admin" size="sm" className="h-7 text-xs px-2.5 font-medium data-[state=on]:bg-gold data-[state=on]:text-gold-foreground data-[state=on]:font-semibold">
+                    Admin / PM
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="employee" size="sm" className="h-7 text-xs px-2.5 font-medium data-[state=on]:bg-gold data-[state=on]:text-gold-foreground data-[state=on]:font-semibold">
+                    Employee View
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="client" size="sm" className="h-7 text-xs px-2.5 font-medium data-[state=on]:bg-gold data-[state=on]:text-black data-[state=on]:font-bold">
+                    Client Portal
+                  </ToggleGroupItem>
+                </ToggleGroup>
               </div>
 
               <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize ${statusColors[detailProject?.status || 'planned']}`}>{detailProject?.status}</span>
@@ -2571,15 +2612,15 @@ function CampaignStrategyPageContent() {
                                 className="text-xs"
                               />
                             </div>
-                            <div className="space-y-1">
+                            <div className="space-y-1.5">
                               <Label className="text-[10px] flex justify-between">Progress <span>{editedProgress}%</span></Label>
-                              <input
-                                type="range"
-                                min="0"
-                                max="100"
-                                value={editedProgress}
-                                onChange={e => setEditedProgress(Number(e.target.value))}
-                                className="w-full accent-gold bg-muted/30"
+                              <Slider
+                                min={0}
+                                max={100}
+                                step={1}
+                                value={[editedProgress]}
+                                onValueChange={vals => setEditedProgress(vals[0] ?? 0)}
+                                className="py-1"
                               />
                             </div>
                             <Button
@@ -2809,23 +2850,23 @@ function CampaignStrategyPageContent() {
                         {/* Checkboxes */}
                         <div className="sm:col-span-2 grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-border">
                           <label className="flex items-center gap-1.5 cursor-pointer">
-                            <input type="checkbox" checked={reqAllowFile} onChange={e => setReqAllowFile(e.target.checked)} className="rounded text-gold accent-gold focus:ring-gold" />
+                            <Checkbox checked={reqAllowFile} onCheckedChange={checked => setReqAllowFile(!!checked)} />
                             <span>Allow File Upload</span>
                           </label>
                           <label className="flex items-center gap-1.5 cursor-pointer">
-                            <input type="checkbox" checked={reqAllowLink} onChange={e => setReqAllowLink(e.target.checked)} className="rounded text-gold accent-gold focus:ring-gold" />
+                            <Checkbox checked={reqAllowLink} onCheckedChange={checked => setReqAllowLink(!!checked)} />
                             <span>Allow Link URL</span>
                           </label>
                           <label className="flex items-center gap-1.5 cursor-pointer">
-                            <input type="checkbox" checked={reqAllowText} onChange={e => setReqAllowText(e.target.checked)} className="rounded text-gold accent-gold focus:ring-gold" />
+                            <Checkbox checked={reqAllowText} onCheckedChange={checked => setReqAllowText(!!checked)} />
                             <span>Allow Text Note</span>
                           </label>
                           <label className="flex items-center gap-1.5 cursor-pointer">
-                            <input type="checkbox" checked={reqAllowMultiple} onChange={e => setReqAllowMultiple(e.target.checked)} className="rounded text-gold accent-gold focus:ring-gold" />
+                            <Checkbox checked={reqAllowMultiple} onCheckedChange={checked => setReqAllowMultiple(!!checked)} />
                             <span>Allow Multiple Files</span>
                           </label>
                           <label className="flex items-center gap-1.5 cursor-pointer">
-                            <input type="checkbox" checked={reqIsRequired} onChange={e => setReqIsRequired(e.target.checked)} className="rounded text-gold accent-gold focus:ring-gold" />
+                            <Checkbox checked={reqIsRequired} onCheckedChange={checked => setReqIsRequired(!!checked)} />
                             <span>Is Required</span>
                           </label>
                         </div>
@@ -2840,7 +2881,7 @@ function CampaignStrategyPageContent() {
                   {/* Submission Review Modal Overlay */}
                   {reviewingSub && (
                     <Card className="bg-card border-border p-4 space-y-3 relative">
-                      <button onClick={() => setReviewingSub(null)} className="absolute top-2 right-2 text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></button>
+                      <Button type="button" variant="ghost" size="icon" onClick={() => setReviewingSub(null)} aria-label="Close review" className="absolute top-2 right-2 h-7 w-7 text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></Button>
                       <h5 className="text-xs font-bold text-[#D4AF37] uppercase">Review Client Submission</h5>
                       <div className="text-xs space-y-1.5 bg-card p-3 rounded border border-border font-mono">
                         <div><span className="text-muted-foreground">Submitted By:</span> <span className="text-foreground">{reviewingSub.submitted_by}</span></div>
@@ -2888,62 +2929,60 @@ function CampaignStrategyPageContent() {
 
                   {/* List of active requests */}
                   <div className="border border-border rounded-xl overflow-hidden bg-card">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs min-w-[700px]">
-                        <thead>
-                          <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/10">
-                            <th className="text-left py-2 px-3 font-semibold">Title</th>
-                            <th className="text-left py-2 px-3 font-semibold">Category</th>
-                            <th className="text-left py-2 px-3 font-semibold">Priority</th>
-                            <th className="text-left py-2 px-3 font-semibold">Due Date</th>
-                            <th className="text-left py-2 px-3 font-semibold">Status</th>
-                            <th className="text-right py-2 px-3 font-semibold">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {workspaceRequirements.map((req: any) => {
-                            const sub = workspaceSubmissions.find(s => s.requirement_id === req.id)
-                            return (
-                              <tr key={req.id} className="border-b border-border hover:bg-[#11241c]/10">
-                                <td className="py-2.5 px-3">
-                                  <p className="font-semibold text-foreground">{req.title}</p>
-                                  {req.description && <p className="text-[10px] text-muted-foreground truncate max-w-[200px]">{req.description}</p>}
-                                </td>
-                                <td className="py-2.5 px-3"><span className="px-1.5 py-0.5 rounded border border-border bg-black/20 text-muted-foreground text-[10px]">{req.category}</span></td>
-                                <td className="py-2.5 px-3">
-                                  <span className={`capitalize ${req.priority === 'high' ? 'text-red-400 font-bold' : req.priority === 'medium' ? 'text-yellow-400' : 'text-muted-foreground'}`}>{req.priority}</span>
-                                </td>
-                                <td className="py-2.5 px-3 text-muted-foreground">{req.due_date ? formatDate(req.due_date) : '—'}</td>
-                                <td className="py-2.5 px-3">
-                                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize ${req.status === 'completed' || req.status === 'approved' ? 'text-emerald-400 bg-emerald-500/10' : req.status === 'needs revision' ? 'text-red-400 bg-red-500/10' : req.status === 'submitted' ? 'text-purple-400 bg-purple-500/10' : 'text-muted-foreground bg-slate-500/10'}`}>{req.status}</span>
-                                </td>
-                                <td className="py-2.5 px-3 text-right">
-                                  <div className="flex items-center justify-end gap-1.5">
-                                    {sub ? (
-                                      <Button variant="outline" size="sm" onClick={() => setReviewingSub(sub)} className="h-7 text-[10px] border-gold/20 text-gold hover:bg-gold/15">Review Submission</Button>
-                                    ) : (
-                                      <span className="text-[10px] text-muted-foreground italic pr-1">Awaiting response</span>
-                                    )}
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-7 w-7 text-red-400 hover:bg-red-500/10"
-                                      onClick={() => handleDeleteRequirement(detailProject.id, req.id, req.title)}
-                                      title="Delete Requirement"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </Button>
-                                  </div>
-                                </td>
-                              </tr>
-                            )
-                          })}
-                          {workspaceRequirements.length === 0 && (
-                            <tr><td colSpan={6} className="text-center py-8 text-muted-foreground italic">No requirement requests published yet.</td></tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
+                    <Table className="text-xs min-w-[700px]">
+                      <TableHeader>
+                        <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/10 hover:bg-black/10">
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Title</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Category</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Priority</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Due Date</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Status</TableHead>
+                          <TableHead className="text-right py-2 px-3 font-semibold h-auto text-[10px]">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {workspaceRequirements.map((req: any) => {
+                          const sub = workspaceSubmissions.find(s => s.requirement_id === req.id)
+                          return (
+                            <TableRow key={req.id} className="border-b border-border hover:bg-[#11241c]/10">
+                              <TableCell className="py-2.5 px-3">
+                                <p className="font-semibold text-foreground">{req.title}</p>
+                                {req.description && <p className="text-[10px] text-muted-foreground truncate max-w-[200px]">{req.description}</p>}
+                              </TableCell>
+                              <TableCell className="py-2.5 px-3"><Badge variant="outline" className="px-1.5 py-0.5 border-border bg-black/20 text-muted-foreground text-[10px]">{req.category}</Badge></TableCell>
+                              <TableCell className="py-2.5 px-3">
+                                <span className={`capitalize ${req.priority === 'high' ? 'text-red-400 font-bold' : req.priority === 'medium' ? 'text-yellow-400' : 'text-muted-foreground'}`}>{req.priority}</span>
+                              </TableCell>
+                              <TableCell className="py-2.5 px-3 text-muted-foreground">{req.due_date ? formatDate(req.due_date) : '—'}</TableCell>
+                              <TableCell className="py-2.5 px-3">
+                                <Badge variant="outline" className={`text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize border-transparent ${req.status === 'completed' || req.status === 'approved' ? 'text-emerald-400 bg-emerald-500/10' : req.status === 'needs revision' ? 'text-red-400 bg-red-500/10' : req.status === 'submitted' ? 'text-purple-400 bg-purple-500/10' : 'text-muted-foreground bg-slate-500/10'}`}>{req.status}</Badge>
+                              </TableCell>
+                              <TableCell className="py-2.5 px-3 text-right">
+                                <div className="flex items-center justify-end gap-1.5">
+                                  {sub ? (
+                                    <Button variant="outline" size="sm" onClick={() => setReviewingSub(sub)} className="h-7 text-[10px] border-gold/20 text-gold hover:bg-gold/15">Review Submission</Button>
+                                  ) : (
+                                    <span className="text-[10px] text-muted-foreground italic pr-1">Awaiting response</span>
+                                  )}
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7 text-red-400 hover:bg-red-500/10"
+                                    onClick={() => handleDeleteRequirement(detailProject.id, req.id, req.title)}
+                                    title="Delete Requirement"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          )
+                        })}
+                        {workspaceRequirements.length === 0 && (
+                          <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground italic">No requirement requests published yet.</TableCell></TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
                   </div>
                 </div>
               )}
@@ -2965,71 +3004,69 @@ function CampaignStrategyPageContent() {
             <TabsContent value="workspace-reports" className="mt-4 space-y-4">
               {detailProject && (
                 <div className="space-y-4">
-                  {/* Top Sub-Navigation Pill Toggle */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-3">
-                    <div className="inline-flex items-center gap-1.5 p-1 rounded-full bg-[#0d1829]/90 border border-border/60 shadow-inner">
-                      <button
-                        type="button"
-                        onClick={() => {
+                  {/* Top Sub-Navigation Pill Toggle (Aligned & Theme-Consistent) */}
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border pb-3">
+                    <ToggleGroup
+                      type="single"
+                      value={projectReportsTab}
+                      onValueChange={(v) => {
+                        if (v === 'performance') {
                           setProjectReportsTab('performance')
                           setShowSampleMode(false)
-                        }}
-                        className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-semibold transition-all ${
-                          projectReportsTab === 'performance'
-                            ? 'bg-[#15233b] text-foreground shadow-sm border border-cyan-500/30'
-                            : 'text-muted-foreground hover:text-foreground hover:bg-muted/10'
-                        }`}
-                      >
-                        <BarChart3 className="h-3.5 w-3.5 text-cyan-400" />
-                        <span>Performance Showcase</span>
-                        {projectPerfReports.length > 0 && (
-                          <span className="inline-flex items-center justify-center px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                            {projectPerfReports.length}
-                          </span>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
+                        } else if (v === 'manual') {
                           setProjectReportsTab('manual')
                           setSelectedPerfReport(null)
                           setShowSampleMode(false)
-                        }}
-                        className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-semibold transition-all ${
-                          projectReportsTab === 'manual'
-                            ? 'bg-[#15233b] text-foreground shadow-sm border border-gold/30'
-                            : 'text-muted-foreground hover:text-foreground hover:bg-muted/10'
-                        }`}
+                        }
+                      }}
+                      className="inline-flex items-center rounded-xl border border-border bg-muted/60 p-1 gap-1 shrink-0 overflow-x-auto no-scrollbar max-w-full self-start lg:self-auto"
+                    >
+                      <ToggleGroupItem
+                        value="performance"
+                        size="sm"
+                        className="h-8 px-3.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-2 text-muted-foreground hover:text-foreground hover:bg-transparent data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:font-semibold data-[state=on]:border data-[state=on]:border-border data-[state=on]:shadow-xs"
                       >
-                        <TrendingUp className="h-3.5 w-3.5 text-gold" />
+                        <BarChart3 className="h-3.5 w-3.5 text-orchid shrink-0" />
+                        <span>Performance Showcase</span>
+                        {projectPerfReports.length > 0 && (
+                          <Badge variant="secondary" className="px-1.5 py-0 h-4 min-w-[18px] rounded-md text-[10px] font-semibold bg-orchid-soft text-orchid border-0">
+                            {projectPerfReports.length}
+                          </Badge>
+                        )}
+                      </ToggleGroupItem>
+
+                      <ToggleGroupItem
+                        value="manual"
+                        size="sm"
+                        className="h-8 px-3.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-2 text-muted-foreground hover:text-foreground hover:bg-transparent data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:font-semibold data-[state=on]:border data-[state=on]:border-border data-[state=on]:shadow-xs"
+                      >
+                        <TrendingUp className="h-3.5 w-3.5 text-lime-text shrink-0" />
                         <span>Audit & Project Reports</span>
                         {workspaceReports.length > 0 && (
-                          <span className="inline-flex items-center justify-center px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-gold/20 text-gold border border-gold/30">
+                          <Badge variant="secondary" className="px-1.5 py-0 h-4 min-w-[18px] rounded-md text-[10px] font-semibold bg-lime-brand/15 text-lime-text border-0">
                             {workspaceReports.length}
-                          </span>
+                          </Badge>
                         )}
-                      </button>
-                    </div>
+                      </ToggleGroupItem>
+                    </ToggleGroup>
 
                     {projectReportsTab === 'performance' && !selectedPerfReport && !showSampleMode && (
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <Button
                           variant="outline"
                           size="sm"
                           onClick={handleOpenSampleMode}
-                          className="h-8 text-xs border-cyan-500/30 text-cyan-400 hover:bg-cyan-500/10 gap-1.5"
+                          className="h-8 text-xs border-border text-foreground hover:bg-muted gap-1.5 shadow-none"
                         >
-                          <Sparkles className="h-3.5 w-3.5" /> Explore Sample Demo
+                          <Sparkles className="h-3.5 w-3.5 text-orchid" /> Explore Sample Demo
                         </Button>
                         <Button
-                          variant="gold"
                           size="sm"
                           onClick={() => {
                             setReplacePerfTarget(null)
                             setShowUploadPerfModal(true)
                           }}
-                          className="h-8 text-xs font-bold gap-1.5"
+                          className="h-8 text-xs font-semibold gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-none"
                         >
                           <Upload className="h-3.5 w-3.5" /> Upload Performance Report
                         </Button>
@@ -3208,30 +3245,27 @@ function CampaignStrategyPageContent() {
                           <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-xl bg-card border border-border">
                             <div className="flex items-center gap-2">
                               <span className="text-xs font-semibold text-muted-foreground">Scope:</span>
-                              <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#0d1829] border border-border/60 shadow-inner">
-                                <button
-                                  type="button"
-                                  onClick={() => setPerfReportScope('client')}
-                                  className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
-                                    perfReportScope === 'client'
-                                      ? 'bg-[#15233b] text-cyan-300 border border-cyan-500/30 shadow-sm'
-                                      : 'text-muted-foreground hover:text-foreground'
-                                  }`}
+                              <ToggleGroup
+                                type="single"
+                                value={perfReportScope}
+                                onValueChange={(v) => { if (v) setPerfReportScope(v as 'client' | 'all') }}
+                                className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-muted/60 border border-border"
+                              >
+                                <ToggleGroupItem
+                                  value="client"
+                                  size="sm"
+                                  className="h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap shrink-0 text-muted-foreground hover:text-foreground hover:bg-transparent data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:font-semibold data-[state=on]:border data-[state=on]:border-border data-[state=on]:shadow-xs"
                                 >
                                   This Client ({clientMatchedReports.length})
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setPerfReportScope('all')}
-                                  className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
-                                    perfReportScope === 'all'
-                                      ? 'bg-[#15233b] text-cyan-300 border border-cyan-500/30 shadow-sm'
-                                      : 'text-muted-foreground hover:text-foreground'
-                                  }`}
+                                </ToggleGroupItem>
+                                <ToggleGroupItem
+                                  value="all"
+                                  size="sm"
+                                  className="h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap shrink-0 text-muted-foreground hover:text-foreground hover:bg-transparent data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:font-semibold data-[state=on]:border data-[state=on]:border-border data-[state=on]:shadow-xs"
                                 >
                                   All System Reports ({perfReports.length})
-                                </button>
-                              </div>
+                                </ToggleGroupItem>
+                              </ToggleGroup>
                             </div>
 
                             <div className="flex items-center gap-2">
@@ -3305,153 +3339,153 @@ function CampaignStrategyPageContent() {
                             </Card>
                           ) : (
                             <div className="border border-border rounded-xl overflow-hidden bg-card">
-                              <div className="overflow-x-auto">
-                                <table className="w-full text-xs min-w-[760px]">
-                                  <thead>
-                                    <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/10">
-                                      <th className="text-left py-2.5 px-3 font-semibold">Report Name</th>
-                                      <th className="text-left py-2.5 px-3 font-semibold">Platform</th>
-                                      <th className="text-left py-2.5 px-3 font-semibold">Period</th>
-                                      <th className="text-right py-2.5 px-3 font-semibold">Spend</th>
-                                      <th className="text-right py-2.5 px-3 font-semibold">Clicks / CTR</th>
-                                      <th className="text-right py-2.5 px-3 font-semibold">Leads / Results</th>
-                                      <th className="text-left py-2.5 px-3 font-semibold">Client Visibility</th>
-                                      <th className="text-right py-2.5 px-3 font-semibold">Actions</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {projectPerfReports.map((r) => {
-                                      const metrics = r.summary_metrics || {}
-                                      const spend = metrics.spend || 0
-                                      const clicks = metrics.clicks || 0
-                                      const ctr = metrics.ctr || 0
-                                      const leads = metrics.leads || metrics.results || 0
-                                      return (
-                                        <tr key={r.id} className="border-b border-border hover:bg-[#11241c]/10 transition-colors">
-                                          <td className="py-2.5 px-3 font-semibold text-foreground max-w-[240px]">
-                                            <div className="truncate font-medium text-sm text-foreground" title={r.report_name}>
-                                              {r.report_name}
-                                            </div>
-                                            <div className="text-[10px] text-muted-foreground flex items-center gap-1.5 flex-wrap mt-0.5">
-                                              {r.client && (
-                                                <span className="font-semibold text-cyan-400">
-                                                  {r.client.name || r.client.business}
-                                                </span>
-                                              )}
-                                              {r.client && <span>•</span>}
-                                              <span>{r.file_name}</span>
-                                              <span>•</span>
-                                              <span>{formatDate(r.created_at)}</span>
-                                            </div>
-                                          </td>
-                                          <td className="py-2.5 px-3">
-                                            <Badge className="bg-cyan-500/10 text-cyan-400 border-cyan-500/20 text-[10px] uppercase font-semibold">
-                                              {r.platform}
-                                            </Badge>
-                                          </td>
-                                          <td className="py-2.5 px-3 text-muted-foreground text-[11px]">
-                                            {r.period_start && r.period_end ? (
-                                              <span>{r.period_start} → {r.period_end}</span>
-                                            ) : (
-                                              <span>—</span>
+                              <Table className="text-xs min-w-[760px]">
+                                <TableHeader>
+                                  <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/10 hover:bg-black/10">
+                                    <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Report Name</TableHead>
+                                    <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Platform</TableHead>
+                                    <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Period</TableHead>
+                                    <TableHead className="text-right py-2.5 px-3 font-semibold h-auto text-[10px]">Spend</TableHead>
+                                    <TableHead className="text-right py-2.5 px-3 font-semibold h-auto text-[10px]">Clicks / CTR</TableHead>
+                                    <TableHead className="text-right py-2.5 px-3 font-semibold h-auto text-[10px]">Leads / Results</TableHead>
+                                    <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Client Visibility</TableHead>
+                                    <TableHead className="text-right py-2.5 px-3 font-semibold h-auto text-[10px]">Actions</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {projectPerfReports.map((r) => {
+                                    const metrics = r.summary_metrics || {}
+                                    const spend = metrics.spend || 0
+                                    const clicks = metrics.clicks || 0
+                                    const ctr = metrics.ctr || 0
+                                    const leads = metrics.leads || metrics.results || 0
+                                    return (
+                                      <TableRow key={r.id} className="border-b border-border hover:bg-[#11241c]/10 transition-colors">
+                                        <TableCell className="py-2.5 px-3 font-semibold text-foreground max-w-[240px]">
+                                          <div className="truncate font-medium text-sm text-foreground" title={r.report_name}>
+                                            {r.report_name}
+                                          </div>
+                                          <div className="text-[10px] text-muted-foreground flex items-center gap-1.5 flex-wrap mt-0.5">
+                                            {r.client && (
+                                              <span className="font-semibold text-cyan-400">
+                                                {r.client.name || r.client.business}
+                                              </span>
                                             )}
-                                          </td>
-                                          <td className="py-2.5 px-3 text-right font-semibold text-foreground">
-                                            {formatters.inr(spend, r.currency || '₹')}
-                                          </td>
-                                          <td className="py-2.5 px-3 text-right">
-                                            <div className="font-medium text-foreground">{formatters.int(clicks)}</div>
-                                            <div className="text-[10px] text-muted-foreground">{ctr.toFixed(2)}% CTR</div>
-                                          </td>
-                                          <td className="py-2.5 px-3 text-right">
-                                            <div className="font-semibold text-emerald-400">{formatters.int(leads)}</div>
-                                            {metrics.cpa ? (
-                                              <div className="text-[10px] text-muted-foreground">{formatters.inr(metrics.cpa, r.currency || '₹')} CPA</div>
-                                            ) : null}
-                                          </td>
-                                          <td className="py-2.5 px-3">
-                                            <button
-                                              type="button"
-                                              onClick={() => handleTogglePublishPerf(r.id, r.published_to_client, r.report_name)}
-                                              title="Click to toggle publication in Client Portal"
-                                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer border ${
-                                                r.published_to_client
-                                                  ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/25'
-                                                  : 'bg-amber-500/15 text-amber-400 border-amber-500/30 hover:bg-amber-500/25'
-                                              }`}
+                                            {r.client && <span>•</span>}
+                                            <span>{r.file_name}</span>
+                                            <span>•</span>
+                                            <span>{formatDate(r.created_at)}</span>
+                                          </div>
+                                        </TableCell>
+                                        <TableCell className="py-2.5 px-3">
+                                          <Badge className="bg-cyan-500/10 text-cyan-400 border-cyan-500/20 text-[10px] uppercase font-semibold">
+                                            {r.platform}
+                                          </Badge>
+                                        </TableCell>
+                                        <TableCell className="py-2.5 px-3 text-muted-foreground text-[11px]">
+                                          {r.period_start && r.period_end ? (
+                                            <span>{r.period_start} → {r.period_end}</span>
+                                          ) : (
+                                            <span>—</span>
+                                          )}
+                                        </TableCell>
+                                        <TableCell className="py-2.5 px-3 text-right font-semibold text-foreground">
+                                          {formatters.inr(spend, r.currency || '₹')}
+                                        </TableCell>
+                                        <TableCell className="py-2.5 px-3 text-right">
+                                          <div className="font-medium text-foreground">{formatters.int(clicks)}</div>
+                                          <div className="text-[10px] text-muted-foreground">{ctr.toFixed(2)}% CTR</div>
+                                        </TableCell>
+                                        <TableCell className="py-2.5 px-3 text-right">
+                                          <div className="font-semibold text-emerald-400">{formatters.int(leads)}</div>
+                                          {metrics.cpa ? (
+                                            <div className="text-[10px] text-muted-foreground">{formatters.inr(metrics.cpa, r.currency || '₹')} CPA</div>
+                                          ) : null}
+                                        </TableCell>
+                                        <TableCell className="py-2.5 px-3">
+                                          <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => handleTogglePublishPerf(r.id, r.published_to_client, r.report_name)}
+                                            title="Click to toggle publication in Client Portal"
+                                            className={`h-6 px-2.5 rounded-full text-[11px] font-semibold gap-1.5 ${
+                                              r.published_to_client
+                                                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/25 hover:text-emerald-300'
+                                                : 'bg-amber-500/15 text-amber-400 border-amber-500/30 hover:bg-amber-500/25 hover:text-amber-300'
+                                            }`}
+                                          >
+                                            {r.published_to_client ? (
+                                              <>
+                                                <Eye className="h-3 w-3 text-emerald-400" />
+                                                <span>Published</span>
+                                              </>
+                                            ) : (
+                                              <>
+                                                <EyeOff className="h-3 w-3 text-amber-400" />
+                                                <span>Internal</span>
+                                              </>
+                                            )}
+                                          </Button>
+                                        </TableCell>
+                                        <TableCell className="py-2.5 px-3 text-right">
+                                          <div className="flex items-center justify-end gap-1">
+                                            <Button
+                                              variant="outline"
+                                              size="sm"
+                                              onClick={() => setSelectedPerfReport(r)}
+                                              className="h-7 text-[11px] border-cyan-500/30 text-cyan-400 hover:bg-cyan-500/10 font-medium gap-1"
+                                              title="View Interactive Showcase"
                                             >
-                                              {r.published_to_client ? (
-                                                <>
-                                                  <Eye className="h-3 w-3 text-emerald-400" />
-                                                  <span>Published</span>
-                                                </>
-                                              ) : (
-                                                <>
-                                                  <EyeOff className="h-3 w-3 text-amber-400" />
-                                                  <span>Internal</span>
-                                                </>
-                                              )}
-                                            </button>
-                                          </td>
-                                          <td className="py-2.5 px-3 text-right">
-                                            <div className="flex items-center justify-end gap-1">
-                                              <Button
-                                                variant="outline"
-                                                size="sm"
-                                                onClick={() => setSelectedPerfReport(r)}
-                                                className="h-7 text-[11px] border-cyan-500/30 text-cyan-400 hover:bg-cyan-500/10 font-medium gap-1"
-                                                title="View Interactive Showcase"
-                                              >
-                                                <Eye className="h-3 w-3" /> View Showcase
-                                              </Button>
-                                              <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                                                title="Download Raw File"
-                                                onClick={async () => {
-                                                  try {
-                                                    await downloadAuthorizedFile(`/api/ads/reports/${r.id}/download`, r.file_name || `${r.report_name}.xlsx`)
-                                                  } catch (err: any) {
-                                                    toast({ title: 'Download Failed', description: err?.message || 'Unable to download report.', variant: 'destructive' })
-                                                  }
-                                                }}
-                                              >
-                                                <Download className="h-3.5 w-3.5" />
-                                              </Button>
-                                              <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                onClick={() => {
-                                                  setReplacePerfTarget({
-                                                    id: r.id,
-                                                    name: r.report_name,
-                                                    clientId: r.client_id
-                                                  })
-                                                  setShowUploadPerfModal(true)
-                                                }}
-                                                title="Replace Report"
-                                                className="h-7 w-7 text-muted-foreground hover:text-gold"
-                                              >
-                                                <RefreshCw className="h-3.5 w-3.5" />
-                                              </Button>
-                                              <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                onClick={() => setDeletePerfTarget(r)}
-                                                title="Delete Report"
-                                                className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                                              >
-                                                <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                                              </Button>
-                                            </div>
-                                          </td>
-                                        </tr>
-                                      )
-                                    })}
-                                  </tbody>
-                                </table>
-                              </div>
+                                              <Eye className="h-3 w-3" /> View Showcase
+                                            </Button>
+                                            <Button
+                                              variant="ghost"
+                                              size="icon"
+                                              className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                                              title="Download Raw File"
+                                              onClick={async () => {
+                                                try {
+                                                  await downloadAuthorizedFile(`/api/ads/reports/${r.id}/download`, r.file_name || `${r.report_name}.xlsx`)
+                                                } catch (err: any) {
+                                                  toast({ title: 'Download Failed', description: err?.message || 'Unable to download report.', variant: 'destructive' })
+                                                }
+                                              }}
+                                            >
+                                              <Download className="h-3.5 w-3.5" />
+                                            </Button>
+                                            <Button
+                                              variant="ghost"
+                                              size="icon"
+                                              onClick={() => {
+                                                setReplacePerfTarget({
+                                                  id: r.id,
+                                                  name: r.report_name,
+                                                  clientId: r.client_id
+                                                })
+                                                setShowUploadPerfModal(true)
+                                              }}
+                                              title="Replace Report"
+                                              className="h-7 w-7 text-muted-foreground hover:text-gold"
+                                            >
+                                              <RefreshCw className="h-3.5 w-3.5" />
+                                            </Button>
+                                            <Button
+                                              variant="ghost"
+                                              size="icon"
+                                              onClick={() => setDeletePerfTarget(r)}
+                                              title="Delete Report"
+                                              className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                            >
+                                              <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                                            </Button>
+                                          </div>
+                                        </TableCell>
+                                      </TableRow>
+                                    )
+                                  })}
+                                </TableBody>
+                              </Table>
                             </div>
                           )}
                         </div>
@@ -3540,99 +3574,97 @@ function CampaignStrategyPageContent() {
 
                       {/* Reports List */}
                       <div className="border border-border rounded-xl overflow-hidden bg-card">
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-xs min-w-[700px]">
-                            <thead>
-                              <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/10">
-                                <th className="text-left py-2 px-3 font-semibold">Report Title</th>
-                                <th className="text-left py-2 px-3 font-semibold">Type</th>
-                                <th className="text-left py-2 px-3 font-semibold">Version</th>
-                                <th className="text-left py-2 px-3 font-semibold">Date Uploaded</th>
-                                <th className="text-left py-2 px-3 font-semibold">Visibility</th>
-                                <th className="text-right py-2 px-3 font-semibold">Actions</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {workspaceReports.map((rep: any) => {
-                                const isDrive = rep.file_path?.includes('drive.google.com') || rep.file_path?.includes('googleapis.com')
-                                return (
-                                  <tr key={rep.id} className="border-b border-border hover:bg-[#11241c]/10">
-                                    <td className="py-2 px-3 font-semibold text-foreground truncate max-w-[220px]" title={rep.title}>
-                                      <div className="flex items-center gap-1.5">
-                                        <span className="truncate">{rep.title}</span>
-                                        {isDrive && (
-                                          <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20 text-[9px] px-1 py-0 shrink-0 font-medium">Drive</Badge>
-                                        )}
-                                      </div>
-                                    </td>
-                                    <td className="py-2 px-3 text-muted-foreground">{rep.report_type}</td>
-                                    <td className="py-2 px-3 text-muted-foreground">V{rep.version}</td>
-                                    <td className="py-2 px-3 text-muted-foreground">{formatDate(rep.uploaded_at)}</td>
-                                    <td className="py-2 px-3">
-                                      <Select value={rep.visibility} onValueChange={v => handleUpdateReportVisibility(detailProject.id, rep.id, rep.title, v)}>
-                                        <SelectTrigger className="h-6 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
-                                        <SelectContent>
-                                          <SelectItem value="Internal Only" className="text-[10px]">Internal Only</SelectItem>
-                                          <SelectItem value="Published to Client" className="text-[10px]">Published to Client</SelectItem>
-                                          <SelectItem value="Hidden" className="text-[10px]">Hidden</SelectItem>
-                                        </SelectContent>
-                                      </Select>
-                                    </td>
-                                    <td className="py-2 px-3 text-right">
-                                      <div className="flex items-center justify-end gap-1">
-                                        {isDrive && (
-                                          <a href={rep.file_path} target="_blank" rel="noopener noreferrer" title="Open in Google Drive">
-                                            <Button variant="ghost" size="icon" aria-label="Open in Google Drive" className="h-7 w-7 text-emerald-400 hover:bg-emerald-500/15"><ExternalLink className="h-3.5 w-3.5" /></Button>
-                                          </a>
-                                        )}
-                                        <Button
-                                          variant="ghost"
-                                          size="icon"
-                                          aria-label="Download"
-                                          title="Download file"
-                                          className="h-7 w-7 text-gold hover:bg-gold/15"
-                                          onClick={async () => {
-                                            try {
-                                              if (isDrive) {
-                                                await downloadAuthorizedFile(rep.file_path, rep.title, detailProject.id)
-                                              } else {
-                                                const a = document.createElement('a')
-                                                a.href = rep.file_path
-                                                a.target = '_blank'
-                                                a.rel = 'noopener noreferrer'
-                                                a.download = rep.title || 'report'
-                                                document.body.appendChild(a)
-                                                a.click()
-                                                document.body.removeChild(a)
-                                              }
-                                            } catch (err: any) {
-                                              toast({ title: 'Download Failed', description: err?.message || 'Unable to download report.', variant: 'destructive' })
+                        <Table className="text-xs min-w-[700px]">
+                          <TableHeader>
+                            <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-black/10 hover:bg-black/10">
+                              <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Report Title</TableHead>
+                              <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Type</TableHead>
+                              <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Version</TableHead>
+                              <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Date Uploaded</TableHead>
+                              <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Visibility</TableHead>
+                              <TableHead className="text-right py-2 px-3 font-semibold h-auto text-[10px]">Actions</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {workspaceReports.map((rep: any) => {
+                              const isDrive = rep.file_path?.includes('drive.google.com') || rep.file_path?.includes('googleapis.com')
+                              return (
+                                <TableRow key={rep.id} className="border-b border-border hover:bg-[#11241c]/10">
+                                  <TableCell className="py-2 px-3 font-semibold text-foreground truncate max-w-[220px]" title={rep.title}>
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="truncate">{rep.title}</span>
+                                      {isDrive && (
+                                        <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20 text-[9px] px-1 py-0 shrink-0 font-medium">Drive</Badge>
+                                      )}
+                                    </div>
+                                  </TableCell>
+                                  <TableCell className="py-2 px-3 text-muted-foreground">{rep.report_type}</TableCell>
+                                  <TableCell className="py-2 px-3 text-muted-foreground">V{rep.version}</TableCell>
+                                  <TableCell className="py-2 px-3 text-muted-foreground">{formatDate(rep.uploaded_at)}</TableCell>
+                                  <TableCell className="py-2 px-3">
+                                    <Select value={rep.visibility} onValueChange={v => handleUpdateReportVisibility(detailProject.id, rep.id, rep.title, v)}>
+                                      <SelectTrigger className="h-6 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
+                                      <SelectContent>
+                                        <SelectItem value="Internal Only" className="text-[10px]">Internal Only</SelectItem>
+                                        <SelectItem value="Published to Client" className="text-[10px]">Published to Client</SelectItem>
+                                        <SelectItem value="Hidden" className="text-[10px]">Hidden</SelectItem>
+                                      </SelectContent>
+                                    </Select>
+                                  </TableCell>
+                                  <TableCell className="py-2 px-3 text-right">
+                                    <div className="flex items-center justify-end gap-1">
+                                      {isDrive && (
+                                        <a href={rep.file_path} target="_blank" rel="noopener noreferrer" title="Open in Google Drive">
+                                          <Button variant="ghost" size="icon" aria-label="Open in Google Drive" className="h-7 w-7 text-emerald-400 hover:bg-emerald-500/15"><ExternalLink className="h-3.5 w-3.5" /></Button>
+                                        </a>
+                                      )}
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        aria-label="Download"
+                                        title="Download file"
+                                        className="h-7 w-7 text-gold hover:bg-gold/15"
+                                        onClick={async () => {
+                                          try {
+                                            if (isDrive) {
+                                              await downloadAuthorizedFile(rep.file_path, rep.title, detailProject.id)
+                                            } else {
+                                              const a = document.createElement('a')
+                                              a.href = rep.file_path
+                                              a.target = '_blank'
+                                              a.rel = 'noopener noreferrer'
+                                              a.download = rep.title || 'report'
+                                              document.body.appendChild(a)
+                                              a.click()
+                                              document.body.removeChild(a)
                                             }
-                                          }}
-                                        >
-                                          <Download className="h-3.5 w-3.5" />
-                                        </Button>
-                                        <Button
-                                          variant="ghost"
-                                          size="icon"
-                                          aria-label="Delete Report"
-                                          title="Delete Manual Report"
-                                          onClick={() => setDeleteManualReportTarget(rep)}
-                                          className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                                        >
-                                          <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                                        </Button>
-                                      </div>
-                                    </td>
-                                  </tr>
-                                )
-                              })}
-                              {workspaceReports.length === 0 && (
-                                <tr><td colSpan={6} className="text-center py-8 text-muted-foreground italic">No manual reports uploaded yet.</td></tr>
-                              )}
-                            </tbody>
-                          </table>
-                        </div>
+                                          } catch (err: any) {
+                                            toast({ title: 'Download Failed', description: err?.message || 'Unable to download report.', variant: 'destructive' })
+                                          }
+                                        }}
+                                      >
+                                        <Download className="h-3.5 w-3.5" />
+                                      </Button>
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        aria-label="Delete Report"
+                                        title="Delete Manual Report"
+                                        onClick={() => setDeleteManualReportTarget(rep)}
+                                        className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                                      </Button>
+                                    </div>
+                                  </TableCell>
+                                </TableRow>
+                              )
+                            })}
+                            {workspaceReports.length === 0 && (
+                              <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground italic">No manual reports uploaded yet.</TableCell></TableRow>
+                            )}
+                          </TableBody>
+                        </Table>
                       </div>
 
                       {/* Import from Google Drive Dialog */}
@@ -3766,62 +3798,60 @@ function CampaignStrategyPageContent() {
 
                   {/* Links List */}
                   <div className="border border-border rounded-xl overflow-hidden bg-card">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs min-w-[700px]">
-                        <thead>
-                          <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/40">
-                            <th className="text-left py-2 px-3 font-semibold">Title</th>
-                            <th className="text-left py-2 px-3 font-semibold">Category</th>
-                            <th className="text-left py-2 px-3 font-semibold">URL</th>
-                            <th className="text-left py-2 px-3 font-semibold">Visibility</th>
-                            <th className="text-right py-2 px-3 font-semibold">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {workspaceLinks.map((link: any) => (
-                            <tr key={link.id} className="border-b border-border hover:bg-muted/30">
-                              <td className="py-2 px-3">
-                                <p className="font-semibold text-foreground">{link.title}</p>
-                                {link.description && <p className="text-[10px] text-muted-foreground">{link.description}</p>}
-                              </td>
-                              <td className="py-2 px-3 text-muted-foreground">{link.category}</td>
-                              <td className="py-2 px-3 truncate max-w-[200px]" title={link.url}>
-                                <a href={link.url} target="_blank" rel="noopener noreferrer" className="text-gold-dark dark:text-gold hover:underline flex items-center gap-1 font-mono text-[10px]"><Link2 className="h-3 w-3 shrink-0" /> {link.url}</a>
-                              </td>
-                              <td className="py-2 px-3">
-                                <Select value={link.visibility} onValueChange={v => handleUpdateLinkVisibility(detailProject.id, link.id, link.title, v)}>
-                                  <SelectTrigger className="h-6 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
-                                  <SelectContent>
-                                    <SelectItem value="Internal Only" className="text-[10px]">Internal Only</SelectItem>
-                                    <SelectItem value="Published to Client" className="text-[10px]">Published to Client</SelectItem>
-                                    <SelectItem value="Hidden" className="text-[10px]">Hidden</SelectItem>
-                                  </SelectContent>
-                                </Select>
-                              </td>
-                              <td className="py-2 px-3 text-right">
-                                <div className="flex items-center justify-end gap-1">
-                                  <a href={link.url} target="_blank" rel="noopener noreferrer">
-                                    <Button variant="ghost" size="icon" aria-label="External Link" className="h-7 w-7 text-muted-foreground hover:text-foreground"><ExternalLink className="h-3.5 w-3.5" /></Button>
-                                  </a>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    aria-label="Delete Link"
-                                    className="h-7 w-7 text-red-400 hover:bg-red-500/10"
-                                    onClick={() => handleDeleteLink(detailProject.id, link.id, link.title)}
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </Button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                          {workspaceLinks.length === 0 && (
-                            <tr><td colSpan={5} className="text-center py-8 text-muted-foreground italic">No workspace links shared yet.</td></tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
+                    <Table className="text-xs min-w-[700px]">
+                      <TableHeader>
+                        <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/40 hover:bg-muted/40">
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Title</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Category</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">URL</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Visibility</TableHead>
+                          <TableHead className="text-right py-2 px-3 font-semibold h-auto text-[10px]">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {workspaceLinks.map((link: any) => (
+                          <TableRow key={link.id} className="border-b border-border hover:bg-muted/30">
+                            <TableCell className="py-2 px-3">
+                              <p className="font-semibold text-foreground">{link.title}</p>
+                              {link.description && <p className="text-[10px] text-muted-foreground">{link.description}</p>}
+                            </TableCell>
+                            <TableCell className="py-2 px-3 text-muted-foreground">{link.category}</TableCell>
+                            <TableCell className="py-2 px-3 truncate max-w-[200px]" title={link.url}>
+                              <a href={link.url} target="_blank" rel="noopener noreferrer" className="text-gold-dark dark:text-gold hover:underline flex items-center gap-1 font-mono text-[10px]"><Link2 className="h-3 w-3 shrink-0" /> {link.url}</a>
+                            </TableCell>
+                            <TableCell className="py-2 px-3">
+                              <Select value={link.visibility} onValueChange={v => handleUpdateLinkVisibility(detailProject.id, link.id, link.title, v)}>
+                                <SelectTrigger className="h-6 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="Internal Only" className="text-[10px]">Internal Only</SelectItem>
+                                  <SelectItem value="Published to Client" className="text-[10px]">Published to Client</SelectItem>
+                                  <SelectItem value="Hidden" className="text-[10px]">Hidden</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </TableCell>
+                            <TableCell className="py-2 px-3 text-right">
+                              <div className="flex items-center justify-end gap-1">
+                                <a href={link.url} target="_blank" rel="noopener noreferrer">
+                                  <Button variant="ghost" size="icon" aria-label="External Link" className="h-7 w-7 text-muted-foreground hover:text-foreground"><ExternalLink className="h-3.5 w-3.5" /></Button>
+                                </a>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label="Delete Link"
+                                  className="h-7 w-7 text-red-400 hover:bg-red-500/10"
+                                  onClick={() => handleDeleteLink(detailProject.id, link.id, link.title)}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                        {workspaceLinks.length === 0 && (
+                          <TableRow><TableCell colSpan={5} className="text-center py-8 text-muted-foreground italic">No workspace links shared yet.</TableCell></TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
                   </div>
                 </div>
               )}
@@ -3916,13 +3946,13 @@ function CampaignStrategyPageContent() {
                         </div>
                       </div>
                       <div className="space-y-1">
-                        <label className="text-[10px] text-muted-foreground uppercase font-semibold">Mitigation Plan</label>
-                        <textarea
+                        <Label className="text-[10px] text-muted-foreground uppercase font-semibold">Mitigation Plan</Label>
+                        <Textarea
                           rows={2}
                           value={riskMitigation}
                           onChange={e => setRiskMitigation(e.target.value)}
                           placeholder="How will this risk be mitigated?"
-                          className="w-full h-16 text-xs bg-background border border-input rounded-lg px-3 py-2 text-foreground resize-none focus:outline-none focus:ring-2 focus:ring-ring/50"
+                          className="min-h-16 h-16 text-xs resize-none"
                         />
                       </div>
                       <div className="flex justify-end">
@@ -4021,12 +4051,12 @@ function CampaignStrategyPageContent() {
                   </div>
                   <Card className="bg-card border-border">
                     <CardContent className="p-4 space-y-3">
-                      <textarea
+                      <Textarea
                         rows={4}
                         placeholder="Add an internal note for your team... (e.g. client prefers dark theme, PM confirmed budget extension)"
                         value={noteContent}
                         onChange={e => setNoteContent(e.target.value)}
-                        className="w-full text-xs bg-background border border-input rounded-lg px-3 py-2 text-foreground resize-none focus:outline-none focus:ring-2 focus:ring-ring/50"
+                        className="text-xs resize-none"
                       />
                       <div className="flex flex-wrap items-end justify-between gap-3">
                         <div className="space-y-1 flex-1 min-w-[180px]">
@@ -4162,13 +4192,13 @@ function CampaignStrategyPageContent() {
                         </div>
                       </div>
                       <div className="space-y-1">
-                        <label className="text-[10px] text-muted-foreground uppercase font-semibold">Details & Notes</label>
-                        <textarea
+                        <Label className="text-[10px] text-muted-foreground uppercase font-semibold">Details & Notes</Label>
+                        <Textarea
                           rows={2}
                           value={depDescription}
                           onChange={e => setDepDescription(e.target.value)}
                           placeholder="Specify what is needed and any context..."
-                          className="w-full h-16 text-xs bg-background border border-input rounded-lg px-3 py-2 text-foreground resize-none focus:outline-none focus:ring-2 focus:ring-ring/50"
+                          className="min-h-16 h-16 text-xs resize-none"
                         />
                       </div>
                       <div className="flex justify-end">
@@ -4692,6 +4722,8 @@ function CampaignStrategyPageContent() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog />
     </div>
   )
 }

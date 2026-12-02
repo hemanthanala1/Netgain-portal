@@ -8,6 +8,10 @@ import {
 import { useTheme } from 'next-themes'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import {
+  Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator,
+} from '@/components/ui/breadcrumb'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -250,21 +254,24 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
               <Button size="sm" className="h-7 text-[11px] px-2.5" onClick={handleEnablePush} disabled={isRegistering}>
                 {isRegistering ? 'Enabling...' : 'Enable'}
               </Button>
-              <button
-                className="h-7 w-7 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-accent"
                 onClick={() => setShowPushBanner(false)}
                 aria-label="Dismiss notification prompt"
               >
                 <X className="h-3.5 w-3.5" />
-              </button>
+              </Button>
             </div>
           </div>
         </div>
       )}
 
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-card/90 backdrop-blur-sm px-4 sm:px-6 sticky top-0 z-30">
-        {/* Left: Mobile toggle + Breadcrumb */}
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-card/95 backdrop-blur-sm px-4 sm:px-6 sticky top-0 z-30">
+        {/* Left: Mobile toggle + Left-Aligned Global Search (Reference Layout) */}
+        <div className="flex items-center gap-2.5 flex-1 min-w-0">
           {onMenuClick && (
             <Button
               variant="ghost"
@@ -276,54 +283,54 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
               <Menu className="h-4 w-4" />
             </Button>
           )}
-          <div className="hidden sm:flex items-center gap-2 text-[13px] truncate">
-            <span className="text-muted-foreground font-medium">{breadcrumb.module}</span>
-            <span className="text-muted-foreground/40">/</span>
-            <span className="text-foreground font-semibold tracking-tight truncate">{breadcrumb.page}</span>
+
+          <div className="w-full max-w-sm hidden md:block">
+            <GlobalSearch />
           </div>
-          <div className="sm:hidden truncate">
-            <span className="text-sm font-semibold text-foreground tracking-tight">{breadcrumb.page}</span>
-          </div>
+
+          <Breadcrumb className="md:hidden truncate">
+            <BreadcrumbList className="text-[13px] flex-nowrap">
+              <BreadcrumbItem>
+                <span className="text-muted-foreground font-medium hidden sm:inline">{breadcrumb.module}</span>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator className="text-muted-foreground/40 hidden sm:inline">/</BreadcrumbSeparator>
+              <BreadcrumbItem>
+                <BreadcrumbPage className="font-semibold tracking-tight truncate">{breadcrumb.page}</BreadcrumbPage>
+              </BreadcrumbItem>
+            </BreadcrumbList>
+          </Breadcrumb>
         </div>
 
-        {/* Center: Global Search */}
-        <div className="flex-1 max-w-md mx-4 lg:mx-8 hidden md:block">
-          <GlobalSearch />
-        </div>
-
-        {/* Right: Quick Create, Theme Toggle, Notifications, Profile */}
+        {/* Right: Active Context Pill, Share/Reports, Theme, Notifications, Deep Plum Primary CTA */}
         <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 mr-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            OS Active
+          {/* Active Context Pill matching reference top-right live pill */}
+          <div className="hidden lg:inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border border-border bg-card text-xs">
+            <span className="h-2 w-2 rounded-full bg-destructive shrink-0" />
+            <span className="font-medium text-foreground truncate max-w-[110px]">{breadcrumb.module}</span>
+            <span className="h-1.5 w-1.5 rounded-full bg-[#9FE000] shrink-0" />
+            <span className="text-muted-foreground truncate max-w-[130px]">{breadcrumb.page}</span>
+            <span className="h-4 w-4 rounded-full bg-[#2C1338] text-white flex items-center justify-center ml-0.5">
+              <span className="h-1.5 w-1.5 rounded-[1px] bg-white" />
+            </span>
           </div>
 
-          {/* Quick Create */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs hidden sm:inline-flex">
-                <Plus className="h-3.5 w-3.5 text-primary" />
-                <span>Quick Create</span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuLabel className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                Create Record
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {QUICK_ADD_ITEMS.map(item => (
-                <DropdownMenuItem key={item.href} asChild className="text-xs cursor-pointer">
-                  <Link href={item.href}>{item.label}</Link>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {/* Quick Reports Link */}
+          <Button
+            variant="outline"
+            size="sm"
+            asChild
+            className="h-8 gap-1.5 px-2.5 text-xs hidden xl:inline-flex shadow-none border-border"
+          >
+            <Link href="/reports">
+              <span>Reports</span>
+            </Link>
+          </Button>
 
           {/* Theme Switcher */}
           <Button
             variant="outline"
             size="icon"
-            className="h-8 w-8 relative"
+            className="h-8 w-8 relative shadow-none border-border"
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
             aria-label="Toggle color theme"
             title="Switch Light / Dark Mode"
@@ -335,7 +342,7 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
           {/* Notifications */}
           <Popover>
             <PopoverTrigger asChild>
-              <Button variant="outline" size="icon" className="h-8 w-8 relative" aria-label="Notifications">
+              <Button variant="outline" size="icon" className="h-8 w-8 relative shadow-none border-border" aria-label="Notifications">
                 <Bell className="h-4 w-4" />
                 {unreadCount > 0 && (
                   <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-destructive text-destructive-foreground text-[9px] font-bold flex items-center justify-center ring-2 ring-card">
@@ -359,71 +366,104 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
 
               <div className="flex items-center gap-1.5 px-3 py-2 border-b border-border bg-card overflow-x-auto no-scrollbar">
                 {['All', 'CRM', 'Projects', 'Documents', 'Meetings', 'Finance', 'Support', 'System'].map(cat => (
-                  <button
+                  <Button
                     key={cat}
+                    type="button"
+                    size="sm"
+                    variant={filterCategory === cat ? 'default' : 'outline'}
                     onClick={() => setFilterCategory(cat)}
                     className={cn(
-                      'text-[11px] font-medium px-2.5 py-1 rounded-md transition-colors shrink-0 border',
+                      'text-[11px] font-medium h-6 px-2.5 py-0.5 rounded-md shrink-0',
                       filterCategory === cat
-                        ? 'bg-foreground text-background border-foreground'
+                        ? 'bg-foreground text-background border-foreground hover:bg-foreground/90'
                         : 'bg-transparent text-muted-foreground border-border hover:text-foreground'
                     )}
                   >
                     {cat}
-                  </button>
+                  </Button>
                 ))}
               </div>
 
-              <div className="max-h-[360px] overflow-y-auto divide-y divide-border/60">
-                {filteredNotifs.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-                    <Bell className="h-7 w-7 mb-2.5 opacity-25" />
-                    <p className="text-sm font-medium">All caught up</p>
-                    <p className="text-xs opacity-75">No notifications in {filterCategory}</p>
-                  </div>
-                ) : (
-                  (['Today', 'Yesterday', 'This Week'] as const).map(group => {
-                    const list = groupedNotifs[group]
-                    if (list.length === 0) return null
-                    return (
-                      <div key={group} className="py-1">
-                        <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider px-4 py-1.5">{group}</p>
-                        {list.map((n: any) => (
-                          <div
-                            key={n.id}
-                            className={cn('group flex items-start gap-3 px-4 py-2.5 hover:bg-muted/50 transition-colors cursor-pointer', !n.read && 'bg-primary/5')}
-                            onClick={() => { markRead(n.id); router.push(getLinkForNotification(n)) }}
-                          >
-                            <div className="mt-0.5 shrink-0 bg-background p-1.5 rounded-md border border-border">
-                              {notifIcon[n.type] || notifIcon.info}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-start justify-between gap-2">
-                                <p className={cn('text-xs font-medium leading-tight', !n.read ? 'text-foreground' : 'text-muted-foreground')}>
-                                  {n.title}
-                                </p>
-                                <button onClick={e => { e.stopPropagation(); dismiss(n.id) }} className="text-muted-foreground/0 group-hover:text-muted-foreground hover:!text-foreground shrink-0 transition-colors">
-                                  <X className="h-3.5 w-3.5" />
-                                </button>
+              <ScrollArea className="max-h-[360px]">
+                <div className="divide-y divide-border/60">
+                  {filteredNotifs.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
+                      <Bell className="h-7 w-7 mb-2.5 opacity-25" />
+                      <p className="text-sm font-medium">All caught up</p>
+                      <p className="text-xs opacity-75">No notifications in {filterCategory}</p>
+                    </div>
+                  ) : (
+                    (['Today', 'Yesterday', 'This Week'] as const).map(group => {
+                      const list = groupedNotifs[group]
+                      if (list.length === 0) return null
+                      return (
+                        <div key={group} className="py-1">
+                          <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider px-4 py-1.5">{group}</p>
+                          {list.map((n: any) => (
+                            <div
+                              key={n.id}
+                              className={cn('group flex items-start gap-3 px-4 py-2.5 hover:bg-muted/50 transition-colors cursor-pointer', !n.read && 'bg-primary/5')}
+                              onClick={() => { markRead(n.id); router.push(getLinkForNotification(n)) }}
+                            >
+                              <div className="mt-0.5 shrink-0 bg-background p-1.5 rounded-md border border-border">
+                                {notifIcon[n.type] || notifIcon.info}
                               </div>
-                              <p className="text-xs text-muted-foreground mt-1 leading-snug line-clamp-2">{n.body}</p>
-                              {n.time && <p className="text-[10px] font-medium text-muted-foreground/70 mt-1">{n.time}</p>}
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-start justify-between gap-2">
+                                  <p className={cn('text-xs font-medium leading-tight', !n.read ? 'text-foreground' : 'text-muted-foreground')}>
+                                    {n.title}
+                                  </p>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={e => { e.stopPropagation(); dismiss(n.id) }}
+                                    aria-label="Dismiss notification"
+                                    className="h-5 w-5 text-muted-foreground/0 group-hover:text-muted-foreground hover:!text-foreground shrink-0"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </Button>
+                                </div>
+                                <p className="text-xs text-muted-foreground mt-1 leading-snug line-clamp-2">{n.body}</p>
+                                {n.time && <p className="text-[10px] font-medium text-muted-foreground/70 mt-1">{n.time}</p>}
+                              </div>
+                              {!n.read && <div className="h-1.5 w-1.5 rounded-full bg-primary shrink-0 mt-1.5" />}
                             </div>
-                            {!n.read && <div className="h-1.5 w-1.5 rounded-full bg-primary shrink-0 mt-1.5" />}
-                          </div>
-                        ))}
-                      </div>
-                    )
-                  })
-                )}
-              </div>
+                          ))}
+                        </div>
+                      )
+                    })
+                  )}
+                </div>
+              </ScrollArea>
             </PopoverContent>
           </Popover>
+
+          {/* Primary Deep Plum Quick Create CTA */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" className="h-8 gap-1.5 px-3 text-xs hidden sm:inline-flex bg-primary text-primary-foreground hover:bg-primary/90 shadow-none rounded-lg">
+                <Plus className="h-3.5 w-3.5" />
+                <span>Create</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuLabel className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                Create Record
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {QUICK_ADD_ITEMS.map(item => (
+                <DropdownMenuItem key={item.href} asChild className="text-xs cursor-pointer">
+                  <Link href={item.href}>{item.label}</Link>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
 
           {/* Profile Dropdown */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button className="flex items-center gap-2 rounded-lg hover:bg-accent px-1.5 py-1 transition-colors focus-ring border border-transparent hover:border-border">
+              <Button variant="ghost" className="h-auto flex items-center gap-2 rounded-lg hover:bg-accent px-1.5 py-1 border border-transparent hover:border-border">
                 <Avatar className="h-7 w-7 ring-1 ring-border">
                   {user?.avatar_url && <AvatarImage src={user.avatar_url} />}
                   <AvatarFallback className="bg-primary/10 text-primary text-[11px] font-semibold">
@@ -435,7 +475,7 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
                   <span className="text-[10px] text-muted-foreground leading-tight">{user?.role || 'Staff'}</span>
                 </div>
                 <ChevronDown className="h-3.5 w-3.5 text-muted-foreground hidden lg:block" />
-              </button>
+              </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-60 rounded-xl shadow-lg border-border p-1" sideOffset={8}>
               <div className="px-2.5 py-2.5 mb-1 bg-muted/50 rounded-lg">

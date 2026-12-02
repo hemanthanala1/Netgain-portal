@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { PageHeader } from '@/components/ui/page-header'
 import { Drawer } from '@/components/ui/drawer'
 import { DeleteDialog } from '@/components/ui/dialog-variants'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Search, Plus, Download, Send, Trash2, Pencil, Loader2, FileText, History, Globe, MoreHorizontal, Eye } from 'lucide-react'
 import { DocumentPreviewModal } from '@/components/ui/document-preview-modal'
 import { formatCurrency, formatDate, generateDocId, getDocStatusColor, roundToTwo } from '@/lib/utils'
@@ -97,6 +98,7 @@ function SOWPageContent() {
   const [templateId, setTemplateId] = useState<TemplateId>('modern')
   const [showPreviewPanel, setShowPreviewPanel] = useState(false)
   const { toast } = useToast()
+  const { confirm: confirmDialog, ConfirmDialog } = useConfirmDialog()
   const [generating, setGenerating] = useState(false)
   const [shareDoc, setShareDoc] = useState<{ id: string, title: string } | null>(null)
   const [historyDoc, setHistoryDoc] = useState<SOW | null>(null)
@@ -226,7 +228,13 @@ function SOWPageContent() {
 
   const handleBulkAction = async (action: string, selectedRows: SOW[]) => {
     if (action === 'delete') {
-      if (!window.confirm(`Are you sure you want to delete ${selectedRows.length} SOWs?`)) return
+      const confirmed = await confirmDialog({
+        title: 'Delete SOWs',
+        description: `Are you sure you want to delete ${selectedRows.length} SOWs?`,
+        confirmText: 'Delete SOWs',
+        variant: 'destructive',
+      })
+      if (!confirmed) return
       setLoading(true)
       if (isSupabaseConfigured()) {
         try {
@@ -1400,6 +1408,8 @@ function SOWPageContent() {
         blobUrl={previewBlobUrl}
         loading={previewLoading}
       />
+
+      <ConfirmDialog />
     </div>
   )
 }

@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
@@ -413,7 +414,7 @@ export default function MarketingIntelligencePage() {
                 <div className="flex flex-wrap gap-3">
                   {['Meta Ads', 'Google Ads', 'SEO', 'WhatsApp', 'Email', 'Content', 'YouTube', 'LinkedIn'].map(c => (
                     <label key={c} className="flex items-center gap-2 text-sm cursor-pointer">
-                      <input type="checkbox" checked={form.channels.includes(c)} onChange={e => setForm({...form, channels: e.target.checked ? [...form.channels, c] : form.channels.filter(x => x !== c)})} className="rounded" />{c}
+                      <Checkbox checked={form.channels.includes(c)} onCheckedChange={checked => setForm({...form, channels: checked ? [...form.channels, c] : form.channels.filter(x => x !== c)})} />{c}
                     </label>
                   ))}
                 </div>
@@ -604,7 +605,7 @@ export default function MarketingIntelligencePage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-2">
             <div className="space-y-1"><Label>Client *</Label><ClientAutocomplete placeholder="Company name" value={form.client} onChange={v => setForm({...form, client: v})} onSelect={client => setForm({...form, client: client.business || client.name})} /></div>
             <div className="space-y-1"><Label>Period *</Label><Input value={form.period} onChange={e => setForm({...form, period: e.target.value})} /></div>
-            <div className="col-span-1 sm:col-span-2 space-y-2"><Label>Channels</Label><div className="flex flex-wrap gap-3">{['Meta Ads', 'Google Ads', 'SEO', 'WhatsApp', 'Email', 'Content'].map(c => (<label key={c} className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" checked={form.channels.includes(c)} onChange={e => setForm({...form, channels: e.target.checked ? [...form.channels, c] : form.channels.filter(x => x !== c)})} />{c}</label>))}</div></div>
+            <div className="col-span-1 sm:col-span-2 space-y-2"><Label>Channels</Label><div className="flex flex-wrap gap-3">{['Meta Ads', 'Google Ads', 'SEO', 'WhatsApp', 'Email', 'Content'].map(c => (<label key={c} className="flex items-center gap-2 text-sm cursor-pointer"><Checkbox checked={form.channels.includes(c)} onCheckedChange={checked => setForm({...form, channels: checked ? [...form.channels, c] : form.channels.filter(x => x !== c)})} />{c}</label>))}</div></div>
           </div>
           <DialogFooter><Button variant="outline" onClick={() => setEditId(null)}>Cancel</Button><Button variant="gold" onClick={async () => {
             if (!editId) return

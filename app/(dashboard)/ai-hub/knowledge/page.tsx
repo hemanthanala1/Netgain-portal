@@ -389,13 +389,26 @@ export default function KnowledgeBasePage() {
 
       {/* Folder Tabs */}
       <div className="flex flex-wrap gap-2">
-        <button onClick={() => setFolderFilter('all')} className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition-colors ${folderFilter === 'all' ? 'bg-primary/10 text-primary border-primary/40 font-semibold' : 'bg-card border-border text-muted-foreground hover:text-foreground'}`}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => setFolderFilter('all')}
+          className={`flex items-center gap-1.5 h-8 text-xs px-3 ${folderFilter === 'all' ? 'bg-primary/10 text-primary border-primary/40 font-semibold hover:bg-primary/15 hover:text-primary' : 'bg-card border-border text-muted-foreground hover:text-foreground'}`}
+        >
           <Folder className="h-3 w-3" />All ({items.length})
-        </button>
+        </Button>
         {folders.map(folder => (
-          <button key={folder} onClick={() => setFolderFilter(folder)} className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition-colors ${folderFilter === folder ? 'bg-primary/10 text-primary border-primary/40 font-semibold' : 'bg-card border-border text-muted-foreground hover:text-foreground'}`}>
+          <Button
+            key={folder}
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setFolderFilter(folder)}
+            className={`flex items-center gap-1.5 h-8 text-xs px-3 ${folderFilter === folder ? 'bg-primary/10 text-primary border-primary/40 font-semibold hover:bg-primary/15 hover:text-primary' : 'bg-card border-border text-muted-foreground hover:text-foreground'}`}
+          >
             <Folder className="h-3 w-3" />{folder} ({folderCounts[folder] || 0})
-          </button>
+          </Button>
         ))}
       </div>
 

@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
 import type { DocumentCategory, DocumentTemplate } from '@/lib/document-templates/types'
@@ -433,28 +434,34 @@ export function DocumentTemplatesTab() {
         <div className="flex items-center gap-2 flex-wrap">
           {/* Category Filter Pills */}
           <div className="flex items-center gap-1 bg-muted/40 p-0.5 rounded-lg border border-border/50 text-xs">
-            <button
+            <Button
+              type="button"
+              size="sm"
+              variant={selectedCategoryFilter === 'all' ? 'secondary' : 'ghost'}
               onClick={() => setSelectedCategoryFilter('all')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+              className={`h-7 px-2.5 text-[11px] font-medium ${
                 selectedCategoryFilter === 'all'
                   ? 'bg-background text-foreground shadow-sm font-semibold'
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               All Types
-            </button>
+            </Button>
             {CATEGORIES.map((cat) => (
-              <button
+              <Button
                 key={cat}
+                type="button"
+                size="sm"
+                variant={selectedCategoryFilter === cat ? 'secondary' : 'ghost'}
                 onClick={() => setSelectedCategoryFilter(cat)}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                className={`h-7 px-2.5 text-[11px] font-medium ${
                   selectedCategoryFilter === cat
                     ? 'bg-background text-foreground shadow-sm font-semibold'
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 {cat}
-              </button>
+              </Button>
             ))}
           </div>
 
@@ -825,12 +832,10 @@ export function DocumentTemplatesTab() {
 
               {/* Default checkbox */}
               <div className="flex items-center gap-2 pt-1">
-                <input
-                  type="checkbox"
+                <Checkbox
                   id="setAsDefaultCheckbox"
                   checked={uploadIsDefault}
-                  onChange={(e) => setUploadIsDefault(e.target.checked)}
-                  className="h-4 w-4 rounded border-border text-gold focus:ring-gold"
+                  onCheckedChange={(checked) => setUploadIsDefault(!!checked)}
                 />
                 <Label htmlFor="setAsDefaultCheckbox" className="text-xs font-normal cursor-pointer">
                   Set as active default template for <b>{uploadCategory}</b> documents

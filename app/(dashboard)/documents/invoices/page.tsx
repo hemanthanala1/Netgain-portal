@@ -14,6 +14,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { PageHeader } from '@/components/ui/page-header'
 import { Drawer } from '@/components/ui/drawer'
 import { DeleteDialog } from '@/components/ui/dialog-variants'
+import { Switch } from '@/components/ui/switch'
+import { Slider } from '@/components/ui/slider'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Search, Plus, Download, Send, Trash2, Pencil, Loader2, FileText, History, Globe, MoreHorizontal, Receipt, Eye } from 'lucide-react'
 import { formatCurrency, formatDate, getDocStatusColor, generateDocId, roundToTwo } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
@@ -152,6 +155,7 @@ function InvoicesPageContent() {
   const [templateId, setTemplateId] = useState<TemplateId>('modern')
   const [showPreviewPanel, setShowPreviewPanel] = useState(false)
   const { toast } = useToast()
+  const { confirm: confirmDialog, ConfirmDialog } = useConfirmDialog()
 
   const columns = useMemo(() => [
     {
@@ -276,7 +280,13 @@ function InvoicesPageContent() {
 
   const handleBulkAction = async (action: string, selectedRows: Invoice[]) => {
     if (action === 'delete') {
-      if (!window.confirm(`Are you sure you want to delete ${selectedRows.length} invoices?`)) return
+      const confirmed = await confirmDialog({
+        title: 'Delete Invoices',
+        description: `Are you sure you want to delete ${selectedRows.length} invoices?`,
+        confirmText: 'Delete Invoices',
+        variant: 'destructive',
+      })
+      if (!confirmed) return
       setLoading(true)
       if (isSupabaseConfigured()) {
         try {
@@ -1626,13 +1636,10 @@ function InvoicesPageContent() {
                     <Label className="text-sm font-medium">Bill Ad Budget through Netgain</Label>
                     <p className="text-xs text-muted-foreground">Include the ad spend itself in the total payable invoice amount.</p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setForm({ ...form, adBudgetBillThrough: !form.adBudgetBillThrough })}
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${form.adBudgetBillThrough ? 'bg-gold' : 'bg-muted-foreground/30'}`}
-                  >
-                    <span className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-black shadow ring-0 transition duration-200 ease-in-out ${form.adBudgetBillThrough ? 'translate-x-4' : 'translate-x-0'}`} />
-                  </button>
+                  <Switch
+                    checked={!!form.adBudgetBillThrough}
+                    onCheckedChange={(checked) => setForm({ ...form, adBudgetBillThrough: checked })}
+                  />
                 </div>
               </div>
             )}
@@ -1688,14 +1695,13 @@ function InvoicesPageContent() {
                       )}
                     </div>
                     {hasRange && (
-                      <div className="pt-1">
-                        <input 
-                          type="range" 
-                          min={totalMinPrice} 
-                          max={totalMaxPrice} 
-                          value={form.customSubtotal ?? computedSubStandard} 
-                          onChange={e => handleCustomSubtotalChange(Number(e.target.value))}
-                          className="w-full accent-gold bg-muted/30" 
+                      <div className="pt-2">
+                        <Slider
+                          min={totalMinPrice}
+                          max={totalMaxPrice}
+                          step={1}
+                          value={[form.customSubtotal ?? computedSubStandard]}
+                          onValueChange={vals => handleCustomSubtotalChange(vals[0] ?? computedSubStandard)}
                         />
                       </div>
                     )}
@@ -1955,13 +1961,10 @@ function InvoicesPageContent() {
                     <Label className="text-sm font-medium">Bill Ad Budget through Netgain</Label>
                     <p className="text-xs text-muted-foreground">Include the ad spend itself in the total payable invoice amount.</p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setForm({ ...form, adBudgetBillThrough: !form.adBudgetBillThrough })}
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${form.adBudgetBillThrough ? 'bg-gold' : 'bg-muted-foreground/30'}`}
-                  >
-                    <span className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-black shadow ring-0 transition duration-200 ease-in-out ${form.adBudgetBillThrough ? 'translate-x-4' : 'translate-x-0'}`} />
-                  </button>
+                  <Switch
+                    checked={!!form.adBudgetBillThrough}
+                    onCheckedChange={(checked) => setForm({ ...form, adBudgetBillThrough: checked })}
+                  />
                 </div>
               </div>
             )}
@@ -2017,14 +2020,13 @@ function InvoicesPageContent() {
                       )}
                     </div>
                     {hasRange && (
-                      <div className="pt-1">
-                        <input 
-                          type="range" 
-                          min={totalMinPrice} 
-                          max={totalMaxPrice} 
-                          value={form.customSubtotal ?? computedSubStandard} 
-                          onChange={e => handleCustomSubtotalChange(Number(e.target.value))}
-                          className="w-full accent-gold bg-muted/30" 
+                      <div className="pt-2">
+                        <Slider
+                          min={totalMinPrice}
+                          max={totalMaxPrice}
+                          step={1}
+                          value={[form.customSubtotal ?? computedSubStandard]}
+                          onValueChange={vals => handleCustomSubtotalChange(vals[0] ?? computedSubStandard)}
                         />
                       </div>
                     )}
@@ -2476,6 +2478,8 @@ function InvoicesPageContent() {
         blobUrl={previewBlobUrl}
         loading={previewLoading}
       />
+
+      <ConfirmDialog />
     </div>
   )
 }

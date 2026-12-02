@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   Mail, HelpCircle, CheckCircle2, Clock, AlertTriangle, Zap,
@@ -603,7 +604,7 @@ function SupportListContent() {
       />
 
       {/* KPI Stats Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6 gap-4">
         <KPICard title="Total Open" value={stats.open} status={stats.open > 0 ? 'needs attention' : undefined} />
         <KPICard title="Assigned to Me" value={stats.assignedToMe} />
         <KPICard title="Waiting for Client" value={stats.waitingForClient} />
@@ -615,7 +616,7 @@ function SupportListContent() {
       {/* Advanced Filter Layout */}
       <div className="grid grid-cols-1 xl:grid-cols-4 gap-6 items-start">
         {/* Sidebar Filters */}
-        <Card className="bg-card border-border/50 p-4 space-y-4 xl:col-span-1">
+        <Card className="bg-card border-border/50 p-4 space-y-4 xl:col-span-1 min-w-0">
           <div className="flex items-center justify-between border-b border-border/40 pb-2">
             <span className="text-xs font-bold text-primary uppercase tracking-wider flex items-center gap-1.5"><Filter className="h-3.5 w-3.5" /> Workspace Filters</span>
             {(search || statusFilter !== 'all' || priorityFilter !== 'all' || clientFilter !== 'all' || projectFilter !== 'all' || assigneeFilter !== 'all') && (
@@ -716,7 +717,7 @@ function SupportListContent() {
         </Card>
 
         {/* Support Workspace card lists */}
-        <div className="xl:col-span-3 space-y-3">
+        <div className="xl:col-span-3 space-y-3 min-w-0">
           {loading ? (
             <TableSkeleton rows={4} cols={4} />
           ) : filtered.length === 0 ? (
@@ -801,35 +802,38 @@ function SupportListContent() {
         widthClass="max-w-4xl"
       >
         {selectedTicket && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs h-full">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-xs h-full">
             {/* Drawer Body Left Column: Conversation, internal notes etc. */}
-            <div className="lg:col-span-2 flex flex-col space-y-4">
+            <div className="lg:col-span-8 flex flex-col space-y-4 min-w-0">
               {/* Tab Header Selector */}
-              <div className="flex border-b border-border/40 shrink-0">
+              <div className="flex flex-wrap gap-1 border-b border-border/40 shrink-0">
                 {[
                   { key: 'conversation', label: 'Client Conversation', icon: MessageSquare },
                   { key: 'internal_notes', label: 'Internal Staff Notes', icon: FileText },
                   { key: 'attachments', label: 'Attachments Vault', icon: Cloud },
                   { key: 'timeline', label: 'Timeline History', icon: History }
                 ].map(tab => (
-                  <button
+                  <Button
                     key={tab.key}
+                    type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => setActiveDrawerTab(tab.key as any)}
                     className={cn(
-                      'flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all -mb-px',
+                      'flex items-center gap-1.5 h-auto px-3 py-2 text-xs font-semibold rounded-none border-b-2 transition-all -mb-px whitespace-nowrap',
                       activeDrawerTab === tab.key 
-                        ? 'border-gold text-primary font-bold bg-gold/5' 
+                        ? 'border-gold text-primary font-bold bg-gold/5 hover:bg-gold/10' 
                         : 'border-transparent text-muted-foreground hover:text-foreground'
                     )}
                   >
-                    <tab.icon className="h-3.5 w-3.5" />
+                    <tab.icon className="h-3.5 w-3.5 shrink-0" />
                     {tab.label}
-                  </button>
+                  </Button>
                 ))}
               </div>
 
               {/* Tab content area */}
-              <div className="flex-1 min-h-[300px]">
+              <div className="flex-1 min-h-[300px] min-w-0">
                 {activeDrawerTab === 'conversation' && (
                   <div className="space-y-4 flex flex-col h-full justify-between">
                     {/* Message Log */}
@@ -839,12 +843,12 @@ function SupportListContent() {
                         <div className="h-7 w-7 rounded-full bg-primary/20 text-primary font-bold flex items-center justify-center shrink-0 text-[10px]">
                           CL
                         </div>
-                        <div className="space-y-1 flex-1">
-                          <div className="flex items-center justify-between">
-                            <span className="font-semibold text-foreground/90">{selectedTicket.client_id}</span>
-                            <span className="text-[9px] text-muted-foreground/60">{formatDate(selectedTicket.created_at)}</span>
+                        <div className="space-y-1 flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-foreground/90 truncate">{selectedTicket.client_id}</span>
+                            <span className="text-[9px] text-muted-foreground/60 shrink-0">{formatDate(selectedTicket.created_at)}</span>
                           </div>
-                          <div className="p-3 bg-muted/20 border border-border rounded-lg rounded-tl-none whitespace-pre-wrap">
+                          <div className="p-3 bg-muted/20 border border-border rounded-lg rounded-tl-none whitespace-pre-wrap break-words">
                             {selectedTicket.message}
                           </div>
                           {selectedTicket.attachments && selectedTicket.attachments.length > 0 && (
@@ -876,13 +880,13 @@ function SupportListContent() {
                               )}>
                                 {isTeam ? 'NG' : 'CL'}
                               </div>
-                              <div className={cn('space-y-1 flex-1', isTeam ? 'text-right' : '')}>
-                                <div className="flex items-center justify-between gap-4">
-                                  <span className="font-semibold text-foreground/90">{msg.sender_name}</span>
-                                  <span className="text-[9px] text-muted-foreground/60">{formatDate(msg.created_at)}</span>
+                              <div className={cn('space-y-1 flex-1 min-w-0', isTeam ? 'text-right' : '')}>
+                                <div className={cn('flex items-center justify-between gap-4', isTeam ? 'flex-row-reverse' : '')}>
+                                  <span className="font-semibold text-foreground/90 truncate">{msg.sender_name}</span>
+                                  <span className="text-[9px] text-muted-foreground/60 shrink-0">{formatDate(msg.created_at)}</span>
                                 </div>
                                 <div className={cn(
-                                  'p-3 text-left rounded-lg whitespace-pre-wrap inline-block max-w-full',
+                                  'p-3 text-left rounded-lg whitespace-pre-wrap break-words inline-block max-w-full',
                                   isTeam 
                                     ? 'bg-primary/20 border border-gold/20 text-foreground rounded-tr-none' 
                                     : 'bg-muted/20 border border-border text-foreground rounded-tl-none'
@@ -917,13 +921,11 @@ function SupportListContent() {
                           onChange={e => setReply(e.target.value)}
                           className="bg-background border-border/60 text-xs focus-visible:ring-gold"
                         />
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <label className="flex items-center gap-1.5 cursor-pointer text-muted-foreground hover:text-foreground">
-                            <input 
-                              type="checkbox" 
-                              checked={requestClientReply} 
-                              onChange={e => setRequestClientReply(e.target.checked)} 
-                              className="rounded border-border/60 bg-card text-gold focus:ring-gold cursor-pointer"
+                            <Checkbox
+                              checked={requestClientReply}
+                              onCheckedChange={checked => setRequestClientReply(!!checked)}
                             />
                             <span>Request Client Response (sets status to Awaiting Client)</span>
                           </label>
@@ -932,7 +934,7 @@ function SupportListContent() {
                             size="sm"
                             disabled={submitting || !reply.trim()}
                             onClick={handleSendReply}
-                            className="h-8 font-bold gap-1.5 text-xs"
+                            className="h-8 font-bold gap-1.5 text-xs shrink-0"
                           >
                             {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                             Send Reply
@@ -1027,7 +1029,7 @@ function SupportListContent() {
             </div>
 
             {/* Drawer Sidebar Right Column: Actions, Metadata etc. */}
-            <div className="border-t lg:border-t-0 lg:border-l border-border/40 p-1 lg:pl-5 space-y-5">
+            <div className="lg:col-span-4 min-w-0 border-t lg:border-t-0 lg:border-l border-border/40 pt-4 lg:pt-0 lg:pl-5 space-y-5">
               <div className="space-y-4">
                 <h3 className="font-bold text-xs uppercase tracking-wider text-primary">Ticket Metadata</h3>
                 

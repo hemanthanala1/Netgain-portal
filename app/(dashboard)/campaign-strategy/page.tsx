@@ -11,6 +11,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Progress } from '@/components/ui/progress'
+import { Slider } from '@/components/ui/slider'
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { PromptViewer } from '@/components/ui/prompt-viewer'
 import { ApprovalBadge } from '@/components/ui/approval-badge'
 import { WorkflowSteps } from '@/components/ui/workflow-steps'
@@ -1027,15 +1029,15 @@ export default function CampaignStrategyPage() {
                             <Label className="text-[10px]">Project Manager</Label>
                             <Input value={editedPm} onChange={e => setEditedPm(e.target.value)} className="h-7 text-xs bg-muted/30" />
                           </div>
-                          <div className="space-y-1">
+                          <div className="space-y-1.5">
                             <Label className="text-[10px] flex justify-between">Progress <span>{editedProgress}%</span></Label>
-                            <input 
-                              type="range" 
-                              min="0" 
-                              max="100" 
-                              value={editedProgress} 
-                              onChange={e => setEditedProgress(Number(e.target.value))}
-                              className="w-full accent-gold bg-muted/30" 
+                            <Slider
+                              min={0}
+                              max={100}
+                              step={1}
+                              value={[editedProgress]}
+                              onValueChange={vals => setEditedProgress(vals[0] ?? 0)}
+                              className="py-1"
                             />
                           </div>
                           <Button 
@@ -1150,48 +1152,46 @@ export default function CampaignStrategyPage() {
 
                   {/* Registered Files List */}
                   <div className="border border-border rounded-xl overflow-hidden bg-card">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs min-w-[700px]">
-                        <thead>
-                          <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30">
-                            <th className="text-left py-2 px-3 font-semibold">File Name</th>
-                            <th className="text-left py-2 px-3 font-semibold">Category</th>
-                            <th className="text-left py-2 px-3 font-semibold">Version</th>
-                            <th className="text-left py-2 px-3 font-semibold">Upload Date</th>
-                            <th className="text-left py-2 px-3 font-semibold">Visibility</th>
-                            <th className="text-right py-2 px-3 font-semibold">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {workspaceFiles.map((file: any) => (
-                            <tr key={file.id} className="border-b border-border hover:bg-muted/30">
-                              <td className="py-2 px-3 font-semibold text-foreground truncate max-w-[180px]" title={file.name}>{file.name}</td>
-                              <td className="py-2 px-3 text-muted-foreground">{file.category}</td>
-                              <td className="py-2 px-3 text-muted-foreground">V{file.version}</td>
-                              <td className="py-2 px-3 text-muted-foreground">{formatDate(file.uploaded_at)}</td>
-                              <td className="py-2 px-3">
-                                <Select value={file.visibility} onValueChange={v => handleUpdateFileVisibility(detailProject.id, file.id, file.name, v)}>
-                                  <SelectTrigger className="h-6 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
-                                  <SelectContent>
-                                    <SelectItem value="Internal Only" className="text-[10px]">Internal Only</SelectItem>
-                                    <SelectItem value="Published to Client" className="text-[10px]">Published to Client</SelectItem>
-                                    <SelectItem value="Hidden" className="text-[10px]">Hidden</SelectItem>
-                                  </SelectContent>
-                                </Select>
-                              </td>
-                              <td className="py-2 px-3 text-right">
-                                <a href={file.file_path} target="_blank" rel="noopener noreferrer" download>
-                                  <Button variant="ghost" size="icon" aria-label="Download" className="h-7 w-7 text-gold hover:bg-gold/15"><Download className="h-3.5 w-3.5" /></Button>
-                                </a>
-                              </td>
-                            </tr>
-                          ))}
-                          {workspaceFiles.length === 0 && (
-                            <tr><td colSpan={6} className="text-center py-8 text-muted-foreground italic">No workspace files uploaded yet.</td></tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
+                    <Table className="text-xs min-w-[700px]">
+                      <TableHeader>
+                        <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30 hover:bg-muted/30">
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">File Name</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Category</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Version</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Upload Date</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Visibility</TableHead>
+                          <TableHead className="text-right py-2 px-3 font-semibold h-auto text-[10px]">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {workspaceFiles.map((file: any) => (
+                          <TableRow key={file.id} className="border-b border-border hover:bg-muted/30">
+                            <TableCell className="py-2 px-3 font-semibold text-foreground truncate max-w-[180px]" title={file.name}>{file.name}</TableCell>
+                            <TableCell className="py-2 px-3 text-muted-foreground">{file.category}</TableCell>
+                            <TableCell className="py-2 px-3 text-muted-foreground">V{file.version}</TableCell>
+                            <TableCell className="py-2 px-3 text-muted-foreground">{formatDate(file.uploaded_at)}</TableCell>
+                            <TableCell className="py-2 px-3">
+                              <Select value={file.visibility} onValueChange={v => handleUpdateFileVisibility(detailProject.id, file.id, file.name, v)}>
+                                <SelectTrigger className="h-6 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="Internal Only" className="text-[10px]">Internal Only</SelectItem>
+                                  <SelectItem value="Published to Client" className="text-[10px]">Published to Client</SelectItem>
+                                  <SelectItem value="Hidden" className="text-[10px]">Hidden</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </TableCell>
+                            <TableCell className="py-2 px-3 text-right">
+                              <a href={file.file_path} target="_blank" rel="noopener noreferrer" download>
+                                <Button variant="ghost" size="icon" aria-label="Download" className="h-7 w-7 text-gold hover:bg-gold/15"><Download className="h-3.5 w-3.5" /></Button>
+                              </a>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                        {workspaceFiles.length === 0 && (
+                          <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground italic">No workspace files uploaded yet.</TableCell></TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
                   </div>
                 </div>
               )}
@@ -1278,65 +1278,63 @@ export default function CampaignStrategyPage() {
 
                   {/* Reports List */}
                   <div className="border border-border rounded-xl overflow-hidden bg-card">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs min-w-[700px]">
-                        <thead>
-                          <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30">
-                            <th className="text-left py-2 px-3 font-semibold">Report Title</th>
-                            <th className="text-left py-2 px-3 font-semibold">Type</th>
-                            <th className="text-left py-2 px-3 font-semibold">Version</th>
-                            <th className="text-left py-2 px-3 font-semibold">Date Uploaded</th>
-                            <th className="text-left py-2 px-3 font-semibold">Visibility</th>
-                            <th className="text-right py-2 px-3 font-semibold">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {workspaceReports.map((rep: any) => {
-                            const isDrive = rep.file_path?.includes('drive.google.com') || rep.file_path?.includes('googleapis.com')
-                            return (
-                              <tr key={rep.id} className="border-b border-border hover:bg-muted/30">
-                                <td className="py-2 px-3 font-semibold text-foreground truncate max-w-[220px]" title={rep.title}>
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="truncate">{rep.title}</span>
-                                    {isDrive && (
-                                      <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20 text-[9px] px-1 py-0 shrink-0 font-medium">Drive</Badge>
-                                    )}
-                                  </div>
-                                </td>
-                                <td className="py-2 px-3 text-muted-foreground">{rep.report_type}</td>
-                                <td className="py-2 px-3 text-muted-foreground">V{rep.version}</td>
-                                <td className="py-2 px-3 text-muted-foreground">{formatDate(rep.uploaded_at)}</td>
-                                <td className="py-2 px-3">
-                                  <Select value={rep.visibility} onValueChange={v => handleUpdateReportVisibility(detailProject.id, rep.id, rep.title, v)}>
-                                    <SelectTrigger className="h-6 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
-                                    <SelectContent>
-                                      <SelectItem value="Internal Only" className="text-[10px]">Internal Only</SelectItem>
-                                      <SelectItem value="Published to Client" className="text-[10px]">Published to Client</SelectItem>
-                                      <SelectItem value="Hidden" className="text-[10px]">Hidden</SelectItem>
-                                    </SelectContent>
-                                  </Select>
-                                </td>
-                                <td className="py-2 px-3 text-right">
-                                  <div className="flex items-center justify-end gap-1">
-                                    {isDrive && (
-                                      <a href={rep.file_path} target="_blank" rel="noopener noreferrer" title="Open in Google Drive">
-                                        <Button variant="ghost" size="icon" aria-label="Open in Google Drive" className="h-7 w-7 text-emerald-400 hover:bg-emerald-500/15"><ExternalLink className="h-3.5 w-3.5" /></Button>
-                                      </a>
-                                    )}
-                                    <a href={rep.file_path} target="_blank" rel="noopener noreferrer" download title="Download file">
-                                      <Button variant="ghost" size="icon" aria-label="Download" className="h-7 w-7 text-gold hover:bg-gold/15"><Download className="h-3.5 w-3.5" /></Button>
+                    <Table className="text-xs min-w-[700px]">
+                      <TableHeader>
+                        <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30 hover:bg-muted/30">
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Report Title</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Type</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Version</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Date Uploaded</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Visibility</TableHead>
+                          <TableHead className="text-right py-2 px-3 font-semibold h-auto text-[10px]">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {workspaceReports.map((rep: any) => {
+                          const isDrive = rep.file_path?.includes('drive.google.com') || rep.file_path?.includes('googleapis.com')
+                          return (
+                            <TableRow key={rep.id} className="border-b border-border hover:bg-muted/30">
+                              <TableCell className="py-2 px-3 font-semibold text-foreground truncate max-w-[220px]" title={rep.title}>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="truncate">{rep.title}</span>
+                                  {isDrive && (
+                                    <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20 text-[9px] px-1 py-0 shrink-0 font-medium">Drive</Badge>
+                                  )}
+                                </div>
+                              </TableCell>
+                              <TableCell className="py-2 px-3 text-muted-foreground">{rep.report_type}</TableCell>
+                              <TableCell className="py-2 px-3 text-muted-foreground">V{rep.version}</TableCell>
+                              <TableCell className="py-2 px-3 text-muted-foreground">{formatDate(rep.uploaded_at)}</TableCell>
+                              <TableCell className="py-2 px-3">
+                                <Select value={rep.visibility} onValueChange={v => handleUpdateReportVisibility(detailProject.id, rep.id, rep.title, v)}>
+                                  <SelectTrigger className="h-6 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="Internal Only" className="text-[10px]">Internal Only</SelectItem>
+                                    <SelectItem value="Published to Client" className="text-[10px]">Published to Client</SelectItem>
+                                    <SelectItem value="Hidden" className="text-[10px]">Hidden</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </TableCell>
+                              <TableCell className="py-2 px-3 text-right">
+                                <div className="flex items-center justify-end gap-1">
+                                  {isDrive && (
+                                    <a href={rep.file_path} target="_blank" rel="noopener noreferrer" title="Open in Google Drive">
+                                      <Button variant="ghost" size="icon" aria-label="Open in Google Drive" className="h-7 w-7 text-emerald-400 hover:bg-emerald-500/15"><ExternalLink className="h-3.5 w-3.5" /></Button>
                                     </a>
-                                  </div>
-                                </td>
-                              </tr>
-                            )
-                          })}
-                          {workspaceReports.length === 0 && (
-                            <tr><td colSpan={6} className="text-center py-8 text-muted-foreground italic">No reports generated yet.</td></tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
+                                  )}
+                                  <a href={rep.file_path} target="_blank" rel="noopener noreferrer" download title="Download file">
+                                    <Button variant="ghost" size="icon" aria-label="Download" className="h-7 w-7 text-gold hover:bg-gold/15"><Download className="h-3.5 w-3.5" /></Button>
+                                  </a>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          )
+                        })}
+                        {workspaceReports.length === 0 && (
+                          <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground italic">No reports generated yet.</TableCell></TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
                   </div>
 
                   {/* Import from Google Drive Dialog */}
@@ -1468,51 +1466,49 @@ export default function CampaignStrategyPage() {
 
                   {/* Links List */}
                   <div className="border border-border rounded-xl overflow-hidden bg-card">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs min-w-[700px]">
-                        <thead>
-                          <tr className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30">
-                            <th className="text-left py-2 px-3 font-semibold">Title</th>
-                            <th className="text-left py-2 px-3 font-semibold">Category</th>
-                            <th className="text-left py-2 px-3 font-semibold">URL</th>
-                            <th className="text-left py-2 px-3 font-semibold">Visibility</th>
-                            <th className="text-right py-2 px-3 font-semibold">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {workspaceLinks.map((link: any) => (
-                            <tr key={link.id} className="border-b border-border hover:bg-muted/30">
-                              <td className="py-2 px-3">
-                                <p className="font-semibold text-foreground">{link.title}</p>
-                                {link.description && <p className="text-[10px] text-muted-foreground">{link.description}</p>}
-                              </td>
-                              <td className="py-2 px-3 text-muted-foreground">{link.category}</td>
-                              <td className="py-2 px-3 truncate max-w-[200px]" title={link.url}>
-                                <a href={link.url} target="_blank" rel="noopener noreferrer" className="text-gold hover:underline flex items-center gap-1 font-mono text-[10px]"><Link2 className="h-3 w-3 shrink-0" /> {link.url}</a>
-                              </td>
-                              <td className="py-2 px-3">
-                                <Select value={link.visibility} onValueChange={v => handleUpdateLinkVisibility(detailProject.id, link.id, link.title, v)}>
-                                  <SelectTrigger className="h-6 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
-                                  <SelectContent>
-                                    <SelectItem value="Internal Only" className="text-[10px]">Internal Only</SelectItem>
-                                    <SelectItem value="Published to Client" className="text-[10px]">Published to Client</SelectItem>
-                                    <SelectItem value="Hidden" className="text-[10px]">Hidden</SelectItem>
-                                  </SelectContent>
-                                </Select>
-                              </td>
-                              <td className="py-2 px-3 text-right">
-                                <a href={link.url} target="_blank" rel="noopener noreferrer">
-                                  <Button variant="ghost" size="icon" aria-label="External Link" className="h-7 w-7 text-muted-foreground hover:text-foreground"><ExternalLink className="h-3.5 w-3.5" /></Button>
-                                </a>
-                              </td>
-                            </tr>
-                          ))}
-                          {workspaceLinks.length === 0 && (
-                            <tr><td colSpan={5} className="text-center py-8 text-muted-foreground italic">No workspace links shared yet.</td></tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
+                    <Table className="text-xs min-w-[700px]">
+                      <TableHeader>
+                        <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30 hover:bg-muted/30">
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Title</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Category</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">URL</TableHead>
+                          <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Visibility</TableHead>
+                          <TableHead className="text-right py-2 px-3 font-semibold h-auto text-[10px]">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {workspaceLinks.map((link: any) => (
+                          <TableRow key={link.id} className="border-b border-border hover:bg-muted/30">
+                            <TableCell className="py-2 px-3">
+                              <p className="font-semibold text-foreground">{link.title}</p>
+                              {link.description && <p className="text-[10px] text-muted-foreground">{link.description}</p>}
+                            </TableCell>
+                            <TableCell className="py-2 px-3 text-muted-foreground">{link.category}</TableCell>
+                            <TableCell className="py-2 px-3 truncate max-w-[200px]" title={link.url}>
+                              <a href={link.url} target="_blank" rel="noopener noreferrer" className="text-gold hover:underline flex items-center gap-1 font-mono text-[10px]"><Link2 className="h-3 w-3 shrink-0" /> {link.url}</a>
+                            </TableCell>
+                            <TableCell className="py-2 px-3">
+                              <Select value={link.visibility} onValueChange={v => handleUpdateLinkVisibility(detailProject.id, link.id, link.title, v)}>
+                                <SelectTrigger className="h-6 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="Internal Only" className="text-[10px]">Internal Only</SelectItem>
+                                  <SelectItem value="Published to Client" className="text-[10px]">Published to Client</SelectItem>
+                                  <SelectItem value="Hidden" className="text-[10px]">Hidden</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </TableCell>
+                            <TableCell className="py-2 px-3 text-right">
+                              <a href={link.url} target="_blank" rel="noopener noreferrer">
+                                <Button variant="ghost" size="icon" aria-label="External Link" className="h-7 w-7 text-muted-foreground hover:text-foreground"><ExternalLink className="h-3.5 w-3.5" /></Button>
+                              </a>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                        {workspaceLinks.length === 0 && (
+                          <TableRow><TableCell colSpan={5} className="text-center py-8 text-muted-foreground italic">No workspace links shared yet.</TableCell></TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
                   </div>
                 </div>
               )}
