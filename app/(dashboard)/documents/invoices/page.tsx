@@ -559,6 +559,7 @@ function InvoicesPageContent() {
               items: i.invoice_items || []
             }))
             setInvoices(mappedInvoices)
+            setPreviewDoc(curr => curr ? (mappedInvoices.find(item => item.id === curr.id) || curr) : curr)
           }
 
           setCachedData('invoices', { invoices: mappedInvoices, servicesData: mappedSvcs, paymentSchedules: schedules, companyDocs: docsSettings })
@@ -572,6 +573,24 @@ function InvoicesPageContent() {
       setLoading(false)
     }
     loadData()
+
+    let rtTimer: ReturnType<typeof setTimeout> | null = null
+    let rtChannel: any = null
+    if (isSupabaseConfigured()) {
+      const scheduleRt = () => {
+        if (rtTimer) clearTimeout(rtTimer)
+        rtTimer = setTimeout(() => { loadData() }, 100)
+      }
+      rtChannel = supabase
+        .channel('invoices-page-realtime')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, scheduleRt)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'document_signatures' }, scheduleRt)
+        .subscribe()
+    }
+    return () => {
+      if (rtTimer) clearTimeout(rtTimer)
+      if (rtChannel) supabase.removeChannel(rtChannel)
+    }
   }, [])
 
 
@@ -969,8 +988,23 @@ function InvoicesPageContent() {
     paymentScheduleId?: string,
     paymentScheduleEntry?: string,
     dueDate?: string,
-    isPreview: boolean = false
+    isPreview: boolean = false,
+    forceClientSide: boolean = false
   ) {
+    if ((inv.status === 'signed' || inv.status === 'completed' || inv.signed_at) && !forceClientSide) {
+      const cacheBuster = `${inv.status || ''}-${inv.signed_at ? new Date(inv.signed_at).getTime() : Date.now()}`
+      const res = await fetch(`/api/document-pdf?id=${inv.id}&type=Invoice&v=${cacheBuster}`, { cache: 'no-store' })
+      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      if (isPreview) return url
+      const a = document.createElement('a'); a.href = url
+      a.download = `Invoice_${docId}_${inv.client.replace(/\s+/g, '_')}.pdf`
+      document.body.appendChild(a); a.click(); document.body.removeChild(a)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      return url
+    }
+
     const payload = buildInvoicePdfPayload(inv, svcIds, discType, discVal, gst, docId, paymentScheduleId, paymentScheduleEntry, dueDate)
 
     const res = await fetch('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
@@ -1103,7 +1137,7 @@ function InvoicesPageContent() {
         }
 
         if (form.items && form.items.length > 0) {
-          const { error: itemsErr } = await supabase.from('invoice_items').insert(
+          void supabase.from('invoice_items').insert(
             form.items.map((item, idx) => ({
               invoice_id: targetId,
               service_id: item.service_id || null,
@@ -1116,10 +1150,11 @@ function InvoicesPageContent() {
               total: item.total,
               sort_order: idx
             }))
-          )
-          if (itemsErr) {
-            toast({ title: 'Error saving invoice items', description: itemsErr.message, variant: 'destructive' })
-          }
+          ).then(({ error: itemsErr }) => {
+            if (itemsErr) {
+              toast({ title: 'Error saving invoice items', description: itemsErr.message, variant: 'destructive' })
+            }
+          })
         }
       }
 
@@ -1180,36 +1215,39 @@ function InvoicesPageContent() {
 
     if (isSupabaseConfigured()) {
       try {
-        const { error } = await supabase.from('invoices').update({
-          client: form.client,
-          contact: form.contact,
-          email: form.email,
-          phone: form.phone,
-          business_type: form.businessType,
-          gst: form.gst,
-          service_ids: form.selectedIds,
-          discount_type: form.discountType,
-          discount_value: form.discountValue,
-          gst_pct: form.gstPct,
-          notes: form.notes,
-          amount: finalAmount,
-          history: targetHistory,
-          payment_schedule_id: form.paymentScheduleId,
-          payment_schedule_entry: milestoneText,
-          due: targetDue,
-          invoice_terms: form.invoiceTerms,
-          invoice_payment_instructions: form.invoicePaymentInstructions,
-          invoice_footer: form.invoiceFooter,
-          invoice_additional_text: form.invoiceAdditionalText,
-          custom_terms: form.customTerms,
-          ad_budget: form.adBudget,
-          ad_budget_pct: form.adBudgetPct,
-          ad_budget_fixed: form.adBudgetFixed,
-          ad_budget_override: form.adBudgetOverride,
-          ad_budget_bill_through: form.adBudgetBillThrough,
-          custom_subtotal: form.customSubtotal,
-          template_id: templateId,
-        }).eq('id', editInvoice.id)
+        const [{ error }] = await Promise.all([
+          supabase.from('invoices').update({
+            client: form.client,
+            contact: form.contact,
+            email: form.email,
+            phone: form.phone,
+            business_type: form.businessType,
+            gst: form.gst,
+            service_ids: form.selectedIds,
+            discount_type: form.discountType,
+            discount_value: form.discountValue,
+            gst_pct: form.gstPct,
+            notes: form.notes,
+            amount: finalAmount,
+            history: targetHistory,
+            payment_schedule_id: form.paymentScheduleId,
+            payment_schedule_entry: milestoneText,
+            due: targetDue,
+            invoice_terms: form.invoiceTerms,
+            invoice_payment_instructions: form.invoicePaymentInstructions,
+            invoice_footer: form.invoiceFooter,
+            invoice_additional_text: form.invoiceAdditionalText,
+            custom_terms: form.customTerms,
+            ad_budget: form.adBudget,
+            ad_budget_pct: form.adBudgetPct,
+            ad_budget_fixed: form.adBudgetFixed,
+            ad_budget_override: form.adBudgetOverride,
+            ad_budget_bill_through: form.adBudgetBillThrough,
+            custom_subtotal: form.customSubtotal,
+            template_id: templateId,
+          }).eq('id', editInvoice.id),
+          supabase.from('invoice_items').delete().eq('invoice_id', editInvoice.id)
+        ])
 
         if (error) {
           toast({ title: 'Error saving edit to database', description: error.message, variant: 'destructive' })
@@ -1217,10 +1255,8 @@ function InvoicesPageContent() {
           return
         }
 
-        // Delete old items and insert new ones
-        await supabase.from('invoice_items').delete().eq('invoice_id', editInvoice.id)
         if (form.items && form.items.length > 0) {
-          const { error: itemsErr } = await supabase.from('invoice_items').insert(
+          void supabase.from('invoice_items').insert(
             form.items.map((item, idx) => ({
               invoice_id: editInvoice.id,
               service_id: item.service_id || null,
@@ -1233,10 +1269,11 @@ function InvoicesPageContent() {
               total: item.total,
               sort_order: idx
             }))
-          )
-          if (itemsErr) {
-            toast({ title: 'Error saving invoice items', description: itemsErr.message, variant: 'destructive' })
-          }
+          ).then(({ error: itemsErr }) => {
+            if (itemsErr) {
+              toast({ title: 'Error saving invoice items', description: itemsErr.message, variant: 'destructive' })
+            }
+          })
         }
       } catch (err: any) {
         toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
@@ -1292,25 +1329,7 @@ function InvoicesPageContent() {
       { date: nowDate, action: historyAction, canDownload: true }
     ]
 
-    if (isSupabaseConfigured()) {
-      try {
-        const updatePayload: any = { status, history: targetHistory }
-        if (status === 'paid') {
-          updatePayload.paid_at = paidAt
-        } else {
-          updatePayload.paid_at = null
-        }
-        const { error } = await supabase.from('invoices').update(updatePayload).eq('id', id)
-        if (error) {
-          toast({ title: 'Error updating status', description: error.message, variant: 'destructive' })
-          return
-        }
-      } catch (err: any) {
-        toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
-        return
-      }
-    }
-
+    const prevInvoices = invoices
     const updatedInvoices = invoices.map(i => i.id === id
       ? { ...i, status, history: targetHistory, paid_at: paidAt }
       : i
@@ -1319,6 +1338,22 @@ function InvoicesPageContent() {
     setCachedData('invoices', { invoices: updatedInvoices, servicesData, paymentSchedules, companyDocs })
     invalidateCache('dashboard')
     if (status === 'paid') toast({ title: '✅ Invoice Marked Paid', description: 'The PAID stamp will appear on the PDF.' })
+
+    if (isSupabaseConfigured()) {
+      try {
+        const updatePayload: any = { status, history: targetHistory, paid_at: paidAt }
+        const { error } = await supabase.from('invoices').update(updatePayload).eq('id', id)
+        if (error) {
+          setInvoices(prevInvoices)
+          setCachedData('invoices', { invoices: prevInvoices, servicesData, paymentSchedules, companyDocs })
+          toast({ title: 'Error updating status', description: error.message, variant: 'destructive' })
+        }
+      } catch (err: any) {
+        setInvoices(prevInvoices)
+        setCachedData('invoices', { invoices: prevInvoices, servicesData, paymentSchedules, companyDocs })
+        toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
+      }
+    }
   }
 
   async function handlePublishAction(action: 'publish' | 'unpublish' | 'hide' | 'republish' | 'replace' | 'show') {

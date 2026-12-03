@@ -93,6 +93,7 @@ export async function GET(request: NextRequest) {
         'Content-Type': 'application/pdf',
         'Content-Disposition': `${isDownload ? 'attachment' : 'inline'}; filename="${filename}"`,
         'Content-Length': String(buffer.length),
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
       },
     })
   } catch (err: any) {

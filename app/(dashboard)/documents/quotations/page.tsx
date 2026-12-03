@@ -732,6 +732,7 @@ function QuotationsPageContent() {
               items: q.quotation_items || []
             }))
             setQuotes(mappedQuotes)
+            setPreviewDoc(curr => curr ? (mappedQuotes.find(item => item.id === curr.id) || curr) : curr)
           }
 
           setCachedData('quotations', { quotes: mappedQuotes, servicesData: mappedSvcs, paymentSchedules: schedules, companyDocs: docsSettings })
@@ -745,6 +746,24 @@ function QuotationsPageContent() {
       setLoading(false)
     }
     loadData()
+
+    let rtTimer: ReturnType<typeof setTimeout> | null = null
+    let rtChannel: any = null
+    if (isSupabaseConfigured()) {
+      const scheduleRt = () => {
+        if (rtTimer) clearTimeout(rtTimer)
+        rtTimer = setTimeout(() => { loadData() }, 100)
+      }
+      rtChannel = supabase
+        .channel('quotations-page-realtime')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'quotations' }, scheduleRt)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'document_signatures' }, scheduleRt)
+        .subscribe()
+    }
+    return () => {
+      if (rtTimer) clearTimeout(rtTimer)
+      if (rtChannel) supabase.removeChannel(rtChannel)
+    }
   }, [])
 
 
@@ -1039,7 +1058,22 @@ function QuotationsPageContent() {
     }
   }
 
-  async function buildAndDownloadPdf(data: Quote, svcIds: string[], disc: number, gst: number, title: string, docId: string, paymentScheduleId?: string, isPreview: boolean = false) {
+  async function buildAndDownloadPdf(data: Quote, svcIds: string[], disc: number, gst: number, title: string, docId: string, paymentScheduleId?: string, isPreview: boolean = false, forceClientSide: boolean = false) {
+    if ((data.status === 'signed' || data.status === 'approved' || data.status === 'completed' || (data as any).signed_at) && !forceClientSide) {
+      const signedAt = (data as any).signed_at
+      const cacheBuster = `${data.status || ''}-${signedAt ? new Date(signedAt).getTime() : Date.now()}`
+      const res = await fetch(`/api/document-pdf?id=${data.id}&type=Quotation&v=${cacheBuster}`, { cache: 'no-store' })
+      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      if (isPreview) return url
+      const a = document.createElement('a'); a.href = url
+      a.download = `Quotation_${docId}_${data.client.replace(/\s+/g, '_')}.pdf`
+      document.body.appendChild(a); a.click(); document.body.removeChild(a)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      return url
+    }
+
     const payload = buildQuotationPdfPayload(data, svcIds, disc, gst, title, docId, paymentScheduleId)
     const res = await fetch('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
     if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
@@ -1163,7 +1197,7 @@ function QuotationsPageContent() {
           }
 
           if (form.items && form.items.length > 0) {
-            const { error: itemsErr } = await supabase.from('quotation_items').insert(
+            void supabase.from('quotation_items').insert(
               form.items.map((item, idx) => ({
                 quotation_id: newQ.id,
                 service_id: item.service_id || null,
@@ -1176,10 +1210,11 @@ function QuotationsPageContent() {
                 total: item.total,
                 sort_order: idx
               }))
-            )
-            if (itemsErr) {
-              toast({ title: 'Error saving quotation items', description: itemsErr.message, variant: 'destructive' })
-            }
+            ).then(({ error: itemsErr }) => {
+              if (itemsErr) {
+                toast({ title: 'Error saving quotation items', description: itemsErr.message, variant: 'destructive' })
+              }
+            })
           }
         } catch (err: any) {
           toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
@@ -1237,45 +1272,46 @@ function QuotationsPageContent() {
 
     if (isSupabaseConfigured()) {
       try {
-        const { error } = await supabase.from('quotations').update({
-          client: updated.client,
-          contact: updated.contact,
-          email: updated.email,
-          phone: updated.phone,
-          business_type: updated.businessType,
-          industry: updated.industry,
-          gst: updated.gst,
-          project_title: updated.projectTitle,
-          service_ids: updated.serviceIds,
-          discount_pct: updated.discountPct,
-          gst_pct: updated.gstPct,
-          notes: updated.notes,
-          amount: updated.amount,
-          history: updated.history,
-          payment_schedule_id: form.paymentScheduleId,
-          validity_days: form.validityDays,
-          payment_terms_one_time: form.paymentTermsOneTime,
-          payment_terms_monthly: form.paymentTermsMonthly,
-          extra_terms: form.extraTerms,
-          custom_terms: form.customTerms,
-          ad_budget: form.adBudget,
-          ad_budget_pct: form.adBudgetPct,
-          ad_budget_fixed: form.adBudgetFixed,
-          ad_budget_override: form.adBudgetOverride,
-          ad_budget_bill_through: form.adBudgetBillThrough,
-          custom_subtotal: form.customSubtotal,
-          template_id: templateId,
-        }).eq('id', editQuote.id)
+        const [{ error }] = await Promise.all([
+          supabase.from('quotations').update({
+            client: updated.client,
+            contact: updated.contact,
+            email: updated.email,
+            phone: updated.phone,
+            business_type: updated.businessType,
+            industry: updated.industry,
+            gst: updated.gst,
+            project_title: updated.projectTitle,
+            service_ids: updated.serviceIds,
+            discount_pct: updated.discountPct,
+            gst_pct: updated.gstPct,
+            notes: updated.notes,
+            amount: updated.amount,
+            history: updated.history,
+            payment_schedule_id: form.paymentScheduleId,
+            validity_days: form.validityDays,
+            payment_terms_one_time: form.paymentTermsOneTime,
+            payment_terms_monthly: form.paymentTermsMonthly,
+            extra_terms: form.extraTerms,
+            custom_terms: form.customTerms,
+            ad_budget: form.adBudget,
+            ad_budget_pct: form.adBudgetPct,
+            ad_budget_fixed: form.adBudgetFixed,
+            ad_budget_override: form.adBudgetOverride,
+            ad_budget_bill_through: form.adBudgetBillThrough,
+            custom_subtotal: form.customSubtotal,
+            template_id: templateId,
+          }).eq('id', editQuote.id),
+          supabase.from('quotation_items').delete().eq('quotation_id', editQuote.id)
+        ])
         if (error) {
           toast({ title: 'Error saving changes', description: error.message, variant: 'destructive' })
           setGenerating(false)
           return
         }
 
-        // Delete old items and insert new ones
-        await supabase.from('quotation_items').delete().eq('quotation_id', editQuote.id)
         if (form.items && form.items.length > 0) {
-          const { error: itemsErr } = await supabase.from('quotation_items').insert(
+          void supabase.from('quotation_items').insert(
             form.items.map((item, idx) => ({
               quotation_id: editQuote.id,
               service_id: item.service_id || null,
@@ -1288,10 +1324,11 @@ function QuotationsPageContent() {
               total: item.total,
               sort_order: idx
             }))
-          )
-          if (itemsErr) {
-            toast({ title: 'Error saving quotation items', description: itemsErr.message, variant: 'destructive' })
-          }
+          ).then(({ error: itemsErr }) => {
+            if (itemsErr) {
+              toast({ title: 'Error saving quotation items', description: itemsErr.message, variant: 'destructive' })
+            }
+          })
         }
       } catch (err: any) {
         toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
@@ -1339,6 +1376,12 @@ function QuotationsPageContent() {
     if (!match) return
     const updatedHistory = [...match.history, { date: new Date().toISOString().split('T')[0], action: `Status changed to ${STATUS_LABELS[status]}` }]
 
+    const prevQuotes = quotes
+    const updatedQuotes = quotes.map(q => q.id === id ? { ...q, status, history: updatedHistory } : q)
+    setQuotes(updatedQuotes)
+    setCachedData('quotations', { quotes: updatedQuotes, servicesData, paymentSchedules, companyDocs })
+    invalidateCache('dashboard')
+
     if (isSupabaseConfigured()) {
       try {
         const { error } = await supabase.from('quotations').update({
@@ -1346,19 +1389,16 @@ function QuotationsPageContent() {
           history: updatedHistory
         }).eq('id', id)
         if (error) {
+          setQuotes(prevQuotes)
+          setCachedData('quotations', { quotes: prevQuotes, servicesData, paymentSchedules, companyDocs })
           toast({ title: 'Error updating status', description: error.message, variant: 'destructive' })
-          return
         }
       } catch (err: any) {
+        setQuotes(prevQuotes)
+        setCachedData('quotations', { quotes: prevQuotes, servicesData, paymentSchedules, companyDocs })
         toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
-        return
       }
     }
-
-    const updatedQuotes = quotes.map(q => q.id === id ? { ...q, status, history: updatedHistory } : q)
-    setQuotes(updatedQuotes)
-    setCachedData('quotations', { quotes: updatedQuotes, servicesData })
-    invalidateCache('dashboard')
   }
 
   async function handlePublishAction(action: 'publish' | 'unpublish' | 'hide' | 'republish' | 'replace' | 'show') {

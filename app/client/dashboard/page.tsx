@@ -157,6 +157,7 @@ function ClientDashboardContent() {
   // Data States
   const [docs, setDocs] = useState<ClientDoc[]>([])
   const [projects, setProjects] = useState<Project[]>([])
+  const [pdfRevision, setPdfRevision] = useState(0)
 
   // ─── PROJECT WORKSPACE CLIENT STATES ───
   const [workspaceRequirements, setWorkspaceRequirements] = useState<any[]>([])
@@ -1040,11 +1041,12 @@ function ClientDashboardContent() {
     }
 
     let refreshTimer: ReturnType<typeof setTimeout> | null = null
-    const scheduleRefresh = () => {
+    const scheduleRefresh = (bumpPdf = false) => {
+      if (bumpPdf) setPdfRevision(r => r + 1)
       if (refreshTimer) clearTimeout(refreshTimer)
       refreshTimer = setTimeout(() => {
         fetchClientData(true, true)
-      }, 150)
+      }, 60)
     }
 
     const channelId = `client-portal-realtime-${(clientEmail || clientCompany || 'guest').replace(/[^a-z0-9_-]/g, '_')}`
@@ -1090,22 +1092,25 @@ function ClientDashboardContent() {
         scheduleRefresh()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'quotations' }, () => {
-        scheduleRefresh()
+        scheduleRefresh(true)
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'sows' }, () => {
-        scheduleRefresh()
+        scheduleRefresh(true)
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'agreements' }, () => {
-        scheduleRefresh()
+        scheduleRefresh(true)
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => {
-        scheduleRefresh()
+        scheduleRefresh(true)
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'document_signatures' }, () => {
+        scheduleRefresh(true)
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'marketing_reports' }, () => {
-        scheduleRefresh()
+        scheduleRefresh(true)
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'company_settings' }, () => {
-        scheduleRefresh()
+        scheduleRefresh(true)
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'client_notifications' }, (payload) => {
         if (payload.eventType === 'INSERT') {
@@ -1250,9 +1255,14 @@ function ClientDashboardContent() {
             })
 
             if (verifyRes.ok) {
+              const paidAtIso = new Date().toISOString()
               toast({ title: '✅ Payment Successful!', description: 'Your invoice has been marked as paid.' })
-              fetchClientData(true) // Refresh data
-              if (selectedDoc?.id === doc.id) setSelectedDoc({ ...doc, status: 'paid', raw: { ...doc.raw, paid_at: new Date().toISOString() } } as any)
+              setDocs(prev => prev.map(d => d.id === doc.id && d.type === doc.type ? { ...d, status: 'paid', raw: { ...d.raw, status: 'paid', paid_at: paidAtIso } } : d))
+              if (selectedDoc?.id === doc.id) {
+                setSelectedDoc({ ...doc, status: 'paid', raw: { ...doc.raw, status: 'paid', paid_at: paidAtIso } } as any)
+              }
+              setPdfRevision(r => r + 1)
+              fetchClientData(true, true) // Refresh data silently
             } else {
               const verifyData = await verifyRes.json().catch(() => ({}))
               toast({ title: 'Payment Verification Failed', description: verifyData.error || 'Verification failed', variant: 'destructive' })
@@ -1285,23 +1295,30 @@ function ClientDashboardContent() {
 
   const handleDeclineDoc = async () => {
     if (!selectedDoc) return
+    const docSnap = selectedDoc
     const confirmed = await confirmDialog({
       title: 'Decline Document',
-      description: `Are you sure you want to decline "${selectedDoc.title}"?`,
+      description: `Are you sure you want to decline "${docSnap.title}"?`,
       confirmText: 'Decline Document',
       variant: 'destructive',
     })
     if (!confirmed) return
     setSubmittingAction(true)
+    const prevDocs = docs
+    setDocs(prev => prev.map(d => d.id === docSnap.id && d.type === docSnap.type ? { ...d, status: 'rejected' } : d))
+    setSelectedDoc(prev => prev ? { ...prev, status: 'rejected' } : null)
+    setPdfRevision(r => r + 1)
     const tableMap: Record<string, string> = { Quotation: 'quotations', Invoice: 'invoices', SOW: 'sows', Agreement: 'agreements', Marketing: 'marketing_reports' }
-    const tableName = tableMap[selectedDoc.type]
+    const tableName = tableMap[docSnap.type]
     try {
-      const { error } = await supabase.from(tableName).update({ status: 'rejected' }).eq('id', selectedDoc.id)
+      const { error } = await supabase.from(tableName).update({ status: 'rejected' }).eq('id', docSnap.id)
       if (error) throw error
       toast({ title: 'Document Declined' })
-      setSelectedDoc(prev => prev ? { ...prev, status: 'rejected' } : null)
-      notifyAdmin('', `❌ ${selectedDoc.type} Declined`, `${session?.name || session?.company || 'Client'} declined ${selectedDoc.title} (${selectedDoc.docId}).`, 'warning')
+      notifyAdmin('', `❌ ${docSnap.type} Declined`, `${session?.name || session?.company || 'Client'} declined ${docSnap.title} (${docSnap.docId}).`, 'warning')
+      fetchClientData(true, true)
     } catch (e: any) {
+      setDocs(prevDocs)
+      setSelectedDoc(docSnap)
       toast({ title: 'Action Failed', description: e.message, variant: 'destructive' })
     } finally {
       setSubmittingAction(false)
@@ -1523,7 +1540,7 @@ function ClientDashboardContent() {
   }
 
   const handleDownloadPdf = (doc: ClientDoc) => {
-    const cacheBuster = doc.signed_at ? new Date(doc.signed_at).getTime() : new Date().getTime()
+    const cacheBuster = `${doc.status || ''}-${doc.signed_at ? new Date(doc.signed_at).getTime() : Date.now()}-${pdfRevision}`
     const url = doc.token
       ? `/api/document-pdf?token=${doc.token}&v=${cacheBuster}&download=1`
       : `/api/document-pdf?id=${doc.id}&type=${doc.type}&v=${cacheBuster}&download=1`
@@ -1548,14 +1565,21 @@ function ClientDashboardContent() {
 
   const handleApproveDoc = async () => {
     if (selectedDoc) {
+      const docSnap = selectedDoc
+      const approvedAt = new Date().toISOString()
+      const prevDocs = docs
       setSubmittingAction(true)
+      setDocs(prev => prev.map(d => d.id === docSnap.id && d.type === docSnap.type ? { ...d, status: 'approved', signed_at: approvedAt, raw: { ...d.raw, status: 'approved', signed_at: approvedAt } } : d))
+      setSelectedDoc(prev => prev ? { ...prev, status: 'approved', signed_at: approvedAt, raw: { ...prev.raw, status: 'approved', signed_at: approvedAt } } : null)
+      setPdfRevision(r => r + 1)
       try {
-        await trackActivity(selectedDoc, 'approve')
-        setSelectedDoc(prev => prev ? { ...prev, status: 'approved', signed_at: new Date().toISOString() } : null)
+        await trackActivity(docSnap, 'approve')
         toast({ title: 'Document Approved', description: 'Thank you for your approval.' })
-        notifyAdmin('', `✅ ${selectedDoc.type} Approved`, `${session?.name || session?.company || 'Client'} approved ${selectedDoc.title} (${selectedDoc.docId}).`, 'success')
+        notifyAdmin('', `✅ ${docSnap.type} Approved`, `${session?.name || session?.company || 'Client'} approved ${docSnap.title} (${docSnap.docId}).`, 'success')
       } catch (err: any) {
         console.error(err)
+        setDocs(prevDocs)
+        setSelectedDoc(docSnap)
         toast({ title: 'Approval Failed', description: err.message || 'An error occurred during approval.', variant: 'destructive' })
       } finally {
         setSubmittingAction(false)
@@ -1669,6 +1693,7 @@ function ClientDashboardContent() {
 
   const submitSignature = async () => {
     if (!selectedDoc) return
+    const docSnap = selectedDoc
 
     if (sigType === 'draw' && !drawSaved) {
       toast({ title: 'Signature Required', description: 'Please draw and click "Save Signature".', variant: 'destructive' })
@@ -1682,13 +1707,23 @@ function ClientDashboardContent() {
 
     setSubmittingAction(true)
     try {
-      // 1. Fetch IP Address
-      let ip = '127.0.0.1'
-      try {
-        const ipRes = await fetch('https://api.ipify.org?format=json')
-        const ipData = await ipRes.json()
-        ip = ipData.ip || '127.0.0.1'
-      } catch { }
+      // 1. Reuse cached IP or fetch with tight 800ms timeout so signing never stalls
+      let ip = typeof window !== 'undefined' ? (sessionStorage.getItem('nbos_client_ip') || '') : ''
+      if (!ip) {
+        try {
+          const controller = new AbortController()
+          const timer = setTimeout(() => controller.abort(), 800)
+          const ipRes = await fetch('https://api.ipify.org?format=json', { signal: controller.signal })
+          clearTimeout(timer)
+          const ipData = await ipRes.json()
+          ip = ipData.ip || '127.0.0.1'
+          if (ip !== '127.0.0.1' && typeof window !== 'undefined') {
+            sessionStorage.setItem('nbos_client_ip', ip)
+          }
+        } catch {
+          ip = '127.0.0.1'
+        }
+      }
 
       // 2. Browser/OS fingerprinting
       const ua = navigator.userAgent
@@ -1707,58 +1742,27 @@ function ClientDashboardContent() {
 
       const device = window.innerWidth < 768 ? 'Mobile' : 'Desktop'
 
-      // 3. Generate verification ID
+      // 3. Generate verification ID & document hash
       const randomBytes = Math.random().toString(36).substring(2, 10).toUpperCase()
       const verificationId = `CERT-${randomBytes.slice(0, 4)}-${randomBytes.slice(4, 8)}`
 
-      // 4. Generate document hash
       let documentHash = ''
       try {
-        const docString = JSON.stringify(selectedDoc.raw)
+        const docString = JSON.stringify(docSnap.raw)
         const msgBuffer = new TextEncoder().encode(docString)
         const hashBuffer = await window.crypto.subtle.digest('SHA-256', msgBuffer)
         const hashArray = Array.from(new Uint8Array(hashBuffer))
         documentHash = hashArray.map(b => b.toString(16).padStart(2, '0')).join('')
-      } catch (err) {
-        console.error('Hash generation failed, falling back', err)
+      } catch {
         documentHash = 'hash-fallback-' + Math.random().toString(36).substring(2, 12)
       }
 
-      const docType = selectedDoc.type
-      const currentVersion = selectedDoc.published_version || 1
-
-      // 5. Store signature details in `document_signatures`
-      const { error: sigError } = await supabase
-        .from('document_signatures')
-        .insert({
-          document_type: docType,
-          document_id: selectedDoc.id,
-          client_name: signerName,
-          company: session?.company || null,
-          email: session?.email || 'client@netgainstudio.com',
-          phone: session?.phone || null,
-          signature_type: sigType === 'draw' ? 'drawn' : 'typed',
-          signature_image: sigType === 'draw' ? savedDrawData : null,
-          signature_text: sigType === 'type' ? signerName : null,
-          signature_font: sigType === 'type' ? selectedFont : 'DancingScript',
-          browser,
-          operating_system: os,
-          device_type: device,
-          ip_address: ip,
-          document_version: currentVersion,
-          created_by: selectedDoc.raw.published_by || 'Founder',
-          document_hash: documentHash,
-          agreement_accepted: signingAgreed,
-          verification_id: verificationId
-        })
-
-      if (sigError) throw sigError
-
-      // 6. Update SOW/Agreement table status to completed and lock it
+      const docType = docSnap.type
+      const currentVersion = docSnap.published_version || 1
       const tableMap: Record<string, string> = { Quotation: 'quotations', Invoice: 'invoices', SOW: 'sows', Agreement: 'agreements', Marketing: 'marketing_reports' }
-      const tableName = tableMap[selectedDoc.type]
+      const tableName = tableMap[docSnap.type]
       const updatedHistory = [
-        ...(selectedDoc.raw.history || []),
+        ...(docSnap.raw.history || []),
         { date: new Date().toISOString().split('T')[0], action: `Client signed via Netgain E-Sign (${verificationId})` },
         { date: new Date().toISOString().split('T')[0], action: 'Status changed to signed' }
       ]
@@ -1774,71 +1778,63 @@ function ClientDashboardContent() {
         history: updatedHistory
       }
 
-      let finalDocRecord = { ...selectedDoc.raw, ...updateData, signed_by: signerName }
+      let finalDocRecord = { ...docSnap.raw, ...updateData, signed_by: signerName }
 
-      let updateDocError: any = null
-      try {
-        const { error } = await supabase
+      // 4. Insert signature AND update document status in parallel
+      const [sigResult, docResult] = await Promise.all([
+        supabase
+          .from('document_signatures')
+          .insert({
+            document_type: docType,
+            document_id: docSnap.id,
+            client_name: signerName,
+            company: session?.company || null,
+            email: session?.email || 'client@netgainstudio.com',
+            phone: session?.phone || null,
+            signature_type: sigType === 'draw' ? 'drawn' : 'typed',
+            signature_image: sigType === 'draw' ? savedDrawData : null,
+            signature_text: sigType === 'type' ? signerName : null,
+            signature_font: sigType === 'type' ? selectedFont : 'DancingScript',
+            browser,
+            operating_system: os,
+            device_type: device,
+            ip_address: ip,
+            document_version: currentVersion,
+            created_by: docSnap.raw.published_by || 'Founder',
+            document_hash: documentHash,
+            agreement_accepted: signingAgreed,
+            verification_id: verificationId
+          }),
+        supabase
           .from(tableName)
           .update({
             ...updateData,
             signed_by: signerName
           })
-          .eq('id', selectedDoc.id)
-        updateDocError = error
-      } catch (e: any) {
-        updateDocError = e
-      }
+          .eq('id', docSnap.id)
+      ])
 
-      if (updateDocError) {
-        // Fallback: try without signed_by if column doesn't exist
+      if (sigResult.error) throw sigResult.error
+
+      if (docResult.error) {
         const { error: fallbackErr } = await supabase
           .from(tableName)
           .update(updateData)
-          .eq('id', selectedDoc.id)
+          .eq('id', docSnap.id)
         if (fallbackErr) throw fallbackErr
-        finalDocRecord = { ...selectedDoc.raw, ...updateData }
+        finalDocRecord = { ...docSnap.raw, ...updateData }
       }
 
-      // Save signed state in document_versions
-      try {
-        await supabase
-          .from('document_versions')
-          .upsert({
-            document_type: docType,
-            document_id: selectedDoc.id,
-            version: currentVersion,
-            document_data: finalDocRecord,
-            created_by: signerName || 'Client'
-          }, { onConflict: 'document_type,document_id,version' })
-      } catch (verErr) {
-        console.error('Failed to update signed version details:', verErr)
+      // 5. Immediately update UI & refresh signed PDF in viewer (keep selectedDoc open!)
+      const signedDocState: ClientDoc = {
+        ...docSnap,
+        status: 'signed',
+        signed_at: signedAt,
+        raw: finalDocRecord
       }
-
-      // 7. Update timeline
-      await supabase.from('document_timeline').insert([
-        {
-          document_type: docType,
-          document_id: selectedDoc.id,
-          event: 'viewed',
-          user_name: signerName,
-          notes: `Client viewed the document from IP: ${ip} (${browser} on ${os})`
-        },
-        {
-          document_type: docType,
-          document_id: selectedDoc.id,
-          event: 'signed',
-          user_name: signerName,
-          notes: `Client e-signed using ${sigType === 'draw' ? 'Drawn Signature' : 'Typed Signature'} (${browser} on ${os})`
-        },
-        {
-          document_type: docType,
-          document_id: selectedDoc.id,
-          event: 'completed',
-          user_name: 'System',
-          notes: `Document workflow completed. Verification ID: ${verificationId}`
-        }
-      ])
+      setDocs(prev => prev.map(d => d.id === docSnap.id && d.type === docSnap.type ? signedDocState : d))
+      setSelectedDoc(signedDocState)
+      setPdfRevision(r => r + 1)
 
       toast({ title: 'Document Signed & Approved!', description: `Verification ID: ${verificationId}` })
       setShowSignModal(false)
@@ -1848,8 +1844,46 @@ function ClientDashboardContent() {
       setDrawSaved(false)
       setSavedDrawData(null)
       setTypeSaved(false)
-      setSelectedDoc(null)
-      await fetchClientData(true)
+
+      // 6. Non-blocking audit logs, version snapshot, token invalidation, notifications, and background SWR sync
+      void Promise.allSettled([
+        supabase
+          .from('document_versions')
+          .upsert({
+            document_type: docType,
+            document_id: docSnap.id,
+            version: currentVersion,
+            document_data: finalDocRecord,
+            created_by: signerName || 'Client'
+          }, { onConflict: 'document_type,document_id,version' }),
+        supabase.from('document_timeline').insert([
+          {
+            document_type: docType,
+            document_id: docSnap.id,
+            event: 'viewed',
+            user_name: signerName,
+            notes: `Client viewed the document from IP: ${ip} (${browser} on ${os})`
+          },
+          {
+            document_type: docType,
+            document_id: docSnap.id,
+            event: 'signed',
+            user_name: signerName,
+            notes: `Client e-signed using ${sigType === 'draw' ? 'Drawn Signature' : 'Typed Signature'} (${browser} on ${os})`
+          },
+          {
+            document_type: docType,
+            document_id: docSnap.id,
+            event: 'completed',
+            user_name: 'System',
+            notes: `Document workflow completed. Verification ID: ${verificationId}`
+          }
+        ]),
+        ...(docSnap.token ? [supabase.from('document_tokens').update({ status: 'used' }).eq('token', docSnap.token)] : []),
+      ]).then(() => {
+        notifyAdmin('', `✍️ ${docSnap.type} Signed`, `${signerName} signed ${docSnap.title} (${docSnap.docId}). Verification: ${verificationId}`, 'success')
+        fetchClientData(true, true)
+      })
     } catch (err: any) {
       console.error(err)
       toast({ title: 'Signing Failed', description: err.message, variant: 'destructive' })
@@ -1860,51 +1894,64 @@ function ClientDashboardContent() {
 
   const submitRevisionRequest = async () => {
     if (selectedDoc && revisionNotes.trim()) {
+      const docSnap = selectedDoc
+      const noteText = revisionNotes.trim()
       setSubmittingAction(true)
+      const tableMap: Record<string, string> = { Quotation: 'quotations', Invoice: 'invoices', SOW: 'sows', Agreement: 'agreements', Marketing: 'marketing_reports' }
+      const tableName = tableMap[docSnap.type]
+
+      const updatedHistory = [
+        ...(docSnap.raw.history || []),
+        {
+          date: new Date().toISOString().split('T')[0],
+          action: `Client requested changes: "${noteText}"`
+        }
+      ]
+      const updatedDoc: ClientDoc = {
+        ...docSnap,
+        status: 'needs revision',
+        raw: { ...docSnap.raw, status: 'needs revision', history: updatedHistory }
+      }
+
+      const prevDocs = docs
+      setDocs(prev => prev.map(d => d.id === docSnap.id && d.type === docSnap.type ? updatedDoc : d))
+      setSelectedDoc(updatedDoc)
+      setPdfRevision(r => r + 1)
+
       try {
-        const tableMap: Record<string, string> = { Quotation: 'quotations', Invoice: 'invoices', SOW: 'sows', Agreement: 'agreements', Marketing: 'marketing_reports' }
-        const tableName = tableMap[selectedDoc.type]
-
-        const updatedHistory = [
-          ...(selectedDoc.raw.history || []),
-          {
-            date: new Date().toISOString().split('T')[0],
-            action: `Client requested changes: "${revisionNotes}"`
-          }
-        ]
-
-        await supabase.from(tableName).update({
-          status: 'needs revision',
-          history: updatedHistory
-        }).eq('id', selectedDoc.id)
-
-        await supabase.from('client_notifications').insert({
-          client_id: session?.company || session?.email,
-          title: `Revision Requested for ${selectedDoc.title}`,
-          message: revisionNotes,
-          type: 'support',
-          is_read: false
-        })
-
-        // Add timeline event in document_timeline table for Vault page activity logs
-        const docType = selectedDoc.type === 'SOW' ? 'SOW' : selectedDoc.type === 'Agreement' ? 'Agreement' : 'Quotation'
-        await supabase.from('document_timeline').insert({
-          document_type: docType,
-          document_id: selectedDoc.id,
-          event: 'needs_revision',
-          user_name: session?.name || 'Client',
-          notes: revisionNotes
-        })
+        const docType = docSnap.type === 'SOW' ? 'SOW' : docSnap.type === 'Agreement' ? 'Agreement' : 'Quotation'
+        await Promise.all([
+          supabase.from(tableName).update({
+            status: 'needs revision',
+            history: updatedHistory
+          }).eq('id', docSnap.id),
+          supabase.from('client_notifications').insert({
+            client_id: session?.company || session?.email,
+            title: `Revision Requested for ${docSnap.title}`,
+            message: noteText,
+            type: 'support',
+            is_read: false
+          }),
+          supabase.from('document_timeline').insert({
+            document_type: docType,
+            document_id: docSnap.id,
+            event: 'needs_revision',
+            user_name: session?.name || 'Client',
+            notes: noteText
+          })
+        ])
 
         toast({ title: 'Revision Requested', description: 'Your request has been sent to our team.' })
-        notifyAdmin('', `✏️ Revision Requested: ${selectedDoc.title}`, `${session?.name || session?.company || 'Client'} requested changes: "${revisionNotes}"`, 'warning')
+        notifyAdmin('', `✏️ Revision Requested: ${docSnap.title}`, `${session?.name || session?.company || 'Client'} requested changes: "${noteText}"`, 'warning')
         setShowRevisionModal(false)
         setRevisionNotes('')
+        fetchClientData(true, true)
       } catch (err: any) {
+        setDocs(prevDocs)
+        setSelectedDoc(docSnap)
         toast({ title: 'Error', description: err.message, variant: 'destructive' })
       } finally {
         setSubmittingAction(false)
-        fetchClientData(true)
       }
     }
   }
@@ -5196,7 +5243,10 @@ function ClientDashboardContent() {
                       Mobile View: If you can only see the first page, open the full document in a new tab.
                     </span>
                     <Button
-                      onClick={() => window.open(currentDoc.token ? `/api/document-pdf?token=${currentDoc.token}` : `/api/document-pdf?id=${currentDoc.id}&type=${currentDoc.type}`, '_blank')}
+                      onClick={() => {
+                        const vKey = `${currentDoc.status || ''}-${currentDoc.signed_at ? new Date(currentDoc.signed_at).getTime() : 0}-${pdfRevision}`
+                        window.open(currentDoc.token ? `/api/document-pdf?token=${currentDoc.token}&v=${vKey}` : `/api/document-pdf?id=${currentDoc.id}&type=${currentDoc.type}&v=${vKey}`, '_blank')
+                      }}
                       size="sm"
                       className="h-8 text-xs font-semibold shrink-0"
                     >
@@ -5217,11 +5267,12 @@ function ClientDashboardContent() {
                             doc.raw?.created ? new Date(doc.raw.created).getTime() : 0,
                             companySettings?.updatedAt ? new Date(companySettings.updatedAt).getTime() : 0
                           ]
-                          return Math.max(...times) + '-v2'
+                          return `${Math.max(...times)}-${doc.status || 'v'}-${pdfRevision}`
                         }
                         const vParam = getCacheBuster(currentDoc)
                         return (
                           <iframe
+                            key={`${currentDoc.type}-${currentDoc.id}-${vParam}`}
                             id="doc-viewer-iframe"
                             src={currentDoc.token
                               ? `/api/document-pdf?token=${currentDoc.token}&v=${vParam}#toolbar=0`

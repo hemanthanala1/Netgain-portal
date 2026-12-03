@@ -80,7 +80,7 @@ export async function buildPdfPayload(
     invoiceAdditionalText: doc.invoice_additional_text || companyDocs.invoiceAdditionalText || '',
   }
 
-  // 3. Map signature if present
+  // 3. Map signature if present (or fallback to approved/signed timestamp if approved without drawn/typed signature row)
   let signatureDetails: PdfPayload['signatureDetails'] = undefined
   if (signature) {
     signatureDetails = {
@@ -99,6 +99,27 @@ export async function buildPdfPayload(
         hour12: true
       }),
       verificationId: signature.verification_id
+    }
+  } else if (doc.signed_at || ['signed', 'approved'].includes(String(doc.status || '').toLowerCase())) {
+    const fallbackName = doc.signed_by || doc.contact || doc.client || 'Client'
+    const rawTs = doc.signed_at || doc.updated_at || doc.created_at
+    signatureDetails = {
+      clientName: fallbackName,
+      company: doc.client || undefined,
+      signatureType: 'typed',
+      signatureText: fallbackName,
+      signatureFont: 'DancingScript',
+      signedAt: rawTs
+        ? new Date(rawTs).toLocaleString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true
+          })
+        : 'Verified',
+      verificationId: String(doc.status || '').toLowerCase() === 'approved' ? 'CLIENT-APPROVED' : 'E-SIGNED'
     }
   }
 

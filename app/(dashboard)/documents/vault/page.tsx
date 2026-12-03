@@ -591,6 +591,12 @@ function VaultListContent() {
       setSettingsVersion(v => v + 1)
       return
     }
+    if (table === 'document_signatures') {
+      fetchDocuments()
+      setSettingsVersion(v => v + 1)
+      if (selectedDoc) fetchDocDetails(selectedDoc)
+      return
+    }
     const mapRecord = (tbl: string, rec: any): VaultDoc | null => {
       if (!rec) return null
       switch (tbl) {
@@ -635,7 +641,7 @@ function VaultListContent() {
 
     let activeChannels: any[] = []
     if (isSupabaseConfigured()) {
-      const tables = ['quotations', 'invoices', 'sows', 'agreements', 'prds', 'marketing_reports', 'company_settings']
+      const tables = ['quotations', 'invoices', 'sows', 'agreements', 'prds', 'marketing_reports', 'company_settings', 'document_signatures']
       activeChannels = tables.map(table => {
         return supabase
           .channel(`vault_${table}_realtime`)
@@ -689,6 +695,20 @@ function VaultListContent() {
       status: doc.status,
       created: doc.date,
       doc_id: doc.docId
+    }
+
+    if (doc.status === 'signed' || doc.status === 'approved' || doc.status === 'completed' || raw.signed_at) {
+      const cacheBuster = `${doc.status || ''}-${raw.signed_at ? new Date(raw.signed_at).getTime() : Date.now()}`
+      const res = await fetch(`/api/document-pdf?id=${doc.id}&type=Quotation&v=${cacheBuster}`, { cache: 'no-store' })
+      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      if (isPreview) return url
+      const a = document.createElement('a'); a.href = url
+      a.download = `Quotation_${doc.docId || doc.id}_${doc.client.replace(/\s+/g, '_')}.pdf`
+      document.body.appendChild(a); a.click(); document.body.removeChild(a)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      return url
     }
     
     const svcs = services.filter(s => (raw.service_ids || []).includes(s.id))
@@ -768,6 +788,20 @@ function VaultListContent() {
       status: doc.status,
       created: doc.date,
       doc_id: doc.docId
+    }
+
+    if (doc.status === 'signed' || doc.status === 'completed' || raw.signed_at) {
+      const cacheBuster = `${doc.status || ''}-${raw.signed_at ? new Date(raw.signed_at).getTime() : Date.now()}`
+      const res = await fetch(`/api/document-pdf?id=${doc.id}&type=Invoice&v=${cacheBuster}`, { cache: 'no-store' })
+      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      if (isPreview) return url
+      const a = document.createElement('a'); a.href = url
+      a.download = `Invoice_${doc.docId || doc.id}_${doc.client.replace(/\s+/g, '_')}.pdf`
+      document.body.appendChild(a); a.click(); document.body.removeChild(a)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      return url
     }
 
     const svcIds = raw.service_ids || []
@@ -874,8 +908,8 @@ function VaultListContent() {
     }
 
     if (doc.status === 'signed' || doc.status === 'completed' || raw.signed_at) {
-      const cacheBuster = raw.signed_at ? new Date(raw.signed_at).getTime() : new Date().getTime()
-      const res = await fetch(`/api/document-pdf?id=${doc.id}&type=SOW&v=${cacheBuster}`)
+      const cacheBuster = `${doc.status || ''}-${raw.signed_at ? new Date(raw.signed_at).getTime() : Date.now()}`
+      const res = await fetch(`/api/document-pdf?id=${doc.id}&type=SOW&v=${cacheBuster}`, { cache: 'no-store' })
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)
@@ -955,8 +989,8 @@ function VaultListContent() {
     }
 
     if (doc.status === 'signed' || doc.status === 'completed' || raw.signed_at) {
-      const cacheBuster = raw.signed_at ? new Date(raw.signed_at).getTime() : new Date().getTime()
-      const res = await fetch(`/api/document-pdf?id=${doc.id}&type=Agreement&v=${cacheBuster}`)
+      const cacheBuster = `${doc.status || ''}-${raw.signed_at ? new Date(raw.signed_at).getTime() : Date.now()}`
+      const res = await fetch(`/api/document-pdf?id=${doc.id}&type=Agreement&v=${cacheBuster}`, { cache: 'no-store' })
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)

@@ -520,6 +520,7 @@ function SOWPageContent() {
               items: s.sow_items || []
             }))
             setSows(mappedSows)
+            setPreviewDoc(curr => curr ? (mappedSows.find(item => item.id === curr.id) || curr) : curr)
           }
 
           setCachedData('sows', { sows: mappedSows, sourceDocs: docs, servicesMap: mappedSvMap, companyDocs: docsSettings })
@@ -533,6 +534,24 @@ function SOWPageContent() {
       setLoading(false)
     }
     loadSOWs()
+
+    let rtTimer: ReturnType<typeof setTimeout> | null = null
+    let rtChannel: any = null
+    if (isSupabaseConfigured()) {
+      const scheduleRt = () => {
+        if (rtTimer) clearTimeout(rtTimer)
+        rtTimer = setTimeout(() => { loadSOWs() }, 100)
+      }
+      rtChannel = supabase
+        .channel('sow-page-realtime')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'sows' }, scheduleRt)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'document_signatures' }, scheduleRt)
+        .subscribe()
+    }
+    return () => {
+      if (rtTimer) clearTimeout(rtTimer)
+      if (rtChannel) supabase.removeChannel(rtChannel)
+    }
   }, [])
 
 
@@ -702,8 +721,8 @@ function SOWPageContent() {
 
   async function downloadSowPdf(sow: SOW, forceClientSide = false, isPreview = false) {
     if ((sow.status === 'signed' || sow.status === 'completed' || sow.signed_at) && !forceClientSide) {
-      const cacheBuster = sow.signed_at ? new Date(sow.signed_at).getTime() : new Date().getTime()
-      const res = await fetch(`/api/document-pdf?id=${sow.id}&type=SOW&v=${cacheBuster}`)
+      const cacheBuster = `${sow.status || ''}-${sow.signed_at ? new Date(sow.signed_at).getTime() : Date.now()}`
+      const res = await fetch(`/api/document-pdf?id=${sow.id}&type=SOW&v=${cacheBuster}`, { cache: 'no-store' })
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)
@@ -754,7 +773,13 @@ function SOWPageContent() {
     const targetSow = sows.find(s => s.id === id)
     if (!targetSow) return
     const newHistory = [...targetSow.history, { date: new Date().toISOString().split('T')[0], action: `Status changed to ${status}` }]
-    
+
+    const prevSows = sows
+    const updatedList = sows.map(s => s.id === id ? { ...s, status, history: newHistory } : s)
+    setSows(updatedList)
+    setCachedData('sows', { sows: updatedList, sourceDocs, servicesMap, companyDocs })
+    invalidateCache('dashboard')
+
     if (isSupabaseConfigured()) {
       try {
         const { error } = await supabase
@@ -762,19 +787,16 @@ function SOWPageContent() {
           .update({ status, history: newHistory })
           .eq('id', id)
         if (error) {
+          setSows(prevSows)
+          setCachedData('sows', { sows: prevSows, sourceDocs, servicesMap, companyDocs })
           toast({ title: 'Error updating status', description: error.message, variant: 'destructive' })
-          return
         }
       } catch (err: any) {
+        setSows(prevSows)
+        setCachedData('sows', { sows: prevSows, sourceDocs, servicesMap, companyDocs })
         toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
-        return
       }
     }
-
-    const updatedList = sows.map(s => s.id === id ? { ...s, status, history: newHistory } : s)
-    setSows(updatedList)
-    setCachedData('sows', { sows: updatedList, sourceDocs, servicesMap, companyDocs })
-    invalidateCache('dashboard')
   }
 
   async function handlePublishAction(action: 'publish' | 'unpublish' | 'hide' | 'republish' | 'replace' | 'show') {
@@ -901,8 +923,6 @@ function SOWPageContent() {
     setGenerating(true)
     try {
       const docId = editItem ? editItem.docId : generateDocId('NG-SOW')
-      const payload = buildPayload(form, form.client, form.project, docId)
-
       const targetId = editItem ? editItem.id : String(Date.now())
       const targetCreated = editItem ? editItem.created : new Date().toISOString().slice(0, 10)
       const targetHistory = editItem 
@@ -970,9 +990,12 @@ function SOWPageContent() {
           template_id: templateId
         }
 
-        const { error } = editItem 
-          ? await supabase.from('sows').update(dbPayload).eq('id', targetId)
-          : await supabase.from('sows').insert([dbPayload])
+        const [{ error }] = editItem
+          ? await Promise.all([
+              supabase.from('sows').update(dbPayload).eq('id', targetId),
+              supabase.from('sow_items').delete().eq('sow_id', targetId)
+            ])
+          : [await supabase.from('sows').insert([dbPayload])]
 
         if (error) {
           toast({ title: 'Error saving to database', description: error.message, variant: 'destructive' })
@@ -980,12 +1003,8 @@ function SOWPageContent() {
           return
         }
 
-        if (editItem) {
-          await supabase.from('sow_items').delete().eq('sow_id', targetId)
-        }
-
         if (form.items && form.items.length > 0) {
-          const { error: itemsErr } = await supabase.from('sow_items').insert(
+          void supabase.from('sow_items').insert(
             form.items.map((item, idx) => ({
               sow_id: targetId,
               service_id: item.service_id || null,
@@ -998,10 +1017,11 @@ function SOWPageContent() {
               total: item.total,
               sort_order: idx
             }))
-          )
-          if (itemsErr) {
-            toast({ title: 'Error saving SOW items', description: itemsErr.message, variant: 'destructive' })
-          }
+          ).then(({ error: itemsErr }) => {
+            if (itemsErr) {
+              toast({ title: 'Error saving SOW items', description: itemsErr.message, variant: 'destructive' })
+            }
+          })
         }
       }
 

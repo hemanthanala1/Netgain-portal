@@ -458,6 +458,7 @@ function AgreementsPageContent() {
               items: a.agreement_items || []
             }))
             setAgreements(mappedAgreements)
+            setPreviewDoc(curr => curr ? (mappedAgreements.find(item => item.id === curr.id) || curr) : curr)
           }
 
           setCachedData('agreements', { agreements: mappedAgreements, sourceDocs: docs, servicesMap: mappedSvMap, companyDocs: docsSettings })
@@ -471,6 +472,24 @@ function AgreementsPageContent() {
       setLoading(false)
     }
     loadAgreements()
+
+    let rtTimer: ReturnType<typeof setTimeout> | null = null
+    let rtChannel: any = null
+    if (isSupabaseConfigured()) {
+      const scheduleRt = () => {
+        if (rtTimer) clearTimeout(rtTimer)
+        rtTimer = setTimeout(() => { loadAgreements() }, 100)
+      }
+      rtChannel = supabase
+        .channel('agreements-page-realtime')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'agreements' }, scheduleRt)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'document_signatures' }, scheduleRt)
+        .subscribe()
+    }
+    return () => {
+      if (rtTimer) clearTimeout(rtTimer)
+      if (rtChannel) supabase.removeChannel(rtChannel)
+    }
   }, [])
 
 
@@ -559,8 +578,8 @@ function AgreementsPageContent() {
 
   async function downloadPdf(agr: Agreement, forceClientSide = false, isPreview = false) {
     if ((agr.status === 'signed' || agr.status === 'completed' || agr.signed_at) && !forceClientSide) {
-      const cacheBuster = agr.signed_at ? new Date(agr.signed_at).getTime() : new Date().getTime()
-      const res = await fetch(`/api/document-pdf?id=${agr.id}&type=Agreement&v=${cacheBuster}`)
+      const cacheBuster = `${agr.status || ''}-${agr.signed_at ? new Date(agr.signed_at).getTime() : Date.now()}`
+      const res = await fetch(`/api/document-pdf?id=${agr.id}&type=Agreement&v=${cacheBuster}`, { cache: 'no-store' })
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)
@@ -712,7 +731,7 @@ function AgreementsPageContent() {
         }
 
         if (form.items && form.items.length > 0) {
-          const { error: itemsErr } = await supabase.from('agreement_items').insert(
+          void supabase.from('agreement_items').insert(
             form.items.map((item, idx) => ({
               agreement_id: targetId,
               service_id: item.service_id || null,
@@ -725,10 +744,11 @@ function AgreementsPageContent() {
               total: item.total,
               sort_order: idx
             }))
-          )
-          if (itemsErr) {
-            toast({ title: 'Error saving agreement items', description: itemsErr.message, variant: 'destructive' })
-          }
+          ).then(({ error: itemsErr }) => {
+            if (itemsErr) {
+              toast({ title: 'Error saving agreement items', description: itemsErr.message, variant: 'destructive' })
+            }
+          })
         }
       }
 
@@ -768,33 +788,34 @@ function AgreementsPageContent() {
 
     if (isSupabaseConfigured()) {
       try {
-        const { error } = await supabase.from('agreements').update({
-          client: form.client,
-          contact: form.contact,
-          phone: form.phone,
-          email: (form as any).email || '',
-          type: form.type,
-          value: calculatedValue,
-          duration: form.duration,
-          services: form.services,
-          ip: form.ip,
-          cancellation: form.cancellation,
-          jurisdiction: form.jurisdiction,
-          status: form.status,
-          history: targetHistory,
-          custom_terms: form.customTerms,
-          template_id: templateId
-        }).eq('id', editItem.id)
+        const [{ error }] = await Promise.all([
+          supabase.from('agreements').update({
+            client: form.client,
+            contact: form.contact,
+            phone: form.phone,
+            email: (form as any).email || '',
+            type: form.type,
+            value: calculatedValue,
+            duration: form.duration,
+            services: form.services,
+            ip: form.ip,
+            cancellation: form.cancellation,
+            jurisdiction: form.jurisdiction,
+            status: form.status,
+            history: targetHistory,
+            custom_terms: form.customTerms,
+            template_id: templateId
+          }).eq('id', editItem.id),
+          supabase.from('agreement_items').delete().eq('agreement_id', editItem.id)
+        ])
 
         if (error) {
           toast({ title: 'Error saving edit to database', description: error.message, variant: 'destructive' })
           return
         }
 
-        // Delete old items and insert new ones
-        await supabase.from('agreement_items').delete().eq('agreement_id', editItem.id)
         if (form.items && form.items.length > 0) {
-          const { error: itemsErr } = await supabase.from('agreement_items').insert(
+          void supabase.from('agreement_items').insert(
             form.items.map((item, idx) => ({
               agreement_id: editItem.id,
               service_id: item.service_id || null,
@@ -807,10 +828,11 @@ function AgreementsPageContent() {
               total: item.total,
               sort_order: idx
             }))
-          )
-          if (itemsErr) {
-            toast({ title: 'Error saving agreement items', description: itemsErr.message, variant: 'destructive' })
-          }
+          ).then(({ error: itemsErr }) => {
+            if (itemsErr) {
+              toast({ title: 'Error saving agreement items', description: itemsErr.message, variant: 'destructive' })
+            }
+          })
         }
       } catch (err: any) {
         toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
@@ -855,6 +877,12 @@ function AgreementsPageContent() {
     if (!targetAgr) return
     const targetHistory = [...targetAgr.history, { date: new Date().toISOString().split('T')[0], action: `Status changed to ${status}` }]
 
+    const prevAgreements = agreements
+    const updatedList = agreements.map(a => a.id === id ? { ...a, status, history: targetHistory } : a)
+    setAgreements(updatedList)
+    setCachedData('agreements', { agreements: updatedList, sourceDocs, servicesMap, companyDocs })
+    invalidateCache('dashboard')
+
     if (isSupabaseConfigured()) {
       try {
         const { error } = await supabase.from('agreements').update({
@@ -862,19 +890,16 @@ function AgreementsPageContent() {
           history: targetHistory
         }).eq('id', id)
         if (error) {
+          setAgreements(prevAgreements)
+          setCachedData('agreements', { agreements: prevAgreements, sourceDocs, servicesMap, companyDocs })
           toast({ title: 'Error updating status', description: error.message, variant: 'destructive' })
-          return
         }
       } catch (err: any) {
+        setAgreements(prevAgreements)
+        setCachedData('agreements', { agreements: prevAgreements, sourceDocs, servicesMap, companyDocs })
         toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
-        return
       }
     }
-
-    const updatedList = agreements.map(a => a.id === id ? { ...a, status, history: targetHistory } : a)
-    setAgreements(updatedList)
-    setCachedData('agreements', { agreements: updatedList, sourceDocs, servicesMap, companyDocs })
-    invalidateCache('dashboard')
   }
 
   async function handlePublishAction(action: 'publish' | 'unpublish' | 'hide' | 'republish' | 'replace' | 'show') {
