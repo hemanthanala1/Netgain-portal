@@ -91,7 +91,10 @@ export async function PATCH(
           }
         }
       }
-      return NextResponse.json({ success: true, report: updated })
+      return NextResponse.json(
+        { success: true, report: updated },
+        { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
+      )
     }
 
     return NextResponse.json({ error: 'No valid update fields provided' }, { status: 400 })
@@ -124,7 +127,10 @@ export async function DELETE(
       return NextResponse.json({ error: 'Report not found or already deleted' }, { status: 404 })
     }
 
-    return NextResponse.json({ success: true, message: 'Report deleted successfully' })
+    return NextResponse.json(
+      { success: true, message: 'Report deleted successfully' },
+      { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
+    )
   } catch (err: any) {
     console.error('[API Ads Report DELETE Error]', err)
     return NextResponse.json(

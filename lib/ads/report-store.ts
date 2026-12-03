@@ -332,9 +332,9 @@ export async function deleteReportRecord(
 
   await recordAdsAudit(
     'report_deleted',
-    id,
+    null,
     existing.client_id,
-    { reportName: existing.report_name, fileName: existing.file_name },
+    { deletedReportId: id, reportName: existing.report_name, fileName: existing.file_name },
     user,
     ipAddress
   )

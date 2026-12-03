@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useMemo, Suspense } from 'react'
+import { useState, useEffect, useMemo, useRef, Suspense } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -152,12 +152,13 @@ function ReportsPageContent() {
   const [deleteTarget, setDeleteTarget] = useState<AdsReportRecord | null>(null)
   const [deletingReport, setDeletingReport] = useState(false)
   const [togglingReportId, setTogglingReportId] = useState<string | null>(null)
+  const deletedPerfIdsRef = useRef<Set<string>>(new Set())
 
   async function loadPerformanceReports(opts?: { showErrorToast?: boolean; keepReport?: AdsReportRecord | null }) {
     const { getCachedData, setCachedData } = await import('@/lib/data-cache')
     const cached = getCachedData<AdsReportRecord[]>('reports_perf')
     if (cached && !opts?.keepReport) {
-      setPerfReports(cached)
+      setPerfReports(cached.filter((r) => !deletedPerfIdsRef.current.has(r.id)))
       setLoadingPerf(false)
     } else {
       setLoadingPerf(true)
@@ -177,7 +178,10 @@ function ReportsPageContent() {
       if (res.ok) {
         const fetched: AdsReportRecord[] = Array.isArray(json.reports) ? json.reports : []
         const keep = opts?.keepReport
-        const list = keep && !fetched.some((r) => r.id === keep.id) ? [keep, ...fetched] : fetched
+        const filtered = fetched.filter((r) => !deletedPerfIdsRef.current.has(r.id))
+        const list = keep && !deletedPerfIdsRef.current.has(keep.id) && !filtered.some((r) => r.id === keep.id)
+          ? [keep, ...filtered]
+          : filtered
         setPerfReports(list)
         setCachedData('reports_perf', list)
       } else {
@@ -238,6 +242,8 @@ function ReportsPageContent() {
 
   const handleDeleteReport = async () => {
     if (!deleteTarget) return
+    const targetId = deleteTarget.id
+    const targetName = deleteTarget.report_name
     setDeletingReport(true)
     try {
       const session = (await supabase.auth.getSession()).data.session
@@ -245,19 +251,20 @@ function ReportsPageContent() {
       if (session?.access_token) {
         headers['Authorization'] = `Bearer ${session.access_token}`
       }
-      const res = await fetch(`/api/ads/reports/${deleteTarget.id}`, {
+      const res = await fetch(`/api/ads/reports/${targetId}`, {
         method: 'DELETE',
         headers,
         credentials: 'include'
       })
-      const json = await res.json()
-      if (!res.ok) throw new Error(json.error || 'Failed to delete report')
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok && res.status !== 404) throw new Error(json.error || 'Failed to delete report')
 
+      deletedPerfIdsRef.current.add(targetId)
       toast({
         title: '🗑️ Report Deleted',
-        description: `Successfully removed ${deleteTarget.report_name}`
+        description: `Successfully removed ${targetName}`
       })
-      setPerfReports(prev => prev.filter(r => r.id !== deleteTarget.id))
+      setPerfReports(prev => prev.filter(r => r.id !== targetId))
       const { invalidateCache } = await import('@/lib/data-cache')
       invalidateCache('reports_perf')
       setDeleteTarget(null)

@@ -970,7 +970,12 @@ function ClientDashboardContent() {
       setWorkspaceAnnouncements(swrData.announcementsList || [])
       setNotifications(swrData.notifications)
       if (swrData.teamMembersList) setTeamMembers(swrData.teamMembersList)
-      if (swrData.adsReportsList) setAdsReports(swrData.adsReportsList)
+      const latestAdsReports = Array.isArray(swrData.adsReportsList) ? swrData.adsReportsList : []
+      setAdsReports(latestAdsReports)
+      setSelectedAdsReport((curr: any) => {
+        if (!curr) return curr
+        return latestAdsReports.some((r: any) => r.id === curr.id) ? curr : null
+      })
 
       if (swrData.projects.length > 0 && !selectedProjectId) {
         setSelectedProjectId(swrData.projects[0].id)

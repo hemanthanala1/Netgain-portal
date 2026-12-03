@@ -1086,6 +1086,7 @@ function CampaignStrategyPageContent() {
   const [perfReportsError, setPerfReportsError] = useState<string | null>(null)
   const [loadingPerfShowcaseId, setLoadingPerfShowcaseId] = useState<string | null>(null)
   const [selectedPerfReport, setSelectedPerfReport] = useState<AdsReportRecord | null>(null)
+  const deletedPerfIdsRef = useRef<Set<string>>(new Set())
   const [showUploadPerfModal, setShowUploadPerfModal] = useState(false)
   const [replacePerfTarget, setReplacePerfTarget] = useState<{ id: string; name: string; clientId: string } | null>(null)
   const [deletePerfTarget, setDeletePerfTarget] = useState<AdsReportRecord | null>(null)
@@ -1807,9 +1808,10 @@ function CampaignStrategyPageContent() {
       if (res.ok) {
         const fetched: AdsReportRecord[] = Array.isArray(data.reports) ? data.reports : []
         const keep = opts?.keepReport
-        const merged = keep && !fetched.some((r) => r.id === keep.id)
-          ? [keep, ...fetched]
-          : fetched
+        const filteredFetched = fetched.filter((r) => !deletedPerfIdsRef.current.has(r.id))
+        const merged = keep && !deletedPerfIdsRef.current.has(keep.id) && !filteredFetched.some((r) => r.id === keep.id)
+          ? [keep, ...filteredFetched]
+          : filteredFetched
         setPerfReports(merged)
         setPerfReportsError(null)
       } else {
@@ -1889,6 +1891,7 @@ function CampaignStrategyPageContent() {
       })
 
       setPerfReports(prev => prev.map(r => r.id === reportId ? { ...r, published_to_client: nextPublished } : r))
+      invalidateCache('reports_perf')
       if (selectedPerfReport && selectedPerfReport.id === reportId) {
         setSelectedPerfReport(prev => prev ? { ...prev, published_to_client: nextPublished } : null)
       }
@@ -1903,6 +1906,8 @@ function CampaignStrategyPageContent() {
 
   const handleDeletePerfConfirm = async () => {
     if (!deletePerfTarget) return
+    const targetId = deletePerfTarget.id
+    const targetName = deletePerfTarget.report_name
     setDeletingPerfReport(true)
     try {
       const session = (await supabase.auth.getSession()).data.session
@@ -1910,21 +1915,25 @@ function CampaignStrategyPageContent() {
       if (session?.access_token) {
         headers['Authorization'] = `Bearer ${session.access_token}`
       }
-      const res = await fetch(`/api/ads/reports/${deletePerfTarget.id}`, {
+      const res = await fetch(`/api/ads/reports/${targetId}`, {
         method: 'DELETE',
         headers,
         credentials: 'include'
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Failed to delete report')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok && res.status !== 404) {
+        throw new Error(data.error || 'Failed to delete report')
+      }
 
+      deletedPerfIdsRef.current.add(targetId)
       toast({
         title: '🗑️ Report Deleted',
-        description: `Successfully deleted ${deletePerfTarget.report_name}`
+        description: `Successfully deleted ${targetName}`
       })
 
-      setPerfReports(prev => prev.filter(r => r.id !== deletePerfTarget.id))
-      if (selectedPerfReport?.id === deletePerfTarget.id) {
+      setPerfReports(prev => prev.filter(r => r.id !== targetId))
+      invalidateCache('reports_perf')
+      if (selectedPerfReport?.id === targetId) {
         setSelectedPerfReport(null)
       }
       setDeletePerfTarget(null)
@@ -1947,6 +1956,9 @@ function CampaignStrategyPageContent() {
         if (error) throw error
       }
       setWorkspaceReports(prev => prev.filter(r => r.id !== reportId))
+      if (detailProject?.id) {
+        invalidateCache(`workspace_${detailProject.id}`)
+      }
       toast({
         title: '🗑️ Report Deleted',
         description: `Successfully removed "${title}"`
@@ -3868,8 +3880,12 @@ function CampaignStrategyPageContent() {
                                         </TableCell>
                                         <TableCell className="py-2.5 px-3 text-right">
                                           <div className="font-semibold text-emerald-400">{formatters.int(leads)}</div>
-                                          {metrics.cpa ? (
-                                            <div className="text-[10px] text-muted-foreground">{formatters.inr(metrics.cpa, r.currency || '₹')} CPA</div>
+                                          {metrics.cpl ? (
+                                            <div className="text-[10px] text-muted-foreground">{formatters.inr2(metrics.cpl, r.currency || '₹')} CPL</div>
+                                          ) : metrics.cpr ? (
+                                            <div className="text-[10px] text-muted-foreground">{formatters.inr2(metrics.cpr, r.currency || '₹')} CPR</div>
+                                          ) : metrics.cpp ? (
+                                            <div className="text-[10px] text-muted-foreground">{formatters.inr2(metrics.cpp, r.currency || '₹')} CPP</div>
                                           ) : null}
                                         </TableCell>
                                         <TableCell className="py-2.5 px-3">

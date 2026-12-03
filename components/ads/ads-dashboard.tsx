@@ -37,8 +37,21 @@ import {
   CheckCircle2,
   TrendingDown,
   TrendingUp,
-  Loader2
+  Loader2,
+  FileDown,
+  Award
 } from 'lucide-react'
+import {
+  ResponsiveContainer,
+  ComposedChart,
+  Area,
+  Bar,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RechartsTooltip
+} from 'recharts'
 import type {
   AggregatedMetrics,
   EfficiencyMetric,
@@ -70,8 +83,19 @@ interface AdsDashboardProps {
 }
 
 type DashboardView = 'overview' | 'audience' | 'table' | 'data'
-type GroupLevel = 'campaign' | 'adset' | 'ad'
+type GroupLevel = 'campaign' | 'adset' | 'ad' | 'date'
 type HeatMetric = 'spend' | 'res' | 'cost' | 'ctr'
+
+const DATE_LEVEL_DEF = {
+  label: 'Date',
+  key: (r: ParsedAdsRow) => r.date || 'Undated',
+  name: (r: ParsedAdsRow) => (r.date ? formatters.date(r.date) : 'Undated'),
+  sub: (r: ParsedAdsRow) => (r.dateEnd && r.dateEnd !== r.date ? `Through ${formatters.date(r.dateEnd)}` : '')
+}
+
+function getActiveLevelDef(level: GroupLevel) {
+  return level === 'date' ? DATE_LEVEL_DEF : LEVEL_DEFS[level]
+}
 
 export function AdsDashboard({
   reportData,
@@ -100,11 +124,21 @@ export function AdsDashboard({
 
   // Table Level, Search & Sort State
   const [groupLevel, setGroupLevel] = useState<GroupLevel>(
-    reportData.dim.campaign ? 'campaign' : reportData.dim.adset ? 'adset' : 'ad'
+    reportData.dim.campaign
+      ? 'campaign'
+      : reportData.dim.adset
+      ? 'adset'
+      : reportData.dim.ad
+      ? 'ad'
+      : 'date'
   )
   const [tableSearch, setTableSearch] = useState<string>('')
-  const [sortKey, setSortKey] = useState<string>('spend')
-  const [sortDir, setSortDir] = useState<number>(-1) // -1 desc, 1 asc
+  const [sortKey, setSortKey] = useState<string>(
+    reportData.dim.campaign || reportData.dim.adset || reportData.dim.ad ? 'spend' : 'name'
+  )
+  const [sortDir, setSortDir] = useState<number>(
+    reportData.dim.campaign || reportData.dim.adset || reportData.dim.ad ? -1 : 1
+  ) // -1 desc, 1 asc
 
   // Audience Heat Metric State
   const [heatMetric, setHeatMetric] = useState<HeatMetric>('res')
@@ -244,6 +278,57 @@ export function AdsDashboard({
     setTableSearch('')
   }
 
+  const handleExportFilteredCsv = () => {
+    const levelDef = getActiveLevelDef(groupLevel)
+    const grouped = groupRowsBy(filteredRows, levelDef.key, reportData.has)
+    const headers = [
+      levelDef.label,
+      'Spend',
+      'Impressions',
+      'Reach',
+      'Clicks',
+      'CTR (%)',
+      'CPC',
+      'CPM',
+      'Leads',
+      'Cost/Lead',
+      'Results',
+      'Cost/Result',
+      'Purchases',
+      'ROAS'
+    ]
+    const csvRows = grouped.map((g) => [
+      levelDef.name(g.first),
+      g.spend.toFixed(2),
+      Math.round(g.impr),
+      Math.round(g.reach),
+      g.clicks ?? 0,
+      g.ctr != null ? g.ctr.toFixed(2) : '',
+      g.cpc != null ? g.cpc.toFixed(2) : '',
+      g.cpm != null ? g.cpm.toFixed(2) : '',
+      Math.round(g.leads),
+      g.cpl != null ? g.cpl.toFixed(2) : '',
+      Math.round(g.results),
+      g.cpr != null ? g.cpr.toFixed(2) : '',
+      Math.round(g.purchases),
+      g.roas != null ? g.roas.toFixed(2) : ''
+    ])
+    const csvContent = [
+      headers.join(','),
+      ...csvRows.map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
+    ].join('\n')
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${(reportTitle || 'performance_report').replace(/[^a-zA-Z0-9_-]+/g, '_')}_${groupLevel}.csv`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+    toast({ title: 'CSV Exported', description: `Exported ${grouped.length} ${levelDef.label.toLowerCase()} row(s).` })
+  }
+
   // Stale check
   const staleDaysAgo = useMemo(() => {
     if (isSample || !reportData.dateList.length) return 0
@@ -282,6 +367,17 @@ export function AdsDashboard({
 
         {/* Top actions */}
         <div className="flex items-center gap-2.5 flex-wrap">
+          {filteredRows.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 h-9 text-xs font-semibold"
+              onClick={handleExportFilteredCsv}
+            >
+              <FileDown className="h-3.5 w-3.5 text-primary" />
+              Export CSV
+            </Button>
+          )}
           {downloadUrl && !isSample && (
             <Button
               variant="outline"
@@ -318,7 +414,7 @@ export function AdsDashboard({
               Audience
             </ToggleGroupItem>
             <ToggleGroupItem value="table" size="sm" className="h-7 px-3 text-xs font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm">
-              Campaigns & Ads
+              {reportData.dim.campaign || reportData.dim.adset || reportData.dim.ad ? 'Campaigns & Ads' : 'Daily Breakdown'}
             </ToggleGroupItem>
             <ToggleGroupItem value="data" size="sm" className="h-7 px-3 text-xs font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm">
               All Fields
@@ -593,16 +689,78 @@ function OverviewSection({
   target: TargetRange
   currency: string
 }) {
-  const lvl = dim.campaign ? 'campaign' : dim.adset ? 'adset' : dim.ad ? 'ad' : null
+  const [trendMetric, setTrendMetric] = useState<'clicks' | 'impr' | 'results'>('clicks')
+  const lvl: GroupLevel | null = dim.campaign
+    ? 'campaign'
+    : dim.adset
+    ? 'adset'
+    : dim.ad
+    ? 'ad'
+    : dim.date
+    ? 'date'
+    : null
 
-  // Top spending campaigns / groups for horizontal bar chart
+  const activeDef = lvl ? getActiveLevelDef(lvl) : null
+
+  // Top spending campaigns / groups / days for horizontal bar breakdown
   const topGroups = useMemo(() => {
-    if (!lvl || !has.spend) return []
-    const gs = groupRowsBy(filteredRows, LEVEL_DEFS[lvl].key, has)
+    if (!activeDef || !has.spend) return []
+    const gs = groupRowsBy(filteredRows, activeDef.key, has)
     return gs.sort((a, b) => b.spend - a.spend).slice(0, 10)
-  }, [filteredRows, lvl, has])
+  }, [filteredRows, activeDef, has])
 
   const maxGroupSpend = topGroups.length ? topGroups[0].spend || 1 : 1
+
+  // Chronological daily performance series when date dimension exists
+  const dailySeries = useMemo(() => {
+    if (!dim.date) return []
+    const grouped = groupRowsBy(filteredRows, (r) => r.date || 'Undated', has)
+      .filter((g) => g.key !== 'Undated')
+      .sort((a, b) => a.key.localeCompare(b.key))
+    return grouped.map((g) => ({
+      date: g.key,
+      label: formatters.date(g.key),
+      spend: Math.round(g.spend * 100) / 100,
+      clicks: Math.round(g.clicks || 0),
+      impr: Math.round(g.impr || 0),
+      results: Math.round(eff ? (g[eff.res] as number) || 0 : g.leads || g.results || 0),
+      ctr: g.ctr != null ? Math.round(g.ctr * 100) / 100 : 0
+    }))
+  }, [filteredRows, dim.date, has, eff])
+
+  const highlights = useMemo(() => {
+    const items: { label: string; value: string; sub: string }[] = []
+    if (topGroups.length > 0 && activeDef) {
+      const top = topGroups[0]
+      items.push({
+        label: lvl === 'date' ? 'Peak Spend Day' : `Top Spend ${activeDef.label}`,
+        value: activeDef.name(top.first),
+        sub: `${formatters.inr(top.spend, currency)} (${filteredTotal.spend ? Math.round((top.spend / filteredTotal.spend) * 100) : 0}% of total)`
+      })
+    }
+    if (eff && topGroups.length > 1 && activeDef) {
+      const candidates = topGroups.filter((g) => g[eff.key] != null && (g[eff.res] as number) > 0)
+      if (candidates.length > 0) {
+        const best = [...candidates].sort((a, b) => ((a[eff.key] as number) || 0) - ((b[eff.key] as number) || 0))[0]
+        items.push({
+          label: `Best ${eff.label}`,
+          value: formatters.inr2(best[eff.key] as number, currency),
+          sub: `${activeDef.name(best.first)} (${formatters.int(best[eff.res] as number)} ${eff.resLabel.toLowerCase()})`
+        })
+      }
+    }
+    if (dailySeries.length >= 2) {
+      const bestCtrDay = [...dailySeries].sort((a, b) => b.ctr - a.ctr)[0]
+      if (bestCtrDay && bestCtrDay.ctr > 0) {
+        items.push({
+          label: 'Highest Engagement Day',
+          value: `${bestCtrDay.ctr.toFixed(2)}% CTR`,
+          sub: `${bestCtrDay.label} • ${formatters.int(bestCtrDay.clicks)} clicks`
+        })
+      }
+    }
+    return items
+  }, [topGroups, activeDef, lvl, eff, dailySeries, currency, filteredTotal.spend])
 
   return (
     <div className="space-y-6">
@@ -772,13 +930,154 @@ function OverviewSection({
         )}
       </div>
 
+      {/* ── Efficiency Highlights Strip ── */}
+      {highlights.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {highlights.map((h, i) => (
+            <Card key={i} className="border-border bg-card/80 shadow-sm">
+              <CardContent className="p-3.5 flex items-start gap-2.5">
+                <div className="p-2 rounded-lg bg-primary/10 text-primary shrink-0">
+                  <Award className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{h.label}</p>
+                  <p className="text-sm font-bold text-foreground truncate mt-0.5" title={h.value}>{h.value}</p>
+                  <p className="text-[11px] text-muted-foreground truncate">{h.sub}</p>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {/* ── Daily Performance Trend Chart ── */}
+      {dailySeries.length >= 2 && (
+        <Card className="border-border bg-card shadow-sm">
+          <CardHeader className="pb-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-sm font-bold flex items-center gap-2">
+                <TrendingUp className="h-4 w-4 text-primary" />
+                <span>Daily Spend &amp; Performance Trend</span>
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Day-by-day trajectory across {dailySeries.length} reporting days ({dailySeries[0].label} – {dailySeries[dailySeries.length - 1].label}).
+              </CardDescription>
+            </div>
+            <ToggleGroup
+              type="single"
+              value={trendMetric}
+              onValueChange={(v) => { if (v) setTrendMetric(v as any) }}
+              className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px] gap-0.5 self-start sm:self-auto"
+            >
+              {has.hasClicks && (
+                <ToggleGroupItem value="clicks" size="sm" className="h-6 px-2.5 text-[11px] font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground">
+                  Clicks
+                </ToggleGroupItem>
+              )}
+              {has.impr && (
+                <ToggleGroupItem value="impr" size="sm" className="h-6 px-2.5 text-[11px] font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground">
+                  Impressions
+                </ToggleGroupItem>
+              )}
+              {(has.leads || has.showResults || has.purchases) && (
+                <ToggleGroupItem value="results" size="sm" className="h-6 px-2.5 text-[11px] font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground">
+                  {eff?.resLabel || 'Results'}
+                </ToggleGroupItem>
+              )}
+            </ToggleGroup>
+          </CardHeader>
+          <CardContent className="pt-2">
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={dailySeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="adsSpendAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#10B981" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="#10B981" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="text-border/50" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fontSize: 10 }}
+                    tickLine={false}
+                    axisLine={false}
+                    minTickGap={18}
+                    className="fill-muted-foreground"
+                  />
+                  <YAxis
+                    yAxisId="left"
+                    tick={{ fontSize: 10 }}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(v) => `${currency}${formatters.compact(Number(v))}`}
+                    className="fill-muted-foreground"
+                    width={62}
+                  />
+                  <YAxis
+                    yAxisId="right"
+                    orientation="right"
+                    tick={{ fontSize: 10 }}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(v) => formatters.compact(Number(v))}
+                    className="fill-muted-foreground"
+                    width={52}
+                  />
+                  <RechartsTooltip
+                    contentStyle={{
+                      backgroundColor: 'hsl(var(--card))',
+                      borderColor: 'hsl(var(--border))',
+                      borderRadius: '0.5rem',
+                      fontSize: '12px',
+                      color: 'hsl(var(--foreground))'
+                    }}
+                    formatter={(value: any, name: any) => {
+                      if (name === 'Spend') return [formatters.inr2(Number(value), currency), 'Spend']
+                      return [formatters.int(Number(value)), String(name)]
+                    }}
+                  />
+                  <Area
+                    yAxisId="left"
+                    type="monotone"
+                    dataKey="spend"
+                    name="Spend"
+                    stroke="#10B981"
+                    strokeWidth={2}
+                    fill="url(#adsSpendAreaGrad)"
+                  />
+                  <Bar
+                    yAxisId="right"
+                    dataKey={trendMetric}
+                    name={trendMetric === 'clicks' ? 'Clicks' : trendMetric === 'impr' ? 'Impressions' : eff?.resLabel || 'Results'}
+                    fill="#D4AF37"
+                    radius={[3, 3, 0, 0]}
+                    barSize={14}
+                    opacity={0.75}
+                  />
+                  <Line
+                    yAxisId="right"
+                    type="monotone"
+                    dataKey={trendMetric}
+                    name={trendMetric === 'clicks' ? 'Clicks' : trendMetric === 'impr' ? 'Impressions' : eff?.resLabel || 'Results'}
+                    stroke="#C084FC"
+                    strokeWidth={2}
+                    dot={false}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* ── Two Column Bottom Section: Budget Breakdown & Rule Insights ── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Budget by Campaign */}
+        {/* Budget by Campaign / Day */}
         <Card className="lg:col-span-7 border-border bg-card shadow-sm">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-bold flex items-center justify-between">
-              <span>Budget by {lvl ? LEVEL_DEFS[lvl].label : 'Campaign'}</span>
+              <span>{lvl === 'date' ? 'Top Spend Days' : `Budget by ${activeDef ? activeDef.label : 'Campaign'}`}</span>
               <span className="text-xs font-normal text-muted-foreground">Top 10 allocations</span>
             </CardTitle>
           </CardHeader>
@@ -787,7 +1086,7 @@ function OverviewSection({
               <p className="text-xs text-muted-foreground py-4">No groups available.</p>
             ) : (
               topGroups.map((g) => {
-                const name = LEVEL_DEFS[lvl!].name(g.first)
+                const name = activeDef ? activeDef.name(g.first) : g.key
                 const share = filteredTotal.spend ? (g.spend / filteredTotal.spend) * 100 : 0
                 return (
                   <div key={g.key} className="space-y-1">
@@ -1195,12 +1494,16 @@ function CampaignsTableSection({
   target: TargetRange
   currency: string
 }) {
-  const L = LEVEL_DEFS[groupLevel]
-
   const availableLevels: GroupLevel[] = []
   if (dim.campaign) availableLevels.push('campaign')
   if (dim.adset) availableLevels.push('adset')
   if (dim.ad) availableLevels.push('ad')
+  if (dim.date) availableLevels.push('date')
+
+  const safeLevel: GroupLevel = availableLevels.includes(groupLevel)
+    ? groupLevel
+    : (availableLevels[0] || 'date')
+  const L = getActiveLevelDef(safeLevel)
 
   // Grouped rows
   const groups = useMemo(() => {
@@ -1215,6 +1518,9 @@ function CampaignsTableSection({
 
     gs.sort((a, b) => {
       if (sortKey === 'name') {
+        if (safeLevel === 'date') {
+          return sortDir * String(a.key).localeCompare(String(b.key))
+        }
         return sortDir * L.name(a.first).localeCompare(L.name(b.first))
       }
       const x = (a as any)[sortKey]
@@ -1226,7 +1532,7 @@ function CampaignsTableSection({
     })
 
     return gs
-  }, [rows, L, has, search, sortKey, sortDir])
+  }, [rows, L, safeLevel, has, search, sortKey, sortDir])
 
   // Columns definition based on active source measures
   const cols = useMemo(() => {
@@ -1257,7 +1563,11 @@ function CampaignsTableSection({
     <Card className="border-border bg-card shadow-sm">
       <CardHeader className="pb-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
-          <CardTitle className="text-base font-bold">Campaigns, Ad Sets and Ads Breakdown</CardTitle>
+          <CardTitle className="text-base font-bold">
+            {safeLevel === 'date' && availableLevels.length === 1
+              ? 'Day-by-Day Performance Breakdown'
+              : 'Campaigns, Ad Sets, Ads & Daily Breakdown'}
+          </CardTitle>
           <CardDescription className="text-xs">
             Multi-tier performance analysis with sticky header and sortable recalculated metrics.
           </CardDescription>
@@ -1267,7 +1577,7 @@ function CampaignsTableSection({
         <div className="flex items-center gap-2 flex-wrap">
           <ToggleGroup
             type="single"
-            value={groupLevel}
+            value={safeLevel}
             onValueChange={(v) => { if (v) onGroupLevelChange(v as any) }}
             className="inline-flex rounded-lg border border-border bg-muted/40 p-1 text-xs gap-0.5"
           >
@@ -1278,7 +1588,7 @@ function CampaignsTableSection({
                 size="sm"
                 className="h-7 px-3 text-xs font-semibold capitalize data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm"
               >
-                {LEVEL_DEFS[lvl].label}s
+                {lvl === 'date' ? 'Daily' : `${getActiveLevelDef(lvl).label}s`}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
