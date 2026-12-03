@@ -16,6 +16,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { formatDateTime, getInitials } from '@/lib/utils'
 import { useUser } from '@/components/user-provider'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { invalidateCache } from '@/lib/data-cache'
 
 const recentActivity = [
   { action: 'Generated Quotation', detail: 'NG-QUO-2026-7098 for Urban Edge Co.', time: new Date().toISOString() },
@@ -288,6 +289,8 @@ function ProfileContent() {
         }
 
         setSelectedFile(null)
+        invalidateCache('admin_settings_bundle')
+        invalidateCache('company_settings_shared')
         await refreshUser()
       } else {
         await new Promise(r => setTimeout(r, 600))
@@ -463,7 +466,7 @@ function ProfileContent() {
               <div className="space-y-1">
                 <Label>Current Password</Label>
                 <div className="relative">
-                  <Input type={showPw ? 'text' : 'password'} placeholder="••••••••" value={passwords.current} onChange={e => setPasswords({ ...passwords, current: e.target.value })} className="pr-10" />
+                  <Input type={showPw ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••" value={passwords.current} onChange={e => setPasswords({ ...passwords, current: e.target.value })} className="pr-10" />
                   <Button type="button" variant="ghost" size="icon" aria-label={showPw ? 'Hide password' : 'Show password'} onClick={() => setShowPw(!showPw)} className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground hover:text-foreground">
                     {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </Button>
@@ -472,7 +475,7 @@ function ProfileContent() {
               <div className="space-y-1">
                 <Label>New Password</Label>
                 <div className="relative">
-                  <Input type={showNewPw ? 'text' : 'password'} placeholder="Min 8 characters" value={passwords.newPw} onChange={e => setPasswords({ ...passwords, newPw: e.target.value })} className="pr-10" />
+                  <Input type={showNewPw ? 'text' : 'password'} autoComplete="new-password" placeholder="Min 8 characters" value={passwords.newPw} onChange={e => setPasswords({ ...passwords, newPw: e.target.value })} className="pr-10" />
                   <Button type="button" variant="ghost" size="icon" aria-label={showNewPw ? 'Hide password' : 'Show password'} onClick={() => setShowNewPw(!showNewPw)} className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground hover:text-foreground">
                     {showNewPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </Button>
@@ -480,7 +483,7 @@ function ProfileContent() {
               </div>
               <div className="space-y-1">
                 <Label>Confirm New Password</Label>
-                <Input type="password" placeholder="Repeat new password" value={passwords.confirm} onChange={e => setPasswords({ ...passwords, confirm: e.target.value })} />
+                <Input type="password" autoComplete="new-password" placeholder="Repeat new password" value={passwords.confirm} onChange={e => setPasswords({ ...passwords, confirm: e.target.value })} />
               </div>
               <div className="flex justify-end">
                 <Button variant="gold" onClick={handleChangePassword} disabled={changingPw} className="gap-2">

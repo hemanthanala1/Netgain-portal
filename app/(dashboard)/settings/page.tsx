@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, Suspense } from 'react'
+import { useState, useEffect, useRef, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -12,7 +12,15 @@ import { Separator } from '@/components/ui/separator'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
-import { Save, Building2, User, CreditCard, MessageSquare, Cpu, Upload, Eye, EyeOff, CheckCircle2, Loader2, FileText, Trash2, Plus, Calendar, Link, Unlink, Shield, History, Bell, Sparkles, Search, HardDrive, Cloud, Layers } from 'lucide-react'
+import { Save, Building2, User, CreditCard, MessageSquare, Cpu, Upload, Eye, EyeOff, CheckCircle2, Loader2, FileText, Trash2, Plus, Calendar, Link, Unlink, Shield, History, Bell, Sparkles, Search, HardDrive, Cloud, Layers, RefreshCw, Copy, Send, AlertCircle } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import {
+  fetchWhatsAppIntegrationStatus,
+  testWhatsAppEdgeConnection,
+  sendWhatsAppViaEdge,
+  normalizeWhatsAppNumberClient,
+  type WhatsAppIntegrationStatus,
+} from '@/lib/whatsapp-client'
 import { useToast } from '@/hooks/use-toast'
 import { supabase } from '@/lib/supabase'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
@@ -39,6 +47,9 @@ const SecretField = ({ id, value, onChange, placeholder, showKey, setShowKey }: 
       placeholder={placeholder}
       value={value}
       onChange={e => onChange(e.target.value)}
+      autoComplete="new-password"
+      data-lpignore="true"
+      data-1p-ignore="true"
       className="pr-10"
     />
     <Button
@@ -53,6 +64,8 @@ const SecretField = ({ id, value, onChange, placeholder, showKey, setShowKey }: 
     </Button>
   </div>
 )
+
+const SETTINGS_DRAFT_KEY = 'nbos_settings_draft'
 
 const removeWhiteBackground = (imageSrc: string): Promise<string> => {
   return new Promise((resolve) => {
@@ -243,16 +256,87 @@ function SettingsPageContent() {
   const [googleEmail, setGoogleEmail] = useState<string | null>(null)
   const [testingChannel, setTestingChannel] = useState<string | null>(null)
   const [disconnecting, setDisconnecting] = useState(false)
+  const [waEdgeStatus, setWaEdgeStatus] = useState<WhatsAppIntegrationStatus | null>(null)
+  const [loadingWaStatus, setLoadingWaStatus] = useState(false)
+  const [sendingWaTest, setSendingWaTest] = useState(false)
+  const [waTestForm, setWaTestForm] = useState({
+    to: '',
+    mode: 'template' as 'template' | 'text',
+    templateName: 'hello_world',
+    templateLanguage: 'en_US',
+    text: 'Hello! This is a test message from Netgain Studio ERP.',
+  })
+  const [waTestResult, setWaTestResult] = useState<{ ok: boolean; message: string; messageId?: string } | null>(null)
+  const [showLegacyWaFields, setShowLegacyWaFields] = useState(false)
   
   // Audit Logs State
   const [auditLogs, setAuditLogs] = useState<any[]>([])
   const [auditSearch, setAuditSearch] = useState('')
   const [auditFilter, setAuditFilter] = useState('all')
+  const hasUnsavedRef = useRef(false)
+  const hydratedRef = useRef(false)
+  const authedLoadDoneRef = useRef(false)
+  const baselineSnapshotRef = useRef<string | null>(null)
+  const skipNextDirtyCheckRef = useRef(false)
 
-  // Load saved settings on mount only - do NOT reload on every auth event
-  // as this causes masked API keys (••••••••) to replace user-entered values
+  useEffect(() => {
+    hasUnsavedRef.current = hasUnsavedChanges
+  }, [hasUnsavedChanges])
+
+  useEffect(() => {
+    if (!hydratedRef.current || typeof window === 'undefined') return
+    const currentSnapshot = JSON.stringify({ company, founder, bank, comm, ai, docs, payment, storage })
+
+    if (skipNextDirtyCheckRef.current) {
+      skipNextDirtyCheckRef.current = false
+      baselineSnapshotRef.current = currentSnapshot
+      return
+    }
+
+    if (baselineSnapshotRef.current === null) {
+      baselineSnapshotRef.current = currentSnapshot
+      return
+    }
+
+    const isDirty = currentSnapshot !== baselineSnapshotRef.current
+    if (isDirty) {
+      if (!hasUnsavedRef.current) {
+        hasUnsavedRef.current = true
+        setHasUnsavedChanges(true)
+      }
+      try {
+        sessionStorage.setItem(SETTINGS_DRAFT_KEY, currentSnapshot)
+      } catch { /* ignore storage quota errors */ }
+    } else if (!hasUnsavedRef.current) {
+      try {
+        sessionStorage.removeItem(SETTINGS_DRAFT_KEY)
+      } catch { /* ignore */ }
+    }
+  }, [company, founder, bank, comm, ai, docs, payment, storage])
+
+  const refreshWhatsAppEdgeStatus = async (pingMeta = true) => {
+    setLoadingWaStatus(true)
+    try {
+      const status = await fetchWhatsAppIntegrationStatus(pingMeta)
+      setWaEdgeStatus(status)
+    } finally {
+      setLoadingWaStatus(false)
+    }
+  }
+
+  // Load saved settings on mount (and retry once if auth session finishes hydrating slightly later)
   useEffect(() => {
     loadSettings()
+    refreshWhatsAppEdgeStatus(true)
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.access_token && !authedLoadDoneRef.current) {
+        loadSettings(session.access_token)
+        refreshWhatsAppEdgeStatus(true)
+      }
+    })
+    return () => {
+      subscription?.unsubscribe()
+    }
   }, [])
 
   // Handle URL params from Google OAuth redirect
@@ -266,6 +350,8 @@ function SettingsPageContent() {
     }
 
     if (connected === 'google') {
+      invalidateCache('admin_settings_bundle')
+      authedLoadDoneRef.current = false
       loadSettings()
       toast({ title: '✅ Google Calendar Connected!', description: 'Your Google account has been successfully linked.' })
       window.history.replaceState({}, '', '/settings?tab=comms')
@@ -281,26 +367,50 @@ function SettingsPageContent() {
     }
   }, [searchParams])
 
-  const loadSettings = async () => {
+  const applySettingsBundle = (bundle: any, options?: { markBaseline?: boolean }) => {
+    if (!bundle || typeof bundle !== 'object') return
+    if (options?.markBaseline) {
+      skipNextDirtyCheckRef.current = true
+    }
+    if (bundle.company)  setCompany(c => ({ ...c, ...bundle.company }))
+    if (bundle.founder)  setFounder(f => ({ ...f, ...bundle.founder }))
+    if (bundle.bank)     setBank(b => ({ ...b, ...bundle.bank }))
+    if (bundle.comm)     setComm(c => ({ ...c, ...bundle.comm }))
+    if (bundle.ai)       setAi(a => ({ ...a, ...bundle.ai }))
+    if (bundle.docs)     setDocs(d => ({ ...d, ...bundle.docs }))
+    if (bundle.payment)  setPayment(p => ({ ...p, ...bundle.payment }))
+    if (bundle.storage)  setStorage(s => ({ ...s, ...bundle.storage }))
+    if (bundle.isGoogleConnected !== undefined) setIsGoogleConnected(bundle.isGoogleConnected)
+    if (bundle.googleEmail !== undefined) setGoogleEmail(bundle.googleEmail)
+  }
+
+  const loadSettings = async (overrideToken?: string) => {
     const cached = getCachedData<any>('admin_settings_bundle')
-    if (cached) {
-      if (cached.company)  setCompany(c => ({ ...c, ...cached.company }))
-      if (cached.founder)  setFounder(f => ({ ...f, ...cached.founder }))
-      if (cached.bank)     setBank(b => ({ ...b, ...cached.bank }))
-      if (cached.comm)     setComm(c => ({ ...c, ...cached.comm }))
-      if (cached.ai)       setAi(a => ({ ...a, ...cached.ai }))
-      if (cached.docs)     setDocs(d => ({ ...d, ...cached.docs }))
-      if (cached.payment)  setPayment(p => ({ ...p, ...cached.payment }))
-      if (cached.storage)  setStorage(s => ({ ...s, ...cached.storage }))
-      if (cached.isGoogleConnected !== undefined) setIsGoogleConnected(cached.isGoogleConnected)
-      if (cached.googleEmail !== undefined) setGoogleEmail(cached.googleEmail)
+    if (cached && !cached.error && !hasUnsavedRef.current) {
+      applySettingsBundle(cached, { markBaseline: true })
       if (cached.auditLogs) setAuditLogs(cached.auditLogs)
       setLoading(false)
     }
 
+    let restoredDraft = false
+    if (typeof window !== 'undefined' && !hydratedRef.current) {
+      try {
+        const rawDraft = sessionStorage.getItem(SETTINGS_DRAFT_KEY)
+        if (rawDraft) {
+          const parsedDraft = JSON.parse(rawDraft)
+          applySettingsBundle(parsedDraft, { markBaseline: false })
+          baselineSnapshotRef.current = ''
+          hasUnsavedRef.current = true
+          setHasUnsavedChanges(true)
+          restoredDraft = true
+          setLoading(false)
+        }
+      } catch { /* ignore malformed draft */ }
+    }
+
     try {
       const { data: { session } } = await supabase.auth.getSession()
-      const token = session?.access_token
+      const token = overrideToken || session?.access_token
 
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
       if (token) {
@@ -315,25 +425,39 @@ function SettingsPageContent() {
           .order('created_at', { ascending: false })
           .limit(50)
       ])
-      const data = await res.json()
-
-      if (data.company)  setCompany(c => ({ ...c, ...data.company }))
-      if (data.founder)  setFounder(f => ({ ...f, ...data.founder }))
-      if (data.bank)     setBank(b => ({ ...b, ...data.bank }))
-      if (data.comm)     setComm(c => ({ ...c, ...data.comm }))
-      if (data.ai)       setAi(a => ({ ...a, ...data.ai }))
-      if (data.docs)     setDocs(d => ({ ...d, ...data.docs }))
-      if (data.payment)  setPayment(p => ({ ...p, ...data.payment }))
-      if (data.storage)  setStorage(s => ({ ...s, ...data.storage }))
-      if (data.isGoogleConnected !== undefined) setIsGoogleConnected(data.isGoogleConnected)
-      if (data.googleEmail !== undefined) setGoogleEmail(data.googleEmail)
-
       const logsData = logsRes?.data || []
       setAuditLogs(logsData)
-      setCachedData('admin_settings_bundle', { ...data, auditLogs: logsData })
+
+      if (!res.ok) {
+        hydratedRef.current = true
+        setLoading(false)
+        return
+      }
+
+      const data = await res.json()
+      if (!data || data.error) {
+        hydratedRef.current = true
+        setLoading(false)
+        return
+      }
+
+      if (token && data.comm !== undefined) {
+        authedLoadDoneRef.current = true
+      }
+
+      // Do not overwrite unsaved user edits or a restored navigation draft
+      if (!hasUnsavedRef.current && !restoredDraft) {
+        applySettingsBundle(data, { markBaseline: true })
+      }
+
+      // Only cache complete authenticated settings responses (never partial public responses)
+      if (data.comm !== undefined) {
+        setCachedData('admin_settings_bundle', { ...data, auditLogs: logsData })
+      }
     } catch (err) {
       console.error('Error loading settings:', err)
     } finally {
+      hydratedRef.current = true
       setLoading(false)
     }
   }
@@ -369,9 +493,27 @@ function SettingsPageContent() {
       } else if (channel === 'whatsapp') {
         provider = comm.waProvider || 'meta'
         if (provider === 'meta') {
-          credentials = {
-            waToken: comm.waToken,
-            waPhoneId: comm.waPhoneId
+          try {
+            const edgeResult = await testWhatsAppEdgeConnection()
+            await refreshWhatsAppEdgeStatus(true)
+            if (edgeResult?.ok) {
+              toast({ title: '✅ WhatsApp Cloud API Connected!', description: edgeResult.message })
+            } else {
+              toast({ title: '❌ WhatsApp Connection Failed', description: edgeResult?.error || 'Connection test failed', variant: 'destructive' })
+            }
+            return
+          } catch (edgeErr: any) {
+            await refreshWhatsAppEdgeStatus(false)
+            // Fall back to legacy DB test only if Edge Function is not deployed and user provided legacy credentials
+            if (edgeErr?.code === 'EDGE_NOT_DEPLOYED' && comm.waToken && comm.waPhoneId) {
+              credentials = {
+                waToken: comm.waToken,
+                waPhoneId: comm.waPhoneId
+              }
+            } else {
+              toast({ title: '❌ WhatsApp Connection Failed', description: edgeErr?.message || 'Unable to verify Meta Cloud API connection', variant: 'destructive' })
+              return
+            }
           }
         } else if (provider === 'twilio') {
           credentials = {
@@ -402,7 +544,11 @@ function SettingsPageContent() {
 
       const data = await res.json()
       if (data.success) {
-        toast({ title: '✅ Connection Successful!', description: data.message })
+        const autoSaved = await persistSettings({ silentToast: true })
+        toast({
+          title: autoSaved ? '✅ Connection Verified & Saved!' : '✅ Connection Successful!',
+          description: data.message,
+        })
       } else {
         toast({ title: '❌ Connection Failed', description: data.error, variant: 'destructive' })
       }
@@ -427,6 +573,8 @@ function SettingsPageContent() {
       const res = await fetch('/api/google/disconnect', { method: 'POST', headers })
       if (res.ok) {
         setIsGoogleConnected(false)
+        setGoogleEmail(null)
+        invalidateCache('admin_settings_bundle')
         toast({ title: 'Disconnected', description: 'Google Calendar has been disconnected.' })
       } else {
         const err = await res.json()
@@ -439,7 +587,7 @@ function SettingsPageContent() {
     }
   }
 
-  const handleSave = async () => {
+  const persistSettings = async (options?: { silentToast?: boolean }): Promise<boolean> => {
     setSaving(true)
     try {
       const { data: { session } } = await supabase.auth.getSession()
@@ -455,8 +603,22 @@ function SettingsPageContent() {
         headers,
         body: JSON.stringify({ company, founder, bank, comm, ai, docs, payment, storage }),
       })
-      if (!res.ok) throw new Error('Save failed')
-      
+      const savedData = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(savedData?.error || 'Save failed')
+
+      // Sync masked credentials & update cache immediately so returning to Settings keeps everything intact
+      if (savedData && savedData.comm) {
+        applySettingsBundle(savedData, { markBaseline: true })
+        setCachedData('admin_settings_bundle', { ...savedData, auditLogs })
+      } else {
+        baselineSnapshotRef.current = JSON.stringify({ company, founder, bank, comm, ai, docs, payment, storage })
+        invalidateCache('admin_settings_bundle')
+      }
+
+      if (typeof window !== 'undefined') {
+        try { sessionStorage.removeItem(SETTINGS_DRAFT_KEY) } catch { /* ignore */ }
+      }
+
       // Log audit trail
       await supabase.from('system_activities').insert({
         user_name: session?.user?.email || 'System',
@@ -468,22 +630,43 @@ function SettingsPageContent() {
         detail: { name: company.name, logo: company.logo } 
       }))
 
-      invalidateCache('admin_settings_bundle')
       invalidateCache('company_settings_shared')
       invalidateCache('invoices')
       invalidateCache('quotations')
       invalidateCache('sows')
       invalidateCache('agreements')
       invalidateCache('vault')
+      hasUnsavedRef.current = false
       setSaved(true)
       setHasUnsavedChanges(false)
-      toast({ title: '✅ Settings Saved!', description: 'All PDF documents will use the updated company info.' })
+      if (!options?.silentToast) {
+        toast({ title: '✅ Settings Saved!', description: 'All PDF documents and integrations will use the updated settings.' })
+      }
       setTimeout(() => setSaved(false), 3000)
+      return true
     } catch (err: any) {
-      toast({ title: 'Error saving settings', description: err.message, variant: 'destructive' })
+      if (!options?.silentToast) {
+        toast({ title: 'Error saving settings', description: err.message, variant: 'destructive' })
+      }
+      return false
     } finally {
       setSaving(false)
     }
+  }
+
+  const handleSave = async () => {
+    await persistSettings({ silentToast: false })
+  }
+
+  const handleDiscardDraft = () => {
+    if (typeof window !== 'undefined') {
+      try { sessionStorage.removeItem(SETTINGS_DRAFT_KEY) } catch { /* ignore */ }
+    }
+    hasUnsavedRef.current = false
+    setHasUnsavedChanges(false)
+    authedLoadDoneRef.current = false
+    loadSettings()
+    toast({ title: 'Draft discarded', description: 'Restored last saved settings.' })
   }
 
   useEffect(() => {
@@ -552,10 +735,15 @@ function SettingsPageContent() {
         ]}
         secondaryActions={
           hasUnsavedChanges ? (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/25 text-xs font-medium text-amber-700 dark:text-amber-400">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-              Unsaved changes
-            </span>
+            <div className="inline-flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/25 text-xs font-medium text-amber-700 dark:text-amber-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                Unsaved draft preserved
+              </span>
+              <Button type="button" variant="ghost" size="sm" onClick={handleDiscardDraft} className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground">
+                Discard
+              </Button>
+            </div>
           ) : undefined
         }
         primaryAction={{
@@ -577,7 +765,10 @@ function SettingsPageContent() {
       <Tabs
         value={defaultTab}
         onValueChange={setDefaultTab}
-        onChangeCapture={() => setHasUnsavedChanges(true)}
+        onChangeCapture={() => {
+          hasUnsavedRef.current = true
+          setHasUnsavedChanges(true)
+        }}
         className="flex flex-col lg:flex-row gap-6 items-start"
       >
         {/* Secondary Vertical Settings Navigation */}
@@ -1033,7 +1224,11 @@ function SettingsPageContent() {
                   <p className="text-xs font-semibold text-gold">💬 WhatsApp Provider</p>
                   <Select
                     value={comm.waProvider || 'meta'}
-                    onValueChange={(val) => setComm({ ...comm, waProvider: val })}
+                    onValueChange={(val) => {
+                      hasUnsavedRef.current = true
+                      setHasUnsavedChanges(true)
+                      setComm({ ...comm, waProvider: val })
+                    }}
                   >
                     <SelectTrigger className="w-40 h-8">
                       <SelectValue placeholder="Select WhatsApp" />
@@ -1047,25 +1242,325 @@ function SettingsPageContent() {
 
                 <div className="space-y-3">
                   {(comm.waProvider === 'meta' || !comm.waProvider) && (
-                    <>
-                      <FieldRow label="Access Token" hint="Permanent Meta system user token">
-                        <SecretField
-                          id="wa"
-                          value={comm.waToken || ''}
-                          onChange={(v) => setComm({ ...comm, waToken: v })}
-                          placeholder="EAAx..."
-                          showKey={showKey}
-                          setShowKey={setShowKey}
-                        />
-                      </FieldRow>
-                      <FieldRow label="Phone Number ID">
-                        <Input
-                          placeholder="104856..."
-                          value={comm.waPhoneId || ''}
-                          onChange={(e) => setComm({ ...comm, waPhoneId: e.target.value })}
-                        />
-                      </FieldRow>
-                    </>
+                    <div className="space-y-4">
+                      {/* Meta Cloud API Secure Edge Function Status */}
+                      <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold text-foreground">Meta Cloud API (Supabase Edge Function)</span>
+                            {loadingWaStatus ? (
+                              <Badge variant="outline" className="text-[10px] gap-1"><Loader2 className="h-3 w-3 animate-spin" />Checking...</Badge>
+                            ) : !waEdgeStatus?.edgeDeployed ? (
+                              <Badge variant="destructive" className="text-[10px]">Edge Function Not Deployed</Badge>
+                            ) : waEdgeStatus?.phoneProfile ? (
+                              <Badge variant="success" className="text-[10px]">Connected</Badge>
+                            ) : waEdgeStatus?.secrets?.isReadyToSend ? (
+                              <Badge variant="warning" className="text-[10px]">Check Credentials</Badge>
+                            ) : (
+                              <Badge variant="secondary" className="text-[10px]">Secrets Required</Badge>
+                            )}
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => refreshWhatsAppEdgeStatus(true)}
+                            disabled={loadingWaStatus}
+                            className="h-7 px-2 text-xs gap-1"
+                          >
+                            <RefreshCw className={cn('h-3 w-3', loadingWaStatus && 'animate-spin')} />
+                            Refresh
+                          </Button>
+                        </div>
+
+                        {waEdgeStatus?.connectionError && (
+                          <div className="flex items-start gap-2 rounded-lg border border-red-500/25 bg-red-500/10 p-2.5 text-xs text-red-600 dark:text-red-400">
+                            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                            <span>{waEdgeStatus.connectionError}</span>
+                          </div>
+                        )}
+                        {!waEdgeStatus?.edgeDeployed && waEdgeStatus?.error && (
+                          <div className="flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2.5 text-xs text-amber-700 dark:text-amber-300">
+                            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                            <span>{waEdgeStatus.error}</span>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                          <div className="rounded-lg border border-border bg-card p-2.5">
+                            <p className="text-[10px] text-muted-foreground">Connected Phone</p>
+                            <p className="font-semibold text-foreground mt-0.5 truncate">
+                              {waEdgeStatus?.phoneProfile?.displayPhoneNumber || 'Not verified yet'}
+                            </p>
+                            {waEdgeStatus?.phoneProfile?.verifiedName && (
+                              <p className="text-[10px] text-muted-foreground truncate">{waEdgeStatus.phoneProfile.verifiedName}</p>
+                            )}
+                          </div>
+                          <div className="rounded-lg border border-border bg-card p-2.5">
+                            <p className="text-[10px] text-muted-foreground">Phone Number ID</p>
+                            <p className="font-semibold text-foreground mt-0.5 truncate tabular-nums-lining">
+                              {waEdgeStatus?.secrets?.phoneNumberId || 'Not set'}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              Quality: {waEdgeStatus?.phoneProfile?.qualityRating || '—'}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-border bg-card p-2.5">
+                            <p className="text-[10px] text-muted-foreground">WABA ID / Graph API</p>
+                            <p className="font-semibold text-foreground mt-0.5 truncate tabular-nums-lining">
+                              {waEdgeStatus?.secrets?.businessAccountId || 'Not set'}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              Version: {waEdgeStatus?.secrets?.graphApiVersion || 'v21.0'}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-border bg-card p-2.5">
+                            <p className="text-[10px] text-muted-foreground">Webhook Status</p>
+                            <p className="font-semibold text-foreground mt-0.5">
+                              {waEdgeStatus?.wabaWebhook?.subscribed
+                                ? 'Subscribed'
+                                : waEdgeStatus?.secrets?.isWebhookReady
+                                  ? 'Secrets Ready'
+                                  : 'Pending Secrets'}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground truncate">
+                              {waEdgeStatus?.lastWebhookEvent?.event_timestamp
+                                ? `Last event: ${new Date(waEdgeStatus.lastWebhookEvent.event_timestamp).toLocaleDateString('en-IN')}`
+                                : 'No webhook events logged yet'}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Edge Secrets Checklist (booleans only — never displays tokens/secrets) */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] text-muted-foreground mr-1">Supabase Secrets:</span>
+                          {[
+                            { label: 'WHATSAPP_ACCESS_TOKEN', ok: waEdgeStatus?.secrets?.hasAccessToken },
+                            { label: 'WHATSAPP_PHONE_NUMBER_ID', ok: waEdgeStatus?.secrets?.hasPhoneNumberId },
+                            { label: 'WHATSAPP_BUSINESS_ACCOUNT_ID', ok: waEdgeStatus?.secrets?.hasBusinessAccountId },
+                            { label: 'META_APP_SECRET', ok: waEdgeStatus?.secrets?.hasMetaAppSecret },
+                            { label: 'WHATSAPP_VERIFY_TOKEN', ok: waEdgeStatus?.secrets?.hasVerifyToken },
+                          ].map((item) => (
+                            <Badge
+                              key={item.label}
+                              variant={item.ok ? 'success' : 'secondary'}
+                              className="text-[10px] font-normal"
+                            >
+                              {item.ok ? '✓' : '○'} {item.label}
+                            </Badge>
+                          ))}
+                        </div>
+
+                        {/* Webhook Callback URL */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2">
+                          <div className="min-w-0">
+                            <p className="text-[10px] text-muted-foreground">Meta Webhook Callback URL</p>
+                            <p className="text-xs font-medium text-foreground truncate">
+                              https://oizlgmtlzohfljwnxpsk.supabase.co/functions/v1/whatsapp-webhook
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 text-xs shrink-0 gap-1"
+                            onClick={() => {
+                              navigator.clipboard?.writeText('https://oizlgmtlzohfljwnxpsk.supabase.co/functions/v1/whatsapp-webhook')
+                              toast({ title: 'Callback URL copied' })
+                            }}
+                          >
+                            <Copy className="h-3 w-3" />
+                            Copy URL
+                          </Button>
+                        </div>
+
+                        {/* Delivery Overview & Last Request/Error */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                          <div className="rounded-lg border border-border bg-card p-3 space-y-1.5">
+                            <p className="text-[11px] font-semibold text-foreground">Delivery Status Overview</p>
+                            <div className="flex flex-wrap gap-2 text-[11px]">
+                              <span>Queued: <strong>{waEdgeStatus?.deliveryOverview?.queued ?? 0}</strong></span>
+                              <span>Sent: <strong>{waEdgeStatus?.deliveryOverview?.sent ?? 0}</strong></span>
+                              <span className="text-emerald-600 dark:text-emerald-400">Delivered: <strong>{waEdgeStatus?.deliveryOverview?.delivered ?? 0}</strong></span>
+                              <span className="text-blue-600 dark:text-blue-400">Read: <strong>{waEdgeStatus?.deliveryOverview?.read ?? 0}</strong></span>
+                              <span className="text-red-600 dark:text-red-400">Failed: <strong>{waEdgeStatus?.deliveryOverview?.failed ?? 0}</strong></span>
+                            </div>
+                          </div>
+                          <div className="rounded-lg border border-border bg-card p-3 space-y-1">
+                            <p className="text-[11px] font-semibold text-foreground">API Telemetry</p>
+                            <p className="text-[11px] text-muted-foreground truncate">
+                              Last Success: {waEdgeStatus?.lastSuccessfulRequest?.created_at
+                                ? `${new Date(waEdgeStatus.lastSuccessfulRequest.created_at).toLocaleString('en-IN')} (${waEdgeStatus.lastSuccessfulRequest.action})`
+                                : 'None recorded'}
+                            </p>
+                            <p className="text-[11px] text-red-600 dark:text-red-400 truncate">
+                              Last Error: {waEdgeStatus?.lastApiError?.meta_error_message
+                                ? `[${waEdgeStatus.lastApiError.meta_error_code || 'ERR'}] ${waEdgeStatus.lastApiError.meta_error_message}`
+                                : 'None'}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Inline Send Test WhatsApp Message */}
+                        <div className="rounded-lg border border-border bg-card p-3.5 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <p className="text-xs font-semibold text-foreground">Send Test WhatsApp Message</p>
+                              <p className="text-[11px] text-muted-foreground">Dispatches a live Meta Cloud API message via whatsapp-send-message Edge Function.</p>
+                            </div>
+                            <Select
+                              value={waTestForm.mode}
+                              onValueChange={(v) => setWaTestForm(f => ({ ...f, mode: v as 'template' | 'text' }))}
+                            >
+                              <SelectTrigger className="w-40 h-8 text-xs"><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="template">Approved Template</SelectItem>
+                                <SelectItem value="text">Text (24h Window)</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div className="space-y-1">
+                              <Label className="text-xs">Recipient Phone *</Label>
+                              <Input
+                                placeholder="919876543210"
+                                value={waTestForm.to}
+                                onChange={(e) => setWaTestForm(f => ({ ...f, to: e.target.value }))}
+                              />
+                            </div>
+                            {waTestForm.mode === 'template' ? (
+                              <div className="grid grid-cols-2 gap-2">
+                                <div className="space-y-1">
+                                  <Label className="text-xs">Template Name</Label>
+                                  <Input
+                                    placeholder="hello_world"
+                                    value={waTestForm.templateName}
+                                    onChange={(e) => setWaTestForm(f => ({ ...f, templateName: e.target.value }))}
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <Label className="text-xs">Language</Label>
+                                  <Input
+                                    placeholder="en_US"
+                                    value={waTestForm.templateLanguage}
+                                    onChange={(e) => setWaTestForm(f => ({ ...f, templateLanguage: e.target.value }))}
+                                  />
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="space-y-1">
+                                <Label className="text-xs">Test Message Text</Label>
+                                <Input
+                                  placeholder="Test message..."
+                                  value={waTestForm.text}
+                                  onChange={(e) => setWaTestForm(f => ({ ...f, text: e.target.value }))}
+                                />
+                              </div>
+                            )}
+                          </div>
+                          {waTestResult && (
+                            <div className={cn(
+                              'rounded-md border px-3 py-2 text-xs',
+                              waTestResult.ok
+                                ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-red-500/10 border-red-500/25 text-red-700 dark:text-red-300'
+                            )}>
+                              <p className="font-medium">{waTestResult.message}</p>
+                              {waTestResult.messageId && (
+                                <p className="text-[11px] opacity-90 mt-0.5">Meta Message ID: {waTestResult.messageId}</p>
+                              )}
+                            </div>
+                          )}
+                          <div className="flex justify-end">
+                            <Button
+                              type="button"
+                              variant="gold"
+                              size="sm"
+                              disabled={sendingWaTest}
+                              className="h-8 text-xs gap-1.5"
+                              onClick={async () => {
+                                const parsed = normalizeWhatsAppNumberClient(waTestForm.to)
+                                if (!parsed.ok) {
+                                  setWaTestResult({ ok: false, message: parsed.error })
+                                  toast({ title: 'Invalid Recipient', description: parsed.error, variant: 'destructive' })
+                                  return
+                                }
+                                setSendingWaTest(true)
+                                setWaTestResult(null)
+                                try {
+                                  const res = await sendWhatsAppViaEdge({
+                                    to: parsed.digits,
+                                    messageType: waTestForm.mode,
+                                    text: waTestForm.mode === 'text' ? waTestForm.text : undefined,
+                                    template: waTestForm.mode === 'template'
+                                      ? { name: waTestForm.templateName.trim() || 'hello_world', language: waTestForm.templateLanguage.trim() || 'en_US' }
+                                      : undefined,
+                                    idempotencyKey: `settings-test-${Date.now()}`,
+                                  })
+                                  if (!res.ok) {
+                                    throw new Error(res.error || 'Failed to send test WhatsApp message')
+                                  }
+                                  setWaTestResult({
+                                    ok: true,
+                                    message: res.message || 'Accepted by Meta WhatsApp Cloud API.',
+                                    messageId: res.messageId,
+                                  })
+                                  toast({ title: '✅ Test WhatsApp Accepted by Meta', description: `Message ID: ${res.messageId}` })
+                                  await refreshWhatsAppEdgeStatus(false)
+                                } catch (err: any) {
+                                  const errMsg = err?.message || 'Test message failed'
+                                  setWaTestResult({ ok: false, message: errMsg })
+                                  toast({ title: 'Test Message Failed', description: errMsg, variant: 'destructive' })
+                                  await refreshWhatsAppEdgeStatus(false)
+                                } finally {
+                                  setSendingWaTest(false)
+                                }
+                              }}
+                            >
+                              {sendingWaTest ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                              Send Test Message
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="pt-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setShowLegacyWaFields(v => !v)}
+                          className="h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                        >
+                          {showLegacyWaFields ? 'Hide Legacy Database Override Fields' : 'Show Legacy Database Override Fields (Optional)'}
+                        </Button>
+                      </div>
+
+                      {showLegacyWaFields && (
+                        <div className="space-y-3 rounded-lg border border-border/60 p-3 bg-muted/10">
+                          <p className="text-[11px] text-muted-foreground">
+                            Optional legacy fallback only. Production Meta Cloud API operations securely use Supabase Edge Function secrets (`WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`).
+                          </p>
+                          <FieldRow label="Access Token" hint="Optional fallback token">
+                            <SecretField
+                              id="wa"
+                              value={comm.waToken || ''}
+                              onChange={(v) => setComm({ ...comm, waToken: v })}
+                              placeholder="EAAx..."
+                              showKey={showKey}
+                              setShowKey={setShowKey}
+                            />
+                          </FieldRow>
+                          <FieldRow label="Phone Number ID">
+                            <Input
+                              placeholder="104856..."
+                              value={comm.waPhoneId || ''}
+                              onChange={(e) => setComm({ ...comm, waPhoneId: e.target.value })}
+                            />
+                          </FieldRow>
+                        </div>
+                      )}
+                    </div>
                   )}
 
                   {comm.waProvider === 'twilio' && (

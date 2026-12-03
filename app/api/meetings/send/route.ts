@@ -157,15 +157,74 @@ export async function POST(request: NextRequest) {
     } else if (status === 'failed') {
       // PDF generation failed
     } else if (channel === 'whatsapp') {
-      const waResult = await dispatchWhatsAppMessage(comm, recipient, message || '', {
-        templateName,
-        templateLanguage,
-      })
-      provider = waResult.provider
-      status = waResult.status
-      whatsappMessageId = waResult.messageId
-      if (!waResult.ok) {
-        dispatchError = waResult.error || 'WhatsApp delivery failed'
+      const waProvider = String(comm.waProvider || 'meta').toLowerCase()
+      let handledByEdge = false
+
+      if (waProvider !== 'twilio' && supabaseUrl) {
+        try {
+          const edgeRes = await fetch(`${supabaseUrl}/functions/v1/whatsapp-send-message`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+              ...(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ? { apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY } : {}),
+            },
+            body: JSON.stringify({
+              action: 'send',
+              to: recipient,
+              messageType: templateName ? 'template' : 'text',
+              text: message || '',
+              message: message || '',
+              template: templateName
+                ? { name: templateName, language: templateLanguage || 'en_US' }
+                : undefined,
+              allowUnrecordedWindow: true,
+            }),
+          })
+
+          if (edgeRes.status !== 404) {
+            const edgeData = await edgeRes.json().catch(() => ({}))
+            const isMissingSecretsFallback =
+              edgeData?.code === 'MISSING_SECRETS' && Boolean(comm.waToken && comm.waPhoneId)
+
+            if (!isMissingSecretsFallback) {
+              handledByEdge = true
+              provider = 'meta'
+              if (!edgeRes.ok || !edgeData?.ok) {
+                dispatchError = edgeData?.error || 'WhatsApp delivery failed via Edge Function'
+                status = 'failed'
+              } else {
+                status = 'sent'
+                whatsappMessageId = edgeData.messageId
+              }
+            }
+          }
+        } catch (edgeErr) {
+          console.warn('[MEETINGS SEND] Edge Function invocation error:', edgeErr)
+        }
+      }
+
+      if (!handledByEdge) {
+        const waResult = await dispatchWhatsAppMessage(comm, recipient, message || '', {
+          templateName,
+          templateLanguage,
+        })
+        provider = waResult.provider
+        status = waResult.status
+        whatsappMessageId = waResult.messageId
+        if (!waResult.ok) {
+          dispatchError = waResult.error || 'WhatsApp delivery failed'
+        }
+      } else {
+        // Edge Function already persisted whatsapp_messages and communication_logs
+        if (status === 'failed') {
+          return NextResponse.json({ success: false, error: dispatchError }, { status: 500 })
+        }
+        return NextResponse.json({
+          success: true,
+          message: 'Message accepted by Meta WhatsApp Cloud API!',
+          messageId: whatsappMessageId,
+        })
       }
     } else if (channel === 'sms') {
       provider = (comm.smsProvider || 'MSG91').toLowerCase()

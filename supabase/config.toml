@@ -1,0 +1,8 @@
+project_id = "oizlgmtlzohfljwnxpsk"
+
+[functions.whatsapp-webhook]
+verify_jwt = false
+
+[functions.whatsapp-send-message]
+verify_jwt = false
+

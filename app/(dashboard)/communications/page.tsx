@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Plus, MessageSquare, Mail, Phone, Send, Clock, User, Search, History, Edit, Trash2, Loader2, CheckCircle2, AlertCircle } from 'lucide-react'
+import { Plus, MessageSquare, Mail, Phone, Send, Clock, User, Search, History, Edit, Trash2, Loader2, CheckCircle2, AlertCircle, CheckCheck, RefreshCw, Image as ImageIcon, FileText, Video, ShieldCheck } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import Link from 'next/link'
 import { formatDateTime, getInitials, cn } from '@/lib/utils'
@@ -19,6 +19,16 @@ import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { useCRMClients } from '@/hooks/use-crm-clients'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { PageHeader } from '@/components/ui/page-header'
+import {
+  fetchWhatsAppIntegrationStatus,
+  fetchMetaApprovedTemplates,
+  sendWhatsAppViaEdge,
+  normalizeWhatsAppNumberClient,
+  fileToBase64,
+  type WhatsAppIntegrationStatus,
+  type WhatsAppOutboundType,
+  type WhatsAppTemplateSummary,
+} from '@/lib/whatsapp-client'
 
 
 const commHistory = [
@@ -39,13 +49,53 @@ const channelColor: Record<string, string> = { email: 'text-blue-400 bg-blue-500
 
 export default function CommunicationsPage() {
   const { clients: crmClients } = useCRMClients()
-  const [templates, setTemplates] = useState(initialTemplates)
+  const [templates, setTemplates] = useState<typeof initialTemplates>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('nbos_comm_templates')
+        if (saved) {
+          const parsed = JSON.parse(saved)
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed
+        }
+      } catch { /* ignore */ }
+    }
+    return initialTemplates
+  })
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const serializable = templates.map(({ attachments: _a, ...rest }: any) => rest)
+        localStorage.setItem('nbos_comm_templates', JSON.stringify(serializable))
+      } catch { /* ignore */ }
+    }
+  }, [templates])
 
   const [showCompose, setShowCompose] = useState(false)
   const [showCreateTemplate, setShowCreateTemplate] = useState(false)
   const [search, setSearch] = useState('')
   const { toast } = useToast()
-  const [form, setForm] = useState({ client: '', recipient: '', channel: 'email', template: '', subject: '', body: '', attachments: [] as File[], useWaTemplate: false, waTemplateName: 'hello_world', waTemplateLanguage: 'en_US' })
+  const [form, setForm] = useState({
+    client: '',
+    recipient: '',
+    channel: 'email',
+    template: '',
+    subject: '',
+    body: '',
+    attachments: [] as File[],
+    waMessageType: 'template' as WhatsAppOutboundType,
+    waTemplateName: 'hello_world',
+    waTemplateLanguage: 'en_US',
+    waTemplateCategory: '',
+    waHeaderType: 'none' as 'none' | 'text' | 'image' | 'document' | 'video',
+    waHeaderValue: '',
+    waBodyParamsText: '',
+    waButtonType: 'none' as 'none' | 'quick_reply' | 'url',
+    waButtonValue: '',
+    waMediaUrl: '',
+    waMediaFile: null as File | null,
+    waAllowUnrecordedWindow: false,
+  })
   const [commConfig, setCommConfig] = useState({
     loaded: false,
     emailConfigured: false,
@@ -55,20 +105,88 @@ export default function CommunicationsPage() {
     smsConfigured: false,
     smsProvider: 'MSG91',
   })
+  const [waEdgeStatus, setWaEdgeStatus] = useState<WhatsAppIntegrationStatus | null>(null)
+  const [waTemplates, setWaTemplates] = useState<WhatsAppTemplateSummary[]>([])
+  const [loadingWaTemplates, setLoadingWaTemplates] = useState(false)
+  const [waConversations, setWaConversations] = useState<any[]>([])
+  const [waMessages, setWaMessages] = useState<any[]>([])
+  const [selectedConvoId, setSelectedConvoId] = useState<string | null>(null)
+  const [inboxReplyText, setInboxReplyText] = useState('')
+  const [sendingInboxReply, setSendingInboxReply] = useState(false)
+  const inFlightSendRef = useRef(false)
+  const pendingIdempotencyKeyRef = useRef<string | null>(null)
   
   const [logs, setLogs] = useState<any[]>([])
   const [loadingLogs, setLoadingLogs] = useState(false)
   const [sending, setSending] = useState(false)
 
+  const loadWhatsAppInbox = async () => {
+    if (!isSupabaseConfigured()) return
+    try {
+      const { data: convos } = await supabase
+        .from('whatsapp_conversations')
+        .select('*')
+        .order('last_message_at', { ascending: false, nullsFirst: false })
+        .limit(100)
+      if (convos) {
+        setWaConversations(convos)
+        setSelectedConvoId(prev => prev || convos[0]?.id || null)
+      }
+    } catch { /* migration may not have run yet */ }
+  }
+
+  const loadConversationMessages = async (convoId: string | null) => {
+    if (!convoId || !isSupabaseConfigured()) {
+      setWaMessages([])
+      return
+    }
+    try {
+      const { data } = await supabase
+        .from('whatsapp_messages')
+        .select('*')
+        .eq('conversation_id', convoId)
+        .order('message_timestamp', { ascending: true })
+        .limit(200)
+      if (data) setWaMessages(data)
+    } catch { /* ignore */ }
+  }
+
+  const loadEdgeTemplatesAndStatus = async () => {
+    try {
+      const statusRes = await fetchWhatsAppIntegrationStatus(false)
+      setWaEdgeStatus(statusRes)
+      if (statusRes.edgeDeployed && statusRes.secrets?.isReadyToSend) {
+        setCommConfig(prev => ({ ...prev, loaded: true, waConfigured: true }))
+      }
+    } catch { /* ignore */ }
+  }
+
+  const handleLoadMetaTemplates = async () => {
+    setLoadingWaTemplates(true)
+    try {
+      const res = await fetchMetaApprovedTemplates()
+      if (res.ok && Array.isArray(res.templates)) {
+        const approved = res.templates.filter(t => String(t.status || '').toUpperCase() === 'APPROVED')
+        setWaTemplates(approved.length > 0 ? approved : res.templates)
+      }
+    } catch { /* ignore */ }
+    finally {
+      setLoadingWaTemplates(false)
+    }
+  }
+
   useEffect(() => {
-    async function loadCommConfig() {
+    let active = true
+    async function loadCommConfig(overrideToken?: string) {
       try {
         const { data: { session } } = await supabase.auth.getSession()
+        const token = overrideToken || session?.access_token
         const headers: Record<string, string> = {}
-        if (session?.access_token) headers['Authorization'] = `Bearer ${session.access_token}`
+        if (token) headers['Authorization'] = `Bearer ${token}`
         const res = await fetch('/api/settings', { headers })
-        if (!res.ok) return
+        if (!res.ok || !active) return
         const data = await res.json()
+        if (!active) return
         const comm = data?.comm || {}
         const emailProvider = String(comm.emailProvider || 'smtp').toLowerCase()
         const waProvider = String(comm.waProvider || 'meta').toLowerCase()
@@ -93,11 +211,59 @@ export default function CommunicationsPage() {
               : Boolean(comm.msg91Authkey && comm.msg91TemplateId),
         })
       } catch {
-        setCommConfig(prev => ({ ...prev, loaded: true }))
+        if (active) setCommConfig(prev => ({ ...prev, loaded: true }))
       }
     }
     loadCommConfig()
+    loadEdgeTemplatesAndStatus()
+    loadWhatsAppInbox()
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_ev, session) => {
+      if (session?.access_token) {
+        loadCommConfig(session.access_token)
+        loadEdgeTemplatesAndStatus()
+        loadWhatsAppInbox()
+      }
+    })
+    return () => {
+      active = false
+      subscription?.unsubscribe()
+    }
   }, [])
+
+  useEffect(() => {
+    loadConversationMessages(selectedConvoId)
+  }, [selectedConvoId])
+
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return
+    const waChannel = supabase
+      .channel('whatsapp_realtime_inbox')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'whatsapp_conversations' },
+        () => { loadWhatsAppInbox() }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'whatsapp_messages' },
+        (payload: any) => {
+          const rec = payload.new
+          if (!rec) return
+          if (selectedConvoId && rec.conversation_id === selectedConvoId) {
+            setWaMessages(prev => {
+              const exists = prev.some(m => m.id === rec.id)
+              if (exists) return prev.map(m => (m.id === rec.id ? rec : m))
+              return [...prev, rec].sort((a, b) => new Date(a.message_timestamp).getTime() - new Date(b.message_timestamp).getTime())
+            })
+          }
+        }
+      )
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(waChannel)
+    }
+  }, [selectedConvoId])
 
   useEffect(() => {
     async function fetchLogs() {
@@ -179,17 +345,150 @@ export default function CommunicationsPage() {
   const bodyRef = useRef<HTMLTextAreaElement>(null)
 
   const handleSend = async () => {
-    if (!form.recipient.trim() || (!form.body.trim() && !(form.channel === 'whatsapp' && form.useWaTemplate && form.waTemplateName.trim()))) {
-      toast({
-        title: 'Fill required fields',
-        description: form.channel === 'whatsapp' && form.useWaTemplate
-          ? 'Enter recipient phone number and Meta template name.'
-          : 'Enter recipient contact and message.',
-        variant: 'destructive',
-      })
+    if (inFlightSendRef.current || sending) return
+
+    const trimmedRecipient = form.recipient.trim()
+    if (!trimmedRecipient) {
+      toast({ title: 'Recipient required', description: 'Enter a valid email address or WhatsApp phone number.', variant: 'destructive' })
       return
     }
-    
+
+    const isMetaWhatsApp = form.channel === 'whatsapp' && commConfig.waProvider !== 'twilio'
+    if (isMetaWhatsApp) {
+      const parsedPhone = normalizeWhatsAppNumberClient(trimmedRecipient)
+      if (!parsedPhone.ok) {
+        toast({ title: 'Invalid WhatsApp Number', description: parsedPhone.error, variant: 'destructive' })
+        return
+      }
+
+      if (form.waMessageType === 'text' && !form.body.trim()) {
+        toast({ title: 'Message text required', description: 'Enter the WhatsApp message body.', variant: 'destructive' })
+        return
+      }
+      if (form.waMessageType === 'template' && !form.waTemplateName.trim()) {
+        toast({ title: 'Template name required', description: 'Select or enter an approved Meta template name.', variant: 'destructive' })
+        return
+      }
+      if ((form.waMessageType === 'image' || form.waMessageType === 'document' || form.waMessageType === 'video') && !form.waMediaFile && !form.waMediaUrl.trim()) {
+        toast({ title: 'Media required', description: `Upload a file or enter a public HTTPS ${form.waMessageType} URL.`, variant: 'destructive' })
+        return
+      }
+
+      inFlightSendRef.current = true
+      setSending(true)
+      const idempotencyKey = pendingIdempotencyKeyRef.current || `comm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      pendingIdempotencyKeyRef.current = idempotencyKey
+
+      try {
+        const matchedClient = crmClients.find(c => c.name === form.client || c.business === form.client)
+        let mediaPayload: any = undefined
+        if (form.waMessageType === 'image' || form.waMessageType === 'document' || form.waMessageType === 'video') {
+          if (form.waMediaFile) {
+            const b64 = await fileToBase64(form.waMediaFile)
+            mediaPayload = {
+              base64: b64,
+              mimeType: form.waMediaFile.type || 'application/octet-stream',
+              filename: form.waMediaFile.name,
+              caption: form.body.trim() || undefined,
+            }
+          } else {
+            mediaPayload = {
+              url: form.waMediaUrl.trim(),
+              filename: form.waMessageType === 'document' ? 'document.pdf' : undefined,
+              caption: form.body.trim() || undefined,
+            }
+          }
+        }
+
+        const parsedBodyParams = form.waBodyParamsText
+          .split(',')
+          .map(s => s.trim())
+          .filter(Boolean)
+
+        const res = await sendWhatsAppViaEdge({
+          to: parsedPhone.digits,
+          messageType: form.waMessageType,
+          text: form.waMessageType === 'text' ? form.body.trim() : undefined,
+          template: form.waMessageType === 'template'
+            ? {
+                name: form.waTemplateName.trim(),
+                language: form.waTemplateLanguage.trim() || 'en_US',
+                category: form.waTemplateCategory || undefined,
+                headerParam: form.waHeaderType !== 'none' && form.waHeaderValue.trim()
+                  ? { type: form.waHeaderType, value: form.waHeaderValue.trim() }
+                  : null,
+                bodyParams: parsedBodyParams.length > 0 ? parsedBodyParams : undefined,
+                buttonParams: form.waButtonType !== 'none' && form.waButtonValue.trim()
+                  ? [{ sub_type: form.waButtonType, index: 0, value: form.waButtonValue.trim() }]
+                  : undefined,
+              }
+            : undefined,
+          media: mediaPayload,
+          clientId: matchedClient?.id,
+          idempotencyKey,
+          allowUnrecordedWindow: form.waAllowUnrecordedWindow,
+        })
+
+        if (!res.ok) {
+          throw new Error(res.error || 'Meta WhatsApp Cloud API rejected the request')
+        }
+
+        toast({
+          title: 'WhatsApp Accepted by Meta',
+          description: `Sent to ${res.recipient || parsedPhone.digits}${res.messageId ? ` (wamid: ${res.messageId})` : ''}. Awaiting webhook delivery status.`,
+        })
+
+        pendingIdempotencyKeyRef.current = null
+        setShowCompose(false)
+        setForm({
+          client: '',
+          recipient: '',
+          channel: 'email',
+          template: '',
+          subject: '',
+          body: '',
+          attachments: [],
+          waMessageType: 'template',
+          waTemplateName: 'hello_world',
+          waTemplateLanguage: 'en_US',
+          waTemplateCategory: '',
+          waHeaderType: 'none',
+          waHeaderValue: '',
+          waBodyParamsText: '',
+          waButtonType: 'none',
+          waButtonValue: '',
+          waMediaUrl: '',
+          waMediaFile: null,
+          waAllowUnrecordedWindow: false,
+        })
+
+        await Promise.all([
+          loadWhatsAppInbox(),
+          res.conversationId ? loadConversationMessages(res.conversationId) : Promise.resolve(),
+          loadEdgeTemplatesAndStatus(),
+        ])
+        if (res.conversationId) setSelectedConvoId(res.conversationId)
+      } catch (err: any) {
+        console.error(err)
+        toast({
+          title: 'WhatsApp Send Failed',
+          description: err?.message || 'Unable to send WhatsApp message.',
+          variant: 'destructive',
+        })
+      } finally {
+        inFlightSendRef.current = false
+        setSending(false)
+      }
+      return
+    }
+
+    // Standard Email / SMS / Twilio path
+    if (!form.body.trim()) {
+      toast({ title: 'Fill required fields', description: 'Enter recipient contact and message.', variant: 'destructive' })
+      return
+    }
+
+    inFlightSendRef.current = true
     setSending(true)
     try {
       const { data: { session } } = await supabase.auth.getSession()
@@ -200,17 +499,14 @@ export default function CommunicationsPage() {
         headers['Authorization'] = `Bearer ${token}`
       }
 
-      const useTemplate = form.channel === 'whatsapp' && form.useWaTemplate && Boolean(form.waTemplateName.trim())
       const res = await fetch('/api/meetings/send', {
         method: 'POST',
         headers,
         body: JSON.stringify({
           channel: form.channel,
-          recipient: form.recipient.trim(),
+          recipient: trimmedRecipient,
           message: form.body.trim(),
           subject: form.channel === 'email' ? form.subject || 'Message from Netgain' : undefined,
-          templateName: useTemplate ? form.waTemplateName.trim() : undefined,
-          templateLanguage: useTemplate ? (form.waTemplateLanguage.trim() || 'en_US') : undefined,
         })
       })
 
@@ -240,7 +536,27 @@ export default function CommunicationsPage() {
       })
       
       setShowCompose(false)
-      setForm({ client: '', recipient: '', channel: 'email', template: '', subject: '', body: '', attachments: [], useWaTemplate: false, waTemplateName: 'hello_world', waTemplateLanguage: 'en_US' })
+      setForm({
+        client: '',
+        recipient: '',
+        channel: 'email',
+        template: '',
+        subject: '',
+        body: '',
+        attachments: [],
+        waMessageType: 'template',
+        waTemplateName: 'hello_world',
+        waTemplateLanguage: 'en_US',
+        waTemplateCategory: '',
+        waHeaderType: 'none',
+        waHeaderValue: '',
+        waBodyParamsText: '',
+        waButtonType: 'none',
+        waButtonValue: '',
+        waMediaUrl: '',
+        waMediaFile: null,
+        waAllowUnrecordedWindow: false,
+      })
     } catch (err: any) {
       console.error(err)
       toast({ 
@@ -249,6 +565,7 @@ export default function CommunicationsPage() {
         variant: 'destructive' 
       })
     } finally {
+      inFlightSendRef.current = false
       setSending(false)
     }
   }
@@ -331,8 +648,212 @@ export default function CommunicationsPage() {
         }
       />
 
-      <Tabs defaultValue="history">
-        <TabsList><TabsTrigger value="history">History</TabsTrigger><TabsTrigger value="templates">Templates</TabsTrigger></TabsList>
+      <Tabs defaultValue="inbox">
+        <TabsList>
+          <TabsTrigger value="inbox">WhatsApp Inbox</TabsTrigger>
+          <TabsTrigger value="history">History</TabsTrigger>
+          <TabsTrigger value="templates">Templates</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="inbox" className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            {/* Left: Conversation Threads */}
+            <Card className="lg:col-span-1">
+              <CardContent className="p-3 space-y-2">
+                <div className="flex items-center justify-between px-1 pb-2 border-b border-border">
+                  <p className="text-xs font-semibold text-foreground">Conversations ({waConversations.length})</p>
+                  <Button type="button" variant="ghost" size="sm" onClick={loadWhatsAppInbox} className="h-7 px-2 text-xs gap-1">
+                    <RefreshCw className="h-3 w-3" />Refresh
+                  </Button>
+                </div>
+                {waConversations.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-muted-foreground space-y-2">
+                    <MessageSquare className="h-7 w-7 mx-auto opacity-30" />
+                    <p>No WhatsApp conversations yet.</p>
+                    <p className="text-[11px]">Send an Approved Template or receive a message via webhook to start a thread.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 max-h-[520px] overflow-y-auto">
+                    {waConversations.map((c) => {
+                      const crmMatch = crmClients.find(cl => cl.id === c.client_id)
+                      const lastCustomerMs = c.last_customer_message_at ? new Date(c.last_customer_message_at).getTime() : 0
+                      const windowOpen = lastCustomerMs > 0 && (Date.now() - lastCustomerMs) <= 24 * 60 * 60 * 1000
+                      const isSelected = selectedConvoId === c.id
+                      return (
+                        <Button
+                          key={c.id}
+                          type="button"
+                          variant="ghost"
+                          onClick={() => setSelectedConvoId(c.id)}
+                          className={cn(
+                            'w-full h-auto justify-start text-left p-2.5 rounded-lg border transition-all flex-col items-stretch gap-1',
+                            isSelected ? 'bg-primary/10 border-primary/40' : 'border-transparent hover:bg-muted/40'
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-xs text-foreground truncate">
+                              {crmMatch ? `${crmMatch.business || crmMatch.name}` : (c.customer_name || c.customer_phone)}
+                            </span>
+                            {c.unread_count > 0 && (
+                              <Badge variant="success" className="text-[10px] px-1.5 py-0">{c.unread_count}</Badge>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-muted-foreground truncate">{c.last_message_preview || c.customer_phone}</p>
+                          <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                            <span className="tabular-nums-lining">{c.customer_phone}</span>
+                            <span className={windowOpen ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-amber-600 dark:text-amber-400'}>
+                              {windowOpen ? '24h Open' : 'Template Only'}
+                            </span>
+                          </div>
+                        </Button>
+                      )
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Right: Active Conversation & Delivery Status Timeline */}
+            <Card className="lg:col-span-2">
+              <CardContent className="p-4 flex flex-col h-[580px]">
+                {(() => {
+                  const activeConvo = waConversations.find(c => c.id === selectedConvoId)
+                  if (!activeConvo) {
+                    return (
+                      <div className="flex-1 flex flex-col items-center justify-center text-center text-muted-foreground text-xs gap-2">
+                        <MessageSquare className="h-8 w-8 opacity-30" />
+                        <p>Select a WhatsApp conversation or click Compose to message a client.</p>
+                      </div>
+                    )
+                  }
+                  const crmMatch = crmClients.find(cl => cl.id === activeConvo.client_id)
+                  const lastCustomerMs = activeConvo.last_customer_message_at ? new Date(activeConvo.last_customer_message_at).getTime() : 0
+                  const windowOpen = lastCustomerMs > 0 && (Date.now() - lastCustomerMs) <= 24 * 60 * 60 * 1000
+                  return (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
+                        <div>
+                          <p className="text-sm font-semibold text-foreground">
+                            {crmMatch ? (crmMatch.business || crmMatch.name) : (activeConvo.customer_name || activeConvo.customer_phone)}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground tabular-nums-lining">+{activeConvo.customer_phone}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge variant={windowOpen ? 'success' : 'secondary'} className="text-[10px]">
+                            {windowOpen ? '24h Reply Window Open' : 'Outside 24h Window'}
+                          </Badge>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 text-xs"
+                            onClick={() => {
+                              setForm(f => ({
+                                ...f,
+                                client: crmMatch ? (crmMatch.business || crmMatch.name) : (activeConvo.customer_name || ''),
+                                channel: 'whatsapp',
+                                recipient: activeConvo.customer_phone,
+                                waMessageType: windowOpen ? 'text' : 'template',
+                              }))
+                              handleLoadMetaTemplates()
+                              setShowCompose(true)
+                            }}
+                          >
+                            Send Template / Media
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div className="flex-1 overflow-y-auto py-3 space-y-2.5 pr-1">
+                        {waMessages.length === 0 ? (
+                          <p className="text-xs text-muted-foreground text-center py-8">No messages recorded in this conversation yet.</p>
+                        ) : waMessages.map((m) => {
+                          const isOut = m.direction === 'outgoing'
+                          return (
+                            <div key={m.id} className={cn('flex flex-col max-w-[82%]', isOut ? 'ml-auto items-end' : 'mr-auto items-start')}>
+                              <div className={cn(
+                                'rounded-xl px-3.5 py-2 text-xs space-y-1 border',
+                                isOut
+                                  ? 'bg-primary/10 border-primary/25 text-foreground'
+                                  : 'bg-muted/50 border-border text-foreground'
+                              )}>
+                                {m.template_name && (
+                                  <Badge variant="outline" className="text-[9px] mb-1">Template: {m.template_name}</Badge>
+                                )}
+                                <p className="whitespace-pre-wrap break-words">{m.content || `[${m.message_type}]`}</p>
+                                {m.error_message && (
+                                  <p className="text-[10px] text-red-600 dark:text-red-400 pt-1 border-t border-red-500/20">
+                                    Error {m.error_code ? `#${m.error_code}: ` : ''}{m.error_message}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground mt-0.5 px-1">
+                                <span>{formatDateTime(m.message_timestamp)}</span>
+                                {isOut && (
+                                  <Badge
+                                    variant={m.delivery_status === 'failed' ? 'destructive' : m.delivery_status === 'read' ? 'info' : m.delivery_status === 'delivered' ? 'success' : 'secondary'}
+                                    className="text-[9px] px-1.5 py-0 capitalize"
+                                  >
+                                    {m.delivery_status}
+                                  </Badge>
+                                )}
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+
+                      <div className="pt-3 border-t border-border flex items-center gap-2">
+                        <Input
+                          placeholder={windowOpen ? 'Reply via WhatsApp text...' : 'Outside 24h window — use "Send Template / Media" or type with template'}
+                          value={inboxReplyText}
+                          disabled={!windowOpen || sendingInboxReply}
+                          onChange={(e) => setInboxReplyText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey && windowOpen && inboxReplyText.trim()) {
+                              e.preventDefault()
+                            }
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          variant="gold"
+                          size="sm"
+                          disabled={!windowOpen || !inboxReplyText.trim() || sendingInboxReply}
+                          className="h-9 gap-1.5 shrink-0"
+                          onClick={async () => {
+                            if (sendingInboxReply || !inboxReplyText.trim()) return
+                            setSendingInboxReply(true)
+                            try {
+                              const res = await sendWhatsAppViaEdge({
+                                to: activeConvo.customer_phone,
+                                messageType: 'text',
+                                text: inboxReplyText.trim(),
+                                clientId: activeConvo.client_id || undefined,
+                                idempotencyKey: `inbox-${activeConvo.id}-${Date.now()}`,
+                              })
+                              if (!res.ok) throw new Error(res.error || 'Reply failed')
+                              setInboxReplyText('')
+                              await loadConversationMessages(activeConvo.id)
+                              toast({ title: 'WhatsApp Reply Sent', description: `Meta ID: ${res.messageId}` })
+                            } catch (err: any) {
+                              toast({ title: 'Reply Failed', description: err?.message || 'Error sending reply', variant: 'destructive' })
+                            } finally {
+                              setSendingInboxReply(false)
+                            }
+                          }}
+                        >
+                          {sendingInboxReply ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                          Reply
+                        </Button>
+                      </div>
+                    </>
+                  )
+                })()}
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
 
         <TabsContent value="history" className="space-y-4">
           <div className="relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" /><Input className="pl-9" placeholder="Search communications..." value={search} onChange={e => setSearch(e.target.value)} /></div>
@@ -476,64 +997,228 @@ export default function CommunicationsPage() {
             <div className="space-y-1">
               <Label>Recipient *</Label>
               <Input 
-                placeholder={form.channel === 'email' ? 'email@example.com' : '+91 99999 99999'} 
+                placeholder={form.channel === 'email' ? 'email@example.com' : '919876543210 (international digits)'} 
                 value={form.recipient} 
                 onChange={e => setForm({...form, recipient: e.target.value})} 
               />
-            </div>
-            <div className="space-y-1"><Label>Template (optional)</Label><Select value={form.template} onValueChange={handleTemplateSelect}><SelectTrigger><SelectValue placeholder="Choose a template..." /></SelectTrigger><SelectContent>{templates.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent></Select></div>
-            {form.channel === 'email' && <div className="space-y-1"><Label>Subject</Label><Input placeholder="Email subject..." value={form.subject} onChange={e => setForm({...form, subject: e.target.value})} /></div>}
-            <div className="space-y-1">
-              <Label>Message {form.channel === 'whatsapp' && form.useWaTemplate ? '(preview note)' : '*'}</Label>
-              <Textarea className="h-32 resize-none" placeholder="Type your message... Use {ClientName}, {Date}, {Amount} as placeholders." value={form.body} onChange={e => setForm({...form, body: e.target.value})} />
-            </div>
-            {form.channel === 'whatsapp' && commConfig.waProvider !== 'twilio' && (
-              <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2.5">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <Label className="text-xs font-medium">Send as Approved Meta Template</Label>
-                    <p className="text-[11px] text-muted-foreground">Required by Meta Cloud API to initiate new chats outside the 24-hour customer reply window.</p>
+              {form.channel === 'whatsapp' && form.recipient.trim() && (() => {
+                const parsed = normalizeWhatsAppNumberClient(form.recipient)
+                if (!parsed.ok) {
+                  return <p className="text-[11px] text-red-600 dark:text-red-400">{parsed.error}</p>
+                }
+                const matchedConvo = waConversations.find(c => c.customer_phone === parsed.digits)
+                const lastMs = matchedConvo?.last_customer_message_at ? new Date(matchedConvo.last_customer_message_at).getTime() : 0
+                const inWindow = lastMs > 0 && (Date.now() - lastMs) <= 24 * 60 * 60 * 1000
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-0.5">
+                    <span className="text-muted-foreground">Formatted for Meta: <strong className="text-foreground tabular-nums-lining">{parsed.digits}</strong></span>
+                    <span className={inWindow ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-amber-600 dark:text-amber-400'}>
+                      {inWindow ? '✓ 24h reply window open' : '○ Outside 24h window (Template required)'}
+                    </span>
                   </div>
-                  <Switch
-                    checked={form.useWaTemplate}
-                    onCheckedChange={(checked) => setForm({ ...form, useWaTemplate: checked })}
-                  />
-                </div>
-                {form.useWaTemplate && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                )
+              })()}
+            </div>
+
+            {form.channel === 'whatsapp' && commConfig.waProvider !== 'twilio' ? (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label>WhatsApp Message Type</Label>
+                    <Select
+                      value={form.waMessageType}
+                      onValueChange={(v) => {
+                        const nextType = v as WhatsAppOutboundType
+                        setForm({ ...form, waMessageType: nextType })
+                        if (nextType === 'template' && waTemplates.length === 0) {
+                          handleLoadMetaTemplates()
+                        }
+                      }}
+                    >
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="template">Approved Template</SelectItem>
+                        <SelectItem value="text">Text Message (24h Window)</SelectItem>
+                        <SelectItem value="image">Image Media (24h Window)</SelectItem>
+                        <SelectItem value="document">Document PDF/File (24h Window)</SelectItem>
+                        <SelectItem value="video">Video Media (24h Window)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {form.waMessageType === 'template' && (
                     <div className="space-y-1">
-                      <Label className="text-xs">Template Name *</Label>
-                      <Input
-                        placeholder="hello_world"
+                      <div className="flex items-center justify-between">
+                        <Label>Approved Meta Templates</Label>
+                        <Button type="button" variant="ghost" size="sm" onClick={handleLoadMetaTemplates} disabled={loadingWaTemplates} className="h-5 px-1.5 text-[10px]">
+                          {loadingWaTemplates ? 'Loading...' : 'Sync from Meta'}
+                        </Button>
+                      </div>
+                      <Select
                         value={form.waTemplateName}
-                        onChange={e => setForm({ ...form, waTemplateName: e.target.value })}
-                      />
+                        onValueChange={(val) => {
+                          const found = waTemplates.find(t => t.name === val)
+                          setForm(f => ({
+                            ...f,
+                            waTemplateName: val,
+                            waTemplateLanguage: found?.language || f.waTemplateLanguage || 'en_US',
+                            waTemplateCategory: found?.category || '',
+                          }))
+                        }}
+                      >
+                        <SelectTrigger><SelectValue placeholder="Choose template..." /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="hello_world">hello_world (en_US)</SelectItem>
+                          {waTemplates.filter(t => t.name !== 'hello_world').map(t => (
+                            <SelectItem key={`${t.name}-${t.language}`} value={t.name}>
+                              {t.name} ({t.language}{t.category ? ` · ${t.category}` : ''})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                </div>
+
+                {form.waMessageType === 'template' ? (
+                  <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="space-y-1">
+                        <Label className="text-xs">Template Name *</Label>
+                        <Input
+                          placeholder="hello_world"
+                          value={form.waTemplateName}
+                          onChange={e => setForm({ ...form, waTemplateName: e.target.value })}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs">Language Code *</Label>
+                        <Input
+                          placeholder="en_US"
+                          value={form.waTemplateLanguage}
+                          onChange={e => setForm({ ...form, waTemplateLanguage: e.target.value })}
+                        />
+                      </div>
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-xs">Language Code</Label>
+                      <Label className="text-xs">Body Parameters (comma-separated for {'{{1}}'}, {'{{2}}'}...)</Label>
                       <Input
-                        placeholder="en_US"
-                        value={form.waTemplateLanguage}
-                        onChange={e => setForm({ ...form, waTemplateLanguage: e.target.value })}
+                        placeholder={form.client ? `e.g. ${form.client}, Invoice #INV-001` : 'Optional dynamic variable values'}
+                        value={form.waBodyParamsText}
+                        onChange={e => setForm({ ...form, waBodyParamsText: e.target.value })}
                       />
                     </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="space-y-1">
+                        <Label className="text-xs">Header Parameter Type</Label>
+                        <Select value={form.waHeaderType} onValueChange={(v: any) => setForm({ ...form, waHeaderType: v })}>
+                          <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">None</SelectItem>
+                            <SelectItem value="text">Header Text</SelectItem>
+                            <SelectItem value="image">Header Image URL</SelectItem>
+                            <SelectItem value="document">Header Document URL</SelectItem>
+                            <SelectItem value="video">Header Video URL</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {form.waHeaderType !== 'none' && (
+                        <div className="space-y-1">
+                          <Label className="text-xs">Header Value *</Label>
+                          <Input
+                            placeholder={form.waHeaderType === 'text' ? 'Header variable' : 'https://...'}
+                            value={form.waHeaderValue}
+                            onChange={e => setForm({ ...form, waHeaderValue: e.target.value })}
+                          />
+                        </div>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="space-y-1">
+                        <Label className="text-xs">Button Parameter</Label>
+                        <Select value={form.waButtonType} onValueChange={(v: any) => setForm({ ...form, waButtonType: v })}>
+                          <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">None</SelectItem>
+                            <SelectItem value="quick_reply">Quick Reply Payload</SelectItem>
+                            <SelectItem value="url">Dynamic URL Suffix</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {form.waButtonType !== 'none' && (
+                        <div className="space-y-1">
+                          <Label className="text-xs">Button Value *</Label>
+                          <Input
+                            placeholder="Button payload or URL suffix"
+                            value={form.waButtonValue}
+                            onChange={e => setForm({ ...form, waButtonValue: e.target.value })}
+                          />
+                        </div>
+                      )}
+                    </div>
                   </div>
+                ) : (
+                  <>
+                    {(form.waMessageType === 'image' || form.waMessageType === 'document' || form.waMessageType === 'video') && (
+                      <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2.5">
+                        <div className="space-y-1">
+                          <Label className="text-xs">Public HTTPS Media URL</Label>
+                          <Input
+                            placeholder="https://example.com/file.pdf"
+                            value={form.waMediaUrl}
+                            onChange={e => setForm({ ...form, waMediaUrl: e.target.value })}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs">Or Upload Media File (uploaded directly via Meta Media API)</Label>
+                          <Input
+                            type="file"
+                            accept={form.waMessageType === 'image' ? 'image/*' : form.waMessageType === 'video' ? 'video/*' : '.pdf,.doc,.docx,.xls,.xlsx,.png,.jpg'}
+                            onChange={e => setForm({ ...form, waMediaFile: e.target.files?.[0] || null })}
+                          />
+                          {form.waMediaFile && <p className="text-[11px] text-muted-foreground">Selected: {form.waMediaFile.name}</p>}
+                        </div>
+                      </div>
+                    )}
+                    <div className="space-y-1">
+                      <Label>{form.waMessageType === 'text' ? 'Message *' : 'Caption (optional)'}</Label>
+                      <Textarea className="h-28 resize-none" placeholder="Type your WhatsApp message..." value={form.body} onChange={e => setForm({ ...form, body: e.target.value })} />
+                    </div>
+                    <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2">
+                      <div>
+                        <Label className="text-xs">Allow pre-webhook 24h window</Label>
+                        <p className="text-[10px] text-muted-foreground">Only enable if the customer replied to your number within 24h before webhooks were enabled; otherwise Meta rejects outside-window text (#131047).</p>
+                      </div>
+                      <Switch
+                        checked={form.waAllowUnrecordedWindow}
+                        onCheckedChange={(checked) => setForm({ ...form, waAllowUnrecordedWindow: checked })}
+                      />
+                    </div>
+                  </>
                 )}
-              </div>
+              </>
+            ) : (
+              <>
+                <div className="space-y-1"><Label>Template (optional)</Label><Select value={form.template} onValueChange={handleTemplateSelect}><SelectTrigger><SelectValue placeholder="Choose a template..." /></SelectTrigger><SelectContent>{templates.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent></Select></div>
+                {form.channel === 'email' && <div className="space-y-1"><Label>Subject</Label><Input placeholder="Email subject..." value={form.subject} onChange={e => setForm({...form, subject: e.target.value})} /></div>}
+                <div className="space-y-1">
+                  <Label>Message *</Label>
+                  <Textarea className="h-32 resize-none" placeholder="Type your message... Use {ClientName}, {Date}, {Amount} as placeholders." value={form.body} onChange={e => setForm({...form, body: e.target.value})} />
+                </div>
+                <div className="space-y-1">
+                  <Label>Attachments</Label>
+                  <Input type="file" multiple onChange={e => setForm({...form, attachments: Array.from(e.target.files || [])})} />
+                  {form.attachments.length > 0 && <p className="text-xs text-muted-foreground mt-1">{form.attachments.length} file(s) attached</p>}
+                </div>
+              </>
             )}
-            <div className="space-y-1">
-              <Label>Attachments</Label>
-              <Input type="file" multiple onChange={e => setForm({...form, attachments: Array.from(e.target.files || [])})} />
-              {form.attachments.length > 0 && <p className="text-xs text-muted-foreground mt-1">{form.attachments.length} file(s) attached</p>}
-            </div>
             {(() => {
               const isConfigured = form.channel === 'whatsapp'
-                ? commConfig.waConfigured
+                ? (commConfig.waProvider === 'twilio' ? commConfig.waConfigured : Boolean(waEdgeStatus?.secrets?.isReadyToSend || commConfig.waConfigured))
                 : form.channel === 'sms'
                   ? commConfig.smsConfigured
                   : commConfig.emailConfigured
               const providerName = form.channel === 'whatsapp'
-                ? (commConfig.waProvider === 'twilio' ? 'Twilio WhatsApp' : 'Meta Cloud API')
+                ? (commConfig.waProvider === 'twilio' ? 'Twilio WhatsApp' : `Meta Cloud API (Edge Function${waEdgeStatus?.secrets?.graphApiVersion ? ` ${waEdgeStatus.secrets.graphApiVersion}` : ''})`)
                 : form.channel === 'sms'
                   ? commConfig.smsProvider.toUpperCase()
                   : commConfig.emailProvider.toUpperCase()
@@ -543,12 +1228,12 @@ export default function CommunicationsPage() {
               return isConfigured ? (
                 <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-md px-3 py-2">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  <span>Live sending active via <strong>{providerName}</strong>. {form.channel !== 'email' ? '10-digit numbers automatically include +91.' : ''}</span>
+                  <span>Live sending active via <strong>{providerName}</strong>.</span>
                 </div>
               ) : (
                 <div className="flex items-center justify-between gap-2 text-xs text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-md px-3 py-2">
-                  <span className="flex items-center gap-2"><AlertCircle className="h-3.5 w-3.5 shrink-0" />{providerName} is not configured yet.</span>
-                  <Link href="/settings?tab=comms" className="underline font-medium shrink-0">Configure in Settings</Link>
+                  <span className="flex items-center gap-2"><AlertCircle className="h-3.5 w-3.5 shrink-0" />{providerName} requires Supabase Edge Function secrets or deployment.</span>
+                  <Link href="/settings?tab=comms" className="underline font-medium shrink-0">View Status in Settings</Link>
                 </div>
               )
             })()}

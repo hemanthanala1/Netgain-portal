@@ -1603,6 +1603,7 @@ function ClientDetailPage({ id }: { id: string }) {
               <Label>Portal Password</Label>
               <Input
                 type="password"
+                autoComplete="new-password"
                 placeholder="Leave blank for default: Welcome123!"
                 value={portalPassword}
                 onChange={e => setPortalPassword(e.target.value)}
@@ -1638,6 +1639,7 @@ function ClientDetailPage({ id }: { id: string }) {
               <Label>New Password</Label>
               <Input
                 type="password"
+                autoComplete="new-password"
                 placeholder="Leave blank for default: Welcome123!"
                 value={portalPassword}
                 onChange={e => setPortalPassword(e.target.value)}

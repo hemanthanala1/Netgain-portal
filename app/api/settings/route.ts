@@ -17,9 +17,41 @@ if (supabaseUrl && !supabaseUrl.startsWith('http://') && !supabaseUrl.startsWith
 const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, supabaseServiceKey) : null
 
 const SENSITIVE_FIELDS = {
-  comm: ['smtpPass', 'waToken', 'resendApiKey', 'sendgridApiKey', 'twilioAuthToken', 'msg91Authkey', 'textlocalApiKey', 'twilioWaToken', 'googleAccessToken', 'googleRefreshToken'],
-  ai: ['claudeKey', 'openaiKey', 'geminiKey'],
+  comm: ['smtpPass', 'waToken', 'resendApiKey', 'sendgridApiKey', 'twilioAuthToken', 'msg91Authkey', 'textlocalApiKey', 'twilioWaToken', 'googleAccessToken', 'googleRefreshToken', 'supabaseAnonKey', 'supabaseServiceKey'],
+  ai: ['claudeKey', 'openaiKey', 'geminiKey', 'openrouterKey'],
   payment: ['razorpaySecretKey', 'razorpayWebhookSecret']
+}
+
+function normalizeCommObject(comm: Record<string, any>): Record<string, any> {
+  const out = { ...(comm || {}) }
+  if (typeof out.waPhoneId === 'string') out.waPhoneId = out.waPhoneId.trim()
+  if (typeof out.twilioWaSid === 'string') out.twilioWaSid = out.twilioWaSid.trim()
+  if (typeof out.twilioWaPhoneNumber === 'string') out.twilioWaPhoneNumber = out.twilioWaPhoneNumber.trim()
+  if (typeof out.fromEmail === 'string') out.fromEmail = out.fromEmail.trim()
+  return out
+}
+
+function processSensitiveSection(
+  fields: string[],
+  incoming: Record<string, any> | undefined,
+  existing: Record<string, any>
+): Record<string, any> {
+  const merged = { ...(existing || {}), ...(incoming || {}) }
+  if (!incoming) return merged
+  fields.forEach((field) => {
+    const val = incoming[field]
+    if (isMaskedValue(val)) {
+      merged[field] = existing?.[field] || ''
+    } else if (val) {
+      const rawSecret = field === 'waToken'
+        ? String(val).replace(/^Bearer\s+/i, '').trim()
+        : String(val).trim()
+      merged[field] = encrypt(rawSecret)
+    } else if (val === '') {
+      merged[field] = ''
+    }
+  })
+  return merged
 }
 
 function isMaskedValue(val: string) {
@@ -173,61 +205,42 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
       }
 
-      const { data: existingData } = await supabase
+      let { data: existingData } = await supabase
         .from('company_settings')
         .select('comm, ai, payment')
         .eq('user_id', user.id)
         .maybeSingle()
 
-      if (existingData) {
-        existingComm = existingData.comm || {}
-        existingAi = existingData.ai || {}
-        existingPayment = existingData.payment || {}
+      if (!existingData) {
+        const { data: latestRow } = await supabase
+          .from('company_settings')
+          .select('comm, ai, payment')
+          .order('updated_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+        if (latestRow) {
+          existingData = latestRow
+        }
       }
 
-      // Process comm fields, merging with existing to preserve keys like Google tokens
-      const processedComm = { ...existingComm, ...comm }
-      if (typeof processedComm.waPhoneId === 'string') processedComm.waPhoneId = processedComm.waPhoneId.trim()
-      if (typeof processedComm.twilioWaSid === 'string') processedComm.twilioWaSid = processedComm.twilioWaSid.trim()
-      if (typeof processedComm.twilioWaPhoneNumber === 'string') processedComm.twilioWaPhoneNumber = processedComm.twilioWaPhoneNumber.trim()
-      SENSITIVE_FIELDS.comm.forEach(field => {
-        if (isMaskedValue(comm[field])) {
-          processedComm[field] = existingComm[field] || ''
-        } else if (comm[field]) {
-          const rawSecret = field === 'waToken'
-            ? String(comm[field]).replace(/^Bearer\s+/i, '').trim()
-            : String(comm[field]).trim()
-          processedComm[field] = encrypt(rawSecret)
-        } else if (comm[field] === '') {
-          processedComm[field] = ''
-        }
-      })
-
-      // Process ai fields
-      const processedAi = { ...existingAi, ...ai }
-      SENSITIVE_FIELDS.ai.forEach(field => {
-        if (isMaskedValue(ai[field])) {
-          processedAi[field] = existingAi[field] || ''
-        } else if (ai[field]) {
-          processedAi[field] = encrypt(ai[field])
-        } else if (ai[field] === '') {
-          processedAi[field] = ''
-        }
-      })
-
-      // Process payment fields
-      const processedPayment = { ...existingPayment, ...payment }
-      if (payment) {
-        SENSITIVE_FIELDS.payment.forEach(field => {
-          if (isMaskedValue(payment[field])) {
-            processedPayment[field] = existingPayment[field] || ''
-          } else if (payment[field]) {
-            processedPayment[field] = encrypt(payment[field])
-          } else if (payment[field] === '') {
-            processedPayment[field] = ''
-          }
-        })
+      let localMirror: any = {}
+      if (fs.existsSync(SETTINGS_PATH)) {
+        try {
+          localMirror = JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf-8'))
+        } catch (_) {}
       }
+
+      existingComm = { ...(localMirror.comm || {}), ...(existingData?.comm || {}) }
+      existingAi = { ...(localMirror.ai || {}), ...(existingData?.ai || {}) }
+      existingPayment = { ...(localMirror.payment || {}), ...(existingData?.payment || {}) }
+
+      const processedComm = processSensitiveSection(
+        SENSITIVE_FIELDS.comm,
+        normalizeCommObject(comm || {}),
+        existingComm
+      )
+      const processedAi = processSensitiveSection(SENSITIVE_FIELDS.ai, ai, existingAi)
+      const processedPayment = processSensitiveSection(SENSITIVE_FIELDS.payment, payment, existingPayment)
 
       const { error } = await supabase
         .from('company_settings')
@@ -289,6 +302,7 @@ export async function POST(request: NextRequest) {
       }
 
       // Mirror to local file (with encrypted credentials so local operations stay secure)
+      const savedAt = new Date().toISOString()
       try {
         const mirror = { 
           company: company || {}, 
@@ -298,14 +312,30 @@ export async function POST(request: NextRequest) {
           ai: processedAi, 
           payment: processedPayment,
           docs: docs || {}, 
-          updatedAt: new Date().toISOString() 
+          storage: storage || {},
+          updatedAt: savedAt 
         }
         fs.writeFileSync(SETTINGS_PATH, JSON.stringify(mirror, null, 2), 'utf-8')
       } catch (mirrorErr) {
         console.warn('Could not mirror settings to local file:', mirrorErr)
       }
 
-      return NextResponse.json({ ok: true, source: 'supabase' })
+      const masked = maskSensitiveData(processedComm, processedAi, processedPayment)
+      return NextResponse.json({
+        ok: true,
+        source: 'supabase',
+        company: company || {},
+        founder: founder || {},
+        bank: bank || {},
+        comm: { ...processedComm, ...masked.comm },
+        ai: { ...processedAi, ...masked.ai },
+        payment: { ...processedPayment, ...masked.payment },
+        docs: docs || {},
+        storage: storage || {},
+        isGoogleConnected: !!(processedComm?.googleRefreshToken || processedComm?.googleAccessToken),
+        googleEmail: processedComm?.googleEmail || null,
+        updatedAt: savedAt,
+      })
     }
 
     // Fallback: save to local JSON file
@@ -319,44 +349,15 @@ export async function POST(request: NextRequest) {
       } catch (_) {}
     }
 
-    // Process comm fields
-    const processedComm = { ...existingComm, ...comm }
-    SENSITIVE_FIELDS.comm.forEach(field => {
-      if (isMaskedValue(comm[field])) {
-        processedComm[field] = existingComm[field] || ''
-      } else if (comm[field]) {
-        processedComm[field] = encrypt(comm[field])
-      } else if (comm[field] === '') {
-        processedComm[field] = ''
-      }
-    })
+    const processedComm = processSensitiveSection(
+      SENSITIVE_FIELDS.comm,
+      normalizeCommObject(comm || {}),
+      existingComm
+    )
+    const processedAi = processSensitiveSection(SENSITIVE_FIELDS.ai, ai, existingAi)
+    const processedPayment = processSensitiveSection(SENSITIVE_FIELDS.payment, payment, existingPayment)
 
-    // Process ai fields
-    const processedAi = { ...existingAi, ...ai }
-    SENSITIVE_FIELDS.ai.forEach(field => {
-      if (isMaskedValue(ai[field])) {
-        processedAi[field] = existingAi[field] || ''
-      } else if (ai[field]) {
-        processedAi[field] = encrypt(ai[field])
-      } else if (ai[field] === '') {
-        processedAi[field] = ''
-      }
-    })
-
-    // Process payment fields
-    const processedPayment = { ...existingPayment, ...payment }
-    if (payment) {
-      SENSITIVE_FIELDS.payment.forEach(field => {
-        if (isMaskedValue(payment[field])) {
-          processedPayment[field] = existingPayment[field] || ''
-        } else if (payment[field]) {
-          processedPayment[field] = encrypt(payment[field])
-        } else if (payment[field] === '') {
-          processedPayment[field] = ''
-        }
-      })
-    }
-
+    const savedAt = new Date().toISOString()
     const merged = { 
       ...existing, 
       company, 
@@ -366,10 +367,26 @@ export async function POST(request: NextRequest) {
       ai: processedAi, 
       payment: processedPayment,
       docs, 
-      updatedAt: new Date().toISOString() 
+      storage: storage || {},
+      updatedAt: savedAt 
     }
     fs.writeFileSync(SETTINGS_PATH, JSON.stringify(merged, null, 2), 'utf-8')
-    return NextResponse.json({ ok: true, source: 'local' })
+    const maskedLocal = maskSensitiveData(processedComm, processedAi, processedPayment)
+    return NextResponse.json({
+      ok: true,
+      source: 'local',
+      company: company || {},
+      founder: founder || {},
+      bank: bank || {},
+      comm: { ...processedComm, ...maskedLocal.comm },
+      ai: { ...processedAi, ...maskedLocal.ai },
+      payment: { ...processedPayment, ...maskedLocal.payment },
+      docs: docs || {},
+      storage: storage || {},
+      isGoogleConnected: !!(processedComm?.googleRefreshToken || processedComm?.googleAccessToken),
+      googleEmail: processedComm?.googleEmail || null,
+      updatedAt: savedAt,
+    })
   } catch (err: any) {
     console.error('Settings POST error:', err)
     return NextResponse.json({ error: err.message }, { status: 500 })

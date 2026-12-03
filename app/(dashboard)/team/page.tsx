@@ -730,7 +730,7 @@ export default function TeamPage() {
           <FormInput label="Phone" placeholder="Mobile number" value={form.phone} onChange={e => setForm({...form, phone: e.target.value})} />
           <FormSelect label="Role" value={form.role} onChange={e => setForm({...form, role: e.target.value})} options={ROLES.filter(r => r !== 'Founder').map(r => ({ label: r, value: r }))} />
           <FormInput label="Hourly Cost / Rate (₹/hr)" type="number" placeholder="500" value={String(form.hourly_rate)} onChange={e => setForm({...form, hourly_rate: Number(e.target.value) || 0})} />
-          {!editId && <FormInput label="Temporary Password" type="password" placeholder="Must be changed on first login" value={form.password} onChange={e => setForm({...form, password: e.target.value})} />}
+          {!editId && <FormInput label="Temporary Password" type="password" autoComplete="new-password" placeholder="Must be changed on first login" value={form.password} onChange={e => setForm({...form, password: e.target.value})} />}
         </div>
       </Drawer>
 

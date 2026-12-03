@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt } from '@/lib/crypto-helper'
+import { loadWorkspaceCommSettings } from '@/lib/comm-settings'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -83,14 +84,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    // Retrieve google credentials
-    const { data: existingData } = await supabase
-      .from('company_settings')
-      .select('comm')
-      .eq('user_id', user.id)
-      .maybeSingle()
-
-    const comm = existingData?.comm || {}
+    // Retrieve google credentials (user row -> workspace fallback -> local fallback)
+    const comm = await loadWorkspaceCommSettings(supabase, user.id)
     const encryptedAccessToken = comm.googleAccessToken || ''
     const encryptedRefreshToken = comm.googleRefreshToken || ''
 

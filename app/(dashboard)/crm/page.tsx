@@ -591,6 +591,7 @@ function CRMPageContent() {
               <FormInput
                 label="Portal Password"
                 type="password"
+                autoComplete="new-password"
                 placeholder="Welcome123! (or custom)"
                 value={newClient.clientPassword}
                 onChange={e => setNewClient({ ...newClient, clientPassword: e.target.value })}

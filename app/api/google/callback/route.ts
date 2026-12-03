@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { encrypt } from '@/lib/crypto-helper'
+import { invalidateServerCache } from '@/lib/server-cache'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -118,6 +119,7 @@ export async function GET(request: NextRequest) {
       if (upsertError) {
         throw new Error('Database upsert failed: ' + upsertError.message)
       }
+      await invalidateServerCache('portal:company_settings')
     }
 
     // Redirect user back to the settings page with success flash

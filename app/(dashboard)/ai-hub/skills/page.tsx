@@ -87,6 +87,8 @@ export default function SkillsLibraryPage() {
         } else {
           await supabase.from('company_settings').insert([{ docs: { skillCategories: updatedCats } }])
         }
+        invalidateCache('admin_settings_bundle')
+        invalidateCache('company_settings_shared')
       } catch (err) {
         console.error('Failed to save categories to db:', err)
       }

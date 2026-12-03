@@ -20,7 +20,7 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { useUser } from '@/components/user-provider'
 import { EmptyState } from '@/components/ui/empty-state'
 import type { Prompt } from '@/lib/ai-types'
-import { getCachedData, setCachedData } from '@/lib/data-cache'
+import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { PageHeader } from '@/components/ui/page-header'
 
 export default function PromptLibraryPage() {
@@ -76,6 +76,8 @@ export default function PromptLibraryPage() {
         } else {
           await supabase.from('company_settings').insert([{ docs: { promptCategories: updatedCats } }])
         }
+        invalidateCache('admin_settings_bundle')
+        invalidateCache('company_settings_shared')
       } catch (err) {
         console.error('Failed to save categories to db:', err)
       }

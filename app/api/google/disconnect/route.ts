@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { invalidateServerCache } from '@/lib/server-cache'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -22,12 +23,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    // Retrieve existing settings
-    const { data: existingData, error: fetchError } = await supabase
+    let { data: existingData, error: fetchError } = await supabase
       .from('company_settings')
-      .select('*')
+      .select('user_id, comm')
       .eq('user_id', user.id)
       .maybeSingle()
+
+    if (!existingData && !fetchError) {
+      const latest = await supabase
+        .from('company_settings')
+        .select('user_id, comm')
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      existingData = latest.data
+      fetchError = latest.error
+    }
 
     if (fetchError) {
       throw new Error(fetchError.message)
@@ -41,6 +52,7 @@ export async function POST(request: NextRequest) {
       delete comm.googleRefreshToken
       delete comm.googleConnectedAt
       delete comm.googleTokenExpiresAt
+      delete comm.googleEmail
 
       const { error: updateError } = await supabase
         .from('company_settings')
@@ -48,11 +60,12 @@ export async function POST(request: NextRequest) {
           comm,
           updated_at: new Date().toISOString()
         })
-        .eq('user_id', user.id)
+        .eq('user_id', existingData.user_id)
 
       if (updateError) {
         throw new Error(updateError.message)
       }
+      await invalidateServerCache('portal:company_settings')
     }
 
     return NextResponse.json({ ok: true })
