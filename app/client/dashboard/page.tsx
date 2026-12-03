@@ -795,7 +795,9 @@ function ClientDashboardContent() {
         supabase.from('meetings').select('*').or(`client_email.eq."${clientEmail}",client_name.eq."${session.company}"`).order('meeting_date', { ascending: false }),
         supabase.from('team_members').select('id, name, email, profile_id'),
         fetch('/api/ads/client/reports', {
-          headers: session.token ? { Authorization: `Bearer ${session.token}` } : {}
+          headers: session.token ? { Authorization: `Bearer ${session.token}` } : {},
+          credentials: 'include',
+          cache: 'no-store'
         }).then(r => (r.ok ? r.json() : { reports: [] })).catch(() => ({ reports: [] }))
       ])
 
@@ -981,7 +983,9 @@ function ClientDashboardContent() {
     setLoadingAdsReport(true)
     try {
       const res = await fetch(`/api/ads/client/reports/${reportId}`, {
-        headers: session?.token ? { Authorization: `Bearer ${session.token}` } : {}
+        headers: session?.token ? { Authorization: `Bearer ${session.token}` } : {},
+        credentials: 'include',
+        cache: 'no-store'
       })
       const data = await res.json()
       if (res.ok && data.report) {
@@ -3059,7 +3063,7 @@ function ClientDashboardContent() {
                                       return (
                                         <div
                                           key={rep.id}
-                                          onClick={() => { setSelectedAdsReport(rep); setActiveTab('workspace-reports') }}
+                                          onClick={() => { setActiveTab('workspace-reports'); handleViewAdsReport(rep.id) }}
                                           className="px-3 py-2 flex items-center justify-between gap-2 hover:bg-muted/50 cursor-pointer text-xs"
                                         >
                                           <div className="min-w-0">

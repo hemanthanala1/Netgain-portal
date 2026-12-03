@@ -34,10 +34,17 @@ export async function GET(request: NextRequest) {
       created_at: r.created_at
     }))
 
-    return NextResponse.json({
-      success: true,
-      reports: clientSafeReports
-    })
+    return NextResponse.json(
+      {
+        success: true,
+        reports: clientSafeReports
+      },
+      {
+        headers: {
+          'Cache-Control': 'no-store, no-cache, must-revalidate'
+        }
+      }
+    )
   } catch (err: any) {
     console.error('[API Client Ads Reports GET Error]', err)
     return NextResponse.json(

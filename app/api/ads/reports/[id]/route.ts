@@ -26,10 +26,17 @@ export async function GET(
       return NextResponse.json({ error: 'Report not found' }, { status: 404 })
     }
 
-    return NextResponse.json({
-      success: true,
-      report
-    })
+    return NextResponse.json(
+      {
+        success: true,
+        report
+      },
+      {
+        headers: {
+          'Cache-Control': 'no-store, no-cache, must-revalidate'
+        }
+      }
+    )
   } catch (err: any) {
     console.error('[API Ads Report Detail Error]', err)
     return NextResponse.json(

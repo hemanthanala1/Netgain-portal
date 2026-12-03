@@ -23,10 +23,17 @@ export async function GET(request: NextRequest) {
       search
     })
 
-    return NextResponse.json({
-      success: true,
-      reports
-    })
+    return NextResponse.json(
+      {
+        success: true,
+        reports
+      },
+      {
+        headers: {
+          'Cache-Control': 'no-store, no-cache, must-revalidate'
+        }
+      }
+    )
   } catch (err: any) {
     console.error('[API Ads Reports GET Error]', err)
     return NextResponse.json(

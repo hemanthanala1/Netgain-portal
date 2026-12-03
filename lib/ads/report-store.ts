@@ -131,6 +131,9 @@ export async function createReportRecord(
   return savedRecord
 }
 
+const REPORT_LIST_COLUMNS =
+  'id, client_id, report_name, platform, period_start, period_end, status, published_to_client, published_at, published_by, file_name, file_size_bytes, file_mime_type, storage_bucket, storage_path, currency, summary_metrics, dimensions, created_by, created_at, updated_at'
+
 export async function fetchReportsList(filters?: {
   clientId?: string
   status?: ReportStatus
@@ -141,7 +144,7 @@ export async function fetchReportsList(filters?: {
   if (isLiveSupabaseAvailable && supabaseAdmin) {
     let query = supabaseAdmin
       .from('ads_reports')
-      .select('*, client:crm_clients(id, name, business, email)')
+      .select(`${REPORT_LIST_COLUMNS}, client:crm_clients(id, name, business, email)`)
       .order('created_at', { ascending: false })
 
     if (filters?.clientId) {
@@ -163,12 +166,12 @@ export async function fetchReportsList(filters?: {
       query = query.ilike('report_name', `%${filters.search}%`)
     }
 
-    let { data, error } = await query
+    let { data, error }: { data: any; error: any } = await query
     if (error) {
       console.warn('[Ads Store] fetchReportsList join error, attempting simple query:', error)
       let fallbackQuery = supabaseAdmin
         .from('ads_reports')
-        .select('*')
+        .select(REPORT_LIST_COLUMNS)
         .order('created_at', { ascending: false })
 
       if (filters?.clientId) fallbackQuery = fallbackQuery.eq('client_id', filters.clientId)
@@ -179,9 +182,12 @@ export async function fetchReportsList(filters?: {
       if (filters?.search) fallbackQuery = fallbackQuery.ilike('report_name', `%${filters.search}%`)
 
       const fallbackRes = await fallbackQuery
+      if (fallbackRes.error) {
+        throw new Error(`Failed to fetch ads_reports: ${fallbackRes.error.message}`)
+      }
       data = fallbackRes.data
     }
-    return (data || []) as AdsReportRecord[]
+    return (data || []) as unknown as AdsReportRecord[]
   }
 
   // In-memory fallback

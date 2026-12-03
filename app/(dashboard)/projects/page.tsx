@@ -31,7 +31,7 @@ import {
   Search, Plus, Zap, Calendar, DollarSign, Users, Download, Edit, Trash2,
   History, Loader2, Sparkles, Copy, ExternalLink, Upload, Eye, EyeOff, Lock,
   TrendingUp, Target, Globe, Phone, Mail, MapPin, Building2, FileText, X, Link2, Briefcase, Settings,
-  BarChart3, CheckCircle2, XCircle, FileSpreadsheet, ArrowLeft, RefreshCw
+  BarChart3, CheckCircle2, XCircle, FileSpreadsheet, ArrowLeft, RefreshCw, AlertCircle
 } from 'lucide-react'
 import { usePermissions } from '@/hooks/use-permissions'
 import { useCRMClients } from '@/hooks/use-crm-clients'
@@ -1083,6 +1083,8 @@ function CampaignStrategyPageContent() {
   // Performance Reports in Project Workspace
   const [perfReports, setPerfReports] = useState<AdsReportRecord[]>([])
   const [loadingPerfReports, setLoadingPerfReports] = useState(false)
+  const [perfReportsError, setPerfReportsError] = useState<string | null>(null)
+  const [loadingPerfShowcaseId, setLoadingPerfShowcaseId] = useState<string | null>(null)
   const [selectedPerfReport, setSelectedPerfReport] = useState<AdsReportRecord | null>(null)
   const [showUploadPerfModal, setShowUploadPerfModal] = useState(false)
   const [replacePerfTarget, setReplacePerfTarget] = useState<{ id: string; name: string; clientId: string } | null>(null)
@@ -1258,6 +1260,15 @@ function CampaignStrategyPageContent() {
   // ─── PERFORMANCE SHOWCASE REPORTS SYNC ───
   useEffect(() => {
     fetchPerfReports()
+    if (!isSupabaseConfigured()) return
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.access_token) {
+        fetchPerfReports()
+      }
+    })
+    return () => {
+      subscription?.unsubscribe()
+    }
   }, [])
 
   useEffect(() => {
@@ -1779,7 +1790,7 @@ function CampaignStrategyPageContent() {
     return perfReports
   }, [perfReports, clientMatchedReports, perfReportScope])
 
-  const fetchPerfReports = async () => {
+  const fetchPerfReports = async (opts?: { showErrorToast?: boolean; keepReport?: AdsReportRecord | null }) => {
     setLoadingPerfReports(true)
     try {
       const session = (await supabase.auth.getSession()).data.session
@@ -1789,19 +1800,69 @@ function CampaignStrategyPageContent() {
       }
       const res = await fetch('/api/ads/reports', {
         headers,
-        credentials: 'include'
+        credentials: 'include',
+        cache: 'no-store'
       })
+      const data = await res.json().catch(() => ({}))
       if (res.ok) {
-        const data = await res.json()
-        setPerfReports(data.reports || [])
+        const fetched: AdsReportRecord[] = Array.isArray(data.reports) ? data.reports : []
+        const keep = opts?.keepReport
+        const merged = keep && !fetched.some((r) => r.id === keep.id)
+          ? [keep, ...fetched]
+          : fetched
+        setPerfReports(merged)
+        setPerfReportsError(null)
       } else {
-        const errJson = await res.json().catch(() => ({}))
-        console.error('Failed to fetch performance reports:', res.status, errJson)
+        const msg = data?.error || `Unable to sync reports (HTTP ${res.status})`
+        setPerfReportsError(msg)
+        console.error('Failed to fetch performance reports:', res.status, data)
+        if (opts?.showErrorToast) {
+          toast({ title: 'Sync Failed', description: msg, variant: 'destructive' })
+        }
       }
-    } catch (e) {
+    } catch (e: any) {
+      const msg = e?.message || 'Network error while fetching performance reports'
+      setPerfReportsError(msg)
       console.error('Failed to fetch performance reports:', e)
+      if (opts?.showErrorToast) {
+        toast({ title: 'Sync Failed', description: msg, variant: 'destructive' })
+      }
     } finally {
       setLoadingPerfReports(false)
+    }
+  }
+
+  const handleOpenPerfShowcase = async (report: AdsReportRecord) => {
+    if (report?.parsed_data && Array.isArray((report.parsed_data as any).rows)) {
+      setSelectedPerfReport(report)
+      return
+    }
+    setLoadingPerfShowcaseId(report.id)
+    try {
+      const session = (await supabase.auth.getSession()).data.session
+      const headers: Record<string, string> = {}
+      if (session?.access_token) {
+        headers['Authorization'] = `Bearer ${session.access_token}`
+      }
+      const res = await fetch(`/api/ads/reports/${report.id}`, {
+        headers,
+        credentials: 'include',
+        cache: 'no-store'
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.report) {
+        throw new Error(data?.error || 'Unable to load report showcase')
+      }
+      setPerfReports(prev => prev.map(item => (item.id === report.id ? data.report : item)))
+      setSelectedPerfReport(data.report)
+    } catch (err: any) {
+      toast({
+        title: 'Unable to Open Showcase',
+        description: err?.message || 'Failed to load full report analytics.',
+        variant: 'destructive'
+      })
+    } finally {
+      setLoadingPerfShowcaseId(null)
     }
   }
 
@@ -3663,7 +3724,7 @@ function CampaignStrategyPageContent() {
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => fetchPerfReports()}
+                                onClick={() => fetchPerfReports({ showErrorToast: true })}
                                 disabled={loadingPerfReports}
                                 className="h-8 text-xs gap-1.5 text-muted-foreground hover:text-foreground border border-border/60"
                                 title="Sync latest reports from database"
@@ -3673,6 +3734,24 @@ function CampaignStrategyPageContent() {
                               </Button>
                             </div>
                           </div>
+
+                          {perfReportsError && (
+                            <div className="flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-400">
+                              <span className="flex items-center gap-2">
+                                <AlertCircle className="h-4 w-4 shrink-0" />
+                                <span>Could not load performance reports: {perfReportsError}</span>
+                              </span>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => fetchPerfReports({ showErrorToast: true })}
+                                className="h-7 text-[11px] shrink-0"
+                              >
+                                Retry
+                              </Button>
+                            </div>
+                          )}
 
                           {loadingPerfReports ? (
                             <div className="p-12 text-center flex flex-col items-center justify-center gap-3 text-muted-foreground">
@@ -3824,11 +3903,12 @@ function CampaignStrategyPageContent() {
                                             <Button
                                               variant="outline"
                                               size="sm"
-                                              onClick={() => setSelectedPerfReport(r)}
+                                              onClick={() => handleOpenPerfShowcase(r)}
+                                              disabled={loadingPerfShowcaseId === r.id}
                                               className="h-7 text-[11px] border-cyan-500/30 text-cyan-400 hover:bg-cyan-500/10 font-medium gap-1"
                                               title="View Interactive Showcase"
                                             >
-                                              <Eye className="h-3 w-3" /> View Showcase
+                                              {loadingPerfShowcaseId === r.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Eye className="h-3 w-3" />} View Showcase
                                             </Button>
                                             <Button
                                               variant="ghost"
@@ -5056,9 +5136,20 @@ function CampaignStrategyPageContent() {
         defaultClientId={matchedClient?.id || ''}
         onSuccess={(newReport) => {
           if (newReport) {
+            setPerfReportsError(null)
             setPerfReports(prev => [newReport, ...prev.filter(r => r.id !== newReport.id)])
+            const assignedToCurrentClient =
+              (matchedClient?.id && newReport.client_id === matchedClient.id) ||
+              (detailProject?.client && (
+                newReport.client_id === detailProject.client ||
+                newReport.client?.name?.trim().toLowerCase() === detailProject.client.trim().toLowerCase() ||
+                newReport.client?.business?.trim().toLowerCase() === detailProject.client.trim().toLowerCase()
+              ))
+            if (!assignedToCurrentClient) {
+              setPerfReportScope('all')
+            }
           }
-          fetchPerfReports()
+          fetchPerfReports({ keepReport: newReport })
           if (replacePerfTarget && selectedPerfReport && selectedPerfReport.id === replacePerfTarget.id) {
             setSelectedPerfReport(newReport || null)
           }

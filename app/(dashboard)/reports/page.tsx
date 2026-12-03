@@ -153,10 +153,10 @@ function ReportsPageContent() {
   const [deletingReport, setDeletingReport] = useState(false)
   const [togglingReportId, setTogglingReportId] = useState<string | null>(null)
 
-  async function loadPerformanceReports() {
+  async function loadPerformanceReports(opts?: { showErrorToast?: boolean; keepReport?: AdsReportRecord | null }) {
     const { getCachedData, setCachedData } = await import('@/lib/data-cache')
     const cached = getCachedData<AdsReportRecord[]>('reports_perf')
-    if (cached) {
+    if (cached && !opts?.keepReport) {
       setPerfReports(cached)
       setLoadingPerf(false)
     } else {
@@ -170,19 +170,27 @@ function ReportsPageContent() {
       }
       const res = await fetch('/api/ads/reports', {
         headers,
-        credentials: 'include'
+        credentials: 'include',
+        cache: 'no-store'
       })
+      const json = await res.json().catch(() => ({}))
       if (res.ok) {
-        const json = await res.json()
-        const list = json.reports || []
+        const fetched: AdsReportRecord[] = Array.isArray(json.reports) ? json.reports : []
+        const keep = opts?.keepReport
+        const list = keep && !fetched.some((r) => r.id === keep.id) ? [keep, ...fetched] : fetched
         setPerfReports(list)
         setCachedData('reports_perf', list)
       } else {
-        const errJson = await res.json().catch(() => ({}))
-        console.error('Failed to load performance reports:', res.status, errJson)
+        console.error('Failed to load performance reports:', res.status, json)
+        if (opts?.showErrorToast) {
+          toast({ title: 'Sync Failed', description: json?.error || `HTTP ${res.status}`, variant: 'destructive' })
+        }
       }
     } catch (e: any) {
       console.error('Error fetching performance reports:', e)
+      if (opts?.showErrorToast) {
+        toast({ title: 'Sync Failed', description: e?.message || 'Unable to load reports', variant: 'destructive' })
+      }
     } finally {
       setLoadingPerf(false)
     }
@@ -1201,7 +1209,7 @@ function ReportsPageContent() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => loadPerformanceReports()}
+                  onClick={() => loadPerformanceReports({ showErrorToast: true })}
                   disabled={loadingPerf}
                   className="h-8 text-xs gap-1.5 border-border"
                   title="Sync reports"
@@ -1486,11 +1494,13 @@ function ReportsPageContent() {
       <UploadReportModal
         open={showUploadModal}
         onOpenChange={setShowUploadModal}
-        onSuccess={(newReport) => {
+        onSuccess={async (newReport) => {
           if (newReport) {
             setPerfReports(prev => [newReport, ...prev.filter(r => r.id !== newReport.id)])
           }
-          loadPerformanceReports()
+          const { invalidateCache } = await import('@/lib/data-cache')
+          invalidateCache('reports_perf')
+          loadPerformanceReports({ keepReport: newReport })
         }}
       />
 

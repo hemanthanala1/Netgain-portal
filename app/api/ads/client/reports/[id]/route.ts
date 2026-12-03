@@ -39,24 +39,31 @@ export async function GET(
     )
 
     // Return report with parsed data for interactive dashboard rendering
-    return NextResponse.json({
-      success: true,
-      report: {
-        id: report.id,
-        report_name: report.report_name,
-        platform: report.platform,
-        period_start: report.period_start,
-        period_end: report.period_end,
-        published_at: report.published_at,
-        file_name: report.file_name,
-        file_size_bytes: report.file_size_bytes,
-        currency: report.currency,
-        summary_metrics: report.summary_metrics,
-        dimensions: report.dimensions,
-        parsed_data: report.parsed_data,
-        created_at: report.created_at
+    return NextResponse.json(
+      {
+        success: true,
+        report: {
+          id: report.id,
+          report_name: report.report_name,
+          platform: report.platform,
+          period_start: report.period_start,
+          period_end: report.period_end,
+          published_at: report.published_at,
+          file_name: report.file_name,
+          file_size_bytes: report.file_size_bytes,
+          currency: report.currency,
+          summary_metrics: report.summary_metrics,
+          dimensions: report.dimensions,
+          parsed_data: report.parsed_data,
+          created_at: report.created_at
+        }
+      },
+      {
+        headers: {
+          'Cache-Control': 'no-store, no-cache, must-revalidate'
+        }
       }
-    })
+    )
   } catch (err: any) {
     console.error('[API Client Ads Report Detail Error]', err)
     return NextResponse.json(
