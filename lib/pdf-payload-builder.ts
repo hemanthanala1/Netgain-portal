@@ -162,14 +162,18 @@ export async function buildPdfPayload(
       let tot = 0
       let itemsList: any[] = []
       let breakdownLines: string[] = []
+      const qGstPct = resolveGstRate(docsSettings.gstRate, 0)
 
       if (lineItems.length > 0) {
-        sub = lineItems.reduce((a, item) => a + (Number(item.unit_price) * Number(item.quantity || 1)), 0)
+        const computedSub = lineItems.reduce((a, item) => a + (Number(item.unit_price) * Number(item.quantity || 1)), 0)
+        sub = doc.custom_subtotal !== null && doc.custom_subtotal !== undefined && Number(doc.custom_subtotal) > 0
+          ? Number(doc.custom_subtotal)
+          : computedSub
         const lineDisc = lineItems.reduce((a, item) => a + Number(item.discount), 0)
         const overallDiscAmt = roundToTwo((sub - lineDisc) * (doc.discount_pct || 0) / 100)
         dAmt = lineDisc + overallDiscAmt
-        const aft = sub - dAmt
-        const gAmt = roundToTwo(aft * (doc.gst_pct || 18) / 100)
+        const aft = Math.max(0, sub - dAmt)
+        const gAmt = roundToTwo(aft * qGstPct / 100)
         tot = aft + gAmt
 
         itemsList = lineItems.map(item => {
@@ -195,10 +199,13 @@ export async function buildPdfPayload(
         ])
       } else {
         const qServices = services.filter(s => (doc.service_ids || []).includes(s.id))
-        sub = qServices.reduce((a, s) => a + Number(s.quotation_price || s.price_max || s.base_price || 0), 0)
+        const computedSub = qServices.reduce((a, s) => a + Number(s.quotation_price || s.price_max || s.base_price || 0), 0)
+        sub = doc.custom_subtotal !== null && doc.custom_subtotal !== undefined && Number(doc.custom_subtotal) > 0
+          ? Number(doc.custom_subtotal)
+          : computedSub
         dAmt = roundToTwo(sub * (doc.discount_pct || 0) / 100)
-        const aft = sub - dAmt
-        const gAmt = roundToTwo(aft * (doc.gst_pct || 18) / 100)
+        const aft = Math.max(0, sub - dAmt)
+        const gAmt = roundToTwo(aft * qGstPct / 100)
         tot = aft + gAmt
 
         itemsList = qServices.map(s => ({
