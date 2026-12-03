@@ -1428,17 +1428,30 @@ function AgreementsPageContent() {
         onOpenChange={(open) => !open && setShareDoc(null)}
         title={shareDoc?.title || ''}
         initialEmail={shareDoc ? agreements.find(a => a.id === shareDoc.id)?.email || '' : ''}
-        initialSubject={shareDoc ? `${agreements.find(a => a.id === shareDoc.id)?.type}: ${agreements.find(a => a.id === shareDoc.id)?.docId} - ${agreements.find(a => a.id === shareDoc.id)?.client}` : ''}
+        initialSubject={shareDoc ? (() => {
+          const agr = agreements.find(a => a.id === shareDoc.id)
+          if (!agr) return ''
+          const isDone = agr.status === 'signed' || agr.status === 'completed'
+          return isDone
+            ? `Signed ${agr.type}: ${agr.docId} - ${agr.client}`
+            : `${agr.type}: ${agr.docId} - ${agr.client}`
+        })() : ''}
         initialMessage={shareDoc ? (() => {
           const agr = agreements.find(a => a.id === shareDoc.id)
           if (!agr) return ''
-          return `Dear ${agr.client},\n\nPlease find attached the ${agr.type} document ${agr.docId}.\n\nContract Value: ${formatCurrency(agr.value)}\nDuration: ${agr.duration || 'As agreed'}\n\nKindly review, sign, and return at your earliest convenience.\n\nBest regards,\nNetgain Team`
+          const isDone = agr.status === 'signed' || agr.status === 'completed'
+          return isDone
+            ? `Dear ${agr.client},\n\nPlease find attached the signed copy of your ${agr.type} document ${agr.docId}.\n\nContract Value: ${formatCurrency(agr.value)}\nDuration: ${agr.duration || 'As agreed'}\n\nThank you for partnering with us!\n\nBest regards,\nNetgain Team`
+            : `Dear ${agr.client},\n\nPlease find attached the ${agr.type} document ${agr.docId}.\n\nContract Value: ${formatCurrency(agr.value)}\nDuration: ${agr.duration || 'As agreed'}\n\nKindly review, sign, and return at your earliest convenience.\n\nBest regards,\nNetgain Team`
         })() : ''}
         initialPhone={shareDoc ? agreements.find(a => a.id === shareDoc.id)?.phone || '' : ''}
         initialWhatsappMessage={shareDoc ? (() => {
           const agr = agreements.find(a => a.id === shareDoc.id)
           if (!agr) return ''
-          return `Dear ${agr.client}, please find attached your ${agr.type} ${agr.docId} (${formatCurrency(agr.value)}) for review and signature. - Netgain Team`
+          const isDone = agr.status === 'signed' || agr.status === 'completed'
+          return isDone
+            ? `Dear ${agr.client}, please find attached the signed copy of your ${agr.type} ${agr.docId} (${formatCurrency(agr.value)}). Thank you! - Netgain Team`
+            : `Dear ${agr.client}, please find attached your ${agr.type} ${agr.docId} (${formatCurrency(agr.value)}) for review and signature. - Netgain Team`
         })() : ''}
         onSend={async (methods, emailDetails, whatsappDetails) => {
           if (!shareDoc) return
@@ -1446,6 +1459,7 @@ function AgreementsPageContent() {
           const agr = agreements.find(a => a.id === shareDoc.id)
           if (!agr) throw new Error('Agreement not found')
 
+          const isDone = agr.status === 'signed' || agr.status === 'completed'
           const { data: { session } } = await supabase.auth.getSession()
           const token = session?.access_token
           const headers: Record<string, string> = { 'Content-Type': 'application/json' }
@@ -1454,27 +1468,31 @@ function AgreementsPageContent() {
           let sharedPdfPayload: any = undefined
           const sharedPdfFilename = `Agreement_${agr.docId}_${agr.client.replace(/\s+/g, '_')}.pdf`
           if (methods.includes('email') || methods.includes('whatsapp')) {
-            let calculatedValue = agr.value
+            let calculatedValue = Number(agr.value) || 0
             let servicesStr = agr.services || ''
             let pdfItems: any[] = []
-            let sub = agr.value
+            let sub = Number(agr.value) || 0
             let dAmt = 0
 
             if (agr.items && agr.items.length > 0) {
               sub = agr.items.reduce((sum: number, item: any) => sum + (Number(item.unit_price) * Number(item.quantity)), 0)
-              dAmt = agr.items.reduce((sum: number, item: any) => sum + Number(item.discount), 0)
-              const lineTax = agr.items.reduce((sum: number, item: any) => sum + Math.round((((Number(item.unit_price) * Number(item.quantity)) - Number(item.discount)) * (Number(item.tax) / 100)) * 100) / 100, 0)
+              dAmt = agr.items.reduce((sum: number, item: any) => sum + Number(item.discount || 0), 0)
+              const lineTax = agr.items.reduce((sum: number, item: any) => sum + Math.round((((Number(item.unit_price) * Number(item.quantity)) - Number(item.discount || 0)) * (Number(item.tax || 0) / 100)) * 100) / 100, 0)
               calculatedValue = (sub - dAmt) + lineTax
               servicesStr = agr.items.map((item: any) => `**${item.service_name}**\n${item.description || ''}`).join('\n\n')
-              pdfItems = agr.items.map((item: any) => ({
-                serviceName: item.service_name,
-                finalPrice: item.total,
-                price: item.unit_price,
-                quantity: item.quantity,
-                category: 'Service',
-                pricing_model: 'fixed',
-                deliverables: item.description ? item.description.split('\n') : []
-              }))
+              pdfItems = agr.items.map((item: any) => {
+                const qty = Number(item.quantity) || 1
+                const unitVal = Number(item.unit_price) || 0
+                return {
+                  serviceName: item.service_name,
+                  finalPrice: unitVal,
+                  price: unitVal,
+                  quantity: qty,
+                  category: 'Service',
+                  pricing_model: 'fixed',
+                  deliverables: item.description ? item.description.split('\n').filter(Boolean) : []
+                }
+              })
             }
 
             sharedPdfPayload = {
@@ -1482,6 +1500,7 @@ function AgreementsPageContent() {
               docNumber: agr.docId,
               date: agr.created || new Date().toISOString().slice(0, 10),
               validUntil: agr.duration || '12 Months',
+              status: agr.status,
               templateId,
               clientName: agr.contact || agr.client,
               projectTitle: `${agr.type} - ${agr.client}`,
@@ -1506,14 +1525,20 @@ function AgreementsPageContent() {
 
             if (method === 'email') {
               recipient = emailDetails?.recipient || agr.email || ''
-              subject = emailDetails?.subject || `${agr.type}: ${agr.docId} - ${agr.client}`
-              message = emailDetails?.message || `Dear ${agr.client},\n\nPlease find attached the ${agr.type} document ${agr.docId}.\n\nContract Value: ${formatCurrency(agr.value)}\nDuration: ${agr.duration || 'As agreed'}\n\nKindly review, sign, and return at your earliest convenience.\n\nBest regards,\nNetgain Team`
+              subject = emailDetails?.subject || (isDone ? `Signed ${agr.type}: ${agr.docId} - ${agr.client}` : `${agr.type}: ${agr.docId} - ${agr.client}`)
+              message = emailDetails?.message || (isDone
+                ? `Dear ${agr.client},\n\nPlease find attached the signed copy of your ${agr.type} document ${agr.docId}.\n\nContract Value: ${formatCurrency(agr.value)}\nDuration: ${agr.duration || 'As agreed'}\n\nThank you for partnering with us!\n\nBest regards,\nNetgain Team`
+                : `Dear ${agr.client},\n\nPlease find attached the ${agr.type} document ${agr.docId}.\n\nContract Value: ${formatCurrency(agr.value)}\nDuration: ${agr.duration || 'As agreed'}\n\nKindly review, sign, and return at your earliest convenience.\n\nBest regards,\nNetgain Team`)
             } else if (method === 'whatsapp') {
               recipient = whatsappDetails?.recipient || agr.phone
-              message = whatsappDetails?.message || `Dear ${agr.client}, please find attached your ${agr.type} ${agr.docId} (${formatCurrency(agr.value)}) for review and signature. - Netgain Team`
+              message = whatsappDetails?.message || (isDone
+                ? `Dear ${agr.client}, please find attached the signed copy of your ${agr.type} ${agr.docId} (${formatCurrency(agr.value)}). Thank you! - Netgain Team`
+                : `Dear ${agr.client}, please find attached your ${agr.type} ${agr.docId} (${formatCurrency(agr.value)}) for review and signature. - Netgain Team`)
             } else if (method === 'sms') {
               recipient = agr.phone
-              message = `Dear ${agr.client}, your ${agr.type} ${agr.docId} (${formatCurrency(agr.value)}) is ready for review and signature. - Netgain Team`
+              message = isDone
+                ? `Dear ${agr.client}, your ${agr.type} ${agr.docId} (${formatCurrency(agr.value)}) is signed and finalized. Thank you! - Netgain Team`
+                : `Dear ${agr.client}, your ${agr.type} ${agr.docId} (${formatCurrency(agr.value)}) is ready for review and signature. - Netgain Team`
             }
 
             if (!recipient) {
@@ -1539,7 +1564,9 @@ function AgreementsPageContent() {
             }
           }
 
-          updateStatus(shareDoc.id, 'sent')
+          if (!['sent', 'signed', 'completed', 'approved'].includes(agr.status)) {
+            updateStatus(shareDoc.id, 'sent')
+          }
         }}
       />
 

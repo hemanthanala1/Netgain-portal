@@ -1339,17 +1339,30 @@ function SOWPageContent() {
         onOpenChange={(open) => !open && setShareDoc(null)}
         title={shareDoc?.title || ''}
         initialEmail={shareDoc ? sows.find(s => s.id === shareDoc.id)?.email || '' : ''}
-        initialSubject={shareDoc ? `Scope of Work: ${sows.find(s => s.id === shareDoc.id)?.docId} - ${sows.find(s => s.id === shareDoc.id)?.project || sows.find(s => s.id === shareDoc.id)?.client}` : ''}
+        initialSubject={shareDoc ? (() => {
+          const sow = sows.find(s => s.id === shareDoc.id)
+          if (!sow) return ''
+          const isDone = sow.status === 'signed' || sow.status === 'completed'
+          return isDone
+            ? `Final Scope of Work: ${sow.docId} - ${sow.project || sow.client}`
+            : `Scope of Work: ${sow.docId} - ${sow.project || sow.client}`
+        })() : ''}
         initialMessage={shareDoc ? (() => {
           const sow = sows.find(s => s.id === shareDoc.id)
           if (!sow) return ''
-          return `Dear ${sow.client},\n\nPlease find attached the Scope of Work document ${sow.docId} for your project "${sow.project || 'Services'}".\n\nProject Value: ${formatCurrency(sow.value)}\nTimeline: ${sow.timeline || 'As discussed'}\n\nKindly review and revert with your confirmation.\n\nBest regards,\nNetgain Team`
+          const isDone = sow.status === 'signed' || sow.status === 'completed'
+          return isDone
+            ? `Dear ${sow.client},\n\nPlease find attached the signed/final Scope of Work document ${sow.docId} for your project "${sow.project || 'Services'}".\n\nProject Value: ${formatCurrency(sow.value)}\nTimeline: ${sow.timeline || 'As discussed'}\n\nThank you for your business!\n\nBest regards,\nNetgain Team`
+            : `Dear ${sow.client},\n\nPlease find attached the Scope of Work document ${sow.docId} for your project "${sow.project || 'Services'}".\n\nProject Value: ${formatCurrency(sow.value)}\nTimeline: ${sow.timeline || 'As discussed'}\n\nKindly review and revert with your confirmation.\n\nBest regards,\nNetgain Team`
         })() : ''}
         initialPhone={shareDoc ? sows.find(s => s.id === shareDoc.id)?.phone || '' : ''}
         initialWhatsappMessage={shareDoc ? (() => {
           const sow = sows.find(s => s.id === shareDoc.id)
           if (!sow) return ''
-          return `Dear ${sow.client}, please find attached your Scope of Work ${sow.docId} for "${sow.project || 'Services'}" (${formatCurrency(sow.value)}). Please review and confirm. - Netgain Team`
+          const isDone = sow.status === 'signed' || sow.status === 'completed'
+          return isDone
+            ? `Dear ${sow.client}, please find attached the signed Scope of Work ${sow.docId} for "${sow.project || 'Services'}" (${formatCurrency(sow.value)}). Thank you! - Netgain Team`
+            : `Dear ${sow.client}, please find attached your Scope of Work ${sow.docId} for "${sow.project || 'Services'}" (${formatCurrency(sow.value)}). Please review and confirm. - Netgain Team`
         })() : ''}
         onSend={async (methods, emailDetails, whatsappDetails) => {
           if (!shareDoc) return
@@ -1357,6 +1370,7 @@ function SOWPageContent() {
           const sow = sows.find(s => s.id === shareDoc.id)
           if (!sow) throw new Error('SOW not found')
 
+          const isDone = sow.status === 'signed' || sow.status === 'completed'
           const { data: { session } } = await supabase.auth.getSession()
           const token = session?.access_token
           const headers: Record<string, string> = { 'Content-Type': 'application/json' }
@@ -1383,14 +1397,20 @@ function SOWPageContent() {
 
             if (method === 'email') {
               recipient = emailDetails?.recipient || sow.email || ''
-              subject = emailDetails?.subject || `Scope of Work: ${sow.docId} - ${sow.project || sow.client}`
-              message = emailDetails?.message || `Dear ${sow.client},\n\nPlease find attached the Scope of Work document ${sow.docId} for your project "${sow.project || 'Services'}".\n\nProject Value: ${formatCurrency(sow.value)}\nTimeline: ${sow.timeline || 'As discussed'}\n\nKindly review and revert with your confirmation.\n\nBest regards,\nNetgain Team`
+              subject = emailDetails?.subject || (isDone ? `Final Scope of Work: ${sow.docId} - ${sow.project || sow.client}` : `Scope of Work: ${sow.docId} - ${sow.project || sow.client}`)
+              message = emailDetails?.message || (isDone
+                ? `Dear ${sow.client},\n\nPlease find attached the signed/final Scope of Work document ${sow.docId} for your project "${sow.project || 'Services'}".\n\nProject Value: ${formatCurrency(sow.value)}\nTimeline: ${sow.timeline || 'As discussed'}\n\nThank you for your business!\n\nBest regards,\nNetgain Team`
+                : `Dear ${sow.client},\n\nPlease find attached the Scope of Work document ${sow.docId} for your project "${sow.project || 'Services'}".\n\nProject Value: ${formatCurrency(sow.value)}\nTimeline: ${sow.timeline || 'As discussed'}\n\nKindly review and revert with your confirmation.\n\nBest regards,\nNetgain Team`)
             } else if (method === 'whatsapp') {
               recipient = whatsappDetails?.recipient || sow.phone
-              message = whatsappDetails?.message || `Dear ${sow.client}, please find attached your Scope of Work ${sow.docId} for "${sow.project || 'Services'}" (${formatCurrency(sow.value)}). Please review and confirm. - Netgain Team`
+              message = whatsappDetails?.message || (isDone
+                ? `Dear ${sow.client}, please find attached the signed Scope of Work ${sow.docId} for "${sow.project || 'Services'}" (${formatCurrency(sow.value)}). Thank you! - Netgain Team`
+                : `Dear ${sow.client}, please find attached your Scope of Work ${sow.docId} for "${sow.project || 'Services'}" (${formatCurrency(sow.value)}). Please review and confirm. - Netgain Team`)
             } else if (method === 'sms') {
               recipient = sow.phone
-              message = `Dear ${sow.client}, your Scope of Work ${sow.docId} for "${sow.project || 'Services'}" (${formatCurrency(sow.value)}) is ready. Please review and confirm. - Netgain Team`
+              message = isDone
+                ? `Dear ${sow.client}, your Scope of Work ${sow.docId} for "${sow.project || 'Services'}" (${formatCurrency(sow.value)}) is finalized. Thank you! - Netgain Team`
+                : `Dear ${sow.client}, your Scope of Work ${sow.docId} for "${sow.project || 'Services'}" (${formatCurrency(sow.value)}) is ready. Please review and confirm. - Netgain Team`
             }
 
             if (!recipient) {
@@ -1416,7 +1436,9 @@ function SOWPageContent() {
             }
           }
 
-          updateStatus(shareDoc.id, 'sent')
+          if (!['sent', 'signed', 'completed', 'approved'].includes(sow.status)) {
+            updateStatus(shareDoc.id, 'sent')
+          }
         }}
       />
 

@@ -737,20 +737,19 @@ function InvoicesPageContent() {
     }))
   }
 
-  async function buildAndDownloadPdf(
-    inv: Invoice, 
-    svcIds: string[], 
-    discType: 'percentage'|'fixed', 
-    discVal: number, 
-    gst: number, 
-    docId: string, 
+  function buildInvoicePdfPayload(
+    inv: Invoice,
+    svcIds: string[],
+    discType: 'percentage'|'fixed',
+    discVal: number,
+    gst: number,
+    docId: string,
     paymentScheduleId?: string,
     paymentScheduleEntry?: string,
-    dueDate?: string,
-    isPreview: boolean = false
+    dueDate?: string
   ) {
     const svcs = servicesData.filter(s => svcIds.includes(s.id))
-    
+
     let baseSub = 0
     let dAmt = 0
     let tot = 0
@@ -767,12 +766,12 @@ function InvoicesPageContent() {
 
     if (inv.items && inv.items.length > 0) {
       const lineItemsSubtotal = inv.items.reduce((sum: number, item: any) => sum + (Number(item.unit_price) * Number(item.quantity || 1)), 0)
-      const lineItemsDiscount = inv.items.reduce((sum: number, item: any) => sum + Number(item.discount), 0)
+      const lineItemsDiscount = inv.items.reduce((sum: number, item: any) => sum + Number(item.discount || 0), 0)
 
       baseSub = lineItemsSubtotal
       dAmt = lineItemsDiscount + (discType === 'percentage' ? roundToTwo((lineItemsSubtotal - lineItemsDiscount) * discVal / 100) : discVal)
       const aft = Math.max(0, baseSub - dAmt)
-      const gAmt = roundToTwo(aft * inv.gstPct / 100)
+      const gAmt = roundToTwo(aft * gst / 100)
       tot = aft + gAmt
 
       inv.items.forEach((item: any) => {
@@ -790,9 +789,8 @@ function InvoicesPageContent() {
         })
       })
     } else {
-      // Calculate dynamic price for Paid Advertising services (catId === '3')
-      const adBudgetFee = inv.adBudgetOverride 
-        ? (inv.adBudgetFixed || 0) 
+      const adBudgetFee = inv.adBudgetOverride
+        ? (inv.adBudgetFixed || 0)
         : roundToTwo((inv.adBudget || 0) * ((inv.adBudgetPct || 15) / 100))
 
       const totalMinPrice = svcs.reduce((sum, s) => {
@@ -833,12 +831,11 @@ function InvoicesPageContent() {
       baseSub = computedSub + (inv.adBudgetBillThrough ? (inv.adBudget || 0) : 0)
       dAmt = discType === 'percentage' ? roundToTwo(baseSub * discVal / 100) : discVal
       const aft = Math.max(0, baseSub - dAmt)
-      const gAmt = roundToTwo(aft * inv.gstPct / 100)
+      const gAmt = roundToTwo(aft * gst / 100)
       tot = aft + gAmt
 
       adjustedSvcs.forEach(s => {
         if (s.catId === '3') {
-          // 1. One-time Setup Cost
           const scaledSetup = roundToTwo(s.price * scaleFactor)
           scaledItems.push({
             serviceName: paymentScheduleEntry ? `${s.name} - Setup Cost - ${paymentScheduleEntry}` : `${s.name} - Setup Cost`,
@@ -848,9 +845,8 @@ function InvoicesPageContent() {
             category: s.category,
             pricing_model: 'fixed',
             deliverables: [`Campaign structure setup and onboarding for ${s.name}`],
-              tax: roundToTwo(scaledSetup * inv.gstPct / 100)
+            tax: roundToTwo(scaledSetup * gst / 100)
           })
-          // 2. Monthly Service Fee
           const scaledFee = roundToTwo(adBudgetFee * scaleFactor)
           scaledItems.push({
             serviceName: paymentScheduleEntry ? `${s.name} - Monthly Service Fee - ${paymentScheduleEntry}` : `${s.name} - Monthly Service Fee`,
@@ -859,8 +855,8 @@ function InvoicesPageContent() {
             quantity: 1,
             category: s.category,
             pricing_model: 'monthly',
-              deliverables: s.deliverables,
-              tax: roundToTwo(scaledFee * inv.gstPct / 100)
+            deliverables: s.deliverables,
+            tax: roundToTwo(scaledFee * gst / 100)
           })
         } else {
           const scaledPrice = roundToTwo(s.price * scaleFactor)
@@ -875,13 +871,12 @@ function InvoicesPageContent() {
             quantity: 1,
             category: s.category,
             pricing_model: s.model,
-              deliverables: s.deliverables,
-              tax: roundToTwo(scaledPrice * inv.gstPct / 100)
+            deliverables: s.deliverables,
+            tax: roundToTwo(scaledPrice * gst / 100)
           })
         }
       })
 
-      // If ad budget is billed through Netgain, append it as a line item in PDF
       if (inv.adBudgetBillThrough && inv.adBudget && inv.adBudget > 0) {
         const scaledBudget = roundToTwo(inv.adBudget * scaleFactor)
         scaledItems.push({
@@ -899,7 +894,7 @@ function InvoicesPageContent() {
     const scaledSub = roundToTwo(baseSub * scaleFactor)
     const scaledDAmt = roundToTwo(dAmt * scaleFactor)
     const scaledAft = Math.max(0, scaledSub - scaledDAmt)
-    const scaledGAmt = roundToTwo(scaledAft * inv.gstPct / 100)
+    const scaledGAmt = roundToTwo(scaledAft * gst / 100)
     const scaledTot = scaledAft + scaledGAmt
 
     const today = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
@@ -907,11 +902,12 @@ function InvoicesPageContent() {
       ? new Date(dueDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
       : new Date(Date.now() + 10 * 864e5).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
 
-    const payload = {
+    return {
       docType: 'Invoice',
       docNumber: docId,
       date: inv.created || new Date().toISOString().slice(0, 10),
       validUntil: dueDate || new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10),
+      status: inv.status,
       templateId,
       clientName: inv.contact || inv.client,
       projectTitle: `Invoice - ${docId}`,
@@ -949,8 +945,8 @@ function InvoicesPageContent() {
       adBudgetFixed: inv.adBudgetFixed,
       adBudgetOverride: inv.adBudgetOverride,
       adBudgetBillThrough: inv.adBudgetBillThrough,
-      paidAt: inv.paid_at 
-        ? new Date(inv.paid_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }) 
+      paidAt: inv.paid_at
+        ? new Date(inv.paid_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })
         : (inv.status === 'paid' && (inv.published_at || (inv as any).created_at || inv.created))
           ? new Date(inv.published_at || (inv as any).created_at || inv.created).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })
           : undefined,
@@ -961,6 +957,21 @@ function InvoicesPageContent() {
         customTerms: inv.customTerms || getInvoiceTerms(inv, companyDocs),
       },
     }
+  }
+
+  async function buildAndDownloadPdf(
+    inv: Invoice,
+    svcIds: string[],
+    discType: 'percentage'|'fixed',
+    discVal: number,
+    gst: number,
+    docId: string,
+    paymentScheduleId?: string,
+    paymentScheduleEntry?: string,
+    dueDate?: string,
+    isPreview: boolean = false
+  ) {
+    const payload = buildInvoicePdfPayload(inv, svcIds, discType, discVal, gst, docId, paymentScheduleId, paymentScheduleEntry, dueDate)
 
     const res = await fetch('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
     if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
@@ -2309,16 +2320,28 @@ function InvoicesPageContent() {
         onOpenChange={(open) => !open && setShareDoc(null)}
         title={shareDoc?.title || ''}
         initialEmail={shareDoc ? invoices.find(i => i.id === shareDoc.id)?.email || '' : ''}
-        initialSubject={shareDoc ? `Invoice: ${invoices.find(i => i.id === shareDoc.id)?.docId} - ${invoices.find(i => i.id === shareDoc.id)?.client}` : ''}
+        initialSubject={shareDoc ? (() => {
+          const inv = invoices.find(i => i.id === shareDoc.id)
+          if (!inv) return ''
+          return inv.status === 'paid'
+            ? `Payment Receipt: ${inv.docId} - ${inv.client}`
+            : `Invoice: ${inv.docId} - ${inv.client}`
+        })() : ''}
         initialMessage={shareDoc ? (() => {
           const inv = invoices.find(i => i.id === shareDoc.id)
           if (!inv) return ''
+          if (inv.status === 'paid') {
+            return `Dear ${inv.client},\n\nThank you! Your invoice ${inv.docId} for the amount of ${formatCurrency(inv.amount)} has been paid successfully.\n\nPlease find your paid invoice receipt attached for your records.\n\nBest regards,\nNetgain Team`
+          }
           return `Dear ${inv.client},\n\nPlease find your invoice ${inv.docId} for the amount of ${formatCurrency(inv.amount)}.\n\nDue Date: ${formatDate(inv.due)}\n\nKindly process payment at your earliest convenience.\n\nBest regards,\nNetgain Team`
         })() : ''}
         initialPhone={shareDoc ? invoices.find(i => i.id === shareDoc.id)?.phone || '' : ''}
         initialWhatsappMessage={shareDoc ? (() => {
           const inv = invoices.find(i => i.id === shareDoc.id)
           if (!inv) return ''
+          if (inv.status === 'paid') {
+            return `Dear ${inv.client}, thank you! Your invoice ${inv.docId} for ${formatCurrency(inv.amount)} has been paid successfully. Please find the paid invoice receipt PDF attached for your records. - Netgain Team`
+          }
           return `Dear ${inv.client}, please find attached your invoice ${inv.docId} for ${formatCurrency(inv.amount)} (Due: ${formatDate(inv.due)}). Kindly process payment at your earliest convenience. - Netgain Team`
         })() : ''}
         onSend={async (methods, emailDetails, whatsappDetails) => {
@@ -2327,157 +2350,26 @@ function InvoicesPageContent() {
           const inv = invoices.find(i => i.id === shareDoc.id)
           if (!inv) throw new Error('Invoice not found')
 
+          const isPaid = inv.status === 'paid'
           const { data: { session } } = await supabase.auth.getSession()
           const token = session?.access_token
           const headers: Record<string, string> = { 'Content-Type': 'application/json' }
           if (token) headers['Authorization'] = `Bearer ${token}`
 
-          let sharedPdfPayload: any = undefined
           const sharedPdfFilename = `Invoice_${inv.docId}_${inv.client.replace(/\s+/g, '_')}.pdf`
-          if (methods.includes('email') || methods.includes('whatsapp')) {
-            const svcs = servicesData.filter(s => inv.serviceIds.includes(s.id))
-            const adBudgetFee = inv.adBudgetOverride
-              ? (inv.adBudgetFixed || 0)
-              : Math.round(((inv.adBudget || 0) * ((inv.adBudgetPct || 15) / 100)) * 100) / 100
-
-            const computedSub = svcs.reduce((sum, s) => {
-              if (s.catId === '3') {
-                return sum + s.price + adBudgetFee
-              }
-              return sum + s.price
-            }, 0)
-
-            const baseSub = computedSub + (inv.adBudgetBillThrough ? (inv.adBudget || 0) : 0)
-            const dAmt = inv.discountType === 'percentage' ? Math.round((baseSub * inv.discountValue / 100) * 100) / 100 : inv.discountValue
-            const aft = Math.max(0, baseSub - dAmt)
-            const gAmt = Math.round((aft * inv.gstPct / 100) * 100) / 100
-            const tot = aft + gAmt
-
-            let pct = 100
-            if (inv.paymentScheduleEntry) {
-              const match = inv.paymentScheduleEntry.match(/\((\d+)%\)/)
-              if (match) {
-                pct = Number(match[1])
-              }
-            }
-            const scaleFactor = pct / 100
-            const scaledSub = Math.round((baseSub * scaleFactor) * 100) / 100
-            const scaledDAmt = Math.round((dAmt * scaleFactor) * 100) / 100
-            const scaledAft = Math.max(0, scaledSub - scaledDAmt)
-            const scaledGAmt = Math.round((scaledAft * inv.gstPct / 100) * 100) / 100
-            const scaledTot = scaledAft + scaledGAmt
-
-            const scaledItems: any[] = []
-            svcs.forEach(s => {
-              if (s.catId === '3') {
-                const scaledSetup = Math.round((s.price * scaleFactor) * 100) / 100
-                scaledItems.push({
-                  serviceName: inv.paymentScheduleEntry ? `${s.name} - Setup Cost - ${inv.paymentScheduleEntry}` : `${s.name} - Setup Cost`,
-                  finalPrice: scaledSetup,
-                  price: scaledSetup,
-                  quantity: 1,
-                  category: s.category,
-                  pricing_model: 'fixed',
-                  deliverables: [`Campaign structure setup and onboarding for ${s.name}`],
-                  tax: Math.round((scaledSetup * inv.gstPct / 100) * 100) / 100
-                })
-                const scaledFee = Math.round((adBudgetFee * scaleFactor) * 100) / 100
-                scaledItems.push({
-                  serviceName: inv.paymentScheduleEntry ? `${s.name} - Monthly Service Fee - ${inv.paymentScheduleEntry}` : `${s.name} - Monthly Service Fee`,
-                  finalPrice: scaledFee,
-                  price: scaledFee,
-                  quantity: 1,
-                  category: s.category,
-                  pricing_model: 'monthly',
-                  deliverables: s.deliverables,
-                  tax: Math.round((scaledFee * inv.gstPct / 100) * 100) / 100
-                })
-              } else {
-                const scaledPrice = Math.round((s.price * scaleFactor) * 100) / 100
-                let customName = s.name
-                if (inv.paymentScheduleEntry) {
-                  customName = `${s.name} - ${inv.paymentScheduleEntry}`
-                }
-                scaledItems.push({
-                  serviceName: customName,
-                  finalPrice: scaledPrice,
-                  price: scaledPrice,
-                  quantity: 1,
-                  category: s.category,
-                  pricing_model: s.model,
-                  deliverables: s.deliverables,
-                  tax: Math.round((scaledPrice * inv.gstPct / 100) * 100) / 100
-                })
-              }
-            })
-
-            if (inv.adBudgetBillThrough && inv.adBudget && inv.adBudget > 0) {
-              const scaledBudget = Math.round((inv.adBudget * scaleFactor) * 100) / 100
-              scaledItems.push({
-                serviceName: inv.paymentScheduleEntry ? `Ad Budget (Paid Ads Spend) - ${inv.paymentScheduleEntry}` : "Ad Budget (Paid Ads Spend)",
-                finalPrice: scaledBudget,
-                price: scaledBudget,
-                quantity: 1,
-                category: "Ad Spend",
-                pricing_model: "monthly",
-                deliverables: ["Advertising spend budget on Google/Meta networks"]
-              })
-            }
-
-            const todayStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
-            const dueFormatted = inv.due
-              ? new Date(inv.due).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
-              : new Date(Date.now() + 10 * 864e5).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
-
-            sharedPdfPayload = {
-              docType: 'Invoice',
-              docNumber: inv.docId,
-              date: inv.created || new Date().toISOString().slice(0, 10),
-              validUntil: inv.due || new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10),
-              templateId,
-              clientName: inv.contact || inv.client,
-              projectTitle: `Invoice - ${inv.docId}`,
-              companyName: inv.client,
-              clientInfo: { business: inv.businessType, mobile: inv.phone, gst: inv.gst, email: inv.email },
-              content: [
-                `## Invoice Details`,
-                `**Invoice Date:** ${todayStr}  |  **Due Date:** ${dueFormatted}`,
-                `**Invoice Ref:** ${inv.docId}`,
-                `${inv.gst ? `**Client GST:** ${inv.gst}` : ''}`,
-                '',
-                '## Services',
-                ...scaledItems.flatMap((s: any, i: number) => [
-                  `### ${i + 1}. ${s.serviceName}`,
-                  `Category: ${s.category}  |  ${s.pricing_model === 'monthly' ? 'Monthly Recurring' : 'One-Time'}`,
-                  ...(s.deliverables?.map((d: any) => `- ${d}`) || []),
-                  '',
-                ]),
-                '## Payment Details',
-                '__BANK_DETAILS__',
-                ...(inv.invoicePaymentInstructions ? ['', inv.invoicePaymentInstructions] : (companyDocs?.invoicePaymentInstructions ? ['', companyDocs.invoicePaymentInstructions] : [])),
-                ...(inv.invoiceAdditionalText ? ['', '## Additional Details', inv.invoiceAdditionalText] : (companyDocs?.invoiceAdditionalText ? ['', '## Additional Details', companyDocs.invoiceAdditionalText] : [])),
-                ...(inv.notes ? ['', '## Notes', inv.notes] : []),
-              ].join('\n'),
-              items: scaledItems,
-              subtotal: scaledSub,
-              discountTotal: scaledDAmt,
-              grandTotal: scaledTot,
-              fullProjectTotal: tot,
-              fullSubtotal: baseSub,
-              paymentScheduleObj: inv.paymentScheduleId ? paymentSchedules.find(p => p.id === inv.paymentScheduleId) : null,
-              adBudget: inv.adBudget,
-              adBudgetPct: inv.adBudgetPct,
-              adBudgetFixed: inv.adBudgetFixed,
-              adBudgetOverride: inv.adBudgetOverride,
-              adBudgetBillThrough: inv.adBudgetBillThrough,
-              docsSettings: {
-                gstRate: String(inv.gstPct),
-                invoiceTerms: inv.invoiceTerms !== undefined && inv.invoiceTerms !== null ? inv.invoiceTerms : (companyDocs?.invoiceTerms || ''),
-                invoiceFooter: inv.invoiceFooter !== undefined && inv.invoiceFooter !== null ? inv.invoiceFooter : (companyDocs?.invoiceFooter || ''),
-                customTerms: inv.customTerms || getInvoiceTerms(inv, companyDocs),
-              },
-            }
-          }
+          const sharedPdfPayload = (methods.includes('email') || methods.includes('whatsapp'))
+            ? buildInvoicePdfPayload(
+                inv,
+                inv.serviceIds,
+                inv.discountType,
+                inv.discountValue,
+                inv.gstPct,
+                inv.docId,
+                inv.paymentScheduleId,
+                inv.paymentScheduleEntry,
+                inv.due
+              )
+            : undefined
 
           for (const method of methods) {
             let recipient = ''
@@ -2487,14 +2379,20 @@ function InvoicesPageContent() {
 
             if (method === 'email') {
               recipient = emailDetails?.recipient || inv.email
-              subject = emailDetails?.subject || `Invoice: ${inv.docId} - ${inv.client}`
-              message = emailDetails?.message || `Dear ${inv.client},\n\nPlease find your invoice ${inv.docId} for the amount of ${formatCurrency(inv.amount)}.\n\nDue Date: ${formatDate(inv.due)}\n\nKindly process payment at your earliest convenience.\n\nBest regards,\nNetgain Team`
+              subject = emailDetails?.subject || (isPaid ? `Payment Receipt: ${inv.docId} - ${inv.client}` : `Invoice: ${inv.docId} - ${inv.client}`)
+              message = emailDetails?.message || (isPaid
+                ? `Dear ${inv.client},\n\nThank you! Your invoice ${inv.docId} for the amount of ${formatCurrency(inv.amount)} has been paid successfully.\n\nPlease find your paid invoice receipt attached for your records.\n\nBest regards,\nNetgain Team`
+                : `Dear ${inv.client},\n\nPlease find your invoice ${inv.docId} for the amount of ${formatCurrency(inv.amount)}.\n\nDue Date: ${formatDate(inv.due)}\n\nKindly process payment at your earliest convenience.\n\nBest regards,\nNetgain Team`)
             } else if (method === 'whatsapp') {
               recipient = whatsappDetails?.recipient || inv.phone
-              message = whatsappDetails?.message || `Dear ${inv.client}, please find attached your invoice ${inv.docId} for ${formatCurrency(inv.amount)} (Due: ${formatDate(inv.due)}). Kindly process payment at your earliest convenience. - Netgain Team`
+              message = whatsappDetails?.message || (isPaid
+                ? `Dear ${inv.client}, thank you! Your invoice ${inv.docId} for ${formatCurrency(inv.amount)} has been paid successfully. Please find the paid invoice receipt PDF attached for your records. - Netgain Team`
+                : `Dear ${inv.client}, please find attached your invoice ${inv.docId} for ${formatCurrency(inv.amount)} (Due: ${formatDate(inv.due)}). Kindly process payment at your earliest convenience. - Netgain Team`)
             } else if (method === 'sms') {
               recipient = inv.phone
-              message = `Dear ${inv.client}, your invoice ${inv.docId} for ${formatCurrency(inv.amount)} is due on ${formatDate(inv.due)}. Please process payment at your earliest convenience. - Netgain Team`
+              message = isPaid
+                ? `Dear ${inv.client}, thank you! Your invoice ${inv.docId} for ${formatCurrency(inv.amount)} has been paid successfully. - Netgain Team`
+                : `Dear ${inv.client}, your invoice ${inv.docId} for ${formatCurrency(inv.amount)} is due on ${formatDate(inv.due)}. Please process payment at your earliest convenience. - Netgain Team`
             }
 
             if (!recipient) {
@@ -2520,7 +2418,10 @@ function InvoicesPageContent() {
             }
           }
 
-          updateStatus(shareDoc.id, 'sent')
+          // Never downgrade Paid / Completed / Already-Sent invoices back to Sent
+          if (!['paid', 'completed', 'sent'].includes(inv.status)) {
+            updateStatus(shareDoc.id, 'sent')
+          }
         }}
       />
 

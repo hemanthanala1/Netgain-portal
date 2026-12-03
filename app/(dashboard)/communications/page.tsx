@@ -47,6 +47,68 @@ const initialTemplates = [
 const channelIcon: Record<string, any> = { email: Mail, whatsapp: Phone, sms: MessageSquare }
 const channelColor: Record<string, string> = { email: 'text-blue-400 bg-blue-500/10', whatsapp: 'text-green-400 bg-green-500/10', sms: 'text-purple-400 bg-purple-500/10' }
 
+const TEMPLATE_PLACEHOLDERS = [
+  '{ClientName}',
+  '{BusinessName}',
+  '{ProjectName}',
+  '{InvoiceID}',
+  '{Amount}',
+  '{DueDate}',
+  '{Date}',
+  '{Time}',
+  '{DocumentLink}',
+  '{DocumentName}',
+  '{DocumentType}',
+  '{ValidUntil}',
+] as const
+
+const SAMPLE_PLACEHOLDER_VALUES: Record<string, string> = {
+  ClientName: 'Priya Sharma',
+  BusinessName: 'FashionHub India',
+  ProjectName: 'Brand Growth Retainer',
+  InvoiceID: 'NG-INV-2026-1042',
+  Amount: '25,000',
+  DueDate: '15 Dec 2026',
+  DocumentLink: 'https://erp.netgainstudio.com/portal',
+  DocumentName: 'Tax Invoice NG-INV-2026-1042',
+  DocumentType: 'Invoice',
+  ValidUntil: '31 Dec 2026',
+}
+
+function extractPlaceholders(text: string): string[] {
+  const matches = new Set<string>()
+  const regex = /(^|[^{])\{([A-Za-z][A-Za-z0-9_]*)\}(?!\})/g
+  let m: RegExpExecArray | null
+  while ((m = regex.exec(text)) !== null) {
+    matches.add(m[2])
+  }
+  return Array.from(matches)
+}
+
+function resolveTemplatePlaceholders(
+  text: string,
+  opts: { client?: { name?: string; business?: string } | null; customVars?: Record<string, string>; useSamples?: boolean } = {}
+): string {
+  if (!text) return text
+  const now = new Date()
+  const builtIn: Record<string, string> = {
+    Date: now.toLocaleDateString('en-IN'),
+    Time: now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+  }
+  if (opts.client) {
+    if (opts.client.name) builtIn.ClientName = opts.client.name
+    if (opts.client.business || opts.client.name) builtIn.BusinessName = opts.client.business || opts.client.name || ''
+  }
+
+  return text.replace(/(^|[^{])\{([A-Za-z][A-Za-z0-9_]*)\}(?!\})/g, (full, prefix, key) => {
+    const customVal = opts.customVars?.[key]?.trim()
+    if (customVal) return `${prefix}${customVal}`
+    if (builtIn[key]) return `${prefix}${builtIn[key]}`
+    if (opts.useSamples && SAMPLE_PLACEHOLDER_VALUES[key]) return `${prefix}${SAMPLE_PLACEHOLDER_VALUES[key]}`
+    return full
+  })
+}
+
 export default function CommunicationsPage() {
   const { clients: crmClients } = useCRMClients()
   const [templates, setTemplates] = useState<typeof initialTemplates>(() => {
@@ -342,7 +404,10 @@ export default function CommunicationsPage() {
   const [templateForm, setTemplateForm] = useState(blankTemplate())
   const [editTemplateId, setEditTemplateId] = useState<string | null>(null)
   const [deleteTemplateId, setDeleteTemplateId] = useState<string | null>(null)
+  const [composePlaceholderValues, setComposePlaceholderValues] = useState<Record<string, string>>({})
+  const subjectRef = useRef<HTMLInputElement>(null)
   const bodyRef = useRef<HTMLTextAreaElement>(null)
+  const activeTemplateFieldRef = useRef<'subject' | 'body'>('body')
 
   const handleSend = async () => {
     if (inFlightSendRef.current || sending) return
@@ -380,7 +445,17 @@ export default function CommunicationsPage() {
       pendingIdempotencyKeyRef.current = idempotencyKey
 
       try {
-        const matchedClient = crmClients.find(c => c.name === form.client || c.business === form.client)
+        const matchedClient = crmClients.find(c => c.name === form.client || c.business === form.client) || null
+        const resolvedWaBody = resolveTemplatePlaceholders(form.body.trim(), {
+          client: matchedClient,
+          customVars: composePlaceholderValues,
+        })
+        if (form.waMessageType !== 'template') {
+          const unresolvedWa = extractPlaceholders(resolvedWaBody)
+          if (unresolvedWa.length > 0) {
+            throw new Error(`Please fill values for placeholders: ${unresolvedWa.map(t => `{${t}}`).join(', ')}`)
+          }
+        }
         let mediaPayload: any = undefined
         if (form.waMessageType === 'image' || form.waMessageType === 'document' || form.waMessageType === 'video') {
           if (form.waMediaFile) {
@@ -389,13 +464,13 @@ export default function CommunicationsPage() {
               base64: b64,
               mimeType: form.waMediaFile.type || 'application/octet-stream',
               filename: form.waMediaFile.name,
-              caption: form.body.trim() || undefined,
+              caption: resolvedWaBody || undefined,
             }
           } else {
             mediaPayload = {
               url: form.waMediaUrl.trim(),
               filename: form.waMessageType === 'document' ? 'document.pdf' : undefined,
-              caption: form.body.trim() || undefined,
+              caption: resolvedWaBody || undefined,
             }
           }
         }
@@ -408,7 +483,7 @@ export default function CommunicationsPage() {
         const res = await sendWhatsAppViaEdge({
           to: parsedPhone.digits,
           messageType: form.waMessageType,
-          text: form.waMessageType === 'text' ? form.body.trim() : undefined,
+          text: form.waMessageType === 'text' ? resolvedWaBody : undefined,
           template: form.waMessageType === 'template'
             ? {
                 name: form.waTemplateName.trim(),
@@ -483,8 +558,28 @@ export default function CommunicationsPage() {
     }
 
     // Standard Email / SMS / Twilio path
-    if (!form.body.trim()) {
+    const matchedCrmClient = crmClients.find(c => c.name === form.client || c.business === form.client) || null
+    const resolvedSubject = resolveTemplatePlaceholders(form.subject, {
+      client: matchedCrmClient,
+      customVars: composePlaceholderValues,
+    })
+    const resolvedBody = resolveTemplatePlaceholders(form.body.trim(), {
+      client: matchedCrmClient,
+      customVars: composePlaceholderValues,
+    })
+
+    if (!resolvedBody) {
       toast({ title: 'Fill required fields', description: 'Enter recipient contact and message.', variant: 'destructive' })
+      return
+    }
+
+    const unresolvedTokens = extractPlaceholders(`${resolvedSubject}\n${resolvedBody}`)
+    if (unresolvedTokens.length > 0) {
+      toast({
+        title: 'Fill Template Placeholders First',
+        description: `Please fill values for: ${unresolvedTokens.map(t => `{${t}}`).join(', ')}`,
+        variant: 'destructive',
+      })
       return
     }
 
@@ -505,8 +600,8 @@ export default function CommunicationsPage() {
         body: JSON.stringify({
           channel: form.channel,
           recipient: trimmedRecipient,
-          message: form.body.trim(),
-          subject: form.channel === 'email' ? form.subject || 'Message from Netgain' : undefined,
+          message: resolvedBody,
+          subject: form.channel === 'email' ? resolvedSubject || 'Message from Netgain' : undefined,
         })
       })
 
@@ -579,23 +674,17 @@ export default function CommunicationsPage() {
   const handleTemplateSelect = (templateId: string) => {
     const t = templates.find(t => t.id === templateId)
     if (t) {
-      const crmClient = crmClients.find(c => c.name === form.client || c.business === form.client)
-      let body = t.body
-      let subject = t.subject
-      if (crmClient) {
-        const clientName = crmClient.name
-        const businessName = crmClient.business || crmClient.name
-        const replacer = (text: string) => {
-          return text
-            .replace(/{ClientName}/g, clientName)
-            .replace(/{BusinessName}/g, businessName)
-            .replace(/{Date}/g, new Date().toLocaleDateString('en-IN'))
-            .replace(/{Time}/g, new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }))
-        }
-        body = replacer(body)
-        subject = replacer(subject)
-      }
-      setForm(f => ({ ...f, template: templateId, subject, body, attachments: (t as any).attachments || [] }))
+      const crmClient = crmClients.find(c => c.name === form.client || c.business === form.client) || null
+      const body = resolveTemplatePlaceholders(t.body, { client: crmClient, customVars: composePlaceholderValues })
+      const subject = resolveTemplatePlaceholders(t.subject, { client: crmClient, customVars: composePlaceholderValues })
+      setForm(f => ({
+        ...f,
+        template: templateId,
+        subject,
+        body,
+        attachments: (t as any).attachments || [],
+        waMessageType: f.channel === 'whatsapp' && f.waMessageType === 'template' ? 'text' : f.waMessageType,
+      }))
     }
   }
 
@@ -615,14 +704,26 @@ export default function CommunicationsPage() {
   }
 
   const insertPlaceholder = (p: string) => {
-    if (bodyRef.current) {
-      const start = bodyRef.current.selectionStart
-      const end = bodyRef.current.selectionEnd
-      const newBody = templateForm.body.substring(0, start) + p + templateForm.body.substring(end)
-      setTemplateForm({ ...templateForm, body: newBody })
-      // Focus back is tricky without a timeout but acceptable
+    const field = activeTemplateFieldRef.current === 'subject' && templateForm.channel === 'email' ? 'subject' : 'body'
+    const el = field === 'subject' ? subjectRef.current : bodyRef.current
+    if (el) {
+      const start = el.selectionStart ?? (field === 'subject' ? templateForm.subject.length : templateForm.body.length)
+      const end = el.selectionEnd ?? start
+      setTemplateForm(prev => {
+        const currentVal = field === 'subject' ? prev.subject : prev.body
+        const updatedVal = currentVal.slice(0, start) + p + currentVal.slice(end)
+        return { ...prev, [field]: updatedVal }
+      })
+      const nextCaret = start + p.length
+      requestAnimationFrame(() => {
+        el.focus()
+        el.setSelectionRange(nextCaret, nextCaret)
+      })
     } else {
-      setTemplateForm({ ...templateForm, body: templateForm.body + p })
+      setTemplateForm(prev => ({
+        ...prev,
+        [field]: (field === 'subject' ? prev.subject : prev.body) + p,
+      }))
     }
   }
 
@@ -917,9 +1018,20 @@ export default function CommunicationsPage() {
                         <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{t.body.slice(0, 80)}...</p>
                         <div className="flex items-center gap-2 mt-3">
                           <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => {
-                            const clientInfo = crmClients.find(c => c.name === form.client || c.business === form.client)
+                            const clientInfo = crmClients.find(c => c.name === form.client || c.business === form.client) || null
                             const defaultRecipient = t.channel === 'email' ? clientInfo?.email : clientInfo?.phone
-                            setForm(f => ({ ...f, template: t.id, subject: t.subject, body: t.body, channel: t.channel, recipient: defaultRecipient || '', attachments: (t as any).attachments || [] }));
+                            const resolvedSub = resolveTemplatePlaceholders(t.subject, { client: clientInfo, customVars: composePlaceholderValues })
+                            const resolvedBody = resolveTemplatePlaceholders(t.body, { client: clientInfo, customVars: composePlaceholderValues })
+                            setForm(f => ({
+                              ...f,
+                              template: t.id,
+                              subject: resolvedSub,
+                              body: resolvedBody,
+                              channel: t.channel,
+                              recipient: defaultRecipient || '',
+                              attachments: (t as any).attachments || [],
+                              waMessageType: t.channel === 'whatsapp' ? 'text' : f.waMessageType,
+                            }))
                             setShowCompose(true)
                           }}>Use Template</Button>
                           <Button variant="ghost" size="icon" aria-label="Action" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => { setTemplateForm({ name: t.name, channel: t.channel, subject: t.subject, body: t.body, attachments: (t as any).attachments || [] }); setEditTemplateId(t.id); setShowCreateTemplate(true) }}>
@@ -940,38 +1052,32 @@ export default function CommunicationsPage() {
       </Tabs>
 
       <Dialog open={showCompose} onOpenChange={setShowCompose}>
-        <DialogContent className="max-w-xl">
-          <DialogHeader><DialogTitle>Compose Message</DialogTitle></DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
+        <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden">
+          <DialogHeader className="px-6 pt-5 pb-3 border-b border-border shrink-0">
+            <DialogTitle>Compose Message</DialogTitle>
+          </DialogHeader>
+          <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+              <div className="space-y-1.5">
                 <Label>Client *</Label>
                 <ClientAutocomplete
                   placeholder="Company / Contact"
                   value={form.client}
                   onChange={v => setForm({ ...form, client: v })}
                   onSelect={client => {
-                    const clientName = client.name
                     const businessName = client.business || client.name
                     const defaultRecipient = form.channel === 'email' ? client.email || '' : client.phone || ''
-                    
-                    let updatedBody = form.body
-                    let updatedSubject = form.subject
+
+                    let updatedBody = resolveTemplatePlaceholders(form.body, { client, customVars: composePlaceholderValues })
+                    let updatedSubject = resolveTemplatePlaceholders(form.subject, { client, customVars: composePlaceholderValues })
                     if (form.template) {
                       const t = templates.find(temp => temp.id === form.template)
                       if (t) {
-                        const replacer = (text: string) => {
-                          return text
-                             .replace(/{ClientName}/g, clientName)
-                             .replace(/{BusinessName}/g, businessName)
-                             .replace(/{Date}/g, new Date().toLocaleDateString('en-IN'))
-                             .replace(/{Time}/g, new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }))
-                        }
-                        updatedBody = replacer(t.body)
-                        updatedSubject = replacer(t.subject)
+                        updatedBody = resolveTemplatePlaceholders(t.body, { client, customVars: composePlaceholderValues })
+                        updatedSubject = resolveTemplatePlaceholders(t.subject, { client, customVars: composePlaceholderValues })
                       }
                     }
-                    
+
                     setForm(f => ({
                       ...f,
                       client: businessName,
@@ -982,7 +1088,7 @@ export default function CommunicationsPage() {
                   }}
                 />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <Label>Channel</Label>
                 <Select value={form.channel} onValueChange={handleChannelChange}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
@@ -994,12 +1100,12 @@ export default function CommunicationsPage() {
                 </Select>
               </div>
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <Label>Recipient *</Label>
-              <Input 
-                placeholder={form.channel === 'email' ? 'email@example.com' : '919876543210 (international digits)'} 
-                value={form.recipient} 
-                onChange={e => setForm({...form, recipient: e.target.value})} 
+              <Input
+                placeholder={form.channel === 'email' ? 'email@example.com' : '919876543210 (international digits)'}
+                value={form.recipient}
+                onChange={e => setForm({...form, recipient: e.target.value})}
               />
               {form.channel === 'whatsapp' && form.recipient.trim() && (() => {
                 const parsed = normalizeWhatsAppNumberClient(form.recipient)
@@ -1022,9 +1128,11 @@ export default function CommunicationsPage() {
 
             {form.channel === 'whatsapp' && commConfig.waProvider !== 'twilio' ? (
               <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label>WhatsApp Message Type</Label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between min-h-[22px]">
+                      <Label>WhatsApp Message Type</Label>
+                    </div>
                     <Select
                       value={form.waMessageType}
                       onValueChange={(v) => {
@@ -1045,12 +1153,13 @@ export default function CommunicationsPage() {
                       </SelectContent>
                     </Select>
                   </div>
-                  {form.waMessageType === 'template' && (
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between">
-                        <Label>Approved Meta Templates</Label>
-                        <Button type="button" variant="ghost" size="sm" onClick={handleLoadMetaTemplates} disabled={loadingWaTemplates} className="h-5 px-1.5 text-[10px]">
-                          {loadingWaTemplates ? 'Loading...' : 'Sync from Meta'}
+                  {form.waMessageType === 'template' ? (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 min-h-[22px]">
+                        <Label className="truncate">Approved Meta Templates</Label>
+                        <Button type="button" variant="ghost" size="sm" onClick={handleLoadMetaTemplates} disabled={loadingWaTemplates} className="h-5 px-1.5 text-[10px] shrink-0 gap-1">
+                          <RefreshCw className={cn('h-2.5 w-2.5', loadingWaTemplates && 'animate-spin')} />
+                          {loadingWaTemplates ? 'Syncing...' : 'Sync Meta'}
                         </Button>
                       </div>
                       <Select
@@ -1076,12 +1185,24 @@ export default function CommunicationsPage() {
                         </SelectContent>
                       </Select>
                     </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between min-h-[22px]">
+                        <Label>Saved Template (optional)</Label>
+                      </div>
+                      <Select value={form.template} onValueChange={handleTemplateSelect}>
+                        <SelectTrigger><SelectValue placeholder="Choose saved template..." /></SelectTrigger>
+                        <SelectContent>
+                          {templates.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </div>
                   )}
                 </div>
 
                 {form.waMessageType === 'template' ? (
-                  <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="rounded-lg border border-border bg-muted/30 p-3.5 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1">
                         <Label className="text-xs">Template Name *</Label>
                         <Input
@@ -1107,11 +1228,11 @@ export default function CommunicationsPage() {
                         onChange={e => setForm({ ...form, waBodyParamsText: e.target.value })}
                       />
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1">
                         <Label className="text-xs">Header Parameter Type</Label>
                         <Select value={form.waHeaderType} onValueChange={(v: any) => setForm({ ...form, waHeaderType: v })}>
-                          <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                          <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="none">None</SelectItem>
                             <SelectItem value="text">Header Text</SelectItem>
@@ -1132,11 +1253,11 @@ export default function CommunicationsPage() {
                         </div>
                       )}
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1">
                         <Label className="text-xs">Button Parameter</Label>
                         <Select value={form.waButtonType} onValueChange={(v: any) => setForm({ ...form, waButtonType: v })}>
-                          <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                          <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="none">None</SelectItem>
                             <SelectItem value="quick_reply">Quick Reply Payload</SelectItem>
@@ -1159,7 +1280,7 @@ export default function CommunicationsPage() {
                 ) : (
                   <>
                     {(form.waMessageType === 'image' || form.waMessageType === 'document' || form.waMessageType === 'video') && (
-                      <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2.5">
+                      <div className="rounded-lg border border-border bg-muted/30 p-3.5 space-y-2.5">
                         <div className="space-y-1">
                           <Label className="text-xs">Public HTTPS Media URL</Label>
                           <Input
@@ -1179,11 +1300,50 @@ export default function CommunicationsPage() {
                         </div>
                       </div>
                     )}
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <Label>{form.waMessageType === 'text' ? 'Message *' : 'Caption (optional)'}</Label>
                       <Textarea className="h-28 resize-none" placeholder="Type your WhatsApp message..." value={form.body} onChange={e => setForm({ ...form, body: e.target.value })} />
                     </div>
-                    <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2">
+                    {(() => {
+                      const waPlaceholders = extractPlaceholders(form.body)
+                      if (waPlaceholders.length === 0) return null
+                      return (
+                        <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">Fill Template Placeholders</p>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-6 text-[11px]"
+                              onClick={() => {
+                                const crmMatch = crmClients.find(c => c.name === form.client || c.business === form.client) || null
+                                setForm(f => ({
+                                  ...f,
+                                  body: resolveTemplatePlaceholders(f.body, { client: crmMatch, customVars: composePlaceholderValues }),
+                                }))
+                              }}
+                            >
+                              Apply to Message
+                            </Button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {waPlaceholders.map(key => (
+                              <div key={key} className="space-y-1">
+                                <Label className="text-[11px] font-mono">{`{${key}}`}</Label>
+                                <Input
+                                  className="h-8 text-xs"
+                                  placeholder={`Enter ${key}`}
+                                  value={composePlaceholderValues[key] || ''}
+                                  onChange={e => setComposePlaceholderValues(prev => ({ ...prev, [key]: e.target.value }))}
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )
+                    })()}
+                    <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2.5">
                       <div>
                         <Label className="text-xs">Allow pre-webhook 24h window</Label>
                         <p className="text-[10px] text-muted-foreground">Only enable if the customer replied to your number within 24h before webhooks were enabled; otherwise Meta rejects outside-window text (#131047).</p>
@@ -1198,13 +1358,53 @@ export default function CommunicationsPage() {
               </>
             ) : (
               <>
-                <div className="space-y-1"><Label>Template (optional)</Label><Select value={form.template} onValueChange={handleTemplateSelect}><SelectTrigger><SelectValue placeholder="Choose a template..." /></SelectTrigger><SelectContent>{templates.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent></Select></div>
-                {form.channel === 'email' && <div className="space-y-1"><Label>Subject</Label><Input placeholder="Email subject..." value={form.subject} onChange={e => setForm({...form, subject: e.target.value})} /></div>}
-                <div className="space-y-1">
+                <div className="space-y-1.5"><Label>Template (optional)</Label><Select value={form.template} onValueChange={handleTemplateSelect}><SelectTrigger><SelectValue placeholder="Choose a template..." /></SelectTrigger><SelectContent>{templates.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent></Select></div>
+                {form.channel === 'email' && <div className="space-y-1.5"><Label>Subject</Label><Input placeholder="Email subject..." value={form.subject} onChange={e => setForm({...form, subject: e.target.value})} /></div>}
+                <div className="space-y-1.5">
                   <Label>Message *</Label>
                   <Textarea className="h-32 resize-none" placeholder="Type your message... Use {ClientName}, {Date}, {Amount} as placeholders." value={form.body} onChange={e => setForm({...form, body: e.target.value})} />
                 </div>
-                <div className="space-y-1">
+                {(() => {
+                  const foundPlaceholders = extractPlaceholders(`${form.subject}\n${form.body}`)
+                  if (foundPlaceholders.length === 0) return null
+                  return (
+                    <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">Fill Template Placeholders</p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-6 text-[11px]"
+                          onClick={() => {
+                            const crmMatch = crmClients.find(c => c.name === form.client || c.business === form.client) || null
+                            setForm(f => ({
+                              ...f,
+                              subject: resolveTemplatePlaceholders(f.subject, { client: crmMatch, customVars: composePlaceholderValues }),
+                              body: resolveTemplatePlaceholders(f.body, { client: crmMatch, customVars: composePlaceholderValues }),
+                            }))
+                          }}
+                        >
+                          Apply to Draft
+                        </Button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {foundPlaceholders.map(key => (
+                          <div key={key} className="space-y-1">
+                            <Label className="text-[11px] font-mono">{`{${key}}`}</Label>
+                            <Input
+                              className="h-8 text-xs"
+                              placeholder={`Enter ${key}`}
+                              value={composePlaceholderValues[key] || ''}
+                              onChange={e => setComposePlaceholderValues(prev => ({ ...prev, [key]: e.target.value }))}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                })()}
+                <div className="space-y-1.5">
                   <Label>Attachments</Label>
                   <Input type="file" multiple onChange={e => setForm({...form, attachments: Array.from(e.target.files || [])})} />
                   {form.attachments.length > 0 && <p className="text-xs text-muted-foreground mt-1">{form.attachments.length} file(s) attached</p>}
@@ -1238,7 +1438,7 @@ export default function CommunicationsPage() {
               )
             })()}
           </div>
-          <DialogFooter>
+          <DialogFooter className="px-6 py-3.5 border-t border-border shrink-0 bg-background/80">
             <Button variant="outline" onClick={() => setShowCompose(false)} disabled={sending}>Cancel</Button>
             <Button variant="gold" onClick={handleSend} disabled={sending} className="gap-1.5">
               {sending ? (
@@ -1255,33 +1455,90 @@ export default function CommunicationsPage() {
       </Dialog>
 
       <Dialog open={showCreateTemplate} onOpenChange={(open) => { setShowCreateTemplate(open); if(!open) setEditTemplateId(null) }}>
-        <DialogContent className="max-w-xl">
-          <DialogHeader><DialogTitle>{editTemplateId ? 'Edit Template' : 'Create New Template'}</DialogTitle></DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1"><Label>Template Name *</Label><Input placeholder="e.g. Welcome Email" value={templateForm.name} onChange={e => setTemplateForm({...templateForm, name: e.target.value})} /></div>
-              <div className="space-y-1"><Label>Default Channel</Label><Select value={templateForm.channel} onValueChange={v => setTemplateForm({...templateForm, channel: v})}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="email">Email</SelectItem><SelectItem value="whatsapp">WhatsApp</SelectItem><SelectItem value="sms">SMS</SelectItem></SelectContent></Select></div>
+        <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden">
+          <DialogHeader className="px-6 pt-5 pb-3 border-b border-border shrink-0">
+            <DialogTitle>{editTemplateId ? 'Edit Template' : 'Create New Template'}</DialogTitle>
+          </DialogHeader>
+          <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+              <div className="space-y-1.5"><Label>Template Name *</Label><Input placeholder="e.g. Welcome Email" value={templateForm.name} onChange={e => setTemplateForm({...templateForm, name: e.target.value})} /></div>
+              <div className="space-y-1.5"><Label>Default Channel</Label><Select value={templateForm.channel} onValueChange={v => setTemplateForm({...templateForm, channel: v})}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="email">Email</SelectItem><SelectItem value="whatsapp">WhatsApp</SelectItem><SelectItem value="sms">SMS</SelectItem></SelectContent></Select></div>
             </div>
-            {templateForm.channel === 'email' && <div className="space-y-1"><Label>Subject</Label><Input placeholder="Email subject..." value={templateForm.subject} onChange={e => setTemplateForm({...templateForm, subject: e.target.value})} /></div>}
-            <div className="space-y-1">
+            {templateForm.channel === 'email' && (
+              <div className="space-y-1.5">
+                <Label>Subject</Label>
+                <Input
+                  ref={subjectRef}
+                  onFocus={() => { activeTemplateFieldRef.current = 'subject' }}
+                  placeholder="Email subject... (supports {Placeholders})"
+                  value={templateForm.subject}
+                  onChange={e => setTemplateForm({...templateForm, subject: e.target.value})}
+                />
+              </div>
+            )}
+            <div className="space-y-1.5">
               <Label>Template Body *</Label>
-              <Textarea ref={bodyRef} className="h-32 resize-none" placeholder="Type your template... Use {Placeholders}." value={templateForm.body} onChange={e => setTemplateForm({...templateForm, body: e.target.value})} />
+              <Textarea
+                ref={bodyRef}
+                onFocus={() => { activeTemplateFieldRef.current = 'body' }}
+                className="h-32 resize-y"
+                placeholder="Type your template... Use {Placeholders}."
+                value={templateForm.body}
+                onChange={e => setTemplateForm({...templateForm, body: e.target.value})}
+              />
               <div className="text-[10px] text-muted-foreground pt-1 flex flex-wrap items-center gap-1.5">
-                <span>Click to insert:</span>
-                {['{ClientName}', '{BusinessName}', '{ProjectName}', '{InvoiceID}', '{Amount}', '{DueDate}', '{Date}', '{Time}', '{DocumentLink}', '{DocumentName}', '{DocumentType}', '{ValidUntil}'].map(p => (
-                  <Button type="button" key={p} variant="ghost" size="sm" onClick={() => insertPlaceholder(p)} className="h-auto p-0 hover:bg-transparent hover:opacity-80">
-                    <Badge variant="secondary" className="text-[10px] px-1.5 py-0 font-mono font-normal cursor-pointer bg-white/5 border-white/10 hover:bg-white/10">{p}</Badge>
+                <span>Click to insert at cursor:</span>
+                {TEMPLATE_PLACEHOLDERS.map(p => (
+                  <Button
+                    type="button"
+                    key={p}
+                    variant="ghost"
+                    size="sm"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => insertPlaceholder(p)}
+                    className="h-auto p-0 hover:bg-transparent hover:opacity-80"
+                  >
+                    <Badge variant="secondary" className="text-[10px] px-1.5 py-0.5 font-mono font-normal cursor-pointer border border-border bg-muted/60 text-foreground hover:bg-muted">
+                      {p}
+                    </Badge>
                   </Button>
                 ))}
               </div>
             </div>
-            <div className="space-y-1">
+            {templateForm.body.trim() && (() => {
+              const detected = extractPlaceholders(`${templateForm.subject}\n${templateForm.body}`)
+              if (detected.length === 0) return null
+              const sampleSubject = templateForm.channel === 'email' && templateForm.subject
+                ? resolveTemplatePlaceholders(templateForm.subject, { useSamples: true })
+                : ''
+              const sampleBody = resolveTemplatePlaceholders(templateForm.body, { useSamples: true })
+              return (
+                <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground">Live Placeholder Preview</span>
+                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                      {detected.length} active placeholder{detected.length > 1 ? 's' : ''}: {detected.map(k => `{${k}}`).join(', ')}
+                    </span>
+                  </div>
+                  {sampleSubject && (
+                    <p className="text-[11px] font-medium text-foreground">Subject: {sampleSubject}</p>
+                  )}
+                  <p className="text-[11px] text-muted-foreground whitespace-pre-wrap break-words bg-background/60 rounded border border-border p-2">
+                    {sampleBody}
+                  </p>
+                </div>
+              )
+            })()}
+            <div className="space-y-1.5">
               <Label>Default Attachments</Label>
               <Input type="file" multiple onChange={e => setTemplateForm({...templateForm, attachments: Array.from(e.target.files || [])})} />
               {templateForm.attachments.length > 0 && <p className="text-xs text-muted-foreground mt-1">{templateForm.attachments.length} file(s) attached</p>}
             </div>
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setShowCreateTemplate(false)}>Cancel</Button><Button variant="gold" onClick={handleCreateTemplate}>{editTemplateId ? 'Save Changes' : 'Save Template'}</Button></DialogFooter>
+          <DialogFooter className="px-6 py-3.5 border-t border-border shrink-0 bg-background/80">
+            <Button variant="outline" onClick={() => setShowCreateTemplate(false)}>Cancel</Button>
+            <Button variant="gold" onClick={handleCreateTemplate}>{editTemplateId ? 'Save Changes' : 'Save Template'}</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

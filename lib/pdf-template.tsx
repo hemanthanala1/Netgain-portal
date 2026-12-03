@@ -708,6 +708,14 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
   const founder = payload.founderSettings || {}
   const docs = payload.docsSettings || {}
 
+  const showCompanySig = (() => {
+    if (isQuotation && company.sigQuotation === false) return false
+    if (isInvoice && company.sigInvoice === false) return false
+    if (isSow && company.sigSow === false) return false
+    if (isAgreement && company.sigAgreement === false) return false
+    return true
+  })()
+
   return (
     <Document>
       <Page size="A4" style={st.page}>
@@ -961,16 +969,32 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
             </View>
 
             {/* Signature Area */}
-            <View style={st.signatureArea} wrap={false}>
-              <View style={st.signatureLine}>
-                {company.signature ? (
-                  <Image src={company.signature} style={st.signatureImg} />
+            {(showCompanySig || payload.signatureDetails) ? (
+              <View style={st.signatureArea} wrap={false}>
+                {showCompanySig ? (
+                  <>
+                    <View style={st.signatureLine}>
+                      {company.signature ? (
+                        <Image src={company.signature} style={st.signatureImg} />
+                      ) : null}
+                    </View>
+                    <Text style={st.signatureLabel}>
+                      {founder.name ? `${founder.name} (${founder.designation || 'Authorised Signatory'})` : 'For Netgain Studio'} · Authorised Signatory
+                    </Text>
+                  </>
+                ) : null}
+                {payload.signatureDetails ? (
+                  <View style={{ marginTop: showCompanySig ? 10 : 0, alignItems: 'center' }}>
+                    <Text style={[st.signatureLabel, { fontWeight: 'bold', color: '#111827' }]}>
+                      Signed by: {payload.signatureDetails.clientName}
+                    </Text>
+                    <Text style={st.signatureLabel}>
+                      Verified: {payload.signatureDetails.signedAt} · ID: {payload.signatureDetails.verificationId}
+                    </Text>
+                  </View>
                 ) : null}
               </View>
-              <Text style={st.signatureLabel}>
-                {founder.name ? `${founder.name} (${founder.designation || 'Authorised Signatory'})` : 'For Netgain Studio'} · Authorised Signatory
-              </Text>
-            </View>
+            ) : null}
           </View>
         </View>
 

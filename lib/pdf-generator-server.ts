@@ -27,7 +27,12 @@ export async function generatePdfBuffer(payload: PdfPayload, supabase: SupabaseC
   if (supabase) {
     try {
       const data = await getOrSetServerCache('portal:company_settings', 60, async () => {
-        const { data: row } = await supabase.from('company_settings').select('*').limit(1).maybeSingle()
+        const { data: row } = await supabase
+          .from('company_settings')
+          .select('*')
+          .order('updated_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
         return row || null
       })
       if (data) {
@@ -51,21 +56,29 @@ export async function generatePdfBuffer(payload: PdfPayload, supabase: SupabaseC
     : undefined
   const resolvedTemplate = getTemplateById(payload.templateId || '', category)
 
+  const rawCompany = saved?.company || {}
+  const sigDisabledForDoc =
+    (payload.docType === 'Quotation' && rawCompany.sigQuotation === false) ||
+    (payload.docType === 'Invoice' && rawCompany.sigInvoice === false) ||
+    (payload.docType === 'SOW' && rawCompany.sigSow === false) ||
+    (payload.docType === 'Agreement' && rawCompany.sigAgreement === false)
+
   // Company info for header / footer
   const company = {
-    ...(saved?.company || {}),
-    name:    saved?.company?.name    || 'Netgain Studio',
-    email:   saved?.company?.email   || 'mail.netgain@gmail.com',
-    phone:   saved?.company?.phone   || '9347102347 | 9392469669',
-    website: saved?.company?.website || 'netgain.studio',
-    gst:     saved?.company?.gst     || '',
-    address: saved?.company?.address || 'Hyderabad, Telangana, India',
-    signature: saved?.founder?.signature || saved?.company?.signature || '',
-    stamp:   saved?.company?.stamp   || '',
-    primaryColor: resolvedTemplate.accentColor || saved?.company?.primaryColor,
-    accentColor: resolvedTemplate.accentColor || saved?.company?.accentColor,
+    ...rawCompany,
+    name:    rawCompany.name    || 'Netgain Studio',
+    email:   rawCompany.email   || 'mail.netgain@gmail.com',
+    phone:   rawCompany.phone   || '9347102347 | 9392469669',
+    website: rawCompany.website || 'netgain.studio',
+    gst:     rawCompany.gst     || '',
+    address: rawCompany.address || 'Hyderabad, Telangana, India',
+    signature: sigDisabledForDoc ? '' : (saved?.founder?.signature || rawCompany.signature || ''),
+    stamp:   rawCompany.stamp   || '',
+    primaryColor: resolvedTemplate.accentColor || rawCompany.primaryColor,
+    accentColor: resolvedTemplate.accentColor || rawCompany.accentColor,
     // Payload companySettings always wins over saved for doc-specific overrides
     ...(payload.companySettings || {}),
+    ...(sigDisabledForDoc ? { signature: '' } : {}),
   }
 
   // Bank details for invoice content

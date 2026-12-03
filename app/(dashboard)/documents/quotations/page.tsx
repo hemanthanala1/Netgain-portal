@@ -870,9 +870,17 @@ function QuotationsPageContent() {
     setForm(f => ({ ...f, selectedIds: f.selectedIds.includes(id) ? f.selectedIds.filter(x => x !== id) : [...f.selectedIds, id] }))
   }
 
-  async function buildAndDownloadPdf(data: Quote, svcIds: string[], disc: number, gst: number, title: string, docId: string, paymentScheduleId?: string, isPreview: boolean = false) {
+  function buildQuotationPdfPayload(
+    data: Quote,
+    svcIds: string[],
+    disc: number,
+    gst: number,
+    title: string,
+    docId: string,
+    paymentScheduleId?: string
+  ) {
     const svcs = servicesData.filter(s => svcIds.includes(s.id))
-    
+
     let sub = 0
     let dAmt = 0
     let tot = 0
@@ -880,7 +888,7 @@ function QuotationsPageContent() {
 
     if (data.items && data.items.length > 0) {
       const lineItemsSubtotal = data.items.reduce((sum: number, item: any) => sum + (Number(item.unit_price) * Number(item.quantity || 1)), 0)
-      const lineItemsDiscount = data.items.reduce((sum: number, item: any) => sum + Number(item.discount), 0)
+      const lineItemsDiscount = data.items.reduce((sum: number, item: any) => sum + Number(item.discount || 0), 0)
 
       sub = lineItemsSubtotal
       dAmt = lineItemsDiscount + roundToTwo((lineItemsSubtotal - lineItemsDiscount) * disc / 100)
@@ -904,25 +912,47 @@ function QuotationsPageContent() {
         })
       })
     } else {
-      // Calculate dynamic price for Paid Advertising services (catId === '3')
-      const adBudgetFee = data.adBudgetOverride 
-        ? (data.adBudgetFixed || 0) 
+      const adBudgetFee = data.adBudgetOverride
+        ? (data.adBudgetFixed || 0)
         : roundToTwo((data.adBudget || 0) * ((data.adBudgetPct || 15) / 100))
 
-      const computedSub = svcs.reduce((sum, s) => {
-        if (s.catId === '3') {
-          return sum + s.price + adBudgetFee
-        }
-        return sum + s.price
+      const totalMinPrice = svcs.reduce((sum, s) => {
+        const base = s.priceMin !== undefined ? s.priceMin : s.price
+        return sum + (s.catId === '3' ? base + adBudgetFee : base)
       }, 0)
+      const totalMaxPrice = svcs.reduce((sum, s) => {
+        const base = s.priceMax !== undefined ? s.priceMax : s.price
+        return sum + (s.catId === '3' ? base + adBudgetFee : base)
+      }, 0)
+      const hasRange = totalMaxPrice > totalMinPrice
+
+      const adjustedSvcs = svcs.map(s => {
+        let adjPrice = s.price
+        if (hasRange && data.customSubtotal !== undefined && data.customSubtotal !== null && totalMaxPrice > totalMinPrice) {
+          const minP = s.priceMin !== undefined ? s.priceMin : s.price
+          const maxP = s.priceMax !== undefined ? s.priceMax : s.price
+          const ratio = (data.customSubtotal - totalMinPrice) / (totalMaxPrice - totalMinPrice)
+          adjPrice = roundToTwo(minP + ratio * (maxP - minP))
+        }
+        return { ...s, price: adjPrice }
+      })
+
+      const computedSub = (data.customSubtotal !== undefined && data.customSubtotal !== null)
+        ? data.customSubtotal
+        : adjustedSvcs.reduce((sum, s) => {
+            if (s.catId === '3') {
+              return sum + s.price + adBudgetFee
+            }
+            return sum + s.price
+          }, 0)
 
       sub = computedSub + (data.adBudgetBillThrough ? (data.adBudget || 0) : 0)
-      dAmt  = roundToTwo(sub * disc / 100)
-      const aft   = sub - dAmt
-      const gAmt  = roundToTwo(aft * gst / 100)
-      tot   = aft + gAmt
+      dAmt = roundToTwo(sub * disc / 100)
+      const aft = sub - dAmt
+      const gAmt = roundToTwo(aft * gst / 100)
+      tot = aft + gAmt
 
-      svcs.forEach(s => {
+      adjustedSvcs.forEach(s => {
         if (s.catId === '3') {
           pdfItems.push({
             serviceName: `${s.name} - Setup Cost`,
@@ -975,10 +1005,11 @@ function QuotationsPageContent() {
       }
     }
 
-    const payload = {
+    return {
       docType: 'Quotation',
       docNumber: docId,
       date: data.created || new Date().toISOString().slice(0, 10),
+      status: data.status,
       templateId,
       clientName: data.contact || data.client,
       projectTitle: title || `Quotation - ${data.client}`,
@@ -1006,6 +1037,10 @@ function QuotationsPageContent() {
         customTerms: data.customTerms || getQuotationTerms(data, companyDocs),
       },
     }
+  }
+
+  async function buildAndDownloadPdf(data: Quote, svcIds: string[], disc: number, gst: number, title: string, docId: string, paymentScheduleId?: string, isPreview: boolean = false) {
+    const payload = buildQuotationPdfPayload(data, svcIds, disc, gst, title, docId, paymentScheduleId)
     const res = await fetch('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
     if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
     const blob = await res.blob()
@@ -1688,24 +1723,38 @@ function QuotationsPageContent() {
         onOpenChange={(open) => !open && setShareDoc(null)}
         title={shareDoc?.title || ''}
         initialEmail={shareDoc ? quotes.find(q => q.id === shareDoc.id)?.email || '' : ''}
-        initialSubject={shareDoc ? `Quotation Proposal: ${quotes.find(q => q.id === shareDoc.id)?.projectTitle || quotes.find(q => q.id === shareDoc.id)?.docId}` : ''}
+        initialSubject={shareDoc ? (() => {
+          const q = quotes.find(x => x.id === shareDoc.id)
+          if (!q) return ''
+          const isApproved = q.status === 'accepted' || q.status === 'approved'
+          return isApproved
+            ? `Approved Quotation: ${q.projectTitle || q.docId}`
+            : `Quotation Proposal: ${q.projectTitle || q.docId}`
+        })() : ''}
         initialMessage={shareDoc ? (() => {
           const q = quotes.find(x => x.id === shareDoc.id)
           if (!q) return ''
-          return `Dear ${q.client},\n\nWe are pleased to share our quotation proposal for the project "${q.projectTitle || 'Services'}" (${q.docId}).\n\nTotal Estimated Amount: ${formatCurrency(q.amount)}\n\nYou can view and download all documents in your client vault.\n\nBest regards,\nNetgain Team`
+          const isApproved = q.status === 'accepted' || q.status === 'approved'
+          return isApproved
+            ? `Dear ${q.client},\n\nThank you! Please find attached your approved quotation for "${q.projectTitle || 'Services'}" (${q.docId}).\n\nTotal Approved Amount: ${formatCurrency(q.amount)}\n\nBest regards,\nNetgain Team`
+            : `Dear ${q.client},\n\nWe are pleased to share our quotation proposal for the project "${q.projectTitle || 'Services'}" (${q.docId}).\n\nTotal Estimated Amount: ${formatCurrency(q.amount)}\n\nYou can view and download all documents in your client vault.\n\nBest regards,\nNetgain Team`
         })() : ''}
         initialPhone={shareDoc ? quotes.find(q => q.id === shareDoc.id)?.phone || '' : ''}
         initialWhatsappMessage={shareDoc ? (() => {
           const q = quotes.find(x => x.id === shareDoc.id)
           if (!q) return ''
-          return `Dear ${q.client}, please find attached your quotation ${q.docId} for "${q.projectTitle || 'Services'}" - Total: ${formatCurrency(q.amount)}. - Netgain Team`
+          const isApproved = q.status === 'accepted' || q.status === 'approved'
+          return isApproved
+            ? `Dear ${q.client}, please find attached your approved quotation ${q.docId} for "${q.projectTitle || 'Services'}" - Total: ${formatCurrency(q.amount)}. - Netgain Team`
+            : `Dear ${q.client}, please find attached your quotation ${q.docId} for "${q.projectTitle || 'Services'}" - Total: ${formatCurrency(q.amount)}. - Netgain Team`
         })() : ''}
         onSend={async (methods, emailDetails, whatsappDetails) => {
           if (!shareDoc) return
-          
+
           const quoteObj = quotes.find(q => q.id === shareDoc.id)
           if (!quoteObj) throw new Error('Quotation not found')
 
+          const isApproved = quoteObj.status === 'accepted' || quoteObj.status === 'approved'
           const { data: { session } } = await supabase.auth.getSession()
           const token = session?.access_token
           const headers: Record<string, string> = { 'Content-Type': 'application/json' }
@@ -1713,109 +1762,18 @@ function QuotationsPageContent() {
             headers['Authorization'] = `Bearer ${token}`
           }
 
-          let sharedPdfPayload: any = undefined
           const sharedPdfFilename = `Quotation_${quoteObj.docId}_${quoteObj.client.replace(/\s+/g, '_')}.pdf`
-          if (methods.includes('email') || methods.includes('whatsapp')) {
-            const svcs = servicesData.filter(s => quoteObj.serviceIds.includes(s.id))
-            const adBudgetFee = quoteObj.adBudgetOverride
-              ? (quoteObj.adBudgetFixed || 0)
-              : Math.round(((quoteObj.adBudget || 0) * ((quoteObj.adBudgetPct || 15) / 100)) * 100) / 100
-
-            const computedSub = svcs.reduce((sum, s) => {
-              if (s.catId === '3') {
-                return sum + s.price + adBudgetFee
-              }
-              return sum + s.price
-            }, 0)
-
-            const sub = computedSub + (quoteObj.adBudgetBillThrough ? (quoteObj.adBudget || 0) : 0)
-            const dAmt = Math.round((sub * quoteObj.discountPct / 100) * 100) / 100
-            const aft = sub - dAmt
-            const gAmt = Math.round((aft * quoteObj.gstPct / 100) * 100) / 100
-            const tot = aft + gAmt
-
-            const pdfItems: any[] = []
-            svcs.forEach(s => {
-              if (s.catId === '3') {
-                pdfItems.push({
-                  serviceName: `${s.name} - Setup Cost`,
-                  finalPrice: s.price,
-                  price: s.price,
-                  quantity: 1,
-                  category: s.category,
-                  timeline: s.timeline,
-                  pricing_model: 'fixed',
-                  deliverables: [`Campaign structure setup and onboarding for ${s.name}`]
-                })
-                pdfItems.push({
-                  serviceName: `${s.name} - Monthly Service Fee`,
-                  finalPrice: adBudgetFee,
-                  price: adBudgetFee,
-                  quantity: 1,
-                  category: s.category,
-                  timeline: s.timeline,
-                  pricing_model: 'monthly',
-                  deliverables: s.deliverables
-                })
-              } else {
-                pdfItems.push({
-                  serviceName: s.name,
-                  finalPrice: s.price,
-                  price: s.price,
-                  quantity: 1,
-                  category: s.category,
-                  timeline: s.timeline,
-                  pricing_model: s.model,
-                  deliverables: s.deliverables
-                })
-              }
-            })
-
-            if (quoteObj.adBudgetBillThrough && quoteObj.adBudget && quoteObj.adBudget > 0) {
-              pdfItems.push({
-                serviceName: "Ad Budget (Paid Ads Spend)",
-                finalPrice: quoteObj.adBudget,
-                price: quoteObj.adBudget,
-                quantity: 1,
-                category: "Ad Spend",
-                timeline: "Monthly",
-                pricing_model: "monthly",
-                deliverables: ["Advertising spend budget on Google/Meta networks"]
-              })
-            }
-
-            sharedPdfPayload = {
-              docType: 'Quotation',
-              docNumber: quoteObj.docId,
-              date: quoteObj.created || new Date().toISOString().slice(0, 10),
-              templateId,
-              clientName: quoteObj.contact || quoteObj.client,
-              projectTitle: quoteObj.projectTitle || `Quotation - ${quoteObj.client}`,
-              companyName: quoteObj.client,
-              clientInfo: { business: quoteObj.businessType, industry: quoteObj.industry, mobile: quoteObj.phone, gst: quoteObj.gst, email: quoteObj.email },
-              content: buildContentBody(quoteObj, svcs),
-              items: pdfItems,
-              subtotal: sub,
-              discountTotal: dAmt,
-              grandTotal: tot,
-              fullProjectTotal: tot,
-              fullSubtotal: sub,
-              paymentScheduleObj: quoteObj.paymentScheduleId ? paymentSchedules.find(p => p.id === quoteObj.paymentScheduleId) : null,
-              adBudget: quoteObj.adBudget,
-              adBudgetPct: quoteObj.adBudgetPct,
-              adBudgetFixed: quoteObj.adBudgetFixed,
-              adBudgetOverride: quoteObj.adBudgetOverride,
-              adBudgetBillThrough: quoteObj.adBudgetBillThrough,
-              docsSettings: {
-                gstRate: String(quoteObj.gstPct),
-                quotationValidity: String(quoteObj.validityDays !== undefined && quoteObj.validityDays !== null ? quoteObj.validityDays : (companyDocs?.quotationValidity || '14')),
-                paymentTermsOneTime: quoteObj.paymentTermsOneTime || companyDocs?.paymentTermsOneTime || '50% advance to begin, 50% balance on final delivery',
-                paymentTermsMonthly: quoteObj.paymentTermsMonthly || companyDocs?.paymentTermsMonthly || 'Full monthly fee payable in advance each cycle',
-                extraTerms: quoteObj.extraTerms || companyDocs?.extraTerms || '',
-                customTerms: quoteObj.customTerms || getQuotationTerms(quoteObj, companyDocs),
-              },
-            }
-          }
+          const sharedPdfPayload = (methods.includes('email') || methods.includes('whatsapp'))
+            ? buildQuotationPdfPayload(
+                quoteObj,
+                quoteObj.serviceIds,
+                quoteObj.discountPct,
+                quoteObj.gstPct,
+                quoteObj.projectTitle,
+                quoteObj.docId,
+                (quoteObj as any).paymentScheduleId
+              )
+            : undefined
 
           for (const method of methods) {
             let recipient = ''
@@ -1825,11 +1783,15 @@ function QuotationsPageContent() {
 
             if (method === 'email') {
               recipient = emailDetails?.recipient || quoteObj.email
-              subject = emailDetails?.subject || `Quotation Proposal: ${quoteObj.projectTitle || quoteObj.docId}`
-              message = emailDetails?.message || `Dear ${quoteObj.client},\n\nWe are pleased to share our quotation proposal for the project "${quoteObj.projectTitle || 'Services'}" (${quoteObj.docId}).\n\nTotal Estimated Amount: ${formatCurrency(quoteObj.amount)}\n\nYou can view and download all documents in your client vault.\n\nBest regards,\nNetgain Team`
+              subject = emailDetails?.subject || (isApproved ? `Approved Quotation: ${quoteObj.projectTitle || quoteObj.docId}` : `Quotation Proposal: ${quoteObj.projectTitle || quoteObj.docId}`)
+              message = emailDetails?.message || (isApproved
+                ? `Dear ${quoteObj.client},\n\nThank you! Please find attached your approved quotation for "${quoteObj.projectTitle || 'Services'}" (${quoteObj.docId}).\n\nTotal Approved Amount: ${formatCurrency(quoteObj.amount)}\n\nBest regards,\nNetgain Team`
+                : `Dear ${quoteObj.client},\n\nWe are pleased to share our quotation proposal for the project "${quoteObj.projectTitle || 'Services'}" (${quoteObj.docId}).\n\nTotal Estimated Amount: ${formatCurrency(quoteObj.amount)}\n\nYou can view and download all documents in your client vault.\n\nBest regards,\nNetgain Team`)
             } else if (method === 'whatsapp') {
               recipient = whatsappDetails?.recipient || quoteObj.phone
-              message = whatsappDetails?.message || `Dear ${quoteObj.client}, please find attached your quotation ${quoteObj.docId} for "${quoteObj.projectTitle || 'Services'}" - Total: ${formatCurrency(quoteObj.amount)}. - Netgain Team`
+              message = whatsappDetails?.message || (isApproved
+                ? `Dear ${quoteObj.client}, please find attached your approved quotation ${quoteObj.docId} for "${quoteObj.projectTitle || 'Services'}" - Total: ${formatCurrency(quoteObj.amount)}. - Netgain Team`
+                : `Dear ${quoteObj.client}, please find attached your quotation ${quoteObj.docId} for "${quoteObj.projectTitle || 'Services'}" - Total: ${formatCurrency(quoteObj.amount)}. - Netgain Team`)
             } else if (method === 'sms') {
               recipient = quoteObj.phone
               message = `Dear ${quoteObj.client}, here is your quotation ${quoteObj.docId} for "${quoteObj.projectTitle || 'Services'}" - Total: ${formatCurrency(quoteObj.amount)}. Netgain Team`
@@ -1858,7 +1820,9 @@ function QuotationsPageContent() {
             }
           }
 
-          updateStatus(shareDoc.id, 'sent')
+          if (!['sent', 'accepted', 'approved', 'converted'].includes(quoteObj.status)) {
+            updateStatus(shareDoc.id, 'sent')
+          }
         }}
       />
 
