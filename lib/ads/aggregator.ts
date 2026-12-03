@@ -24,11 +24,29 @@ const nf0 = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 })
 const nf1 = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 1 })
 const nf2 = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
+function formatAdaptiveDecimal(v: number): string {
+  const abs = Math.abs(v)
+  if (abs === 0) return nf2.format(0)
+  if (abs >= 0.01) return nf2.format(v)
+  const digits = abs >= 0.001 ? 4 : abs >= 0.0001 ? 5 : 6
+  const formatted = new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: digits
+  }).format(v)
+  if (Number(formatted.replace(/,/g, '')) === 0) {
+    return new Intl.NumberFormat('en-IN', { maximumSignificantDigits: 3 }).format(v)
+  }
+  return formatted
+}
+
 export const formatters = {
-  inr: (v: number | null, cur: string = '\u20B9') =>
-    v == null ? '\u2013' : `${cur}${nf0.format(Math.round(v))}`,
+  inr: (v: number | null, cur: string = '\u20B9') => {
+    if (v == null) return '\u2013'
+    if (v !== 0 && Math.abs(v) < 1) return `${cur}${formatAdaptiveDecimal(v)}`
+    return `${cur}${nf0.format(Math.round(v))}`
+  },
   inr2: (v: number | null, cur: string = '\u20B9') =>
-    v == null ? '\u2013' : `${cur}${nf2.format(v)}`,
+    v == null ? '\u2013' : `${cur}${formatAdaptiveDecimal(v)}`,
   int: (v: number | null) => (v == null ? '\u2013' : nf0.format(Math.round(v))),
   pct: (v: number | null) => (v == null ? '\u2013' : `${nf2.format(v)}%`),
   dec: (v: number | null) => (v == null ? '\u2013' : nf2.format(v)),
@@ -274,7 +292,7 @@ export function generateInsights(
       if (wCost > bCost * 1.2) {
         out.push({
           type: '',
-          html: `<b>${LEVEL_DEFS[lvl].name(b.first)}</b> is your cheapest source of ${E.resLabel.toLowerCase()} at ${formatters.inr(bCost, currency)} each. <b>${LEVEL_DEFS[lvl].name(w.first)}</b> costs ${formatters.inr(wCost, currency)} (${nf1.format(wCost / bCost)}x as much) and took ${nf0.format((w.spend / tot.spend) * 100)}% of spend.`
+          html: `<b>${LEVEL_DEFS[lvl].name(b.first)}</b> is your cheapest source of ${E.resLabel.toLowerCase()} at ${formatters.inr2(bCost, currency)} each. <b>${LEVEL_DEFS[lvl].name(w.first)}</b> costs ${formatters.inr2(wCost, currency)} (${nf1.format(wCost / bCost)}x as much) and took ${nf0.format((w.spend / tot.spend) * 100)}% of spend.`
         })
       }
     }
@@ -291,18 +309,18 @@ export function generateInsights(
       if (above.length) {
         out.push({
           type: 'bad',
-          html: `${plural(above.length, LEVEL_DEFS[lvl].label.toLowerCase())} above your ${formatters.inr(t.max, currency)} ceiling: ${above
+          html: `${plural(above.length, LEVEL_DEFS[lvl].label.toLowerCase())} above your ${formatters.inr2(t.max, currency)} ceiling: ${above
             .slice(0, 3)
-            .map((c) => `<b>${LEVEL_DEFS[lvl].name(c.first)}</b> (${formatters.inr(c[k] as number, currency)})`)
+            .map((c) => `<b>${LEVEL_DEFS[lvl].name(c.first)}</b> (${formatters.inr2(c[k] as number, currency)})`)
             .join(', ')}.`
         })
       }
       if (below.length) {
         out.push({
           type: 'warn',
-          html: `${plural(below.length, LEVEL_DEFS[lvl].label.toLowerCase())} below your ${formatters.inr(t.min, currency)} floor, worth checking lead quality: ${below
+          html: `${plural(below.length, LEVEL_DEFS[lvl].label.toLowerCase())} below your ${formatters.inr2(t.min, currency)} floor, worth checking lead quality: ${below
             .slice(0, 3)
-            .map((c) => `<b>${LEVEL_DEFS[lvl].name(c.first)}</b> (${formatters.inr(c[k] as number, currency)})`)
+            .map((c) => `<b>${LEVEL_DEFS[lvl].name(c.first)}</b> (${formatters.inr2(c[k] as number, currency)})`)
             .join(', ')}.`
         })
       }
@@ -368,7 +386,7 @@ export function generateInsights(
       if (awCost > abCost * 1.25) {
         out.push({
           type: '',
-          html: `Ages <b>${ab.key}</b> give the cheapest ${E.resLabel.toLowerCase()} at ${formatters.inr(abCost, currency)}. Ages <b>${aw.key}</b> cost ${formatters.inr(awCost, currency)} and hold ${nf0.format((aw.spend / tot.spend) * 100)}% of spend.`
+          html: `Ages <b>${ab.key}</b> give the cheapest ${E.resLabel.toLowerCase()} at ${formatters.inr2(abCost, currency)}. Ages <b>${aw.key}</b> cost ${formatters.inr2(awCost, currency)} and hold ${nf0.format((aw.spend / tot.spend) * 100)}% of spend.`
         })
       }
     }

@@ -50,6 +50,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { GlobalSearch } from '@/components/ui/global-search'
 import { UniversalTimeline } from '@/components/ui/version-timeline'
 import { downloadAuthorizedFile, extractGoogleDriveFileId, fetchSharedSettings } from '@/lib/download-helper'
+import { formatters } from '@/lib/ads/aggregator'
 import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { usePushNotifications } from '@/hooks/use-push-notifications'
 
@@ -3058,7 +3059,7 @@ function ClientDashboardContent() {
                                     <div className="p-2.5 rounded-lg bg-muted/60 border border-border/70">
                                       <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Avg CTR / CPR</p>
                                       <p className="text-sm font-semibold text-foreground tabular-nums-lining mt-1">
-                                        {avgCtr.toFixed(2)}%{avgCpr > 0 ? ` · ${formatCurrency(avgCpr)}` : ''}
+                                        {avgCtr.toFixed(2)}%{avgCpr > 0 ? ` · ${formatters.inr2(avgCpr)}` : ''}
                                       </p>
                                     </div>
                                   </div>

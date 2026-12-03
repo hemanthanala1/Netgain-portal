@@ -297,6 +297,11 @@ export function AdsDashboard({
       'Purchases',
       'ROAS'
     ]
+    const fmtCsvDec = (v: number | null | undefined) => {
+      if (v == null || isNaN(v)) return ''
+      if (v !== 0 && Math.abs(v) < 0.01) return String(Number(v.toFixed(6)))
+      return v.toFixed(2)
+    }
     const csvRows = grouped.map((g) => [
       levelDef.name(g.first),
       g.spend.toFixed(2),
@@ -304,12 +309,12 @@ export function AdsDashboard({
       Math.round(g.reach),
       g.clicks ?? 0,
       g.ctr != null ? g.ctr.toFixed(2) : '',
-      g.cpc != null ? g.cpc.toFixed(2) : '',
-      g.cpm != null ? g.cpm.toFixed(2) : '',
+      fmtCsvDec(g.cpc),
+      fmtCsvDec(g.cpm),
       Math.round(g.leads),
-      g.cpl != null ? g.cpl.toFixed(2) : '',
+      fmtCsvDec(g.cpl),
       Math.round(g.results),
-      g.cpr != null ? g.cpr.toFixed(2) : '',
+      fmtCsvDec(g.cpr),
       Math.round(g.purchases),
       g.roas != null ? g.roas.toFixed(2) : ''
     ])
@@ -1113,7 +1118,7 @@ function OverviewSection({
                     {eff && g[eff.res] != null && (
                       <p className="text-[10px] text-muted-foreground">
                         {formatters.int(g[eff.res] as number)} {eff.resLabel.toLowerCase()}
-                        {g[eff.key] != null && ` at ${formatters.inr(g[eff.key] as number, currency)} each`}
+                        {g[eff.key] != null && ` at ${formatters.inr2(g[eff.key] as number, currency)} each`}
                       </p>
                     )}
                   </div>
@@ -1221,7 +1226,7 @@ function AudienceSection({
   const formatMetricVal = (v: number | null) => {
     if (heatMetric === 'spend') return formatters.inr(v, currency)
     if (heatMetric === 'res') return formatters.int(v)
-    if (heatMetric === 'cost') return formatters.inr(v, currency)
+    if (heatMetric === 'cost') return formatters.inr2(v, currency)
     return formatters.pct(v)
   }
 

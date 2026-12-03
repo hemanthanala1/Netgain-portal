@@ -1110,7 +1110,8 @@ function ReportsPageContent() {
                   const sm = r.summary_metrics || {}
                   const spend = Number(sm.spend || 0)
                   const results = Number(sm.results || sm.leads || sm.purchases || 0)
-                  const cpr = results > 0 ? (spend / results).toFixed(2) : '0.00'
+                  const rawCpr = results > 0 ? spend / results : 0
+                  const cpr = rawCpr > 0 && rawCpr < 0.01 ? String(Number(rawCpr.toFixed(6))) : rawCpr.toFixed(2)
                   return [r.report_name, r.client?.name || 'Unassigned', r.platform || 'meta', spend, results, cpr, r.published_to_client ? 'published' : 'draft']
                 })
               )}
@@ -1119,7 +1120,7 @@ function ReportsPageContent() {
               items={[
                 { id: 'mkt-total', label: 'Campaign Reports', value: perfTotals.totalReports, icon: <BarChart3 className="h-3.5 w-3.5" /> },
                 { id: 'mkt-spend', label: 'Total Ad Spend', value: formatCurrency(perfTotals.totalSpend), icon: <DollarSign className="h-3.5 w-3.5" /> },
-                { id: 'mkt-cpr', label: 'Avg Cost / Result', value: perfTotals.totalResults > 0 ? formatCurrency(perfTotals.totalSpend / perfTotals.totalResults) : '—', icon: <Target className="h-3.5 w-3.5" /> },
+                { id: 'mkt-cpr', label: 'Avg Cost / Result', value: perfTotals.totalResults > 0 ? formatters.inr2(perfTotals.totalSpend / perfTotals.totalResults) : '—', icon: <Target className="h-3.5 w-3.5" /> },
                 { id: 'mkt-res', label: 'Total Results', value: formatters.int(perfTotals.totalResults), deltaTone: 'positive', icon: <TrendingUp className="h-3.5 w-3.5" /> },
               ]}
             />
@@ -1184,7 +1185,7 @@ function ReportsPageContent() {
                                 {r.report_name}
                               </Link>
                               <p className="text-[10px] text-muted-foreground mt-0.5">
-                                Spend: {formatCurrency(spend)} · Results: {formatters.int(results)}{cpr > 0 ? ` · Cost/Result: ${formatCurrency(cpr)}` : ''}
+                                Spend: {formatCurrency(spend)} · Results: {formatters.int(results)}{cpr > 0 ? ` · Cost/Result: ${formatters.inr2(cpr)}` : ''}
                               </p>
                             </div>
                             <Badge variant="outline" className={`text-[9px] capitalize shrink-0 ${r.published_to_client ? 'text-emerald-400 border-emerald-500/20' : 'text-amber-400 border-amber-500/20'}`}>
