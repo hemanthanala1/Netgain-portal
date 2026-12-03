@@ -13,6 +13,16 @@ Font.register({
   family: 'AlexBrush',
   src: 'https://fonts.gstatic.com/s/alexbrush/v23/SZc83FzrJKuqFbwMKk6EhUXz6BlNiCY.ttf'
 })
+Font.register({
+  family: 'Sacramento',
+  src: 'https://fonts.gstatic.com/s/sacramento/v17/buEzpo6gcdjy0EiZMBUG4C0f-A.ttf'
+})
+
+function getSignatureFontFamily(font?: string): 'AlexBrush' | 'Sacramento' | 'DancingScript' {
+  if (font === 'AlexBrush') return 'AlexBrush'
+  if (font === 'Sacramento') return 'Sacramento'
+  return 'DancingScript'
+}
 
 // Types
 export interface PdfItem {
@@ -589,14 +599,16 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
   signatureLine: {
     borderBottomWidth: 1,
     borderBottomColor: '#AAB4C2',
-    height: 22,
-    marginBottom: 2,
+    minHeight: 28,
+    minWidth: 145,
+    paddingHorizontal: 6,
+    marginBottom: 3,
     justifyContent: 'flex-end',
     alignItems: 'center'
   },
   signatureImg: {
-    height: 20,
-    maxWidth: 90,
+    height: 22,
+    maxWidth: 110,
     objectFit: 'contain'
   },
   signatureLabel: {
@@ -968,60 +980,79 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
               <Text style={{ fontSize: 7.5, fontWeight: 'bold', color: '#111827' }}>{amountWords}</Text>
             </View>
 
-            {/* Signature Area */}
-            {(showCompanySig || payload.signatureDetails) ? (
-              <View
-                style={[
-                  st.signatureArea,
-                  payload.signatureDetails && showCompanySig
-                    ? { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: 24 }
-                    : {}
-                ]}
-                wrap={false}
-              >
-                {showCompanySig ? (
-                  <View style={payload.signatureDetails ? { alignItems: 'flex-start' } : { alignItems: 'flex-end' }}>
-                    <View style={st.signatureLine}>
-                      {company.signature ? (
-                        <Image src={company.signature} style={st.signatureImg} />
-                      ) : null}
-                    </View>
-                    <Text style={st.signatureLabel}>
-                      {founder.name ? `${founder.name} (${founder.designation || 'Authorised Signatory'})` : 'For Netgain Studio'} · Authorised Signatory
-                    </Text>
+            {/* Unsigned Company Signature inside bottomRight */}
+            {showCompanySig && !payload.signatureDetails ? (
+              <View style={st.signatureArea} wrap={false}>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <View style={st.signatureLine}>
+                    {company.signature ? (
+                      <Image src={company.signature} style={st.signatureImg} />
+                    ) : null}
                   </View>
-                ) : null}
-                {payload.signatureDetails ? (
-                  <View style={{ alignItems: 'flex-end' }}>
-                    <View style={[st.signatureLine, { alignItems: 'center', justifyContent: 'flex-end' }]}>
-                      {payload.signatureDetails.signatureImage ? (
-                        <Image src={payload.signatureDetails.signatureImage} style={st.signatureImg} />
-                      ) : payload.signatureDetails.signatureText ? (
-                        <Text
-                          style={{
-                            fontFamily: payload.signatureDetails.signatureFont === 'AlexBrush' ? 'AlexBrush' : 'DancingScript',
-                            fontSize: 18,
-                            color: '#111827',
-                            marginBottom: 2
-                          }}
-                        >
-                          {payload.signatureDetails.signatureText}
-                        </Text>
-                      ) : null}
-                    </View>
-                    <Text style={[st.signatureLabel, { fontWeight: 'bold', color: '#111827' }]}>
-                      Signed by: {payload.signatureDetails.clientName}
-                      {payload.signatureDetails.company ? ` (${payload.signatureDetails.company})` : ''}
-                    </Text>
-                    <Text style={st.signatureLabel}>
-                      Verified: {payload.signatureDetails.signedAt} · ID: {payload.signatureDetails.verificationId}
-                    </Text>
-                  </View>
-                ) : null}
+                  <Text style={st.signatureLabel}>
+                    {founder.name ? `${founder.name} (${founder.designation || 'Authorised Signatory'})` : 'For Netgain Studio'} · Authorised Signatory
+                  </Text>
+                </View>
               </View>
             ) : null}
           </View>
         </View>
+
+        {/* Full-Width Dual Signature Block when Client Signed */}
+        {payload.signatureDetails ? (
+          <View
+            style={{
+              marginHorizontal: 28,
+              marginTop: 6,
+              paddingTop: 6,
+              borderTopWidth: 1,
+              borderTopColor: '#E5E7EB',
+              flexDirection: 'row',
+              justifyContent: showCompanySig ? 'space-between' : 'flex-end',
+              alignItems: 'flex-end',
+              gap: 20
+            }}
+            wrap={false}
+          >
+            {showCompanySig ? (
+              <View style={{ alignItems: 'flex-start', width: 220 }}>
+                <View style={[st.signatureLine, { width: 155, minHeight: 22 }]}>
+                  {company.signature ? (
+                    <Image src={company.signature} style={{ height: 19, maxWidth: 105, objectFit: 'contain' }} />
+                  ) : null}
+                </View>
+                <Text style={[st.signatureLabel, { textAlign: 'left' }]}>
+                  {founder.name ? `${founder.name} (${founder.designation || 'Authorised Signatory'})` : 'For Netgain Studio'} · Authorised Signatory
+                </Text>
+              </View>
+            ) : null}
+            <View style={{ alignItems: 'flex-end', width: 235 }}>
+              <View style={[st.signatureLine, { width: 165, minHeight: 22, alignItems: 'center', justifyContent: 'flex-end' }]}>
+                {payload.signatureDetails.signatureImage ? (
+                  <Image src={payload.signatureDetails.signatureImage} style={{ height: 19, maxWidth: 105, objectFit: 'contain' }} />
+                ) : payload.signatureDetails.signatureText ? (
+                  <Text
+                    style={{
+                      fontFamily: getSignatureFontFamily(payload.signatureDetails.signatureFont),
+                      fontSize: 16,
+                      color: '#111827',
+                      marginBottom: 1
+                    }}
+                  >
+                    {payload.signatureDetails.signatureText}
+                  </Text>
+                ) : null}
+              </View>
+              <Text style={[st.signatureLabel, { fontWeight: 'bold', color: '#111827', textAlign: 'right' }]}>
+                Signed by: {payload.signatureDetails.clientName}
+                {payload.signatureDetails.company ? ` (${payload.signatureDetails.company})` : ''}
+              </Text>
+              <Text style={[st.signatureLabel, { textAlign: 'right' }]}>
+                Verified: {payload.signatureDetails.signedAt} · ID: {payload.signatureDetails.verificationId}
+              </Text>
+            </View>
+          </View>
+        ) : null}
 
         {/* Fixed Footer Note */}
         <View style={st.footerNote} fixed>
@@ -1275,7 +1306,7 @@ function ModernTemplate({ payload }: { payload: PdfPayload }) {
                      {payload.signatureDetails.signatureImage ? (
                        <Image src={payload.signatureDetails.signatureImage} style={st.signatureImg} />
                      ) : (
-                       <Text style={{ fontFamily: payload.signatureDetails.signatureFont === 'AlexBrush' ? 'AlexBrush' : 'DancingScript', fontSize: 24, color: p }}>{payload.signatureDetails.signatureText}</Text>
+                       <Text style={{ fontFamily: getSignatureFontFamily(payload.signatureDetails.signatureFont), fontSize: 24, color: p }}>{payload.signatureDetails.signatureText}</Text>
                      )}
                    </View>
                    <Text style={st.infoTextBold}>{payload.signatureDetails.clientName}</Text>
@@ -1436,7 +1467,7 @@ function CorporateTemplate({ payload }: { payload: PdfPayload }) {
                      {payload.signatureDetails.signatureImage ? (
                        <Image src={payload.signatureDetails.signatureImage} style={{ width: 120, height: 35, objectFit: 'contain' }} />
                      ) : (
-                       <Text style={{ fontFamily: payload.signatureDetails.signatureFont === 'AlexBrush' ? 'AlexBrush' : 'DancingScript', fontSize: 18, color: '#333333' }}>{payload.signatureDetails.signatureText}</Text>
+                       <Text style={{ fontFamily: getSignatureFontFamily(payload.signatureDetails.signatureFont), fontSize: 18, color: '#333333' }}>{payload.signatureDetails.signatureText}</Text>
                      )}
                    </View>
                    <Text style={st.textBold}>{payload.signatureDetails.clientName}</Text>
@@ -1576,7 +1607,7 @@ function MinimalTemplate({ payload }: { payload: PdfPayload }) {
                      {payload.signatureDetails.signatureImage ? (
                        <Image src={payload.signatureDetails.signatureImage} style={{ width: 120, height: 35, objectFit: 'contain' }} />
                      ) : (
-                       <Text style={{ fontFamily: payload.signatureDetails.signatureFont === 'AlexBrush' ? 'AlexBrush' : 'DancingScript', fontSize: 18, color: '#111827' }}>{payload.signatureDetails.signatureText}</Text>
+                       <Text style={{ fontFamily: getSignatureFontFamily(payload.signatureDetails.signatureFont), fontSize: 18, color: '#111827' }}>{payload.signatureDetails.signatureText}</Text>
                      )}
                    </View>
                    <Text style={minStyles.title}>{payload.signatureDetails.clientName}</Text>
@@ -1718,7 +1749,7 @@ function LuxuryTemplate({ payload }: { payload: PdfPayload }) {
                      {payload.signatureDetails.signatureImage ? (
                        <Image src={payload.signatureDetails.signatureImage} style={{ width: 140, height: 35, objectFit: 'contain' }} />
                      ) : (
-                       <Text style={{ fontFamily: payload.signatureDetails.signatureFont === 'AlexBrush' ? 'AlexBrush' : 'DancingScript', fontSize: 20, color: char }}>{payload.signatureDetails.signatureText}</Text>
+                       <Text style={{ fontFamily: getSignatureFontFamily(payload.signatureDetails.signatureFont), fontSize: 20, color: char }}>{payload.signatureDetails.signatureText}</Text>
                      )}
                    </View>
                    <Text style={[st.service, { fontSize: 11 }]}>{payload.signatureDetails.clientName}</Text>

@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
+export const fetchCache = 'force-no-store'
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
 
@@ -7,7 +10,13 @@ const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
 if (supabaseUrl && !supabaseUrl.startsWith('http://') && !supabaseUrl.startsWith('https://')) {
   supabaseUrl = `https://${supabaseUrl}.supabase.co`
 }
-const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, supabaseServiceKey) : null
+const supabase = supabaseUrl && supabaseServiceKey
+  ? createClient(supabaseUrl, supabaseServiceKey, {
+      global: {
+        fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' })
+      }
+    })
+  : null
 
 const TABLE_MAP: Record<string, string> = {
   Quotation: 'quotations',

@@ -20,7 +20,7 @@ export async function buildPdfPayload(
   let lineItems: any[] = []
   const [cResData, svResData, sigRes, itemsRes] = await Promise.all([
     getOrSetServerCache('portal:company_settings', 60, async () => {
-      const { data } = await supabase.from('company_settings').select('*').limit(1).maybeSingle()
+      const { data } = await supabase.from('company_settings').select('*').order('updated_at', { ascending: false }).limit(1).maybeSingle()
       return data || null
     }),
     getOrSetServerCache('portal:services_active', 60, async () => {
@@ -30,7 +30,7 @@ export async function buildPdfPayload(
     supabase.from('document_signatures')
       .select('*')
       .eq('document_type', docType)
-      .eq('document_id', doc.id)
+      .eq('document_id', String(doc.id))
       .order('created_at', { ascending: false })
       .limit(1),
     supabase.from(

@@ -1780,41 +1780,40 @@ function ClientDashboardContent() {
 
       let finalDocRecord = { ...docSnap.raw, ...updateData, signed_by: signerName }
 
-      // 4. Insert signature AND update document status in parallel
-      const [sigResult, docResult] = await Promise.all([
-        supabase
-          .from('document_signatures')
-          .insert({
-            document_type: docType,
-            document_id: docSnap.id,
-            client_name: signerName,
-            company: session?.company || null,
-            email: session?.email || 'client@netgainstudio.com',
-            phone: session?.phone || null,
-            signature_type: sigType === 'draw' ? 'drawn' : 'typed',
-            signature_image: sigType === 'draw' ? savedDrawData : null,
-            signature_text: sigType === 'type' ? signerName : null,
-            signature_font: sigType === 'type' ? selectedFont : 'DancingScript',
-            browser,
-            operating_system: os,
-            device_type: device,
-            ip_address: ip,
-            document_version: currentVersion,
-            created_by: docSnap.raw.published_by || 'Founder',
-            document_hash: documentHash,
-            agreement_accepted: signingAgreed,
-            verification_id: verificationId
-          }),
-        supabase
-          .from(tableName)
-          .update({
-            ...updateData,
-            signed_by: signerName
-          })
-          .eq('id', docSnap.id)
-      ])
+      // 4. Insert signature FIRST so Realtime PDF refresh immediately sees the signature record
+      const sigResult = await supabase
+        .from('document_signatures')
+        .insert({
+          document_type: docType,
+          document_id: String(docSnap.id),
+          client_name: signerName,
+          company: session?.company || null,
+          email: session?.email || 'client@netgainstudio.com',
+          phone: session?.phone || null,
+          signature_type: sigType === 'draw' ? 'drawn' : 'typed',
+          signature_image: sigType === 'draw' ? savedDrawData : null,
+          signature_text: sigType === 'type' ? signerName : null,
+          signature_font: sigType === 'type' ? selectedFont : 'DancingScript',
+          browser,
+          operating_system: os,
+          device_type: device,
+          ip_address: ip,
+          document_version: currentVersion,
+          created_by: docSnap.raw.published_by || 'Founder',
+          document_hash: documentHash,
+          agreement_accepted: signingAgreed,
+          verification_id: verificationId
+        })
 
       if (sigResult.error) throw sigResult.error
+
+      const docResult = await supabase
+        .from(tableName)
+        .update({
+          ...updateData,
+          signed_by: signerName
+        })
+        .eq('id', docSnap.id)
 
       if (docResult.error) {
         const { error: fallbackErr } = await supabase
