@@ -165,8 +165,11 @@ export async function fetchSharedSettings(forceRefresh = false): Promise<any> {
 
   inFlightSettingsPromise = (async () => {
     try {
-      const { headers } = await resolvePortalAuth()
-      const res = await fetch('/api/settings', { headers })
+      const { isClient, headers } = await resolvePortalAuth()
+      const res = await fetch('/api/settings', {
+        headers: isClient ? {} : headers,
+        cache: 'no-store'
+      })
       if (!res.ok) return cachedSettingsData
       const data = await res.json()
       cachedSettingsData = data

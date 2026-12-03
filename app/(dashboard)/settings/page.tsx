@@ -24,6 +24,7 @@ import {
 import { useToast } from '@/hooks/use-toast'
 import { supabase } from '@/lib/supabase'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
+import { invalidateSharedSettingsCache } from '@/lib/download-helper'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
 import { DocumentTemplatesTab } from '@/components/settings/document-templates-tab'
 import { PageHeader } from '@/components/ui/page-header'
@@ -40,30 +41,89 @@ const FieldRow = ({ label, children, hint }: { label: string; children: React.Re
   </div>
 )
 
-const SecretField = ({ id, value, onChange, placeholder, showKey, setShowKey }: { id: string; value: string; onChange: (v: string) => void; placeholder?: string; showKey: Record<string, boolean>; setShowKey: (updater: (k: Record<string, boolean>) => Record<string, boolean>) => void }) => (
-  <div className="relative">
-    <Input
-      type={showKey[id] ? 'text' : 'password'}
-      placeholder={placeholder}
-      value={value}
-      onChange={e => onChange(e.target.value)}
-      autoComplete="new-password"
-      data-lpignore="true"
-      data-1p-ignore="true"
-      className="pr-10"
-    />
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label={showKey[id] ? 'Hide key' : 'Show key'}
-      className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground hover:text-foreground"
-      onClick={() => setShowKey(k => ({ ...k, [id]: !k[id] }))}
-    >
-      {showKey[id] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-    </Button>
-  </div>
-)
+const isMaskedInput = (v: string) => Boolean(v && /^[•*]+$/.test(v.trim()))
+
+const SECRET_FIELD_MAP: Record<string, { section: 'comm' | 'ai' | 'payment'; field: string }> = {
+  smtp: { section: 'comm', field: 'smtpPass' },
+  resend: { section: 'comm', field: 'resendApiKey' },
+  sendgrid: { section: 'comm', field: 'sendgridApiKey' },
+  wa: { section: 'comm', field: 'waToken' },
+  twilioWaToken: { section: 'comm', field: 'twilioWaToken' },
+  msg91: { section: 'comm', field: 'msg91Authkey' },
+  twilio: { section: 'comm', field: 'twilioAuthToken' },
+  textlocal: { section: 'comm', field: 'textlocalApiKey' },
+  claude: { section: 'ai', field: 'claudeKey' },
+  openai: { section: 'ai', field: 'openaiKey' },
+  gemini: { section: 'ai', field: 'geminiKey' },
+  supabaseAnon: { section: 'comm', field: 'supabaseAnonKey' },
+  supabaseService: { section: 'comm', field: 'supabaseServiceKey' },
+  rzp_secret: { section: 'payment', field: 'razorpaySecretKey' },
+  rzp_webhook: { section: 'payment', field: 'razorpayWebhookSecret' },
+}
+
+const SecretField = ({
+  id,
+  value,
+  onChange,
+  placeholder,
+  showKey,
+  setShowKey,
+  revealedValue,
+  revealing,
+  onReveal,
+}: {
+  id: string
+  value: string
+  onChange: (v: string) => void
+  placeholder?: string
+  showKey: Record<string, boolean>
+  setShowKey: (updater: (k: Record<string, boolean>) => Record<string, boolean>) => void
+  revealedValue?: string
+  revealing?: boolean
+  onReveal?: (id: string) => void
+}) => {
+  const isRevealed = Boolean(showKey[id])
+  const masked = isMaskedInput(value)
+  const displayValue = isRevealed && masked && revealedValue !== undefined ? revealedValue : value
+
+  return (
+    <div className="relative">
+      <Input
+        type={isRevealed ? 'text' : 'password'}
+        placeholder={placeholder}
+        value={displayValue}
+        onChange={e => onChange(e.target.value)}
+        autoComplete="new-password"
+        data-lpignore="true"
+        data-1p-ignore="true"
+        className="pr-10"
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        disabled={revealing}
+        aria-label={isRevealed ? 'Hide key' : 'Show key'}
+        className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground hover:text-foreground"
+        onClick={() => {
+          if (!isRevealed && masked && revealedValue === undefined && onReveal) {
+            onReveal(id)
+          } else {
+            setShowKey(k => ({ ...k, [id]: !k[id] }))
+          }
+        }}
+      >
+        {revealing ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        ) : isRevealed ? (
+          <EyeOff className="h-4 w-4" />
+        ) : (
+          <Eye className="h-4 w-4" />
+        )}
+      </Button>
+    </div>
+  )
+}
 
 const SETTINGS_DRAFT_KEY = 'nbos_settings_draft'
 
@@ -142,6 +202,8 @@ function SettingsPageContent() {
   const [saved, setSaved] = useState(false)
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
   const [showKey, setShowKey] = useState<Record<string, boolean>>({})
+  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, string>>({})
+  const [revealingKey, setRevealingKey] = useState<Record<string, boolean>>({})
   const [defaultTab, setDefaultTab] = useState(searchParams.get('tab') || 'company')
 
   const [company, setCompany] = useState({
@@ -396,6 +458,41 @@ function SettingsPageContent() {
     if (bundle.googleEmail !== undefined) setGoogleEmail(bundle.googleEmail)
   }
 
+  const handleRevealSecret = async (id: string) => {
+    const target = SECRET_FIELD_MAP[id]
+    if (!target) {
+      setShowKey(k => ({ ...k, [id]: true }))
+      return
+    }
+    setRevealingKey(r => ({ ...r, [id]: true }))
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const token = session?.access_token
+      if (!token) {
+        toast({ title: 'Session Required', description: 'Please sign in again to reveal saved credentials.', variant: 'destructive' })
+        return
+      }
+      const res = await fetch('/api/settings/reveal', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(target),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(json?.error || 'Could not reveal credential')
+      }
+      setRevealedSecrets(prev => ({ ...prev, [id]: String(json?.value || '') }))
+      setShowKey(k => ({ ...k, [id]: true }))
+    } catch (err: any) {
+      toast({ title: 'Reveal Failed', description: err?.message || 'Unable to reveal saved credential.', variant: 'destructive' })
+    } finally {
+      setRevealingKey(r => ({ ...r, [id]: false }))
+    }
+  }
+
   const loadSettings = async (overrideToken?: string) => {
     const cached = getCachedData<any>('admin_settings_bundle')
     if (cached && !cached.error && !hasUnsavedRef.current) {
@@ -474,7 +571,7 @@ function SettingsPageContent() {
     }
   }
 
-  const handleTestConnection = async (channel: 'email' | 'whatsapp' | 'sms') => {
+  const handleTestConnection = async (channel: 'email' | 'whatsapp' | 'sms' | 'payment') => {
     setTestingChannel(channel)
     try {
       const { data: { session } } = await supabase.auth.getSession()
@@ -545,6 +642,12 @@ function SettingsPageContent() {
           credentials = { msg91Authkey: comm.msg91Authkey }
         } else if (provider === 'textlocal') {
           credentials = { textlocalApiKey: comm.textlocalApiKey }
+        }
+      } else if (channel === 'payment') {
+        provider = 'razorpay'
+        credentials = {
+          razorpayKeyId: payment.razorpayKeyId,
+          razorpaySecretKey: payment.razorpaySecretKey,
         }
       }
 
@@ -626,6 +729,9 @@ function SettingsPageContent() {
         baselineSnapshotRef.current = JSON.stringify({ company, founder, bank, comm, ai, docs, payment, storage })
         invalidateCache('admin_settings_bundle')
       }
+      setRevealedSecrets({})
+      setShowKey({})
+      invalidateSharedSettingsCache()
 
       if (typeof window !== 'undefined') {
         try { sessionStorage.removeItem(SETTINGS_DRAFT_KEY) } catch { /* ignore */ }
@@ -1181,6 +1287,9 @@ function SettingsPageContent() {
                           placeholder="SMTP password / app credential"
                           showKey={showKey}
                           setShowKey={setShowKey}
+                          revealedValue={revealedSecrets.smtp}
+                          revealing={revealingKey.smtp}
+                          onReveal={handleRevealSecret}
                         />
                       </FieldRow>
                     </>
@@ -1195,6 +1304,9 @@ function SettingsPageContent() {
                         placeholder="re_..."
                         showKey={showKey}
                         setShowKey={setShowKey}
+                        revealedValue={revealedSecrets.resend}
+                        revealing={revealingKey.resend}
+                        onReveal={handleRevealSecret}
                       />
                     </FieldRow>
                   )}
@@ -1208,6 +1320,9 @@ function SettingsPageContent() {
                         placeholder="SG...."
                         showKey={showKey}
                         setShowKey={setShowKey}
+                        revealedValue={revealedSecrets.sendgrid}
+                        revealing={revealingKey.sendgrid}
+                        onReveal={handleRevealSecret}
                       />
                     </FieldRow>
                   )}
@@ -1588,6 +1703,9 @@ function SettingsPageContent() {
                               placeholder="EAAx..."
                               showKey={showKey}
                               setShowKey={setShowKey}
+                              revealedValue={revealedSecrets.wa}
+                              revealing={revealingKey.wa}
+                              onReveal={handleRevealSecret}
                             />
                           </FieldRow>
                           <FieldRow label="Phone Number ID">
@@ -1619,6 +1737,9 @@ function SettingsPageContent() {
                           placeholder="Auth Token"
                           showKey={showKey}
                           setShowKey={setShowKey}
+                          revealedValue={revealedSecrets.twilioWaToken}
+                          revealing={revealingKey.twilioWaToken}
+                          onReveal={handleRevealSecret}
                         />
                       </FieldRow>
                       <FieldRow label="Twilio WhatsApp From Number" hint="Optional E.164 sender (defaults to Twilio Sandbox +14155238886)">
@@ -1679,6 +1800,9 @@ function SettingsPageContent() {
                           placeholder="Authkey"
                           showKey={showKey}
                           setShowKey={setShowKey}
+                          revealedValue={revealedSecrets.msg91}
+                          revealing={revealingKey.msg91}
+                          onReveal={handleRevealSecret}
                         />
                       </FieldRow>
                       <FieldRow label="MSG91 Template ID">
@@ -1708,6 +1832,9 @@ function SettingsPageContent() {
                           placeholder="Auth Token"
                           showKey={showKey}
                           setShowKey={setShowKey}
+                          revealedValue={revealedSecrets.twilio}
+                          revealing={revealingKey.twilio}
+                          onReveal={handleRevealSecret}
                         />
                       </FieldRow>
                     </>
@@ -1722,6 +1849,9 @@ function SettingsPageContent() {
                         placeholder="API Key"
                         showKey={showKey}
                         setShowKey={setShowKey}
+                        revealedValue={revealedSecrets.textlocal}
+                        revealing={revealingKey.textlocal}
+                        onReveal={handleRevealSecret}
                       />
                     </FieldRow>
                   )}
@@ -1829,13 +1959,13 @@ function SettingsPageContent() {
               </FieldRow>
               <Separator />
               <FieldRow label="Claude API Key" hint="Anthropic">
-                <SecretField id="claude" value={ai.claudeKey} onChange={v => setAi({ ...ai, claudeKey: v })} placeholder="sk-ant-..." showKey={showKey} setShowKey={setShowKey} />
+                <SecretField id="claude" value={ai.claudeKey} onChange={v => setAi({ ...ai, claudeKey: v })} placeholder="sk-ant-..." showKey={showKey} setShowKey={setShowKey} revealedValue={revealedSecrets.claude} revealing={revealingKey.claude} onReveal={handleRevealSecret} />
               </FieldRow>
               <FieldRow label="OpenAI API Key" hint="ChatGPT / GPT-4">
-                <SecretField id="openai" value={ai.openaiKey} onChange={v => setAi({ ...ai, openaiKey: v })} placeholder="sk-..." showKey={showKey} setShowKey={setShowKey} />
+                <SecretField id="openai" value={ai.openaiKey} onChange={v => setAi({ ...ai, openaiKey: v })} placeholder="sk-..." showKey={showKey} setShowKey={setShowKey} revealedValue={revealedSecrets.openai} revealing={revealingKey.openai} onReveal={handleRevealSecret} />
               </FieldRow>
               <FieldRow label="Gemini API Key" hint="Google AI">
-                <SecretField id="gemini" value={ai.geminiKey} onChange={v => setAi({ ...ai, geminiKey: v })} placeholder="AIza..." showKey={showKey} setShowKey={setShowKey} />
+                <SecretField id="gemini" value={ai.geminiKey} onChange={v => setAi({ ...ai, geminiKey: v })} placeholder="AIza..." showKey={showKey} setShowKey={setShowKey} revealedValue={revealedSecrets.gemini} revealing={revealingKey.gemini} onReveal={handleRevealSecret} />
               </FieldRow>
             </CardContent>
           </Card>
@@ -1925,10 +2055,10 @@ function SettingsPageContent() {
                   <Input value={comm.supabaseUrl || ''} onChange={e => setComm({ ...comm, supabaseUrl: e.target.value })} placeholder="https://your-project.supabase.co" />
                 </FieldRow>
                 <FieldRow label="Supabase Anon Key">
-                  <SecretField id="supabaseAnon" value={comm.supabaseAnonKey || ''} onChange={v => setComm({ ...comm, supabaseAnonKey: v })} placeholder="eyJhbG..." showKey={showKey} setShowKey={setShowKey} />
+                  <SecretField id="supabaseAnon" value={comm.supabaseAnonKey || ''} onChange={v => setComm({ ...comm, supabaseAnonKey: v })} placeholder="eyJhbG..." showKey={showKey} setShowKey={setShowKey} revealedValue={revealedSecrets.supabaseAnon} revealing={revealingKey.supabaseAnon} onReveal={handleRevealSecret} />
                 </FieldRow>
                 <FieldRow label="Supabase Service Role Key">
-                  <SecretField id="supabaseService" value={comm.supabaseServiceKey || ''} onChange={v => setComm({ ...comm, supabaseServiceKey: v })} placeholder="eyJhbG..." showKey={showKey} setShowKey={setShowKey} />
+                  <SecretField id="supabaseService" value={comm.supabaseServiceKey || ''} onChange={v => setComm({ ...comm, supabaseServiceKey: v })} placeholder="eyJhbG..." showKey={showKey} setShowKey={setShowKey} revealedValue={revealedSecrets.supabaseService} revealing={revealingKey.supabaseService} onReveal={handleRevealSecret} />
                 </FieldRow>
               </div>
 
@@ -2112,14 +2242,27 @@ function SettingsPageContent() {
                 <Input value={payment.razorpayKeyId} onChange={e => setPayment({ ...payment, razorpayKeyId: e.target.value })} placeholder="rzp_test_..." />
               </FieldRow>
               <FieldRow label="Razorpay Secret Key">
-                <SecretField id="rzp_secret" value={payment.razorpaySecretKey} onChange={v => setPayment({ ...payment, razorpaySecretKey: v })} placeholder="secret_..." showKey={showKey} setShowKey={setShowKey} />
+                <SecretField id="rzp_secret" value={payment.razorpaySecretKey} onChange={v => setPayment({ ...payment, razorpaySecretKey: v })} placeholder="secret_..." showKey={showKey} setShowKey={setShowKey} revealedValue={revealedSecrets.rzp_secret} revealing={revealingKey.rzp_secret} onReveal={handleRevealSecret} />
               </FieldRow>
               <FieldRow label="Webhook Secret" hint="Used to verify webhook events from Razorpay">
-                <SecretField id="rzp_webhook" value={payment.razorpayWebhookSecret} onChange={v => setPayment({ ...payment, razorpayWebhookSecret: v })} placeholder="webhook_secret..." showKey={showKey} setShowKey={setShowKey} />
+                <SecretField id="rzp_webhook" value={payment.razorpayWebhookSecret} onChange={v => setPayment({ ...payment, razorpayWebhookSecret: v })} placeholder="webhook_secret..." showKey={showKey} setShowKey={setShowKey} revealedValue={revealedSecrets.rzp_webhook} revealing={revealingKey.rzp_webhook} onReveal={handleRevealSecret} />
               </FieldRow>
               <FieldRow label="Currency">
                 <Input value={payment.currency} onChange={e => setPayment({ ...payment, currency: e.target.value })} placeholder="INR" />
               </FieldRow>
+              <div className="flex justify-end pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleTestConnection('payment')}
+                  disabled={testingChannel === 'payment'}
+                  className="text-xs h-8"
+                >
+                  {testingChannel === 'payment' && <Loader2 className="h-3 w-3 animate-spin mr-1.5" />}
+                  Test Razorpay Connection
+                </Button>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>

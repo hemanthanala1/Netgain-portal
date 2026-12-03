@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import path from 'path'
 import fs from 'fs'
-import { encrypt, decrypt } from '@/lib/crypto-helper'
+import { encrypt } from '@/lib/crypto-helper'
 import { invalidateServerCache } from '@/lib/server-cache'
-
-const SETTINGS_PATH = path.join(process.cwd(), '.nbos-settings.json')
+import {
+  isMaskedValue,
+  maskSensitiveData,
+  normalizeCommObject,
+  normalizePaymentObject,
+  readLocalSettingsJson,
+  SENSITIVE_FIELDS,
+  SETTINGS_PATH
+} from '@/lib/settings-security'
 
 // Initialize Supabase client (service role for server-side operations)
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -16,23 +22,26 @@ if (supabaseUrl && !supabaseUrl.startsWith('http://') && !supabaseUrl.startsWith
 }
 const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, supabaseServiceKey) : null
 
-const SENSITIVE_FIELDS = {
-  comm: ['smtpPass', 'waToken', 'resendApiKey', 'sendgridApiKey', 'twilioAuthToken', 'msg91Authkey', 'textlocalApiKey', 'twilioWaToken', 'googleAccessToken', 'googleRefreshToken', 'supabaseAnonKey', 'supabaseServiceKey'],
-  ai: ['claudeKey', 'openaiKey', 'geminiKey', 'openrouterKey'],
-  payment: ['razorpaySecretKey', 'razorpayWebhookSecret']
+const NO_STORE_HEADERS = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate'
 }
 
-function normalizeCommObject(comm: Record<string, any>): Record<string, any> {
-  const out = { ...(comm || {}) }
-  if (typeof out.waPhoneId === 'string') out.waPhoneId = out.waPhoneId.trim()
-  if (typeof out.twilioWaSid === 'string') out.twilioWaSid = out.twilioWaSid.trim()
-  if (typeof out.twilioWaPhoneNumber === 'string') out.twilioWaPhoneNumber = out.twilioWaPhoneNumber.trim()
-  if (typeof out.fromEmail === 'string') out.fromEmail = out.fromEmail.trim()
-  return out
+function buildPublicClientSettings(source: Record<string, any>) {
+  return {
+    company: source.company || {},
+    payment: {
+      razorpayEnabled: Boolean(source.payment?.razorpayEnabled),
+      razorpayMode: source.payment?.razorpayMode || 'test',
+      razorpayKeyId: String(source.payment?.razorpayKeyId || '').trim(),
+      currency: String(source.payment?.currency || 'INR').trim().toUpperCase() || 'INR'
+    },
+    storage: source.storage || {},
+    updatedAt: source.updated_at || source.updatedAt || null
+  }
 }
 
 function processSensitiveSection(
-  fields: string[],
+  fields: readonly string[],
   incoming: Record<string, any> | undefined,
   existing: Record<string, any>
 ): Record<string, any> {
@@ -54,47 +63,18 @@ function processSensitiveSection(
   return merged
 }
 
-function isMaskedValue(val: string) {
-  if (!val) return false
-  return /^[•\*]+$/.test(val)
-}
-
-function maskSensitiveData(comm: any, ai: any, payment: any) {
-  const safeComm = { ...comm }
-  SENSITIVE_FIELDS.comm.forEach(field => {
-    if (safeComm[field]) {
-      safeComm[field] = '••••••••'
-    }
-  })
-
-  const safeAi = { ...ai }
-  SENSITIVE_FIELDS.ai.forEach(field => {
-    if (safeAi[field]) {
-      safeAi[field] = '••••••••'
-    }
-  })
-
-  const safePayment = { ...payment }
-  SENSITIVE_FIELDS.payment.forEach(field => {
-    if (safePayment[field]) {
-      safePayment[field] = '••••••••'
-    }
-  })
-
-  return { comm: safeComm, ai: safeAi, payment: safePayment }
-}
-
 // GET — load settings
 export async function GET(request: NextRequest) {
   try {
     const authHeader = request.headers.get('authorization')
-    const token = authHeader?.replace('Bearer ', '')
+    const token = authHeader?.replace(/^Bearer\s+/i, '').trim()
+    const isClientHeader = request.headers.get('x-portal-client') === '1' || Boolean(token && token.startsWith('client:'))
 
-    if (supabase && token) {
+    if (supabase && token && !isClientHeader) {
       const { data: { user }, error: authError } = await supabase.auth.getUser(token)
 
       if (authError || !user) {
-        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: NO_STORE_HEADERS })
       }
 
       let { data, error } = await supabase
@@ -117,7 +97,7 @@ export async function GET(request: NextRequest) {
 
       if (error && error.code !== 'PGRST116') {
         console.error('Supabase fetch error:', error)
-        return NextResponse.json({ error: error.message }, { status: 500 })
+        return NextResponse.json({ error: error.message }, { status: 500, headers: NO_STORE_HEADERS })
       }
 
       if (data) {
@@ -134,54 +114,38 @@ export async function GET(request: NextRequest) {
           isGoogleConnected: !!(data.comm?.googleRefreshToken || data.comm?.googleAccessToken || (data as any).google_oauth),
           googleEmail: data.comm?.googleEmail || null,
           updatedAt: data.updated_at
-        })
+        }, { headers: NO_STORE_HEADERS })
       }
     }
 
     if (supabase) {
       const { data, error } = await supabase
         .from('company_settings')
-        .select('company, payment, updated_at')
+        .select('company, payment, storage, updated_at')
         .order('updated_at', { ascending: false })
         .limit(1)
         .maybeSingle()
 
       if (error && error.code !== 'PGRST116') {
         console.error('Supabase public settings fetch error:', error)
-        return NextResponse.json({ error: error.message }, { status: 500 })
+        return NextResponse.json({ error: error.message }, { status: 500, headers: NO_STORE_HEADERS })
       }
 
-      if (data?.company) {
-        return NextResponse.json({
-          company: data.company,
-          payment: {
-            razorpayEnabled: data.payment?.razorpayEnabled || false,
-            razorpayKeyId: data.payment?.razorpayKeyId || ''
-          },
-          updatedAt: data.updated_at
-        })
+      if (data) {
+        return NextResponse.json(buildPublicClientSettings(data), { headers: NO_STORE_HEADERS })
       }
     }
 
-    // Fallback: load from local JSON file
-    if (fs.existsSync(SETTINGS_PATH)) {
-      const raw = fs.readFileSync(SETTINGS_PATH, 'utf-8')
-      const parsed = JSON.parse(raw)
-      const masked = maskSensitiveData(parsed.comm || {}, parsed.ai || {}, parsed.payment || {})
-      return NextResponse.json({
-        ...parsed,
-        comm: { ...parsed.comm, ...masked.comm },
-        ai: { ...parsed.ai, ...masked.ai },
-        payment: { ...parsed.payment, ...masked.payment },
-        isGoogleConnected: !!(parsed.comm?.googleRefreshToken || parsed.comm?.googleAccessToken || parsed.google_oauth),
-        googleEmail: parsed.comm?.googleEmail || null
-      })
+    // Fallback: load safe public/client subset from local JSON mirror when available
+    const parsed = readLocalSettingsJson()
+    if (parsed) {
+      return NextResponse.json(buildPublicClientSettings(parsed), { headers: NO_STORE_HEADERS })
     }
 
-    return NextResponse.json({})
+    return NextResponse.json({}, { headers: NO_STORE_HEADERS })
   } catch (err: any) {
     console.error('Settings GET error:', err)
-    return NextResponse.json({ error: err.message }, { status: 500 })
+    return NextResponse.json({ error: err.message }, { status: 500, headers: NO_STORE_HEADERS })
   }
 }
 
@@ -240,7 +204,11 @@ export async function POST(request: NextRequest) {
         existingComm
       )
       const processedAi = processSensitiveSection(SENSITIVE_FIELDS.ai, ai, existingAi)
-      const processedPayment = processSensitiveSection(SENSITIVE_FIELDS.payment, payment, existingPayment)
+      const processedPayment = processSensitiveSection(
+        SENSITIVE_FIELDS.payment,
+        normalizePaymentObject(payment),
+        existingPayment
+      )
 
       const { error } = await supabase
         .from('company_settings')
@@ -355,7 +323,11 @@ export async function POST(request: NextRequest) {
       existingComm
     )
     const processedAi = processSensitiveSection(SENSITIVE_FIELDS.ai, ai, existingAi)
-    const processedPayment = processSensitiveSection(SENSITIVE_FIELDS.payment, payment, existingPayment)
+    const processedPayment = processSensitiveSection(
+      SENSITIVE_FIELDS.payment,
+      normalizePaymentObject(payment),
+      existingPayment
+    )
 
     const savedAt = new Date().toISOString()
     const merged = { 

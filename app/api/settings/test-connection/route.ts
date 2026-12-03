@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/crypto-helper'
 import { loadWorkspaceCommSettings, cleanMetaAccessToken } from '@/lib/comm-settings'
+import { loadLatestCompanySettings } from '@/lib/settings-security'
 import net from 'net'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -182,6 +183,37 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ success: false, error: data.errors?.[0]?.message || 'Invalid TextLocal API Key' })
         }
         return NextResponse.json({ success: true, message: 'TextLocal credentials are valid!' })
+      }
+    }
+
+    if (channel === 'payment') {
+      if (provider === 'razorpay') {
+        const keyId = String(credentials?.razorpayKeyId || '').trim()
+        let keySecret = String(credentials?.razorpaySecretKey || '').trim()
+        if (isMaskedValue(keySecret)) {
+          const { data: settingsRow } = await loadLatestCompanySettings(supabase, userId)
+          const encryptedSecret = settingsRow?.payment?.razorpaySecretKey || ''
+          keySecret = encryptedSecret ? String(decrypt(encryptedSecret) || '').trim() : ''
+        }
+
+        if (!keyId || !keySecret) {
+          return NextResponse.json({ success: false, error: 'Razorpay Key ID and Secret Key are required' })
+        }
+
+        const rzpRes = await fetch('https://api.razorpay.com/v1/orders?count=1', {
+          headers: {
+            Authorization: 'Basic ' + Buffer.from(`${keyId}:${keySecret}`).toString('base64')
+          }
+        })
+        const rzpData = await rzpRes.json().catch(() => ({}))
+        if (!rzpRes.ok) {
+          return NextResponse.json({
+            success: false,
+            error: rzpData?.error?.description || 'Invalid Razorpay Key ID or Secret Key'
+          })
+        }
+        const modeLabel = keyId.startsWith('rzp_live_') ? 'Live Mode' : 'Test Mode'
+        return NextResponse.json({ success: true, message: `Razorpay credentials verified (${modeLabel})!` })
       }
     }
 

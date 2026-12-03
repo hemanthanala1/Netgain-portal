@@ -186,8 +186,15 @@ export function buildFunnelStages(
   has: ReportMeasures
 ): FunnelStage[] {
   const stages: FunnelStage[] = []
+  const clicksCount = tot.clicks ?? 0
+  const resultsBeforeClicks =
+    has.results && tot.results > 0 && !has.leads && tot.results > clicksCount
+
   if (has.impr && tot.impr > 0) {
     stages.push({ label: 'Impressions', v: tot.impr, cost: tot.cpm, per: 'per 1,000', verb: '' })
+  }
+  if (resultsBeforeClicks) {
+    stages.push({ label: 'Results', v: tot.results, cost: tot.cpr, per: 'each', verb: 'achieve results' })
   }
   if (tot.clicks != null && tot.clicks > 0) {
     stages.push({
@@ -203,13 +210,47 @@ export function buildFunnelStages(
   }
   if (has.leads && tot.leads > 0) {
     stages.push({ label: 'Leads', v: tot.leads, cost: tot.cpl, per: 'each', verb: 'become leads' })
-  } else if (has.results && tot.results > 0) {
+  } else if (!resultsBeforeClicks && has.results && tot.results > 0) {
     stages.push({ label: 'Results', v: tot.results, cost: tot.cpr, per: 'each', verb: 'convert' })
   }
   if (has.purchases && tot.purchases > 0 && !(has.leads || has.results)) {
     stages.push({ label: 'Purchases', v: tot.purchases, cost: tot.cpp, per: 'each', verb: 'purchase' })
   }
   return stages
+}
+
+export function isUnknownDimensionLabel(label: string): boolean {
+  const norm = (label || '').trim().toLowerCase()
+  return (
+    !norm ||
+    norm === 'unknown' ||
+    norm === 'undated' ||
+    norm === 'unspecified' ||
+    norm === 'n/a' ||
+    norm === 'na' ||
+    norm === '-' ||
+    norm.startsWith('(no ')
+  )
+}
+
+export function compareDimensionLabels(
+  a: string,
+  b: string,
+  numericFirst: boolean = false
+): number {
+  const unkA = isUnknownDimensionLabel(a)
+  const unkB = isUnknownDimensionLabel(b)
+  if (unkA !== unkB) return unkA ? 1 : -1
+
+  if (numericFirst) {
+    const na = parseInt(a, 10)
+    const nb = parseInt(b, 10)
+    if (!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb
+    if (!isNaN(na) && isNaN(nb)) return -1
+    if (isNaN(na) && !isNaN(nb)) return 1
+  }
+
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
 }
 
 export const LEVEL_DEFS = {

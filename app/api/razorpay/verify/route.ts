@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
 import { decrypt } from '@/lib/crypto-helper'
+import { isMaskedValue, loadLatestCompanySettings } from '@/lib/settings-security'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -10,13 +11,20 @@ if (supabaseUrl && !supabaseUrl.startsWith('http://') && !supabaseUrl.startsWith
 }
 const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, supabaseServiceKey) : null
 
+function timingSafeHexEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8')
+  const bufB = Buffer.from(b, 'utf8')
+  if (bufA.length !== bufB.length) return false
+  return crypto.timingSafeEqual(bufA, bufB)
+}
+
 export async function POST(request: NextRequest) {
   try {
-    const { 
-      razorpay_order_id, 
-      razorpay_payment_id, 
-      razorpay_signature, 
-      invoiceId 
+    const {
+      razorpay_order_id,
+      razorpay_payment_id,
+      razorpay_signature,
+      invoiceId
     } = await request.json()
 
     if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature || !invoiceId) {
@@ -27,24 +35,21 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Supabase not configured' }, { status: 500 })
     }
 
-    // Fetch company settings for Razorpay credentials
-    const { data: settings, error: settingsError } = await supabase
-      .from('company_settings')
-      .select('payment')
-      .limit(1)
-      .maybeSingle()
+    // Fetch latest company settings for Razorpay credentials
+    const { data: settings, error: settingsError } = await loadLatestCompanySettings(supabase)
 
     if (settingsError || !settings || !settings.payment) {
       return NextResponse.json({ error: 'Payment gateway not configured' }, { status: 400 })
     }
 
     const { razorpaySecretKey } = settings.payment
+    const decryptedSecret = razorpaySecretKey && !isMaskedValue(razorpaySecretKey)
+      ? String(decrypt(String(razorpaySecretKey)) || '').trim()
+      : ''
 
-    if (!razorpaySecretKey) {
-      return NextResponse.json({ error: 'Razorpay secret not found' }, { status: 400 })
+    if (!decryptedSecret) {
+      return NextResponse.json({ error: 'Razorpay secret not found or invalid' }, { status: 400 })
     }
-
-    const decryptedSecret = decrypt(razorpaySecretKey)
 
     // Verify signature
     const text = `${razorpay_order_id}|${razorpay_payment_id}`
@@ -53,16 +58,20 @@ export async function POST(request: NextRequest) {
       .update(text)
       .digest('hex')
 
-    if (expectedSignature !== razorpay_signature) {
+    if (!timingSafeHexEqual(expectedSignature, String(razorpay_signature).trim())) {
       return NextResponse.json({ error: 'Invalid payment signature' }, { status: 400 })
     }
 
     // Fetch the current invoice history first
     const { data: invoiceRow } = await supabase
       .from('invoices')
-      .select('history, client, email, amount')
+      .select('status, payment_id, history, client, email, amount')
       .eq('doc_id', invoiceId)
       .maybeSingle()
+
+    if (invoiceRow?.status === 'paid' && invoiceRow?.payment_id === razorpay_payment_id) {
+      return NextResponse.json({ success: true })
+    }
 
     const nowISO = new Date().toISOString()
     const paidLabel = new Date(nowISO).toLocaleString('en-IN', {

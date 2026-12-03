@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
 import { decrypt } from '@/lib/crypto-helper'
+import { isMaskedValue, loadLatestCompanySettings } from '@/lib/settings-security'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -9,6 +10,13 @@ if (supabaseUrl && !supabaseUrl.startsWith('http://') && !supabaseUrl.startsWith
   supabaseUrl = `https://${supabaseUrl}.supabase.co`
 }
 const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, supabaseServiceKey) : null
+
+function timingSafeHexEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8')
+  const bufB = Buffer.from(b, 'utf8')
+  if (bufA.length !== bufB.length) return false
+  return crypto.timingSafeEqual(bufA, bufB)
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -23,31 +31,28 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Supabase not configured' }, { status: 500 })
     }
 
-    // Fetch company settings for Razorpay Webhook Secret
-    const { data: settings, error: settingsError } = await supabase
-      .from('company_settings')
-      .select('payment')
-      .limit(1)
-      .maybeSingle()
+    // Fetch latest company settings for Razorpay Webhook Secret
+    const { data: settings, error: settingsError } = await loadLatestCompanySettings(supabase)
 
     if (settingsError || !settings || !settings.payment) {
       return NextResponse.json({ error: 'Payment gateway not configured' }, { status: 400 })
     }
 
     const { razorpayWebhookSecret } = settings.payment
+    const decryptedWebhookSecret = razorpayWebhookSecret && !isMaskedValue(razorpayWebhookSecret)
+      ? String(decrypt(String(razorpayWebhookSecret)) || '').trim()
+      : ''
 
-    if (!razorpayWebhookSecret) {
+    if (!decryptedWebhookSecret) {
       return NextResponse.json({ error: 'Razorpay webhook secret not found' }, { status: 400 })
     }
-
-    const decryptedWebhookSecret = decrypt(razorpayWebhookSecret)
 
     const expectedSignature = crypto
       .createHmac('sha256', decryptedWebhookSecret)
       .update(rawBody)
       .digest('hex')
 
-    if (expectedSignature !== signature) {
+    if (!timingSafeHexEqual(expectedSignature, signature.trim())) {
       return NextResponse.json({ error: 'Invalid webhook signature' }, { status: 400 })
     }
 

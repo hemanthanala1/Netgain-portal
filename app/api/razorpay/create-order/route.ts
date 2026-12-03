@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import Razorpay from 'razorpay'
 import { decrypt } from '@/lib/crypto-helper'
+import { isMaskedValue, loadLatestCompanySettings } from '@/lib/settings-security'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -12,49 +13,68 @@ const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, s
 
 export async function POST(request: NextRequest) {
   try {
-    const { invoiceId, amount, currency = 'INR' } = await request.json()
+    const { invoiceId, amount, currency } = await request.json()
 
-    if (!invoiceId || !amount) {
-      return NextResponse.json({ error: 'Missing invoiceId or amount' }, { status: 400 })
+    if (!invoiceId) {
+      return NextResponse.json({ error: 'Missing invoiceId' }, { status: 400 })
     }
 
     if (!supabase) {
       return NextResponse.json({ error: 'Supabase not configured' }, { status: 500 })
     }
 
-    // Fetch company settings for Razorpay credentials
-    const { data: settings, error: settingsError } = await supabase
-      .from('company_settings')
-      .select('payment')
-      .limit(1)
-      .maybeSingle()
+    // Fetch latest company settings for Razorpay credentials
+    const { data: settings, error: settingsError } = await loadLatestCompanySettings(supabase)
 
     if (settingsError || !settings || !settings.payment) {
       return NextResponse.json({ error: 'Payment gateway not configured' }, { status: 400 })
     }
 
-    const { razorpayEnabled, razorpayKeyId, razorpaySecretKey } = settings.payment
+    const { razorpayEnabled, razorpayKeyId, razorpaySecretKey, currency: configuredCurrency } = settings.payment
 
     if (!razorpayEnabled) {
-      return NextResponse.json({ error: 'Razorpay is disabled' }, { status: 400 })
+      return NextResponse.json({ error: 'Razorpay is disabled in Admin Settings' }, { status: 400 })
     }
 
-    if (!razorpayKeyId || !razorpaySecretKey) {
-      return NextResponse.json({ error: 'Razorpay credentials not found' }, { status: 400 })
+    const cleanKeyId = String(razorpayKeyId || '').trim()
+    const decryptedSecret = razorpaySecretKey && !isMaskedValue(razorpaySecretKey)
+      ? String(decrypt(String(razorpaySecretKey)) || '').trim()
+      : ''
+
+    if (!cleanKeyId || !decryptedSecret) {
+      return NextResponse.json({ error: 'Razorpay credentials are missing or invalid' }, { status: 400 })
     }
 
-    const decryptedSecret = decrypt(razorpaySecretKey)
+    // Check authoritative invoice record to prevent paying already-settled invoices or empty amounts
+    const { data: invoiceRow } = await supabase
+      .from('invoices')
+      .select('doc_id, status, amount')
+      .eq('doc_id', invoiceId)
+      .maybeSingle()
+
+    if (invoiceRow?.status === 'paid') {
+      return NextResponse.json({ error: 'This invoice has already been paid' }, { status: 400 })
+    }
+
+    const numericAmount = Number(amount ?? invoiceRow?.amount ?? 0)
+    const amountPaise = Math.round(numericAmount * 100)
+    if (!Number.isFinite(amountPaise) || amountPaise < 100) {
+      return NextResponse.json({ error: 'Invalid invoice amount for online payment' }, { status: 400 })
+    }
+
+    const activeCurrency = String(currency || configuredCurrency || 'INR').trim().toUpperCase() || 'INR'
 
     const razorpay = new Razorpay({
-      key_id: razorpayKeyId,
+      key_id: cleanKeyId,
       key_secret: decryptedSecret
     })
 
     const options = {
-      amount: Math.round(amount * 100), // Razorpay expects amount in smallest currency unit (paise)
-      currency,
-      receipt: invoiceId,
-      payment_capture: 1 // Auto-capture
+      amount: amountPaise,
+      currency: activeCurrency,
+      receipt: String(invoiceId).slice(0, 40),
+      notes: { invoice_id: String(invoiceId) },
+      payment_capture: 1
     }
 
     const order = await razorpay.orders.create(options)
@@ -62,11 +82,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       orderId: order.id,
       amount: order.amount,
-      currency: order.currency
+      currency: order.currency,
+      keyId: cleanKeyId
     })
 
   } catch (error: any) {
     console.error('Error creating Razorpay order:', error)
-    return NextResponse.json({ error: error.message || 'Internal Server Error' }, { status: 500 })
+    const rzpMsg = error?.error?.description || error?.description || error?.message || 'Failed to initialize Razorpay order'
+    const status = Number(error?.statusCode) >= 400 && Number(error?.statusCode) < 600 ? Number(error.statusCode) : 500
+    return NextResponse.json({ error: rzpMsg }, { status })
   }
 }

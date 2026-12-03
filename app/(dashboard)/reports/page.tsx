@@ -464,7 +464,14 @@ function ReportsPageContent() {
 
   const agingChartData = Object.entries(derived.agingBuckets).map(([name, value]) => ({ name, value }))
   const expenseChartData = Object.entries(derived.expenseByCategory).map(([name, value]) => ({ name, value }))
-  const clientStatusData = Object.entries(derived.clientsByStatus).map(([name, value]) => ({ name, value }))
+  const clientStatusData = Object.entries(derived.clientsByStatus)
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => {
+      const unkA = a.name.toLowerCase() === 'unknown'
+      const unkB = b.name.toLowerCase() === 'unknown'
+      if (unkA !== unkB) return unkA ? 1 : -1
+      return b.value - a.value
+    })
 
   const ReportHeader = ({ title, description, onExport }: { title: string; description?: string; onExport?: () => void }) => (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1407,18 +1414,18 @@ function ReportsPageContent() {
                             <TableCell className="py-3 px-4 text-right font-semibold text-gold">
                               {formatCurrency(Number(sm.spend) || 0)}
                             </TableCell>
-                            <TableCell className="py-3 px-4 text-right text-muted-foreground font-mono text-[11px]">
+                            <TableCell className="py-3 px-4 text-right text-muted-foreground tabular-nums-lining text-[11px]">
                               {formatters.int(Number(sm.impressions) || 0)}
                             </TableCell>
                             <TableCell className="py-3 px-4 text-right">
-                              <span className="font-semibold text-foreground font-mono text-[11px]">
+                              <span className="font-semibold text-foreground tabular-nums-lining text-[11px]">
                                 {formatters.int(Number(sm.clicks) || 0)}
                               </span>
-                              <span className="text-[10px] text-cyan-400 ml-1">
+                              <span className="text-[10px] text-cyan-400 ml-1 tabular-nums-lining">
                                 ({Number(sm.ctr || 0).toFixed(2)}%)
                               </span>
                             </TableCell>
-                            <TableCell className="py-3 px-4 text-right font-semibold text-foreground font-mono text-[11px]">
+                            <TableCell className="py-3 px-4 text-right font-semibold text-foreground tabular-nums-lining text-[11px]">
                               {sm.roas ? `${Number(sm.roas).toFixed(2)}x` : '—'}
                             </TableCell>
                             <TableCell className="py-3 px-4 text-center">

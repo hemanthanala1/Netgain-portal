@@ -791,7 +791,7 @@ function ClientDashboardContent() {
         supabase.from('projects').select('id, doc_id, title, client, status, stack, created_at, history'),
         supabase.from('client_notifications').select('*').or(`client_id.eq."${session.company}",client_id.eq."${session.email}"`).order('created_at', { ascending: false }),
         supabase.from('document_tokens').select('document_type, document_id, token').eq('status', 'active'),
-        fetchSharedSettings(),
+        fetchSharedSettings(true),
         session.clientId ? supabase.from('crm_clients').select('website, address, gst').eq('id', session.clientId).maybeSingle() : Promise.resolve({ data: null }),
         supabase.from('meetings').select('*').or(`client_email.eq."${clientEmail}",client_name.eq."${session.company}"`).order('meeting_date', { ascending: false }),
         supabase.from('team_members').select('id, name, email, profile_id'),
@@ -1209,17 +1209,26 @@ function ClientDashboardContent() {
       const orderRes = await fetch('/api/razorpay/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ invoiceId: doc.docId, amount: doc.amount })
+        body: JSON.stringify({
+          invoiceId: doc.docId,
+          amount: doc.amount,
+          currency: companySettings?.payment?.currency || 'INR'
+        })
       })
 
-      const orderData = await orderRes.json()
+      const orderData = await orderRes.json().catch(() => ({}))
 
       if (!orderRes.ok) {
         throw new Error(orderData.error || 'Failed to create order')
       }
 
+      const razorpayKey = String(orderData.keyId || companySettings?.payment?.razorpayKeyId || '').trim()
+      if (!razorpayKey) {
+        throw new Error('Razorpay Key ID is not configured in settings')
+      }
+
       const options = {
-        key: companySettings?.payment?.razorpayKeyId,
+        key: razorpayKey,
         amount: orderData.amount,
         currency: orderData.currency,
         name: companySettings?.company?.name || 'Netgain Studio',
@@ -1245,8 +1254,8 @@ function ClientDashboardContent() {
               fetchClientData(true) // Refresh data
               if (selectedDoc?.id === doc.id) setSelectedDoc({ ...doc, status: 'paid', raw: { ...doc.raw, paid_at: new Date().toISOString() } } as any)
             } else {
-              const verifyData = await verifyRes.json()
-              toast({ title: 'Payment Verification Failed', description: verifyData.error, variant: 'destructive' })
+              const verifyData = await verifyRes.json().catch(() => ({}))
+              toast({ title: 'Payment Verification Failed', description: verifyData.error || 'Verification failed', variant: 'destructive' })
             }
           } catch (err) {
             toast({ title: 'Payment Error', description: 'Could not verify payment', variant: 'destructive' })
@@ -1255,6 +1264,7 @@ function ClientDashboardContent() {
         prefill: {
           name: session?.name || '',
           email: session?.email || '',
+          contact: (session as any)?.phone || '',
         },
         theme: {
           color: '#D4AF37'

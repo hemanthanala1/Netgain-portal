@@ -63,11 +63,13 @@ import type {
 import {
   aggregateRows,
   buildFunnelStages,
+  compareDimensionLabels,
   formatters,
   generateInsights,
   getEfficiencyMetric,
   getTargetClass,
   groupRowsBy,
+  isUnknownDimensionLabel,
   LEVEL_DEFS,
   parseTargetRange
 } from '@/lib/ads/aggregator'
@@ -162,12 +164,7 @@ export function AdsDashboard({
     reportData.rows.forEach((r) => {
       if (r.age) s.add(r.age)
     })
-    return Array.from(s).sort((a, b) => {
-      const na = parseInt(a, 10)
-      const nb = parseInt(b, 10)
-      if (isNaN(na) || isNaN(nb)) return a.localeCompare(b)
-      return na - nb
-    })
+    return Array.from(s).sort((a, b) => compareDimensionLabels(a, b, true))
   }, [reportData])
 
   const genders = useMemo(() => {
@@ -176,7 +173,7 @@ export function AdsDashboard({
     reportData.rows.forEach((r) => {
       if (r.gender) s.add(r.gender)
     })
-    return Array.from(s).sort()
+    return Array.from(s).sort((a, b) => compareDimensionLabels(a, b, false))
   }, [reportData])
 
   // Date range calculation
@@ -776,7 +773,7 @@ function OverviewSection({
             <CardTitle className="text-base font-bold flex items-center justify-between">
               <span>Performance Conversion Funnel</span>
               <span className="text-xs font-normal text-muted-foreground">
-                Impressions to {has.leads ? 'Leads' : has.results ? 'Results' : 'Conversions'}
+                {funnelStages.map((s) => s.label).join(' → ')}
               </span>
             </CardTitle>
             <CardDescription className="text-xs">
@@ -1099,7 +1096,7 @@ function OverviewSection({
                       <span className="font-semibold text-foreground truncate max-w-[260px] sm:max-w-[340px]" title={name}>
                         {name}
                       </span>
-                      <div className="flex items-center gap-2 font-mono shrink-0">
+                      <div className="flex items-center gap-2 tabular-nums-lining shrink-0">
                         <span className="text-foreground font-bold">
                           {formatters.inr(g.spend, currency)}
                         </span>
@@ -1206,14 +1203,14 @@ function AudienceSection({
     if (!ageOn) return ['All ages']
     const s = new Set<string>()
     rows.forEach((r) => s.add(r.age || 'Unknown'))
-    return Array.from(s).sort((a, b) => parseInt(a, 10) - parseInt(b, 10))
+    return Array.from(s).sort((a, b) => compareDimensionLabels(a, b, true))
   }, [rows, ageOn])
 
   const gens = useMemo(() => {
     if (!genOn) return ['All genders']
     const s = new Set<string>()
     rows.forEach((r) => s.add(r.gender || 'Unknown'))
-    return Array.from(s).sort()
+    return Array.from(s).sort((a, b) => compareDimensionLabels(a, b, false))
   }, [rows, genOn])
 
   const getMetricVal = (agg: AggregatedMetrics) => {
@@ -1354,11 +1351,11 @@ function AudienceSection({
                                   : undefined
                             }}
                           >
-                            <span className="font-semibold text-foreground font-mono">
+                            <span className="font-semibold text-foreground tabular-nums-lining">
                               {formatMetricVal(v)}
                             </span>
                             {cellAgg && heatMetric !== 'spend' && cellAgg.spend > 0 && (
-                              <span className="block text-[10px] text-muted-foreground">
+                              <span className="block text-[10px] text-muted-foreground tabular-nums-lining">
                                 {formatters.inr(cellAgg.spend, currency)}
                               </span>
                             )}
@@ -1366,7 +1363,7 @@ function AudienceSection({
                         )
                       })}
                       {gens.length > 1 && (
-                        <TableCell className="py-2.5 px-3 text-center font-bold bg-muted/40 font-mono">
+                        <TableCell className="py-2.5 px-3 text-center font-bold bg-muted/40 tabular-nums-lining">
                           {formatMetricVal(rowVal)}
                         </TableCell>
                       )}
@@ -1426,7 +1423,14 @@ function DimensionBarsCard({
 }) {
   const groups = useMemo(() => {
     const gs = groupRowsBy(rows, (r) => String(r[dimKey] || 'Unknown'))
-    return gs.sort((a, b) => b.spend - a.spend).slice(0, 10)
+    return gs
+      .sort((a, b) => {
+        const unkA = isUnknownDimensionLabel(a.key)
+        const unkB = isUnknownDimensionLabel(b.key)
+        if (unkA !== unkB) return unkA ? 1 : -1
+        return b.spend - a.spend
+      })
+      .slice(0, 10)
   }, [rows, dimKey])
 
   const maxSpend = groups.length ? groups[0].spend || 1 : 1
@@ -1445,7 +1449,7 @@ function DimensionBarsCard({
                 <span className="font-semibold text-foreground truncate max-w-[200px]" title={g.key}>
                   {g.key}
                 </span>
-                <span className="font-mono text-foreground font-bold">
+                <span className="tabular-nums-lining text-foreground font-bold">
                   {formatters.inr(g.spend, currency)}{' '}
                   <span className="text-[10px] text-muted-foreground font-normal">({Math.round(share)}%)</span>
                 </span>
@@ -1524,9 +1528,12 @@ function CampaignsTableSection({
     gs.sort((a, b) => {
       if (sortKey === 'name') {
         if (safeLevel === 'date') {
+          const unkA = isUnknownDimensionLabel(String(a.key))
+          const unkB = isUnknownDimensionLabel(String(b.key))
+          if (unkA !== unkB) return unkA ? 1 : -1
           return sortDir * String(a.key).localeCompare(String(b.key))
         }
-        return sortDir * L.name(a.first).localeCompare(L.name(b.first))
+        return sortDir * compareDimensionLabels(L.name(a.first), L.name(b.first), false)
       }
       const x = (a as any)[sortKey]
       const y = (b as any)[sortKey]
@@ -1670,7 +1677,7 @@ function CampaignsTableSection({
                       return (
                         <TableCell
                           key={c.k}
-                          className={`py-2 px-3 whitespace-nowrap font-mono ${
+                          className={`py-2 px-3 whitespace-nowrap tabular-nums-lining ${
                             highlightClass === 'good'
                               ? 'text-emerald-600 dark:text-emerald-400 font-bold'
                               : highlightClass === 'bad'
@@ -1695,7 +1702,7 @@ function CampaignsTableSection({
                   All Shown ({formatters.int(groups.length)} {L.label.toLowerCase()}s)
                 </TableCell>
                 {cols.map((c) => (
-                  <TableCell key={c.k} className="py-2.5 px-3 font-mono">
+                  <TableCell key={c.k} className="py-2.5 px-3 tabular-nums-lining">
                     {c.fmt((tot as any)[c.k])}
                   </TableCell>
                 ))}
@@ -1911,26 +1918,35 @@ function FunnelSvg({ stages, currency }: { stages: FunnelStage[]; currency: stri
                   {formatters.inr2(s.cost, currency)} {s.per}
                 </text>
               )}
-              {j > 0 && stages[j - 1].v > 0 && (
-                <g>
-                  <text
-                    x={(xs[j] + xs[j - 1]) / 2}
-                    y={252}
-                    textAnchor="middle"
-                    className="text-[15px] fill-emerald-600 dark:text-emerald-400 font-bold"
-                  >
-                    {formatters.pct((s.v / stages[j - 1].v) * 100)}
-                  </text>
-                  <text
-                    x={(xs[j] + xs[j - 1]) / 2}
-                    y={266}
-                    textAnchor="middle"
-                    className="text-[10px] fill-muted-foreground font-medium"
-                  >
-                    {s.verb ? `of ${stages[j - 1].label.toLowerCase()} ${s.verb}` : ''}
-                  </text>
-                </g>
-              )}
+              {j > 0 && stages[j - 1].v > 0 && (() => {
+                const prev = stages[j - 1]
+                const ratioPct = (s.v / prev.v) * 100
+                const isRatioExceeding = s.v > prev.v
+                return (
+                  <g>
+                    <text
+                      x={(xs[j] + xs[j - 1]) / 2}
+                      y={252}
+                      textAnchor="middle"
+                      className="text-[15px] fill-emerald-600 dark:text-emerald-400 font-bold"
+                    >
+                      {isRatioExceeding ? `${(s.v / prev.v).toFixed(2)}x` : formatters.pct(ratioPct)}
+                    </text>
+                    <text
+                      x={(xs[j] + xs[j - 1]) / 2}
+                      y={266}
+                      textAnchor="middle"
+                      className="text-[10px] fill-muted-foreground font-medium"
+                    >
+                      {isRatioExceeding
+                        ? `per ${prev.label.toLowerCase().replace(/s$/, '')}`
+                        : s.verb
+                        ? `of ${prev.label.toLowerCase()} ${s.verb}`
+                        : ''}
+                    </text>
+                  </g>
+                )
+              })()}
             </g>
           ))}
         </svg>
@@ -1939,20 +1955,24 @@ function FunnelSvg({ stages, currency }: { stages: FunnelStage[]; currency: stri
       {/* Mobile Stacked Funnel */}
       <div className="block sm:hidden space-y-3">
         {stages.map((s, j) => {
-          const rate = j > 0 && stages[j - 1].v > 0 ? (s.v / stages[j - 1].v) * 100 : null
-          const maxRaw = stages[0].v || 1
+          const prev = j > 0 ? stages[j - 1] : null
+          const rate = prev && prev.v > 0 ? (s.v / prev.v) * 100 : null
+          const maxRaw = Math.max(...stages.map((st) => st.v)) || 1
           const pctWidth = Math.max(8, (s.v / maxRaw) * 100)
 
           return (
             <div key={j} className="space-y-1.5 p-3 rounded-lg bg-muted/30 border border-border">
-              {rate != null && (
+              {rate != null && prev && (
                 <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mb-1">
-                  ↓ {formatters.pct(rate)} converted from {stages[j - 1].label.toLowerCase()}
+                  ↓{' '}
+                  {s.v > prev.v
+                    ? `${(s.v / prev.v).toFixed(2)}x per ${prev.label.toLowerCase().replace(/s$/, '')}`
+                    : `${formatters.pct(rate)} converted from ${prev.label.toLowerCase()}`}
                 </p>
               )}
               <div className="flex justify-between items-center text-xs">
                 <span className="font-semibold text-foreground">{s.label}</span>
-                <span className="font-bold font-mono">{formatters.int(s.v)}</span>
+                <span className="font-bold tabular-nums-lining">{formatters.int(s.v)}</span>
               </div>
               <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
                 <div
