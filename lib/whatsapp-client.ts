@@ -153,6 +153,23 @@ export function normalizeWhatsAppNumberClient(
   return { ok: true, digits }
 }
 
+async function probeWhatsAppEdgeViaProxy(): Promise<{
+  projectRef?: string
+  sendFunctionDeployed: boolean
+  sendProbeStatus?: number
+  webhookFunctionDeployed?: boolean
+  webhookProbeStatus?: number
+} | null> {
+  try {
+    const res = await fetch('/api/whatsapp/edge-proxy', { method: 'GET', cache: 'no-store' })
+    const data = await res.json().catch(() => null)
+    if (!data || typeof data.sendFunctionDeployed !== 'boolean') return null
+    return data
+  } catch {
+    return null
+  }
+}
+
 async function invokeWhatsAppEdgeFunction<T = any>(payload: Record<string, any>): Promise<T> {
   const { data: { session } } = await supabase.auth.getSession()
   const headers: Record<string, string> = {}
@@ -182,9 +199,60 @@ async function invokeWhatsAppEdgeFunction<T = any>(payload: Record<string, any>)
       })
     }
 
+    // Browser CORS / preflight 404 causes supabase-js to throw FunctionsFetchError
+    // ("Failed to send a request to the Edge Function") with no HTTP status.
+    // Relay via our server-side route to return the exact upstream error or succeed.
+    const isNetworkOrPreflightError =
+      !statusCode ||
+      statusCode === 404 ||
+      (error as any)?.name === 'FunctionsFetchError' ||
+      /failed to send a request|not found|fetch/i.test(error.message || '')
+
+    if (isNetworkOrPreflightError && typeof window !== 'undefined') {
+      if (session?.access_token) {
+        try {
+          const proxyRes = await fetch('/api/whatsapp/edge-proxy', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${session.access_token}`,
+            },
+            body: JSON.stringify(payload),
+          })
+          const proxyData = await proxyRes.json().catch(() => null)
+          if (proxyRes.ok && proxyData && proxyData.ok !== false) {
+            return proxyData as T
+          }
+          const isNotDeployed = proxyRes.status === 404 || proxyData?.code === 'EDGE_NOT_DEPLOYED'
+          const msg =
+            proxyData?.error ||
+            (isNotDeployed
+              ? 'Supabase Edge Function "whatsapp-send-message" is not deployed yet (HTTP 404). Deploy it via CLI or Supabase Dashboard.'
+              : `Edge Function returned HTTP ${proxyRes.status}`)
+          throw Object.assign(new Error(msg), {
+            code: isNotDeployed ? 'EDGE_NOT_DEPLOYED' : proxyData?.code,
+            status: proxyRes.status,
+            details: proxyData,
+          })
+        } catch (proxyErr: any) {
+          if (proxyErr?.code || proxyErr?.status) throw proxyErr
+        }
+      } else {
+        const probe = await probeWhatsAppEdgeViaProxy()
+        if (probe && !probe.sendFunctionDeployed) {
+          throw Object.assign(
+            new Error(
+              `Supabase Edge Function "whatsapp-send-message" is not deployed on project "${probe.projectRef || 'Supabase'}" yet (HTTP ${probe.sendProbeStatus || 404}).`
+            ),
+            { code: 'EDGE_NOT_DEPLOYED', status: probe.sendProbeStatus || 404, details: probe }
+          )
+        }
+      }
+    }
+
     if (statusCode === 404 || /not found/i.test(error.message || '')) {
       throw Object.assign(
-        new Error('Supabase Edge Function "whatsapp-send-message" is not deployed yet. Deploy it with `supabase functions deploy whatsapp-send-message`.'),
+        new Error('Supabase Edge Function "whatsapp-send-message" is not deployed yet. Deploy it via CLI or Supabase Dashboard.'),
         { code: 'EDGE_NOT_DEPLOYED', status: 404 }
       )
     }
@@ -200,10 +268,21 @@ export async function fetchWhatsAppIntegrationStatus(pingMeta = true): Promise<W
     const res = await invokeWhatsAppEdgeFunction<any>({ action: 'status', pingMeta })
     return { ...res, edgeDeployed: true }
   } catch (err: any) {
+    let edgeDeployed = err?.code !== 'EDGE_NOT_DEPLOYED'
+    let errorMessage = err?.message || 'Unable to load WhatsApp Edge Function status'
+
+    if (edgeDeployed && typeof window !== 'undefined') {
+      const probe = await probeWhatsAppEdgeViaProxy()
+      if (probe && !probe.sendFunctionDeployed) {
+        edgeDeployed = false
+        errorMessage = `Supabase Edge Function "whatsapp-send-message" is not deployed on project "${probe.projectRef || 'Supabase'}" yet (HTTP ${probe.sendProbeStatus || 404}).`
+      }
+    }
+
     return {
       ok: false,
-      edgeDeployed: err?.code !== 'EDGE_NOT_DEPLOYED',
-      error: err?.message || 'Unable to load WhatsApp Edge Function status',
+      edgeDeployed,
+      error: errorMessage,
     }
   }
 }

@@ -1,26 +1,10 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import {
-  buildPublicConfigStatus,
-  loadWhatsAppConfigFromEnv,
-  maskPhoneNumber,
-  type WhatsAppRuntimeConfig,
-} from './config.ts'
-import { normalizeWhatsAppRecipient } from './phone.ts'
-import {
-  buildMetaTemplatePayload,
-  classifyMetaApiError,
-  fetchPhoneProfileFromMeta,
-  fetchTemplatesFromMeta,
-  fetchWabaWebhookStatusFromMeta,
-  fetchWithTimeout,
-  uploadMediaToMeta,
-  type MediaInput,
-  type TemplateInput,
-} from './meta.ts'
 
+// ── CORS & Response Helpers ──────────────────────────────────────────────────
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers':
+    'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-version',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
@@ -31,6 +15,387 @@ function json(body: Record<string, unknown>, status = 200): Response {
   })
 }
 
+// ── Secure Secrets Configuration ─────────────────────────────────────────────
+interface WhatsAppRuntimeConfig {
+  accessToken: string
+  phoneNumberId: string
+  businessAccountId: string
+  metaAppId: string
+  metaAppSecret: string
+  verifyToken: string
+  graphApiVersion: string
+}
+
+function readEnv(key: string): string | undefined {
+  const denoGlobal = (globalThis as { Deno?: { env?: { get(name: string): string | undefined } } }).Deno
+  return denoGlobal?.env?.get(key)
+}
+
+function normalizeGraphApiVersion(rawVersion: string | undefined): string {
+  const cleaned = String(rawVersion || '').trim()
+  if (/^v\d+\.\d+$/.test(cleaned)) return cleaned
+  if (/^\d+\.\d+$/.test(cleaned)) return `v${cleaned}`
+  return 'v21.0'
+}
+
+function cleanAccessToken(raw: string | undefined): string {
+  return String(raw || '').replace(/^Bearer\s+/i, '').trim()
+}
+
+function loadWhatsAppConfigFromEnv(): WhatsAppRuntimeConfig {
+  return {
+    accessToken: cleanAccessToken(readEnv('WHATSAPP_ACCESS_TOKEN')),
+    phoneNumberId: String(readEnv('WHATSAPP_PHONE_NUMBER_ID') || '').trim(),
+    businessAccountId: String(readEnv('WHATSAPP_BUSINESS_ACCOUNT_ID') || '').trim(),
+    metaAppId: String(readEnv('META_APP_ID') || '').trim(),
+    metaAppSecret: String(readEnv('META_APP_SECRET') || '').trim(),
+    verifyToken: String(readEnv('WHATSAPP_VERIFY_TOKEN') || '').trim(),
+    graphApiVersion: normalizeGraphApiVersion(readEnv('WHATSAPP_GRAPH_API_VERSION')),
+  }
+}
+
+function maskIdentifier(val: string, visibleEnd = 4): string {
+  if (!val) return ''
+  if (val.length <= visibleEnd) return '*'.repeat(val.length)
+  return `${'*'.repeat(Math.max(4, val.length - visibleEnd))}${val.slice(-visibleEnd)}`
+}
+
+function maskPhoneNumber(digits: string): string {
+  if (!digits) return ''
+  if (digits.length <= 6) return '*'.repeat(digits.length)
+  return `${digits.slice(0, 2)}${'*'.repeat(digits.length - 6)}${digits.slice(-4)}`
+}
+
+function buildPublicConfigStatus(cfg: WhatsAppRuntimeConfig) {
+  return {
+    hasAccessToken: Boolean(cfg.accessToken),
+    hasPhoneNumberId: Boolean(cfg.phoneNumberId),
+    hasBusinessAccountId: Boolean(cfg.businessAccountId),
+    hasMetaAppId: Boolean(cfg.metaAppId),
+    hasMetaAppSecret: Boolean(cfg.metaAppSecret),
+    hasVerifyToken: Boolean(cfg.verifyToken),
+    phoneNumberIdMasked: maskIdentifier(cfg.phoneNumberId),
+    phoneNumberId: cfg.phoneNumberId,
+    businessAccountId: cfg.businessAccountId,
+    metaAppId: cfg.metaAppId,
+    graphApiVersion: cfg.graphApiVersion,
+    isReadyToSend: Boolean(cfg.accessToken && cfg.phoneNumberId),
+    isWebhookReady: Boolean(cfg.metaAppSecret && cfg.verifyToken),
+  }
+}
+
+// ── Phone Normalization ──────────────────────────────────────────────────────
+function normalizeWhatsAppRecipient(
+  rawPhone: string,
+  defaultCountryCode = '91'
+): { ok: true; digits: string } | { ok: false; error: string } {
+  const trimmed = String(rawPhone || '').trim()
+  if (!trimmed) {
+    return { ok: false, error: 'Recipient WhatsApp phone number is required.' }
+  }
+
+  const hasPlusPrefix = trimmed.startsWith('+')
+  let digits = trimmed.replace(/\D/g, '')
+
+  if (!hasPlusPrefix) {
+    if (digits.length === 11 && digits.startsWith('0')) {
+      digits = digits.slice(1)
+    }
+    if (digits.length === 10) {
+      digits = `${defaultCountryCode}${digits}`
+    }
+  }
+
+  if (digits.length < 10 || digits.length > 15 || /^0+$/.test(digits)) {
+    return {
+      ok: false,
+      error: `Invalid WhatsApp number "${rawPhone}". Provide international digits with country code (e.g. 919876543210).`,
+    }
+  }
+
+  return { ok: true, digits }
+}
+
+// ── Meta Graph API Helpers ───────────────────────────────────────────────────
+interface ClassifiedMetaError {
+  httpStatus: number
+  code: string
+  message: string
+  policyRestricted?: boolean
+}
+
+interface TemplateInput {
+  name: string
+  language?: string
+  category?: string
+  headerParam?: {
+    type: 'text' | 'image' | 'document' | 'video'
+    value: string
+    filename?: string
+  } | null
+  bodyParams?: string[]
+  buttonParams?: Array<{
+    sub_type: 'quick_reply' | 'url'
+    index: number
+    value: string
+  }>
+}
+
+interface MediaInput {
+  url?: string
+  base64?: string
+  mimeType?: string
+  filename?: string
+  caption?: string
+}
+
+function classifyMetaApiError(httpStatus: number, rawPayload: any): ClassifiedMetaError {
+  const err = rawPayload?.error || {}
+  const numCode = err?.code !== undefined ? Number(err.code) : 0
+  const code = numCode ? String(numCode) : `HTTP_${httpStatus || 500}`
+  const details = err?.error_data?.details || err?.error_user_msg || err?.message || 'Meta WhatsApp Cloud API request failed'
+
+  if (numCode === 190 || httpStatus === 401) {
+    return {
+      httpStatus: httpStatus || 401,
+      code,
+      message: `Meta Access Token is invalid or expired (${details}). Generate a permanent System User token and update WHATSAPP_ACCESS_TOKEN in Supabase secrets.`,
+    }
+  }
+  if (numCode === 10 || numCode === 200 || httpStatus === 403) {
+    return {
+      httpStatus: httpStatus || 403,
+      code,
+      message: `Missing Meta WhatsApp API permissions (${details}). Ensure whatsapp_business_messaging and whatsapp_business_management are granted.`,
+    }
+  }
+  if (numCode === 100 || numCode === 33) {
+    return {
+      httpStatus: httpStatus || 400,
+      code,
+      message: `Invalid WhatsApp Phone Number ID or parameter (${details}). Verify WHATSAPP_PHONE_NUMBER_ID in Supabase secrets.`,
+    }
+  }
+  if (numCode === 131026) {
+    return {
+      httpStatus: httpStatus || 400,
+      code,
+      message: `Recipient number cannot receive this WhatsApp message (${details}). Confirm the number is active on WhatsApp.`,
+    }
+  }
+  if (numCode === 131030) {
+    return {
+      httpStatus: httpStatus || 400,
+      code,
+      message: `Recipient number is not in your Meta test allowed recipient list (${details}). Add it in Meta Developer Console -> WhatsApp -> API Setup.`,
+    }
+  }
+  if (numCode === 131047) {
+    return {
+      httpStatus: httpStatus || 400,
+      code,
+      policyRestricted: true,
+      message: `Outside the 24-hour customer service window (Meta #131047). Business-initiated messages outside 24 hours must use an approved WhatsApp Template.`,
+    }
+  }
+  if (numCode === 132000 || numCode === 132001 || numCode === 132012 || numCode === 132005 || numCode === 132015) {
+    return {
+      httpStatus: httpStatus || 400,
+      code,
+      message: `Template unavailable or parameter mismatch (Meta #${code}): ${details}. Check template approval status, language code, and dynamic parameters.`,
+    }
+  }
+  if (numCode === 131042) {
+    return {
+      httpStatus: httpStatus || 402,
+      code,
+      message: `WhatsApp Business account billing/eligibility restriction (Meta #131042): ${details}.`,
+    }
+  }
+  if (numCode === 130429 || numCode === 80007 || httpStatus === 429) {
+    return {
+      httpStatus: 429,
+      code,
+      message: `Meta WhatsApp API rate limit reached (${details}). Please wait briefly and retry.`,
+    }
+  }
+  if (httpStatus >= 500) {
+    return {
+      httpStatus,
+      code,
+      message: `Meta WhatsApp Cloud API service error (${httpStatus}): ${details}.`,
+    }
+  }
+  return {
+    httpStatus: httpStatus || 400,
+    code,
+    message: `Meta API Error (${code}): ${details}`,
+  }
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 15000): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(url, { ...init, signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function buildMetaTemplatePayload(template: TemplateInput) {
+  const name = String(template.name || '').trim()
+  const languageCode = String(template.language || 'en_US').trim() || 'en_US'
+  const components: any[] = []
+
+  if (template.headerParam && String(template.headerParam.value || '').trim()) {
+    const hp = template.headerParam
+    if (hp.type === 'text') {
+      components.push({
+        type: 'header',
+        parameters: [{ type: 'text', text: String(hp.value).trim() }],
+      })
+    } else if (hp.type === 'image' || hp.type === 'video' || hp.type === 'document') {
+      const mediaObj: Record<string, string> = { link: String(hp.value).trim() }
+      if (hp.type === 'document' && hp.filename) mediaObj.filename = hp.filename
+      components.push({
+        type: 'header',
+        parameters: [{ type: hp.type, [hp.type]: mediaObj }],
+      })
+    }
+  }
+
+  const cleanBodyParams = (template.bodyParams || [])
+    .map((v) => String(v ?? '').trim())
+    .filter((v) => v.length > 0)
+  if (cleanBodyParams.length > 0) {
+    components.push({
+      type: 'body',
+      parameters: cleanBodyParams.map((text) => ({ type: 'text', text })),
+    })
+  }
+
+  if (Array.isArray(template.buttonParams)) {
+    for (const btn of template.buttonParams) {
+      const val = String(btn?.value || '').trim()
+      if (!val) continue
+      components.push({
+        type: 'button',
+        sub_type: btn.sub_type === 'url' ? 'url' : 'quick_reply',
+        index: String(btn.index ?? 0),
+        parameters: [
+          btn.sub_type === 'url' ? { type: 'text', text: val } : { type: 'payload', payload: val },
+        ],
+      })
+    }
+  }
+
+  return {
+    name,
+    language: { code: languageCode },
+    ...(components.length > 0 ? { components } : {}),
+  }
+}
+
+async function uploadMediaToMeta(
+  cfg: WhatsAppRuntimeConfig,
+  media: MediaInput
+): Promise<{ ok: true; mediaId: string } | { ok: false; error: ClassifiedMetaError }> {
+  if (!media.base64 || !media.mimeType) {
+    return {
+      ok: false,
+      error: {
+        httpStatus: 400,
+        code: 'MISSING_MEDIA_DATA',
+        message: 'Base64 file data and MIME type are required for direct media upload.',
+      },
+    }
+  }
+
+  const strippedBase64 = media.base64.includes(',') ? media.base64.split(',')[1] : media.base64
+  const binaryStr = atob(strippedBase64)
+  const bytes = new Uint8Array(binaryStr.length)
+  for (let i = 0; i < binaryStr.length; i++) {
+    bytes[i] = binaryStr.charCodeAt(i)
+  }
+
+  const formData = new FormData()
+  formData.append('messaging_product', 'whatsapp')
+  formData.append('type', media.mimeType)
+  formData.append('file', new Blob([bytes], { type: media.mimeType }), media.filename || 'attachment')
+
+  try {
+    const res = await fetchWithTimeout(
+      `https://graph.facebook.com/${cfg.graphApiVersion}/${encodeURIComponent(cfg.phoneNumberId)}/media`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${cfg.accessToken}` },
+        body: formData,
+      },
+      25000
+    )
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data?.id) {
+      return { ok: false, error: classifyMetaApiError(res.status, data) }
+    }
+    return { ok: true, mediaId: String(data.id) }
+  } catch (err) {
+    const isTimeout = err instanceof DOMException && err.name === 'AbortError'
+    return {
+      ok: false,
+      error: {
+        httpStatus: isTimeout ? 504 : 502,
+        code: isTimeout ? 'NETWORK_TIMEOUT' : 'NETWORK_ERROR',
+        message: isTimeout
+          ? 'Timed out while uploading media to Meta WhatsApp Cloud API.'
+          : `Network error uploading media to Meta: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      },
+    }
+  }
+}
+
+async function fetchPhoneProfileFromMeta(cfg: WhatsAppRuntimeConfig) {
+  const res = await fetchWithTimeout(
+    `https://graph.facebook.com/${cfg.graphApiVersion}/${encodeURIComponent(cfg.phoneNumberId)}?fields=display_phone_number,verified_name,quality_rating,code_verification_status,name_status`,
+    { method: 'GET', headers: { Authorization: `Bearer ${cfg.accessToken}` } }
+  )
+  const data = await res.json().catch(() => ({}))
+  return { ok: res.ok, httpStatus: res.status, data }
+}
+
+async function fetchWabaWebhookStatusFromMeta(cfg: WhatsAppRuntimeConfig) {
+  if (!cfg.businessAccountId) return null
+  try {
+    const res = await fetchWithTimeout(
+      `https://graph.facebook.com/${cfg.graphApiVersion}/${encodeURIComponent(cfg.businessAccountId)}/subscribed_apps`,
+      { method: 'GET', headers: { Authorization: `Bearer ${cfg.accessToken}` } }
+    )
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) return { ok: false, subscribed: false, error: classifyMetaApiError(res.status, data).message }
+    const apps = Array.isArray(data?.data) ? data.data : []
+    return { ok: true, subscribed: apps.length > 0, appsCount: apps.length }
+  } catch {
+    return null
+  }
+}
+
+async function fetchTemplatesFromMeta(cfg: WhatsAppRuntimeConfig) {
+  if (!cfg.businessAccountId) {
+    return { ok: false, httpStatus: 400, error: 'WHATSAPP_BUSINESS_ACCOUNT_ID is not configured in Supabase secrets.', templates: [] }
+  }
+  const res = await fetchWithTimeout(
+    `https://graph.facebook.com/${cfg.graphApiVersion}/${encodeURIComponent(cfg.businessAccountId)}/message_templates?fields=name,status,category,language,components&limit=100`,
+    { method: 'GET', headers: { Authorization: `Bearer ${cfg.accessToken}` } }
+  )
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const classified = classifyMetaApiError(res.status, data)
+    return { ok: false, httpStatus: classified.httpStatus, error: classified.message, templates: [] }
+  }
+  return { ok: true, httpStatus: 200, templates: Array.isArray(data?.data) ? data.data : [] }
+}
+
+// ── Telemetry & Status Helpers ───────────────────────────────────────────────
 async function writeApiLog(
   supabase: any,
   entry: {
@@ -158,6 +523,7 @@ async function buildStatusResponse(supabase: any, cfg: WhatsAppRuntimeConfig, pi
   }
 }
 
+// ── Main Edge Function Handler ───────────────────────────────────────────────
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: CORS_HEADERS })
@@ -177,7 +543,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     auth: { persistSession: false, autoRefreshToken: false },
   })
 
-  // Require an authenticated ERP user session JWT
+  // Authenticate caller JWT
   const authHeader = req.headers.get('authorization') || ''
   const userJwt = authHeader.replace(/^Bearer\s+/i, '').trim()
   if (!userJwt) {
@@ -199,14 +565,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const action = String(body.action || 'send').trim().toLowerCase()
   const cfg = loadWhatsAppConfigFromEnv()
 
-  // ── ACTION: status ──────────────────────────────────────────────────────────
   if (action === 'status') {
     const pingMeta = Boolean(body.pingMeta ?? true)
     const overview = await buildStatusResponse(supabase, cfg, pingMeta)
     return json(overview, 200)
   }
 
-  // ── ACTION: test_connection ─────────────────────────────────────────────────
   if (action === 'test_connection') {
     if (!cfg.accessToken || !cfg.phoneNumberId) {
       const errMsg = 'Missing WHATSAPP_ACCESS_TOKEN or WHATSAPP_PHONE_NUMBER_ID in Supabase Edge Function secrets.'
@@ -237,12 +601,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
 
       const wabaWebhook = await fetchWabaWebhookStatusFromMeta(cfg)
-      await writeApiLog(supabase, {
-        requestId,
-        action: 'test_connection',
-        httpStatus: 200,
-        status: 'success',
-      })
+      await writeApiLog(supabase, { requestId, action: 'test_connection', httpStatus: 200, status: 'success' })
 
       return json({
         ok: true,
@@ -271,7 +630,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
   }
 
-  // ── ACTION: list_templates ──────────────────────────────────────────────────
   if (action === 'list_templates') {
     if (!cfg.accessToken) {
       return json({ ok: false, error: 'WHATSAPP_ACCESS_TOKEN is not configured in Supabase secrets.', templates: [] }, 400)
@@ -283,7 +641,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json({ ok: true, templates: tplRes.templates })
   }
 
-  // ── ACTION: send ────────────────────────────────────────────────────────────
+  // Default action: 'send'
   if (!cfg.accessToken || !cfg.phoneNumberId) {
     const errMsg = 'WhatsApp API secrets (WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID) are missing in Supabase Edge Function secrets.'
     await writeApiLog(supabase, {
@@ -341,7 +699,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
   }
 
-  // Ensure conversation exists + lookup CRM client_id & 24h customer reply window
   let clientId: string | null = typeof body.clientId === 'string' && body.clientId.trim() ? body.clientId.trim() : null
   if (!clientId) {
     const { data: matchedClient } = await supabase.rpc('find_crm_client_by_phone', { raw_phone: recipientDigits })
@@ -375,8 +732,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   const resolvedClientId = convo.client_id || clientId
-
-  // Enforce 24-hour customer service window rule for non-template messages unless explicitly overridden
   const isTemplate = messageType === 'template'
   const lastCustomerAt = convo.last_customer_message_at ? new Date(convo.last_customer_message_at).getTime() : 0
   const isWithin24hWindow = lastCustomerAt > 0 && (Date.now() - lastCustomerAt) <= 24 * 60 * 60 * 1000
@@ -385,7 +740,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (!isTemplate && !isWithin24hWindow && !allowUnrecordedWindow) {
     const policyErr = lastCustomerAt > 0
       ? 'The 24-hour customer service window for this recipient has expired. WhatsApp requires an approved Template message to initiate contact.'
-      : 'No recent incoming WhatsApp message from this recipient was found in the last 24 hours. Meta requires an approved Template message to start business-initiated conversations (or check "Allow pre-webhook 24h window" if the customer already messaged your WhatsApp number recently).'
+      : 'No recent incoming WhatsApp message from this recipient was found in the last 24 hours. Meta requires an approved Template message to start business-initiated conversations (or enable "Allow pre-webhook 24h window" if they replied recently).'
 
     await writeApiLog(supabase, {
       requestId,
@@ -400,8 +755,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json({ ok: false, error: policyErr, code: 'WINDOW_24H_REQUIRED' }, 400)
   }
 
-  // Build Meta request payload
-  let metaPayload: Record<string, any> = {
+  const metaPayload: Record<string, any> = {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
     to: recipientDigits,
@@ -419,10 +773,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ ok: false, error: 'Message text cannot be empty.' }, 400)
     }
     metaPayload.type = 'text'
-    metaPayload.text = {
-      preview_url: Boolean(body.previewUrl),
-      body: textBody,
-    }
+    metaPayload.text = { preview_url: Boolean(body.previewUrl), body: textBody }
     storedContent = textBody
   } else if (messageType === 'template') {
     const tplInput = (body.template || {}) as TemplateInput
@@ -431,9 +782,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ ok: false, error: 'Approved WhatsApp template name is required.' }, 400)
     }
     const cleanLang = String(tplInput.language || body.templateLanguage || 'en_US').trim() || 'en_US'
-    const builtTpl = buildMetaTemplatePayload({ ...tplInput, name: cleanName, language: cleanLang })
     metaPayload.type = 'template'
-    metaPayload.template = builtTpl
+    metaPayload.template = buildMetaTemplatePayload({ ...tplInput, name: cleanName, language: cleanLang })
     templateName = cleanName
     templateLanguage = cleanLang
     const paramsPreview = Array.isArray(tplInput.bodyParams) && tplInput.bodyParams.length > 0
@@ -441,7 +791,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
       : ''
     storedContent = String(body.message || body.previewText || '').trim() || `[Template: ${cleanName}]${paramsPreview}`
   } else {
-    // image, document, video
     const media = (body.media || {}) as MediaInput
     const mediaUrl = String(media.url || '').trim()
     const caption = String(media.caption || body.message || '').trim()
@@ -478,8 +827,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   const nowIso = new Date().toISOString()
-
-  // Insert queued message record BEFORE calling Meta so we track the full lifecycle
   const { data: queuedRow, error: queueErr } = await supabase
     .from('whatsapp_messages')
     .insert({
@@ -511,7 +858,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json({ ok: false, error: `Failed to record outgoing message: ${queueErr?.message || 'database error'}` }, 500)
   }
 
-  // Execute Meta Graph API POST /{version}/{phoneNumberId}/messages
   let metaRes: Response
   let metaData: any = {}
   try {
@@ -564,52 +910,45 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const classified = classifyMetaApiError(metaRes.status, metaData)
     const failedAt = new Date().toISOString()
 
-    await supabase
-      .from('whatsapp_messages')
-      .update({
-        delivery_status: 'failed',
-        error_code: classified.code,
-        error_message: classified.message,
-        failed_at: failedAt,
-        status_updated_at: failedAt,
-        raw_payload: { requestId, error: metaData?.error || metaData },
-      })
-      .eq('id', queuedRow.id)
-
-    await supabase.from('communication_logs').insert({
-      channel: 'whatsapp',
-      recipient: recipientDigits,
-      message: storedContent,
-      status: 'failed',
-      provider: 'meta',
-      timestamp: failedAt,
-    })
-
-    await writeApiLog(supabase, {
-      requestId,
-      action: 'send',
-      maskedRecipient,
-      messageType,
-      templateName: templateName || undefined,
-      httpStatus: classified.httpStatus,
-      metaErrorCode: classified.code,
-      metaErrorMessage: classified.message,
-      status: 'failed',
-    })
+    await Promise.all([
+      supabase
+        .from('whatsapp_messages')
+        .update({
+          delivery_status: 'failed',
+          error_code: classified.code,
+          error_message: classified.message,
+          failed_at: failedAt,
+          status_updated_at: failedAt,
+          raw_payload: { requestId, error: metaData?.error || metaData },
+        })
+        .eq('id', queuedRow.id),
+      supabase.from('communication_logs').insert({
+        channel: 'whatsapp',
+        recipient: recipientDigits,
+        message: storedContent,
+        status: 'failed',
+        provider: 'meta',
+        timestamp: failedAt,
+      }),
+      writeApiLog(supabase, {
+        requestId,
+        action: 'send',
+        maskedRecipient,
+        messageType,
+        templateName: templateName || undefined,
+        httpStatus: classified.httpStatus,
+        metaErrorCode: classified.code,
+        metaErrorMessage: classified.message,
+        status: 'failed',
+      }),
+    ])
 
     return json(
-      {
-        ok: false,
-        error: classified.message,
-        code: classified.code,
-        recordId: queuedRow.id,
-        conversationId: convo.id,
-      },
+      { ok: false, error: classified.message, code: classified.code, recordId: queuedRow.id, conversationId: convo.id },
       classified.httpStatus
     )
   }
 
-  // Accepted by Meta -> update record to 'sent' with wamid
   const waMessageId = String(metaData.messages[0].id)
   const sentAt = new Date().toISOString()
   const preview = storedContent.length > 240 ? `${storedContent.slice(0, 237)}...` : storedContent

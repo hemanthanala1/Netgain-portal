@@ -1279,10 +1279,37 @@ function SettingsPageContent() {
                             <span>{waEdgeStatus.connectionError}</span>
                           </div>
                         )}
-                        {!waEdgeStatus?.edgeDeployed && waEdgeStatus?.error && (
-                          <div className="flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2.5 text-xs text-amber-700 dark:text-amber-300">
-                            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                            <span>{waEdgeStatus.error}</span>
+                        {!loadingWaStatus && waEdgeStatus && !waEdgeStatus.edgeDeployed && (
+                          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 space-y-2">
+                            <div className="flex items-start gap-2">
+                              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                              <div className="space-y-1 min-w-0 flex-1">
+                                <p className="font-semibold">
+                                  {waEdgeStatus.error || 'Supabase Edge Function "whatsapp-send-message" is not deployed yet.'}
+                                </p>
+                                <p className="text-[11px] opacity-90">
+                                  Meta Cloud API messages & connection tests run through <code className="px-1 py-0.5 rounded bg-black/10 dark:bg-white/10">whatsapp-send-message</code>. Deploy it via CLI or paste <code className="px-1 py-0.5 rounded bg-black/10 dark:bg-white/10">supabase/functions/whatsapp-send-message/index.ts</code> in Supabase Dashboard → Edge Functions → Deploy a new function → Via Editor.
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-md border border-amber-500/25 bg-card/80 px-2.5 py-2">
+                              <code className="text-[11px] text-foreground break-all">
+                                npx supabase functions deploy whatsapp-send-message --no-verify-jwt --project-ref oizlgmtlzohfljwnxpsk
+                              </code>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 text-[11px] shrink-0 gap-1"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText('npx supabase functions deploy whatsapp-send-message --no-verify-jwt --project-ref oizlgmtlzohfljwnxpsk')
+                                  toast({ title: 'Deploy command copied' })
+                                }}
+                              >
+                                <Copy className="h-3 w-3" />
+                                Copy Command
+                              </Button>
+                            </div>
                           </div>
                         )}
 
