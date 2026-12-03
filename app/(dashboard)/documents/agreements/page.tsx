@@ -1434,7 +1434,13 @@ function AgreementsPageContent() {
           if (!agr) return ''
           return `Dear ${agr.client},\n\nPlease find attached the ${agr.type} document ${agr.docId}.\n\nContract Value: ${formatCurrency(agr.value)}\nDuration: ${agr.duration || 'As agreed'}\n\nKindly review, sign, and return at your earliest convenience.\n\nBest regards,\nNetgain Team`
         })() : ''}
-        onSend={async (methods, emailDetails) => {
+        initialPhone={shareDoc ? agreements.find(a => a.id === shareDoc.id)?.phone || '' : ''}
+        initialWhatsappMessage={shareDoc ? (() => {
+          const agr = agreements.find(a => a.id === shareDoc.id)
+          if (!agr) return ''
+          return `Dear ${agr.client}, please find attached your ${agr.type} ${agr.docId} (${formatCurrency(agr.value)}) for review and signature. - Netgain Team`
+        })() : ''}
+        onSend={async (methods, emailDetails, whatsappDetails) => {
           if (!shareDoc) return
 
           const agr = agreements.find(a => a.id === shareDoc.id)
@@ -1445,57 +1451,67 @@ function AgreementsPageContent() {
           const headers: Record<string, string> = { 'Content-Type': 'application/json' }
           if (token) headers['Authorization'] = `Bearer ${token}`
 
+          let sharedPdfPayload: any = undefined
+          const sharedPdfFilename = `Agreement_${agr.docId}_${agr.client.replace(/\s+/g, '_')}.pdf`
+          if (methods.includes('email') || methods.includes('whatsapp')) {
+            let calculatedValue = agr.value
+            let servicesStr = agr.services || ''
+            let pdfItems: any[] = []
+            let sub = agr.value
+            let dAmt = 0
+
+            if (agr.items && agr.items.length > 0) {
+              sub = agr.items.reduce((sum: number, item: any) => sum + (Number(item.unit_price) * Number(item.quantity)), 0)
+              dAmt = agr.items.reduce((sum: number, item: any) => sum + Number(item.discount), 0)
+              const lineTax = agr.items.reduce((sum: number, item: any) => sum + Math.round((((Number(item.unit_price) * Number(item.quantity)) - Number(item.discount)) * (Number(item.tax) / 100)) * 100) / 100, 0)
+              calculatedValue = (sub - dAmt) + lineTax
+              servicesStr = agr.items.map((item: any) => `**${item.service_name}**\n${item.description || ''}`).join('\n\n')
+              pdfItems = agr.items.map((item: any) => ({
+                serviceName: item.service_name,
+                finalPrice: item.total,
+                price: item.unit_price,
+                quantity: item.quantity,
+                category: 'Service',
+                pricing_model: 'fixed',
+                deliverables: item.description ? item.description.split('\n') : []
+              }))
+            }
+
+            sharedPdfPayload = {
+              docType: 'Agreement',
+              docNumber: agr.docId,
+              date: agr.created || new Date().toISOString().slice(0, 10),
+              validUntil: agr.duration || '12 Months',
+              templateId,
+              clientName: agr.contact || agr.client,
+              projectTitle: `${agr.type} - ${agr.client}`,
+              companyName: agr.client,
+              clientInfo: { business: agr.type, mobile: agr.phone, email: agr.email },
+              content: buildContent({ ...agr, value: calculatedValue }, agr.client, calculatedValue, servicesStr),
+              items: pdfItems,
+              subtotal: sub,
+              discountTotal: dAmt,
+              grandTotal: calculatedValue,
+              docsSettings: {
+                customTerms: agr.customTerms || getAgreementTerms(agr, companyDocs)
+              }
+            }
+          }
+
           for (const method of methods) {
             let recipient = ''
             let message = ''
             let subject = ''
-            let pdfPayload: any = undefined
+            const pdfPayload = (method === 'email' || method === 'whatsapp') ? sharedPdfPayload : undefined
 
             if (method === 'email') {
               recipient = emailDetails?.recipient || agr.email || ''
               subject = emailDetails?.subject || `${agr.type}: ${agr.docId} - ${agr.client}`
               message = emailDetails?.message || `Dear ${agr.client},\n\nPlease find attached the ${agr.type} document ${agr.docId}.\n\nContract Value: ${formatCurrency(agr.value)}\nDuration: ${agr.duration || 'As agreed'}\n\nKindly review, sign, and return at your earliest convenience.\n\nBest regards,\nNetgain Team`
-              
-              let calculatedValue = agr.value
-              let servicesStr = agr.services || ''
-              let pdfItems: any[] = []
-              let sub = agr.value
-              let dAmt = 0
-
-              if (agr.items && agr.items.length > 0) {
-                sub = agr.items.reduce((sum: number, item: any) => sum + (Number(item.unit_price) * Number(item.quantity)), 0)
-                dAmt = agr.items.reduce((sum: number, item: any) => sum + Number(item.discount), 0)
-                const lineTax = agr.items.reduce((sum: number, item: any) => sum + Math.round((((Number(item.unit_price) * Number(item.quantity)) - Number(item.discount)) * (Number(item.tax) / 100)) * 100) / 100, 0)
-                calculatedValue = (sub - dAmt) + lineTax
-                servicesStr = agr.items.map((item: any) => `**${item.service_name}**\n${item.description || ''}`).join('\n\n')
-                pdfItems = agr.items.map((item: any) => ({
-                  serviceName: item.service_name,
-                  finalPrice: item.total,
-                  price: item.unit_price,
-                  quantity: item.quantity,
-                  category: 'Service',
-                  pricing_model: 'fixed',
-                  deliverables: item.description ? item.description.split('\n') : []
-                }))
-              }
-
-              // Generate matching PDF payload on the fly
-              pdfPayload = {
-                docType: 'Agreement',
-                clientName: agr.contact || agr.client,
-                projectTitle: `${agr.type} - ${agr.client}`,
-                companyName: agr.client,
-                clientInfo: { business: agr.type, mobile: agr.phone },
-                content: buildContent({ ...agr, value: calculatedValue }, agr.client, calculatedValue, servicesStr),
-                items: pdfItems,
-                subtotal: sub,
-                discountTotal: dAmt,
-                grandTotal: calculatedValue,
-                docsSettings: {
-                  customTerms: agr.customTerms || getAgreementTerms(agr, companyDocs)
-                }
-              }
-            } else if (method === 'whatsapp' || method === 'sms') {
+            } else if (method === 'whatsapp') {
+              recipient = whatsappDetails?.recipient || agr.phone
+              message = whatsappDetails?.message || `Dear ${agr.client}, please find attached your ${agr.type} ${agr.docId} (${formatCurrency(agr.value)}) for review and signature. - Netgain Team`
+            } else if (method === 'sms') {
               recipient = agr.phone
               message = `Dear ${agr.client}, your ${agr.type} ${agr.docId} (${formatCurrency(agr.value)}) is ready for review and signature. - Netgain Team`
             }
@@ -1512,7 +1528,8 @@ function AgreementsPageContent() {
                 recipient,
                 message,
                 subject: method === 'email' ? subject : undefined,
-                pdfPayload
+                pdfPayload,
+                pdfFilename: pdfPayload ? sharedPdfFilename : undefined,
               })
             })
 

@@ -1345,7 +1345,13 @@ function SOWPageContent() {
           if (!sow) return ''
           return `Dear ${sow.client},\n\nPlease find attached the Scope of Work document ${sow.docId} for your project "${sow.project || 'Services'}".\n\nProject Value: ${formatCurrency(sow.value)}\nTimeline: ${sow.timeline || 'As discussed'}\n\nKindly review and revert with your confirmation.\n\nBest regards,\nNetgain Team`
         })() : ''}
-        onSend={async (methods, emailDetails) => {
+        initialPhone={shareDoc ? sows.find(s => s.id === shareDoc.id)?.phone || '' : ''}
+        initialWhatsappMessage={shareDoc ? (() => {
+          const sow = sows.find(s => s.id === shareDoc.id)
+          if (!sow) return ''
+          return `Dear ${sow.client}, please find attached your Scope of Work ${sow.docId} for "${sow.project || 'Services'}" (${formatCurrency(sow.value)}). Please review and confirm. - Netgain Team`
+        })() : ''}
+        onSend={async (methods, emailDetails, whatsappDetails) => {
           if (!shareDoc) return
 
           const sow = sows.find(s => s.id === shareDoc.id)
@@ -1356,19 +1362,9 @@ function SOWPageContent() {
           const headers: Record<string, string> = { 'Content-Type': 'application/json' }
           if (token) headers['Authorization'] = `Bearer ${token}`
 
-          for (const method of methods) {
-            let recipient = ''
-            let message = ''
-            let subject = ''
-            let pdfPayload: any = undefined
-
-            if (method === 'email') {
-              recipient = emailDetails?.recipient || sow.email || ''
-              subject = emailDetails?.subject || `Scope of Work: ${sow.docId} - ${sow.project || sow.client}`
-              message = emailDetails?.message || `Dear ${sow.client},\n\nPlease find attached the Scope of Work document ${sow.docId} for your project "${sow.project || 'Services'}".\n\nProject Value: ${formatCurrency(sow.value)}\nTimeline: ${sow.timeline || 'As discussed'}\n\nKindly review and revert with your confirmation.\n\nBest regards,\nNetgain Team`
-              
-              // Generate matching PDF payload on the fly
-              pdfPayload = buildPayload({
+          const sharedPdfFilename = `SOW_${sow.docId}_${sow.client.replace(/\s+/g, '_')}.pdf`
+          const sharedPdfPayload = (methods.includes('email') || methods.includes('whatsapp'))
+            ? buildPayload({
                 ...sow,
                 value: String(sow.value),
                 email: sow.email || '',
@@ -1377,7 +1373,22 @@ function SOWPageContent() {
                 confidentiality: 'Both parties agree to maintain strict confidentiality of all shared information.',
                 customTerms: sow.customTerms || ''
               } as any, sow.client, sow.project, sow.docId)
-            } else if (method === 'whatsapp' || method === 'sms') {
+            : undefined
+
+          for (const method of methods) {
+            let recipient = ''
+            let message = ''
+            let subject = ''
+            const pdfPayload = (method === 'email' || method === 'whatsapp') ? sharedPdfPayload : undefined
+
+            if (method === 'email') {
+              recipient = emailDetails?.recipient || sow.email || ''
+              subject = emailDetails?.subject || `Scope of Work: ${sow.docId} - ${sow.project || sow.client}`
+              message = emailDetails?.message || `Dear ${sow.client},\n\nPlease find attached the Scope of Work document ${sow.docId} for your project "${sow.project || 'Services'}".\n\nProject Value: ${formatCurrency(sow.value)}\nTimeline: ${sow.timeline || 'As discussed'}\n\nKindly review and revert with your confirmation.\n\nBest regards,\nNetgain Team`
+            } else if (method === 'whatsapp') {
+              recipient = whatsappDetails?.recipient || sow.phone
+              message = whatsappDetails?.message || `Dear ${sow.client}, please find attached your Scope of Work ${sow.docId} for "${sow.project || 'Services'}" (${formatCurrency(sow.value)}). Please review and confirm. - Netgain Team`
+            } else if (method === 'sms') {
               recipient = sow.phone
               message = `Dear ${sow.client}, your Scope of Work ${sow.docId} for "${sow.project || 'Services'}" (${formatCurrency(sow.value)}) is ready. Please review and confirm. - Netgain Team`
             }
@@ -1394,7 +1405,8 @@ function SOWPageContent() {
                 recipient,
                 message,
                 subject: method === 'email' ? subject : undefined,
-                pdfPayload
+                pdfPayload,
+                pdfFilename: pdfPayload ? sharedPdfFilename : undefined,
               })
             })
 

@@ -27,9 +27,9 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json()
-    const { meetingId, channel, recipient, message, subject, pdfPayload, templateName, templateLanguage } = body
+    const { meetingId, channel, recipient, message, subject, pdfPayload, pdfFilename, templateName, templateLanguage } = body
 
-    if (!channel || !recipient || (!message && !templateName)) {
+    if (!channel || !recipient || (!message && !templateName && !pdfPayload)) {
       return NextResponse.json({ error: 'Channel, recipient, and message are required' }, { status: 400 })
     }
 
@@ -41,15 +41,18 @@ export async function POST(request: NextRequest) {
     let whatsappMessageId: string | undefined
 
     let attachment: { content: string; filename: string } | null = null
-    if (channel === 'email' && pdfPayload) {
+    if ((channel === 'email' || channel === 'whatsapp') && pdfPayload) {
       try {
         const { buffer, filename } = await generatePdfBuffer(pdfPayload, supabase)
+        const preferredFilename = typeof pdfFilename === 'string' && pdfFilename.trim()
+          ? (pdfFilename.trim().toLowerCase().endsWith('.pdf') ? pdfFilename.trim() : `${pdfFilename.trim()}.pdf`)
+          : filename
         attachment = {
           content: buffer.toString('base64'),
-          filename
+          filename: preferredFilename
         }
       } catch (err: any) {
-        console.error('[SEND EMAIL ATTACHMENT GENERATION ERROR]', err)
+        console.error('[SEND ATTACHMENT GENERATION ERROR]', err)
         dispatchError = `Failed to generate PDF attachment: ${err.message}`
         status = 'failed'
       }
@@ -159,9 +162,12 @@ export async function POST(request: NextRequest) {
     } else if (channel === 'whatsapp') {
       const waProvider = String(comm.waProvider || 'meta').toLowerCase()
       let handledByEdge = false
+      const rawCaption = String(message || '').trim()
+      const safeCaption = rawCaption.length > 1024 ? `${rawCaption.slice(0, 1021)}...` : rawCaption
 
       if (waProvider !== 'twilio' && supabaseUrl) {
         try {
+          const messageType = templateName ? 'template' : attachment ? 'document' : 'text'
           const edgeRes = await fetch(`${supabaseUrl}/functions/v1/whatsapp-send-message`, {
             method: 'POST',
             headers: {
@@ -172,9 +178,17 @@ export async function POST(request: NextRequest) {
             body: JSON.stringify({
               action: 'send',
               to: recipient,
-              messageType: templateName ? 'template' : 'text',
+              messageType,
               text: message || '',
               message: message || '',
+              media: !templateName && attachment
+                ? {
+                    base64: attachment.content,
+                    mimeType: 'application/pdf',
+                    filename: attachment.filename,
+                    caption: safeCaption || undefined,
+                  }
+                : undefined,
               template: templateName
                 ? { name: templateName, language: templateLanguage || 'en_US' }
                 : undefined,

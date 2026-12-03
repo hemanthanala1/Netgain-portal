@@ -318,7 +318,19 @@ function SettingsPageContent() {
     setLoadingWaStatus(true)
     try {
       const status = await fetchWhatsAppIntegrationStatus(pingMeta)
-      setWaEdgeStatus(status)
+      setWaEdgeStatus((prev) => {
+        if (!status) return status
+        // Keep the last verified phone profile & webhook subscription intact during
+        // non-Meta telemetry refreshes (pingMeta = false) so Connected Phone doesn't clear.
+        if (!pingMeta && status.edgeDeployed && !status.connectionError) {
+          return {
+            ...status,
+            phoneProfile: status.phoneProfile ?? prev?.phoneProfile ?? null,
+            wabaWebhook: status.wabaWebhook ?? prev?.wabaWebhook ?? null,
+          }
+        }
+        return status
+      })
     } finally {
       setLoadingWaStatus(false)
     }
@@ -1533,12 +1545,12 @@ function SettingsPageContent() {
                                     messageId: res.messageId,
                                   })
                                   toast({ title: '✅ Test WhatsApp Accepted by Meta', description: `Message ID: ${res.messageId}` })
-                                  await refreshWhatsAppEdgeStatus(false)
+                                  await refreshWhatsAppEdgeStatus(!waEdgeStatus?.phoneProfile)
                                 } catch (err: any) {
                                   const errMsg = err?.message || 'Test message failed'
                                   setWaTestResult({ ok: false, message: errMsg })
                                   toast({ title: 'Test Message Failed', description: errMsg, variant: 'destructive' })
-                                  await refreshWhatsAppEdgeStatus(false)
+                                  await refreshWhatsAppEdgeStatus(!waEdgeStatus?.phoneProfile)
                                 } finally {
                                   setSendingWaTest(false)
                                 }

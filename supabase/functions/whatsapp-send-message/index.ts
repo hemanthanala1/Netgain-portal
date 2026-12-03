@@ -312,7 +312,7 @@ async function uploadMediaToMeta(
     }
   }
 
-  const strippedBase64 = media.base64.includes(',') ? media.base64.split(',')[1] : media.base64
+  const strippedBase64 = (media.base64.includes(',') ? media.base64.split(',')[1] : media.base64).replace(/\s+/g, '')
   const binaryStr = atob(strippedBase64)
   const bytes = new Uint8Array(binaryStr.length)
   for (let i = 0; i < binaryStr.length; i++) {
@@ -818,7 +818,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     const mediaObj: Record<string, string> = mediaId ? { id: mediaId } : { link: mediaUrl }
-    if (caption) mediaObj.caption = caption
+    if (caption) {
+      mediaObj.caption = caption.length > 1024 ? `${caption.slice(0, 1021)}...` : caption
+    }
     if (messageType === 'document' && mediaFilename) mediaObj.filename = mediaFilename
 
     metaPayload.type = messageType

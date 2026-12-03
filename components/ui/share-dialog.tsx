@@ -12,10 +12,16 @@ interface ShareDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
-  onSend: (methods: string[], emailDetails?: { recipient: string; subject: string; message: string }) => Promise<void>
+  onSend: (
+    methods: string[],
+    emailDetails?: { recipient: string; subject: string; message: string },
+    whatsappDetails?: { recipient: string; message: string }
+  ) => Promise<void>
   initialEmail?: string
   initialSubject?: string
   initialMessage?: string
+  initialPhone?: string
+  initialWhatsappMessage?: string
 }
 
 export function ShareDialog({
@@ -25,7 +31,9 @@ export function ShareDialog({
   onSend,
   initialEmail = '',
   initialSubject = '',
-  initialMessage = ''
+  initialMessage = '',
+  initialPhone = '',
+  initialWhatsappMessage = ''
 }: ShareDialogProps) {
   const [methods, setMethods] = useState<string[]>(['email'])
   const [sending, setSending] = useState(false)
@@ -34,14 +42,18 @@ export function ShareDialog({
   const [recipient, setRecipient] = useState('')
   const [subject, setSubject] = useState('')
   const [message, setMessage] = useState('')
+  const [waRecipient, setWaRecipient] = useState('')
+  const [waMessage, setWaMessage] = useState('')
 
   useEffect(() => {
     if (open) {
       setRecipient(initialEmail)
       setSubject(initialSubject)
       setMessage(initialMessage)
+      setWaRecipient(initialPhone)
+      setWaMessage(initialWhatsappMessage || initialMessage)
     }
-  }, [open, initialEmail, initialSubject, initialMessage])
+  }, [open, initialEmail, initialSubject, initialMessage, initialPhone, initialWhatsappMessage])
 
   const toggleMethod = (method: string) => {
     setMethods(prev => prev.includes(method) ? prev.filter(m => m !== method) : [...prev, method])
@@ -55,7 +67,8 @@ export function ShareDialog({
     setSending(true)
     try {
       const emailDetails = methods.includes('email') ? { recipient, subject, message } : undefined
-      await onSend(methods, emailDetails)
+      const whatsappDetails = methods.includes('whatsapp') ? { recipient: waRecipient, message: waMessage } : undefined
+      await onSend(methods, emailDetails, whatsappDetails)
       toast({ title: '✅ Document Shared Successfully', description: `Sent via ${methods.join(', ')}` })
       onOpenChange(false)
     } catch (e: any) {
@@ -135,9 +148,35 @@ export function ShareDialog({
             <div className={`p-2 rounded-lg ${methods.includes('whatsapp') ? 'bg-[#25D366] text-foreground' : 'bg-muted text-muted-foreground'}`}><MessageSquare className="h-5 w-5" /></div>
             <div className="text-left">
               <p className="font-semibold text-sm">Send via WhatsApp</p>
-              <p className="text-xs text-muted-foreground">Send document link to WhatsApp.</p>
+              <p className="text-xs text-muted-foreground">Send PDF document &amp; message to client WhatsApp.</p>
             </div>
           </Button>
+
+          {methods.includes('whatsapp') && (
+            <div className="p-4 rounded-xl border border-border bg-muted/30 space-y-3 mt-2 animate-in fade-in slide-in-from-top-1 duration-200">
+              <h4 className="text-sm font-semibold text-foreground">WhatsApp Details</h4>
+              <div className="space-y-1">
+                <Label htmlFor="wa-recipient" className="text-xs text-muted-foreground">Recipient WhatsApp Number</Label>
+                <Input
+                  id="wa-recipient"
+                  value={waRecipient}
+                  onChange={e => setWaRecipient(e.target.value)}
+                  placeholder="+91 9876543210"
+                  className="bg-background border-input text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="wa-message" className="text-xs text-muted-foreground">Message (sent as PDF caption)</Label>
+                <Textarea
+                  id="wa-message"
+                  value={waMessage}
+                  onChange={e => setWaMessage(e.target.value)}
+                  placeholder="Write your WhatsApp message..."
+                  className="bg-background border-input text-sm min-h-[90px] resize-y"
+                />
+              </div>
+            </div>
+          )}
 
           <Button
             type="button"

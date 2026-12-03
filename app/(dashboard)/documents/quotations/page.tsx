@@ -1694,7 +1694,13 @@ function QuotationsPageContent() {
           if (!q) return ''
           return `Dear ${q.client},\n\nWe are pleased to share our quotation proposal for the project "${q.projectTitle || 'Services'}" (${q.docId}).\n\nTotal Estimated Amount: ${formatCurrency(q.amount)}\n\nYou can view and download all documents in your client vault.\n\nBest regards,\nNetgain Team`
         })() : ''}
-        onSend={async (methods, emailDetails) => {
+        initialPhone={shareDoc ? quotes.find(q => q.id === shareDoc.id)?.phone || '' : ''}
+        initialWhatsappMessage={shareDoc ? (() => {
+          const q = quotes.find(x => x.id === shareDoc.id)
+          if (!q) return ''
+          return `Dear ${q.client}, please find attached your quotation ${q.docId} for "${q.projectTitle || 'Services'}" - Total: ${formatCurrency(q.amount)}. - Netgain Team`
+        })() : ''}
+        onSend={async (methods, emailDetails, whatsappDetails) => {
           if (!shareDoc) return
           
           const quoteObj = quotes.find(q => q.id === shareDoc.id)
@@ -1707,120 +1713,124 @@ function QuotationsPageContent() {
             headers['Authorization'] = `Bearer ${token}`
           }
 
+          let sharedPdfPayload: any = undefined
+          const sharedPdfFilename = `Quotation_${quoteObj.docId}_${quoteObj.client.replace(/\s+/g, '_')}.pdf`
+          if (methods.includes('email') || methods.includes('whatsapp')) {
+            const svcs = servicesData.filter(s => quoteObj.serviceIds.includes(s.id))
+            const adBudgetFee = quoteObj.adBudgetOverride
+              ? (quoteObj.adBudgetFixed || 0)
+              : Math.round(((quoteObj.adBudget || 0) * ((quoteObj.adBudgetPct || 15) / 100)) * 100) / 100
+
+            const computedSub = svcs.reduce((sum, s) => {
+              if (s.catId === '3') {
+                return sum + s.price + adBudgetFee
+              }
+              return sum + s.price
+            }, 0)
+
+            const sub = computedSub + (quoteObj.adBudgetBillThrough ? (quoteObj.adBudget || 0) : 0)
+            const dAmt = Math.round((sub * quoteObj.discountPct / 100) * 100) / 100
+            const aft = sub - dAmt
+            const gAmt = Math.round((aft * quoteObj.gstPct / 100) * 100) / 100
+            const tot = aft + gAmt
+
+            const pdfItems: any[] = []
+            svcs.forEach(s => {
+              if (s.catId === '3') {
+                pdfItems.push({
+                  serviceName: `${s.name} - Setup Cost`,
+                  finalPrice: s.price,
+                  price: s.price,
+                  quantity: 1,
+                  category: s.category,
+                  timeline: s.timeline,
+                  pricing_model: 'fixed',
+                  deliverables: [`Campaign structure setup and onboarding for ${s.name}`]
+                })
+                pdfItems.push({
+                  serviceName: `${s.name} - Monthly Service Fee`,
+                  finalPrice: adBudgetFee,
+                  price: adBudgetFee,
+                  quantity: 1,
+                  category: s.category,
+                  timeline: s.timeline,
+                  pricing_model: 'monthly',
+                  deliverables: s.deliverables
+                })
+              } else {
+                pdfItems.push({
+                  serviceName: s.name,
+                  finalPrice: s.price,
+                  price: s.price,
+                  quantity: 1,
+                  category: s.category,
+                  timeline: s.timeline,
+                  pricing_model: s.model,
+                  deliverables: s.deliverables
+                })
+              }
+            })
+
+            if (quoteObj.adBudgetBillThrough && quoteObj.adBudget && quoteObj.adBudget > 0) {
+              pdfItems.push({
+                serviceName: "Ad Budget (Paid Ads Spend)",
+                finalPrice: quoteObj.adBudget,
+                price: quoteObj.adBudget,
+                quantity: 1,
+                category: "Ad Spend",
+                timeline: "Monthly",
+                pricing_model: "monthly",
+                deliverables: ["Advertising spend budget on Google/Meta networks"]
+              })
+            }
+
+            sharedPdfPayload = {
+              docType: 'Quotation',
+              docNumber: quoteObj.docId,
+              date: quoteObj.created || new Date().toISOString().slice(0, 10),
+              templateId,
+              clientName: quoteObj.contact || quoteObj.client,
+              projectTitle: quoteObj.projectTitle || `Quotation - ${quoteObj.client}`,
+              companyName: quoteObj.client,
+              clientInfo: { business: quoteObj.businessType, industry: quoteObj.industry, mobile: quoteObj.phone, gst: quoteObj.gst, email: quoteObj.email },
+              content: buildContentBody(quoteObj, svcs),
+              items: pdfItems,
+              subtotal: sub,
+              discountTotal: dAmt,
+              grandTotal: tot,
+              fullProjectTotal: tot,
+              fullSubtotal: sub,
+              paymentScheduleObj: quoteObj.paymentScheduleId ? paymentSchedules.find(p => p.id === quoteObj.paymentScheduleId) : null,
+              adBudget: quoteObj.adBudget,
+              adBudgetPct: quoteObj.adBudgetPct,
+              adBudgetFixed: quoteObj.adBudgetFixed,
+              adBudgetOverride: quoteObj.adBudgetOverride,
+              adBudgetBillThrough: quoteObj.adBudgetBillThrough,
+              docsSettings: {
+                gstRate: String(quoteObj.gstPct),
+                quotationValidity: String(quoteObj.validityDays !== undefined && quoteObj.validityDays !== null ? quoteObj.validityDays : (companyDocs?.quotationValidity || '14')),
+                paymentTermsOneTime: quoteObj.paymentTermsOneTime || companyDocs?.paymentTermsOneTime || '50% advance to begin, 50% balance on final delivery',
+                paymentTermsMonthly: quoteObj.paymentTermsMonthly || companyDocs?.paymentTermsMonthly || 'Full monthly fee payable in advance each cycle',
+                extraTerms: quoteObj.extraTerms || companyDocs?.extraTerms || '',
+                customTerms: quoteObj.customTerms || getQuotationTerms(quoteObj, companyDocs),
+              },
+            }
+          }
+
           for (const method of methods) {
             let recipient = ''
             let message = ''
             let subject = ''
-            let pdfPayload: any = undefined
+            const pdfPayload = (method === 'email' || method === 'whatsapp') ? sharedPdfPayload : undefined
 
             if (method === 'email') {
               recipient = emailDetails?.recipient || quoteObj.email
               subject = emailDetails?.subject || `Quotation Proposal: ${quoteObj.projectTitle || quoteObj.docId}`
               message = emailDetails?.message || `Dear ${quoteObj.client},\n\nWe are pleased to share our quotation proposal for the project "${quoteObj.projectTitle || 'Services'}" (${quoteObj.docId}).\n\nTotal Estimated Amount: ${formatCurrency(quoteObj.amount)}\n\nYou can view and download all documents in your client vault.\n\nBest regards,\nNetgain Team`
-              
-              // Generate matching PDF payload on the fly
-              const svcs = servicesData.filter(s => quoteObj.serviceIds.includes(s.id))
-              
-              // Calculate dynamic price for Paid Advertising services (catId === '3')
-              const adBudgetFee = quoteObj.adBudgetOverride 
-                ? (quoteObj.adBudgetFixed || 0) 
-                : Math.round(((quoteObj.adBudget || 0) * ((quoteObj.adBudgetPct || 15) / 100)) * 100) / 100
-
-              const computedSub = svcs.reduce((sum, s) => {
-                if (s.catId === '3') {
-                  return sum + s.price + adBudgetFee
-                }
-                return sum + s.price
-              }, 0)
-
-              const sub = computedSub + (quoteObj.adBudgetBillThrough ? (quoteObj.adBudget || 0) : 0)
-              const dAmt = Math.round((sub * quoteObj.discountPct / 100) * 100) / 100
-              const aft = sub - dAmt
-              const gAmt = Math.round((aft * quoteObj.gstPct / 100) * 100) / 100
-              const tot = aft + gAmt
-
-              const pdfItems: any[] = []
-              svcs.forEach(s => {
-                if (s.catId === '3') {
-                  // 1. One-time Setup Cost
-                  pdfItems.push({
-                    serviceName: `${s.name} - Setup Cost`,
-                    finalPrice: s.price,
-                    price: s.price,
-                    quantity: 1,
-                    category: s.category,
-                    timeline: s.timeline,
-                    pricing_model: 'fixed',
-                    deliverables: [`Campaign structure setup and onboarding for ${s.name}`]
-                  })
-                  // 2. Monthly Service Fee
-                  pdfItems.push({
-                    serviceName: `${s.name} - Monthly Service Fee`,
-                    finalPrice: adBudgetFee,
-                    price: adBudgetFee,
-                    quantity: 1,
-                    category: s.category,
-                    timeline: s.timeline,
-                    pricing_model: 'monthly',
-                    deliverables: s.deliverables
-                  })
-                } else {
-                  pdfItems.push({
-                    serviceName: s.name,
-                    finalPrice: s.price,
-                    price: s.price,
-                    quantity: 1,
-                    category: s.category,
-                    timeline: s.timeline,
-                    pricing_model: s.model,
-                    deliverables: s.deliverables
-                  })
-                }
-              })
-
-              // If ad budget is billed through Netgain, append it as a line item
-              if (quoteObj.adBudgetBillThrough && quoteObj.adBudget && quoteObj.adBudget > 0) {
-                pdfItems.push({
-                  serviceName: "Ad Budget (Paid Ads Spend)",
-                  finalPrice: quoteObj.adBudget,
-                  price: quoteObj.adBudget,
-                  quantity: 1,
-                  category: "Ad Spend",
-                  timeline: "Monthly",
-                  pricing_model: "monthly",
-                  deliverables: ["Advertising spend budget on Google/Meta networks"]
-                })
-              }
-
-              pdfPayload = {
-                docType: 'Quotation',
-                clientName: quoteObj.contact || quoteObj.client,
-                projectTitle: quoteObj.projectTitle || `Quotation - ${quoteObj.client}`,
-                companyName: quoteObj.client,
-                clientInfo: { business: quoteObj.businessType, industry: quoteObj.industry, mobile: quoteObj.phone, gst: quoteObj.gst },
-                content: buildContentBody(quoteObj, svcs),
-                items: pdfItems,
-                subtotal: sub,
-                discountTotal: dAmt,
-                grandTotal: tot,
-                fullProjectTotal: tot,
-                fullSubtotal: sub,
-                paymentScheduleObj: quoteObj.paymentScheduleId ? paymentSchedules.find(p => p.id === quoteObj.paymentScheduleId) : null,
-                adBudget: quoteObj.adBudget,
-                adBudgetPct: quoteObj.adBudgetPct,
-                adBudgetFixed: quoteObj.adBudgetFixed,
-                adBudgetOverride: quoteObj.adBudgetOverride,
-                adBudgetBillThrough: quoteObj.adBudgetBillThrough,
-                docsSettings: {
-                  gstRate: String(quoteObj.gstPct),
-                  quotationValidity: String(quoteObj.validityDays !== undefined && quoteObj.validityDays !== null ? quoteObj.validityDays : (companyDocs?.quotationValidity || '14')),
-                  paymentTermsOneTime: quoteObj.paymentTermsOneTime || companyDocs?.paymentTermsOneTime || '50% advance to begin, 50% balance on final delivery',
-                  paymentTermsMonthly: quoteObj.paymentTermsMonthly || companyDocs?.paymentTermsMonthly || 'Full monthly fee payable in advance each cycle',
-                  extraTerms: quoteObj.extraTerms || companyDocs?.extraTerms || '',
-                  customTerms: quoteObj.customTerms || getQuotationTerms(quoteObj, companyDocs),
-                },
-              }
-            } else if (method === 'whatsapp' || method === 'sms') {
+            } else if (method === 'whatsapp') {
+              recipient = whatsappDetails?.recipient || quoteObj.phone
+              message = whatsappDetails?.message || `Dear ${quoteObj.client}, please find attached your quotation ${quoteObj.docId} for "${quoteObj.projectTitle || 'Services'}" - Total: ${formatCurrency(quoteObj.amount)}. - Netgain Team`
+            } else if (method === 'sms') {
               recipient = quoteObj.phone
               message = `Dear ${quoteObj.client}, here is your quotation ${quoteObj.docId} for "${quoteObj.projectTitle || 'Services'}" - Total: ${formatCurrency(quoteObj.amount)}. Netgain Team`
             }
@@ -1837,7 +1847,8 @@ function QuotationsPageContent() {
                 recipient,
                 message,
                 subject: method === 'email' ? subject : undefined,
-                pdfPayload
+                pdfPayload,
+                pdfFilename: pdfPayload ? sharedPdfFilename : undefined,
               })
             })
 
