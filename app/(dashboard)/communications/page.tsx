@@ -23,6 +23,7 @@ import {
   fetchWhatsAppIntegrationStatus,
   fetchMetaApprovedTemplates,
   sendWhatsAppViaEdge,
+  uploadWhatsAppTemplateHeaderMedia,
   normalizeWhatsAppNumberClient,
   fileToBase64,
   type WhatsAppIntegrationStatus,
@@ -109,6 +110,45 @@ function resolveTemplatePlaceholders(
   })
 }
 
+function getMetaVariableIndexes(text: string): number[] {
+  return Array.from(new Set(Array.from(text.matchAll(/\{\{\s*(\d+)\s*\}\}/g), match => Number(match[1]))))
+    .sort((a, b) => a - b)
+}
+
+function getWaTemplateComponent(template: WhatsAppTemplateSummary | undefined, type: string): any | undefined {
+  return template?.components?.find(component => String(component?.type || '').toUpperCase() === type)
+}
+
+function getWaDynamicButtons(template: WhatsAppTemplateSummary | undefined): Array<{ index: number; sub_type: 'quick_reply' | 'url' }> {
+  const buttons = getWaTemplateComponent(template, 'BUTTONS')?.buttons || []
+  return buttons.flatMap((button: any, index: number) => {
+    const type = String(button?.type || '').toUpperCase()
+    if (type === 'QUICK_REPLY') return [{ index, sub_type: 'quick_reply' as const }]
+    if (type === 'URL' && getMetaVariableIndexes(String(button?.url || '')).length > 0) return [{ index, sub_type: 'url' as const }]
+    return []
+  })
+}
+
+function describeWhatsAppError(error: any): string {
+  const diagnostics = error?.diagnostics || error?.details?.diagnostics
+  if (!diagnostics) return error?.message || 'Unable to send WhatsApp message.'
+  const parts = [
+    diagnostics.httpStatus ? `HTTP ${diagnostics.httpStatus}` : '',
+    diagnostics.metaErrorCode ? `Meta #${diagnostics.metaErrorCode}` : '',
+    diagnostics.metaErrorMessage || '',
+    diagnostics.metaErrorSubcode ? `Subcode ${diagnostics.metaErrorSubcode}` : '',
+    diagnostics.errorDataDetails || '',
+    diagnostics.failureStage ? `Stage: ${diagnostics.failureStage}` : '',
+    diagnostics.endpoint ? `Endpoint: ${diagnostics.endpoint}` : '',
+    diagnostics.fbtraceId ? `Trace: ${diagnostics.fbtraceId}` : '',
+  ].filter(Boolean)
+  return parts.join(' | ')
+}
+
+function formatFileSize(bytes: number): string {
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
 export default function CommunicationsPage() {
   const { clients: crmClients } = useCRMClients()
   const [templates, setTemplates] = useState<typeof initialTemplates>(() => {
@@ -181,6 +221,27 @@ export default function CommunicationsPage() {
   const [logs, setLogs] = useState<any[]>([])
   const [loadingLogs, setLoadingLogs] = useState(false)
   const [sending, setSending] = useState(false)
+  const [sendPhase, setSendPhase] = useState<'idle' | 'uploading' | 'sending'>('idle')
+  const [waImagePreview, setWaImagePreview] = useState<string | null>(null)
+  const waImageInputRef = useRef<HTMLInputElement>(null)
+  const selectedWaTemplate = waTemplates.find(template =>
+    template.name === form.waTemplateName && template.language === form.waTemplateLanguage
+  )
+  const selectedWaHeader = getWaTemplateComponent(selectedWaTemplate, 'HEADER')
+  const selectedWaHeaderFormat = String(selectedWaHeader?.format || '').toUpperCase()
+  const expectedWaBodyParams = getMetaVariableIndexes(String(getWaTemplateComponent(selectedWaTemplate, 'BODY')?.text || '')).length
+  const expectedWaHeaderParams = getMetaVariableIndexes(String(selectedWaHeader?.text || '')).length
+  const expectedWaButtons = getWaDynamicButtons(selectedWaTemplate)
+
+  useEffect(() => {
+    if (!form.waMediaFile) {
+      setWaImagePreview(null)
+      return
+    }
+    const previewUrl = URL.createObjectURL(form.waMediaFile)
+    setWaImagePreview(previewUrl)
+    return () => URL.revokeObjectURL(previewUrl)
+  }, [form.waMediaFile])
 
   const loadWhatsAppInbox = async () => {
     if (!isSupabaseConfigured()) return
@@ -434,6 +495,14 @@ export default function CommunicationsPage() {
         toast({ title: 'Template name required', description: 'Select or enter an approved Meta template name.', variant: 'destructive' })
         return
       }
+      if (form.waMessageType === 'template' && !selectedWaTemplate) {
+        toast({ title: 'Sync approved templates', description: 'Select an approved template synced from the connected WhatsApp Business Account.', variant: 'destructive' })
+        return
+      }
+      if (form.waMessageType === 'template' && selectedWaHeaderFormat === 'IMAGE' && !form.waMediaFile) {
+        toast({ title: 'Image required', description: 'Select a JPG or PNG image for this template header.', variant: 'destructive' })
+        return
+      }
       if ((form.waMessageType === 'image' || form.waMessageType === 'document' || form.waMessageType === 'video') && !form.waMediaFile && !form.waMediaUrl.trim()) {
         toast({ title: 'Media required', description: `Upload a file or enter a public HTTPS ${form.waMessageType} URL.`, variant: 'destructive' })
         return
@@ -475,10 +544,55 @@ export default function CommunicationsPage() {
           }
         }
 
-        const parsedBodyParams = form.waBodyParamsText
-          .split(',')
-          .map(s => s.trim())
-          .filter(Boolean)
+        const parsedBodyParams = form.waBodyParamsText.trim()
+          ? form.waBodyParamsText.split(',').map(value => value.trim())
+          : []
+        const parsedButtonValues = form.waButtonValue.trim()
+          ? form.waButtonValue.split(',').map(value => value.trim())
+          : []
+        if (form.waMessageType === 'template') {
+          if (parsedBodyParams.length !== expectedWaBodyParams || parsedBodyParams.some(value => !value)) {
+            throw new Error(`Selected template requires exactly ${expectedWaBodyParams} non-empty body parameter${expectedWaBodyParams === 1 ? '' : 's'} in order; provided ${parsedBodyParams.length}.`)
+          }
+          if (selectedWaHeaderFormat === 'TEXT' && expectedWaHeaderParams > 0) {
+            const headerValues = form.waHeaderValue.split(',').map(value => value.trim())
+            if (headerValues.length !== expectedWaHeaderParams || headerValues.some(value => !value)) {
+              throw new Error(`Selected template requires exactly ${expectedWaHeaderParams} non-empty text header parameter${expectedWaHeaderParams === 1 ? '' : 's'}.`)
+            }
+          }
+          if (parsedButtonValues.length !== expectedWaButtons.length || parsedButtonValues.some(value => !value)) {
+            throw new Error(`Selected template requires exactly ${expectedWaButtons.length} non-empty dynamic button parameter${expectedWaButtons.length === 1 ? '' : 's'} in button order.`)
+          }
+        }
+
+        let templateHeaderMediaId: string | undefined
+        if (form.waMessageType === 'template' && selectedWaHeaderFormat === 'IMAGE' && form.waMediaFile) {
+          const imageFile = form.waMediaFile
+          const extension = imageFile.name.split('.').pop()?.toLowerCase()
+          const imageMimeType = imageFile.type || (['jpg', 'jpeg'].includes(extension || '') ? 'image/jpeg' : extension === 'png' ? 'image/png' : '')
+          if (!['image/jpeg', 'image/png'].includes(imageMimeType)) {
+            throw new Error('Image headers support JPG and PNG files only.')
+          }
+          if (imageFile.size > 5 * 1024 * 1024) {
+            throw new Error('WhatsApp template header images must be 5 MB or smaller.')
+          }
+          setSendPhase('uploading')
+          const uploadRes = await uploadWhatsAppTemplateHeaderMedia({
+            template: { name: form.waTemplateName.trim(), language: form.waTemplateLanguage.trim() || 'en_US' },
+            to: parsedPhone.digits,
+            clientId: matchedClient?.id,
+            media: {
+              base64: await fileToBase64(imageFile),
+              mimeType: imageMimeType,
+              filename: imageFile.name,
+            },
+          })
+          if (!uploadRes.ok || !uploadRes.mediaId) {
+            throw Object.assign(new Error(uploadRes.error || 'Meta did not return a media ID.'), { diagnostics: uploadRes.diagnostics })
+          }
+          templateHeaderMediaId = uploadRes.mediaId
+        }
+        setSendPhase('sending')
 
         const res = await sendWhatsAppViaEdge({
           to: parsedPhone.digits,
@@ -489,15 +603,25 @@ export default function CommunicationsPage() {
                 name: form.waTemplateName.trim(),
                 language: form.waTemplateLanguage.trim() || 'en_US',
                 category: form.waTemplateCategory || undefined,
-                headerParam: form.waHeaderType !== 'none' && form.waHeaderValue.trim()
-                  ? { type: form.waHeaderType, value: form.waHeaderValue.trim() }
-                  : null,
-                bodyParams: parsedBodyParams.length > 0 ? parsedBodyParams : undefined,
-                buttonParams: form.waButtonType !== 'none' && form.waButtonValue.trim()
-                  ? [{ sub_type: form.waButtonType, index: 0, value: form.waButtonValue.trim() }]
-                  : undefined,
+                headerParam: selectedWaHeaderFormat === 'IMAGE' && templateHeaderMediaId
+                  ? { type: 'image', value: '', mediaId: templateHeaderMediaId }
+                  : selectedWaHeaderFormat === 'TEXT' && expectedWaHeaderParams > 0
+                    ? { type: 'text', value: form.waHeaderValue.trim() }
+                    : ['VIDEO', 'DOCUMENT'].includes(selectedWaHeaderFormat) && form.waHeaderValue.trim()
+                      ? { type: selectedWaHeaderFormat.toLowerCase() as 'video' | 'document', value: form.waHeaderValue.trim() }
+                      : null,
+                bodyParams: parsedBodyParams,
+                buttonParams: expectedWaButtons.map((button, index) => ({
+                  sub_type: button.sub_type,
+                  index: button.index,
+                  value: parsedButtonValues[index],
+                })),
               }
             : undefined,
+          headerMediaMimeType: selectedWaHeaderFormat === 'IMAGE' && form.waMediaFile
+            ? form.waMediaFile.type || (['jpg', 'jpeg'].includes(form.waMediaFile.name.split('.').pop()?.toLowerCase() || '') ? 'image/jpeg' : 'image/png')
+            : undefined,
+          headerMediaFilename: selectedWaHeaderFormat === 'IMAGE' ? form.waMediaFile?.name : undefined,
           media: mediaPayload,
           clientId: matchedClient?.id,
           idempotencyKey,
@@ -505,7 +629,7 @@ export default function CommunicationsPage() {
         })
 
         if (!res.ok) {
-          throw new Error(res.error || 'Meta WhatsApp Cloud API rejected the request')
+          throw Object.assign(new Error(res.error || 'Meta WhatsApp Cloud API rejected the request'), { diagnostics: res.diagnostics })
         }
 
         toast({
@@ -547,12 +671,13 @@ export default function CommunicationsPage() {
         console.error(err)
         toast({
           title: 'WhatsApp Send Failed',
-          description: err?.message || 'Unable to send WhatsApp message.',
+          description: describeWhatsAppError(err),
           variant: 'destructive',
         })
       } finally {
         inFlightSendRef.current = false
         setSending(false)
+        setSendPhase('idle')
       }
       return
     }
@@ -1163,22 +1288,29 @@ export default function CommunicationsPage() {
                         </Button>
                       </div>
                       <Select
-                        value={form.waTemplateName}
+                        value={`${form.waTemplateName}::${form.waTemplateLanguage}`}
                         onValueChange={(val) => {
-                          const found = waTemplates.find(t => t.name === val)
+                          const found = waTemplates.find(t => `${t.name}::${t.language}` === val)
+                          if (!found) return
+                          const headerFormat = String(getWaTemplateComponent(found, 'HEADER')?.format || '').toLowerCase()
                           setForm(f => ({
                             ...f,
-                            waTemplateName: val,
-                            waTemplateLanguage: found?.language || f.waTemplateLanguage || 'en_US',
-                            waTemplateCategory: found?.category || '',
+                            waTemplateName: found.name,
+                            waTemplateLanguage: found.language,
+                            waTemplateCategory: found.category || '',
+                            waHeaderType: ['text', 'image', 'document', 'video'].includes(headerFormat) ? headerFormat as any : 'none',
+                            waHeaderValue: '',
+                            waBodyParamsText: '',
+                            waButtonValue: '',
+                            waMediaFile: null,
                           }))
                         }}
                       >
                         <SelectTrigger><SelectValue placeholder="Choose template..." /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="hello_world">hello_world (en_US)</SelectItem>
+                          {waTemplates.some(t => t.name === 'hello_world' && t.language === 'en_US') && <SelectItem value="hello_world::en_US">hello_world (en_US)</SelectItem>}
                           {waTemplates.filter(t => t.name !== 'hello_world').map(t => (
-                            <SelectItem key={`${t.name}-${t.language}`} value={t.name}>
+                            <SelectItem key={`${t.name}-${t.language}`} value={`${t.name}::${t.language}`}>
                               {t.name} ({t.language}{t.category ? ` · ${t.category}` : ''})
                             </SelectItem>
                           ))}
@@ -1204,77 +1336,95 @@ export default function CommunicationsPage() {
                   <div className="rounded-lg border border-border bg-muted/30 p-3.5 space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <Label className="text-xs">Template Name *</Label>
-                        <Input
-                          placeholder="hello_world"
-                          value={form.waTemplateName}
-                          onChange={e => setForm({ ...form, waTemplateName: e.target.value })}
-                        />
+                        <Label className="text-xs">Selected Approved Template</Label>
+                        <Input value={form.waTemplateName} readOnly />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-xs">Language Code *</Label>
-                        <Input
-                          placeholder="en_US"
-                          value={form.waTemplateLanguage}
-                          onChange={e => setForm({ ...form, waTemplateLanguage: e.target.value })}
-                        />
+                        <Label className="text-xs">Language Code</Label>
+                        <Input value={form.waTemplateLanguage} readOnly />
                       </div>
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-xs">Body Parameters (comma-separated for {'{{1}}'}, {'{{2}}'}...)</Label>
+                      <Label className="text-xs">Body Parameters ({expectedWaBodyParams} required, in variable order)</Label>
                       <Input
-                        placeholder={form.client ? `e.g. ${form.client}, Invoice #INV-001` : 'Optional dynamic variable values'}
+                        placeholder={expectedWaBodyParams ? 'Comma-separated values in variable order' : 'This template has no body parameters'}
                         value={form.waBodyParamsText}
                         onChange={e => setForm({ ...form, waBodyParamsText: e.target.value })}
+                        disabled={!expectedWaBodyParams}
                       />
                     </div>
+                    {selectedWaHeaderFormat === 'TEXT' && expectedWaHeaderParams > 0 && (
+                      <div className="space-y-1">
+                        <Label className="text-xs">Text Header Parameters ({expectedWaHeaderParams} required)</Label>
+                        <Input placeholder="Comma-separated values in variable order" value={form.waHeaderValue} onChange={e => setForm({ ...form, waHeaderValue: e.target.value })} />
+                      </div>
+                    )}
+                    {['VIDEO', 'DOCUMENT'].includes(selectedWaHeaderFormat) && (
+                      <div className="space-y-1">
+                        <Label className="text-xs">{selectedWaHeaderFormat} Header HTTPS URL</Label>
+                        <Input placeholder="https://..." value={form.waHeaderValue} onChange={e => setForm({ ...form, waHeaderValue: e.target.value })} />
+                      </div>
+                    )}
+                    {selectedWaHeaderFormat === 'IMAGE' && (
+                      <div className="space-y-2 rounded-md border border-border bg-background/70 p-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <Label className="text-xs">Image Header *</Label>
+                          <span className="text-[11px] text-muted-foreground">JPG or PNG, up to 5 MB</span>
+                        </div>
+                        <Input
+                          ref={waImageInputRef}
+                          type="file"
+                          accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+                          onChange={event => {
+                            const file = event.target.files?.[0]
+                            if (!file) return
+                            const extension = file.name.split('.').pop()?.toLowerCase()
+                            const validType = file.type
+                              ? ['image/jpeg', 'image/png'].includes(file.type)
+                              : ['jpg', 'jpeg', 'png'].includes(extension || '')
+                            if (!validType) {
+                              toast({ title: 'Unsupported image format', description: 'Choose a JPG or PNG image.', variant: 'destructive' })
+                              event.target.value = ''
+                              return
+                            }
+                            if (file.size === 0) {
+                              toast({ title: 'Empty image file', description: 'Choose an image file that contains data.', variant: 'destructive' })
+                              event.target.value = ''
+                              return
+                            }
+                            if (file.size > 5 * 1024 * 1024) {
+                              toast({ title: 'Image is too large', description: 'WhatsApp template header images must be 5 MB or smaller.', variant: 'destructive' })
+                              event.target.value = ''
+                              return
+                            }
+                            setForm(current => ({ ...current, waMediaFile: file }))
+                          }}
+                        />
+                        {form.waMediaFile && (
+                          <div className="flex items-start gap-3">
+                            {waImagePreview && <img src={waImagePreview} alt="Selected WhatsApp template header" className="h-20 w-20 rounded border border-border object-cover" />}
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-xs font-medium">{form.waMediaFile.name}</p>
+                              <p className="text-[11px] text-muted-foreground">{formatFileSize(form.waMediaFile.size)}</p>
+                            </div>
+                            <Button type="button" variant="outline" size="sm" className="h-7" onClick={() => {
+                              setForm(current => ({ ...current, waMediaFile: null }))
+                              if (waImageInputRef.current) waImageInputRef.current.value = ''
+                            }}>Remove</Button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <Label className="text-xs">Header Parameter Type</Label>
-                        <Select value={form.waHeaderType} onValueChange={(v: any) => setForm({ ...form, waHeaderType: v })}>
-                          <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="none">None</SelectItem>
-                            <SelectItem value="text">Header Text</SelectItem>
-                            <SelectItem value="image">Header Image URL</SelectItem>
-                            <SelectItem value="document">Header Document URL</SelectItem>
-                            <SelectItem value="video">Header Video URL</SelectItem>
-                          </SelectContent>
-                        </Select>
+                        <Label className="text-xs">Dynamic Button Parameters ({expectedWaButtons.length} required)</Label>
+                        <Input
+                          placeholder={expectedWaButtons.length ? 'Comma-separated values in button order' : 'This template has no dynamic button parameters'}
+                          value={form.waButtonValue}
+                          onChange={e => setForm({ ...form, waButtonValue: e.target.value })}
+                          disabled={!expectedWaButtons.length}
+                        />
                       </div>
-                      {form.waHeaderType !== 'none' && (
-                        <div className="space-y-1">
-                          <Label className="text-xs">Header Value *</Label>
-                          <Input
-                            placeholder={form.waHeaderType === 'text' ? 'Header variable' : 'https://...'}
-                            value={form.waHeaderValue}
-                            onChange={e => setForm({ ...form, waHeaderValue: e.target.value })}
-                          />
-                        </div>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <Label className="text-xs">Button Parameter</Label>
-                        <Select value={form.waButtonType} onValueChange={(v: any) => setForm({ ...form, waButtonType: v })}>
-                          <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="none">None</SelectItem>
-                            <SelectItem value="quick_reply">Quick Reply Payload</SelectItem>
-                            <SelectItem value="url">Dynamic URL Suffix</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      {form.waButtonType !== 'none' && (
-                        <div className="space-y-1">
-                          <Label className="text-xs">Button Value *</Label>
-                          <Input
-                            placeholder="Button payload or URL suffix"
-                            value={form.waButtonValue}
-                            onChange={e => setForm({ ...form, waButtonValue: e.target.value })}
-                          />
-                        </div>
-                      )}
                     </div>
                   </div>
                 ) : (
@@ -1442,7 +1592,7 @@ export default function CommunicationsPage() {
             <Button variant="outline" onClick={() => setShowCompose(false)} disabled={sending}>Cancel</Button>
             <Button variant="gold" onClick={handleSend} disabled={sending} className="gap-1.5">
               {sending ? (
-                <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />Sending...</>
+                <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />{sendPhase === 'uploading' ? 'Uploading image...' : 'Sending...'}</>
               ) : (
                 <>
                   <Send className="h-3.5 w-3.5" />

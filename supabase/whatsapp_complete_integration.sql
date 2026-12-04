@@ -72,6 +72,12 @@ CREATE TABLE IF NOT EXISTS public.whatsapp_api_logs (
     http_status INTEGER,
     meta_error_code TEXT,
     meta_error_message TEXT,
+    meta_error_subcode TEXT,
+    meta_error_details TEXT,
+    fbtrace_id TEXT,
+    endpoint TEXT,
+    failure_stage TEXT,
+    error_payload JSONB,
     wa_message_id TEXT,
     status TEXT NOT NULL CHECK (status IN ('success', 'failed')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now())

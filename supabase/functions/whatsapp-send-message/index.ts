@@ -122,6 +122,9 @@ interface ClassifiedMetaError {
   code: string
   message: string
   policyRestricted?: boolean
+  rawPayload?: any
+  endpoint?: string
+  failureStage?: string
 }
 
 interface TemplateInput {
@@ -131,6 +134,7 @@ interface TemplateInput {
   headerParam?: {
     type: 'text' | 'image' | 'document' | 'video'
     value: string
+    mediaId?: string
     filename?: string
   } | null
   bodyParams?: string[]
@@ -243,31 +247,105 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 1500
   }
 }
 
-function buildMetaTemplatePayload(template: TemplateInput) {
-  const name = String(template.name || '').trim()
-  const languageCode = String(template.language || 'en_US').trim() || 'en_US'
-  const components: any[] = []
+function templateVariableIndexes(text: string): number[] {
+  return Array.from(new Set(Array.from(text.matchAll(/\{\{\s*(\d+)\s*\}\}/g), (match) => Number(match[1]))))
+    .sort((a, b) => a - b)
+}
 
-  if (template.headerParam && String(template.headerParam.value || '').trim()) {
-    const hp = template.headerParam
-    if (hp.type === 'text') {
-      components.push({
-        type: 'header',
-        parameters: [{ type: 'text', text: String(hp.value).trim() }],
-      })
-    } else if (hp.type === 'image' || hp.type === 'video' || hp.type === 'document') {
-      const mediaObj: Record<string, string> = { link: String(hp.value).trim() }
-      if (hp.type === 'document' && hp.filename) mediaObj.filename = hp.filename
-      components.push({
-        type: 'header',
-        parameters: [{ type: hp.type, [hp.type]: mediaObj }],
-      })
+function getTemplateComponent(components: any[], type: string): any | undefined {
+  return components.find((component) => String(component?.type || '').toUpperCase() === type)
+}
+
+function validateTemplateParameters(template: TemplateInput, approvedTemplate: any): string | null {
+  const approvedComponents = Array.isArray(approvedTemplate?.components) ? approvedTemplate.components : []
+  const bodyComponent = getTemplateComponent(approvedComponents, 'BODY')
+  const bodyCount = templateVariableIndexes(String(bodyComponent?.text || '')).length
+  const bodyParams = template.bodyParams || []
+  if (bodyParams.length !== bodyCount || bodyParams.some((value) => !String(value ?? '').trim())) {
+    return `This template requires exactly ${bodyCount} non-empty body parameter${bodyCount === 1 ? '' : 's'} in variable order; received ${bodyParams.length}.`
+  }
+
+  const header = getTemplateComponent(approvedComponents, 'HEADER')
+  const headerFormat = String(header?.format || '').toUpperCase()
+  const headerParam = template.headerParam
+  if (headerFormat === 'IMAGE' && (!headerParam || headerParam.type !== 'image' || !headerParam.mediaId)) {
+    return 'This approved template requires an image header. Select an image and upload it before sending.'
+  }
+  if (headerFormat === 'TEXT') {
+    const headerCount = templateVariableIndexes(String(header?.text || '')).length
+    const values = headerParam?.type === 'text' ? String(headerParam.value || '').split(',').map((value) => value.trim()) : []
+    if (values.length !== headerCount || values.some((value) => !value)) {
+      return `This template requires exactly ${headerCount} non-empty text header parameter${headerCount === 1 ? '' : 's'}; received ${values.filter(Boolean).length}.`
+    }
+  } else if (headerFormat && ['VIDEO', 'DOCUMENT'].includes(headerFormat)) {
+    if (!headerParam || headerParam.type !== headerFormat.toLowerCase() || !String(headerParam.value || '').trim()) {
+      return `This approved template requires a ${headerFormat.toLowerCase()} header value.`
+    }
+  }
+  if (!headerFormat && headerParam) {
+    return 'The selected template does not have a header component.'
+  }
+  if (headerFormat === 'IMAGE' && headerParam?.type !== 'image') {
+    return 'The selected template requires an IMAGE header.'
+  }
+  if (headerFormat === 'TEXT' && headerParam && headerParam.type !== 'text') {
+    return 'The selected template requires a TEXT header.'
+  }
+
+  const buttonComponents = getTemplateComponent(approvedComponents, 'BUTTONS')?.buttons || []
+  const expectedButtons = buttonComponents.flatMap((button: any, index: number) => {
+    const type = String(button?.type || '').toUpperCase()
+    if (type === 'QUICK_REPLY') return [{ index, subType: 'quick_reply' }]
+    if (type === 'URL' && templateVariableIndexes(String(button?.url || '')).length > 0) {
+      return [{ index, subType: 'url' }]
+    }
+    return []
+  })
+  const suppliedButtons = template.buttonParams || []
+  if (suppliedButtons.length !== expectedButtons.length) {
+    return `This template requires exactly ${expectedButtons.length} dynamic button parameter${expectedButtons.length === 1 ? '' : 's'}; received ${suppliedButtons.length}.`
+  }
+  for (const [position, expected] of expectedButtons.entries()) {
+    const supplied = suppliedButtons[position]
+    if (supplied.index !== expected.index || supplied.sub_type !== expected.subType || !String(supplied.value || '').trim()) {
+      return `Button parameter ${position + 1} must be a non-empty ${expected.subType === 'url' ? 'URL suffix' : 'quick-reply payload'} for template button ${expected.index + 1}.`
     }
   }
 
-  const cleanBodyParams = (template.bodyParams || [])
-    .map((v) => String(v ?? '').trim())
-    .filter((v) => v.length > 0)
+  return null
+}
+
+function buildMetaTemplatePayload(template: TemplateInput, approvedTemplate: any) {
+  const name = String(template.name || '').trim()
+  const languageCode = String(template.language || 'en_US').trim() || 'en_US'
+  const components: any[] = []
+  const approvedComponents = Array.isArray(approvedTemplate?.components) ? approvedTemplate.components : []
+  const header = getTemplateComponent(approvedComponents, 'HEADER')
+  const headerFormat = String(header?.format || '').toUpperCase()
+
+  if (headerFormat === 'IMAGE' && template.headerParam?.mediaId) {
+    components.push({
+      type: 'header',
+      parameters: [{ type: 'image', image: { id: template.headerParam.mediaId } }],
+    })
+  } else if (headerFormat === 'TEXT' && template.headerParam?.type === 'text') {
+    const hp = template.headerParam
+    const values = String(hp.value || '').split(',').map((value) => value.trim())
+    components.push({
+      type: 'header',
+      parameters: values.map((text) => ({ type: 'text', text })),
+    })
+  } else if ((headerFormat === 'VIDEO' || headerFormat === 'DOCUMENT') && template.headerParam) {
+    const hp = template.headerParam
+    const mediaObj: Record<string, string> = { link: String(hp.value).trim() }
+    if (headerFormat === 'DOCUMENT' && hp.filename) mediaObj.filename = hp.filename
+    components.push({
+      type: 'header',
+      parameters: [{ type: headerFormat.toLowerCase(), [headerFormat.toLowerCase()]: mediaObj }],
+    })
+  }
+
+  const cleanBodyParams = (template.bodyParams || []).map((v) => String(v ?? '').trim())
   if (cleanBodyParams.length > 0) {
     components.push({
       type: 'body',
@@ -336,7 +414,15 @@ async function uploadMediaToMeta(
     )
     const data = await res.json().catch(() => ({}))
     if (!res.ok || !data?.id) {
-      return { ok: false, error: classifyMetaApiError(res.status, data) }
+      return {
+        ok: false,
+        error: {
+          ...classifyMetaApiError(res.status, data),
+          rawPayload: data,
+          endpoint: `https://graph.facebook.com/${cfg.graphApiVersion}/${encodeURIComponent(cfg.phoneNumberId)}/media`,
+          failureStage: 'media_upload',
+        },
+      }
     }
     return { ok: true, mediaId: String(data.id) }
   } catch (err) {
@@ -349,6 +435,8 @@ async function uploadMediaToMeta(
         message: isTimeout
           ? 'Timed out while uploading media to Meta WhatsApp Cloud API.'
           : `Network error uploading media to Meta: ${err instanceof Error ? err.message : 'Unknown error'}`,
+        endpoint: `https://graph.facebook.com/${cfg.graphApiVersion}/${encodeURIComponent(cfg.phoneNumberId)}/media`,
+        failureStage: 'media_upload',
       },
     }
   }
@@ -395,6 +483,42 @@ async function fetchTemplatesFromMeta(cfg: WhatsAppRuntimeConfig) {
   return { ok: true, httpStatus: 200, templates: Array.isArray(data?.data) ? data.data : [] }
 }
 
+async function findApprovedTemplate(cfg: WhatsAppRuntimeConfig, name: string, language: string) {
+  const result = await fetchTemplatesFromMeta(cfg)
+  if (!result.ok) return { ok: false as const, error: result.error, httpStatus: result.httpStatus }
+  const template = result.templates.find((entry: any) =>
+    String(entry?.name || '') === name && String(entry?.language || '') === language
+  )
+  if (!template || String(template.status || '').toUpperCase() !== 'APPROVED') {
+    return {
+      ok: false as const,
+      error: `Approved template "${name}" (${language}) was not found in the connected WhatsApp Business Account. Sync templates and verify its approval status.`,
+      httpStatus: 400,
+    }
+  }
+  return { ok: true as const, template }
+}
+
+function getMetaErrorDiagnostics(
+  httpStatus: number,
+  rawPayload: any,
+  endpoint: string,
+  failureStage: string,
+  fallback?: { code?: string; message?: string }
+) {
+  const error = rawPayload?.error || {}
+  return {
+    httpStatus,
+    metaErrorCode: error?.code !== undefined ? String(error.code) : fallback?.code || `HTTP_${httpStatus}`,
+    metaErrorMessage: String(error?.message || fallback?.message || 'Meta WhatsApp Cloud API request failed'),
+    metaErrorSubcode: error?.error_subcode !== undefined ? String(error.error_subcode) : null,
+    errorDataDetails: error?.error_data?.details ? String(error.error_data.details) : null,
+    fbtraceId: error?.fbtrace_id ? String(error.fbtrace_id) : null,
+    endpoint,
+    failureStage,
+  }
+}
+
 // ── Telemetry & Status Helpers ───────────────────────────────────────────────
 async function writeApiLog(
   supabase: any,
@@ -407,6 +531,12 @@ async function writeApiLog(
     httpStatus: number
     metaErrorCode?: string
     metaErrorMessage?: string
+    metaErrorSubcode?: string | null
+    metaErrorDetails?: string | null
+    fbtraceId?: string | null
+    endpoint?: string | null
+    failureStage?: string | null
+    errorPayload?: any
     waMessageId?: string
     status: 'success' | 'failed'
   }
@@ -437,6 +567,12 @@ async function writeApiLog(
       http_status: entry.httpStatus,
       meta_error_code: entry.metaErrorCode || null,
       meta_error_message: entry.metaErrorMessage || null,
+      meta_error_subcode: entry.metaErrorSubcode || null,
+      meta_error_details: entry.metaErrorDetails || null,
+      fbtrace_id: entry.fbtraceId || null,
+      endpoint: entry.endpoint || null,
+      failure_stage: entry.failureStage || null,
+      error_payload: entry.errorPayload || null,
       wa_message_id: entry.waMessageId || null,
       status: entry.status,
     })
@@ -481,7 +617,7 @@ async function buildStatusResponse(supabase: any, cfg: WhatsAppRuntimeConfig, pi
       .maybeSingle(),
     supabase
       .from('whatsapp_api_logs')
-      .select('action, message_type, http_status, meta_error_code, meta_error_message, created_at')
+      .select('action, message_type, http_status, meta_error_code, meta_error_message, meta_error_subcode, meta_error_details, fbtrace_id, endpoint, failure_stage, created_at')
       .eq('status', 'failed')
       .order('created_at', { ascending: false })
       .limit(1)
@@ -641,6 +777,119 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json({ ok: true, templates: tplRes.templates })
   }
 
+  if (action === 'upload_template_header_media') {
+    if (!cfg.accessToken || !cfg.phoneNumberId) {
+      return json({ ok: false, error: 'WhatsApp API secrets are missing in Supabase Edge Function secrets.', code: 'MISSING_SECRETS' }, 500)
+    }
+    const tplInput = (body.template || {}) as TemplateInput
+    const templateName = String(tplInput.name || '').trim()
+    const templateLanguage = String(tplInput.language || 'en_US').trim() || 'en_US'
+    if (!templateName) return json({ ok: false, error: 'Approved WhatsApp template name is required.' }, 400)
+    const approvedResult = await findApprovedTemplate(cfg, templateName, templateLanguage)
+    if (!approvedResult.ok) return json({ ok: false, error: approvedResult.error, code: 'TEMPLATE_NOT_APPROVED' }, approvedResult.httpStatus)
+    const header = getTemplateComponent(approvedResult.template.components || [], 'HEADER')
+    if (String(header?.format || '').toUpperCase() !== 'IMAGE') {
+      return json({ ok: false, error: 'The selected approved template does not require an IMAGE header.' }, 400)
+    }
+
+    const media = (body.media || {}) as MediaInput
+    const mimeType = String(media.mimeType || '').toLowerCase()
+    if (!media.base64 || !['image/jpeg', 'image/png'].includes(mimeType)) {
+      return json({ ok: false, error: 'Choose a JPG or PNG image for this template header.' }, 400)
+    }
+    const encoded = String(media.base64).split(',').pop() || ''
+    const estimatedBytes = Math.floor(encoded.replace(/\s+/g, '').length * 3 / 4)
+    if (estimatedBytes < 1) {
+      return json({ ok: false, error: 'The selected image file is empty.' }, 400)
+    }
+    if (estimatedBytes > 5 * 1024 * 1024) {
+      return json({ ok: false, error: 'WhatsApp template header images must be 5 MB or smaller.' }, 413)
+    }
+
+    const uploadResult = await uploadMediaToMeta(cfg, media)
+    if (!uploadResult.ok) {
+      const diagnostics = getMetaErrorDiagnostics(
+        uploadResult.error.httpStatus,
+        uploadResult.error.rawPayload,
+        uploadResult.error.endpoint || `https://graph.facebook.com/${cfg.graphApiVersion}/${encodeURIComponent(cfg.phoneNumberId)}/media`,
+        'media_upload',
+        { code: uploadResult.error.code, message: uploadResult.error.message }
+      )
+      await writeApiLog(supabase, {
+        requestId,
+        action: 'media_upload',
+        messageType: 'template',
+        templateName,
+        httpStatus: diagnostics.httpStatus,
+        metaErrorCode: diagnostics.metaErrorCode,
+        metaErrorMessage: diagnostics.metaErrorMessage,
+        metaErrorSubcode: diagnostics.metaErrorSubcode,
+        metaErrorDetails: diagnostics.errorDataDetails,
+        fbtraceId: diagnostics.fbtraceId,
+        endpoint: diagnostics.endpoint,
+        failureStage: diagnostics.failureStage,
+        errorPayload: uploadResult.error.rawPayload || null,
+        status: 'failed',
+      })
+      const uploadRecipient = normalizeWhatsAppRecipient(String(body.to || ''))
+      if (uploadRecipient.ok) {
+        const clientId = typeof body.clientId === 'string' && body.clientId.trim() ? body.clientId.trim() : null
+        await supabase.from('whatsapp_conversations').upsert(
+          {
+            waba_id: cfg.businessAccountId || null,
+            phone_number_id: cfg.phoneNumberId,
+            customer_phone: uploadRecipient.digits,
+            client_id: clientId,
+            status: 'open',
+          },
+          { onConflict: 'phone_number_id,customer_phone', ignoreDuplicates: true }
+        )
+        const { data: uploadConversation } = await supabase
+          .from('whatsapp_conversations')
+          .select('id, client_id')
+          .eq('phone_number_id', cfg.phoneNumberId)
+          .eq('customer_phone', uploadRecipient.digits)
+          .maybeSingle()
+        if (uploadConversation?.id) {
+          const failedAt = new Date().toISOString()
+          await supabase.from('whatsapp_messages').insert({
+            conversation_id: uploadConversation.id,
+            client_id: uploadConversation.client_id || clientId,
+            waba_id: cfg.businessAccountId || null,
+            phone_number_id: cfg.phoneNumberId,
+            customer_phone: uploadRecipient.digits,
+            sender_phone: cfg.phoneNumberId,
+            recipient_phone: uploadRecipient.digits,
+            direction: 'outgoing',
+            message_type: 'template',
+            content: `[Template: ${templateName}]`,
+            template_name: templateName,
+            template_language: templateLanguage,
+            media_mime_type: mimeType,
+            media_filename: String(media.filename || '') || null,
+            delivery_status: 'failed',
+            error_code: uploadResult.error.code,
+            error_message: uploadResult.error.message,
+            failed_at: failedAt,
+            status_updated_at: failedAt,
+            message_timestamp: failedAt,
+            raw_payload: { requestId, diagnostics, metaResponse: uploadResult.error.rawPayload || null },
+          })
+        }
+      }
+      return json({ ok: false, error: uploadResult.error.message, code: uploadResult.error.code, diagnostics }, uploadResult.error.httpStatus)
+    }
+    await writeApiLog(supabase, {
+      requestId,
+      action: 'media_upload',
+      messageType: 'template',
+      templateName,
+      httpStatus: 200,
+      status: 'success',
+    })
+    return json({ ok: true, mediaId: uploadResult.mediaId })
+  }
+
   // Default action: 'send'
   if (!cfg.accessToken || !cfg.phoneNumberId) {
     const errMsg = 'WhatsApp API secrets (WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID) are missing in Supabase Edge Function secrets.'
@@ -782,8 +1031,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ ok: false, error: 'Approved WhatsApp template name is required.' }, 400)
     }
     const cleanLang = String(tplInput.language || body.templateLanguage || 'en_US').trim() || 'en_US'
+    const approvedResult = await findApprovedTemplate(cfg, cleanName, cleanLang)
+    if (!approvedResult.ok) {
+      return json({ ok: false, error: approvedResult.error, code: 'TEMPLATE_NOT_APPROVED' }, approvedResult.httpStatus)
+    }
+    const cleanBodyParams = (Array.isArray(tplInput.bodyParams) ? tplInput.bodyParams : [])
+      .map((value) => String(value ?? '').trim())
+    const validationError = validateTemplateParameters({ ...tplInput, bodyParams: cleanBodyParams }, approvedResult.template)
+    if (validationError) return json({ ok: false, error: validationError, code: 'TEMPLATE_PARAMETER_MISMATCH' }, 400)
+
+    const approvedHeader = getTemplateComponent(approvedResult.template.components || [], 'HEADER')
+    if (String(approvedHeader?.format || '').toUpperCase() === 'IMAGE') {
+      mediaId = String(tplInput.headerParam?.mediaId || '')
+      mediaMimeType = String(body.headerMediaMimeType || '') || null
+      mediaFilename = String(body.headerMediaFilename || '') || null
+    }
     metaPayload.type = 'template'
-    metaPayload.template = buildMetaTemplatePayload({ ...tplInput, name: cleanName, language: cleanLang })
+    metaPayload.template = buildMetaTemplatePayload({ ...tplInput, name: cleanName, language: cleanLang }, approvedResult.template)
     templateName = cleanName
     templateLanguage = cleanLang
     const paramsPreview = Array.isArray(tplInput.bodyParams) && tplInput.bodyParams.length > 0
@@ -800,17 +1064,30 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (media.base64 && media.mimeType) {
       const uploadRes = await uploadMediaToMeta(cfg, media)
       if (!uploadRes.ok) {
+        const diagnostics = getMetaErrorDiagnostics(
+          uploadRes.error.httpStatus,
+          uploadRes.error.rawPayload,
+          uploadRes.error.endpoint || `https://graph.facebook.com/${cfg.graphApiVersion}/${encodeURIComponent(cfg.phoneNumberId)}/media`,
+          'media_upload',
+          { code: uploadRes.error.code, message: uploadRes.error.message }
+        )
         await writeApiLog(supabase, {
           requestId,
           action: 'send',
           maskedRecipient,
           messageType,
           httpStatus: uploadRes.error.httpStatus,
-          metaErrorCode: uploadRes.error.code,
-          metaErrorMessage: uploadRes.error.message,
+          metaErrorCode: diagnostics.metaErrorCode,
+          metaErrorMessage: diagnostics.metaErrorMessage,
+          metaErrorSubcode: diagnostics.metaErrorSubcode,
+          metaErrorDetails: diagnostics.errorDataDetails,
+          fbtraceId: diagnostics.fbtraceId,
+          endpoint: diagnostics.endpoint,
+          failureStage: diagnostics.failureStage,
+          errorPayload: uploadRes.error.rawPayload || null,
           status: 'failed',
         })
-        return json({ ok: false, error: uploadRes.error.message, code: uploadRes.error.code }, uploadRes.error.httpStatus)
+        return json({ ok: false, error: uploadRes.error.message, code: uploadRes.error.code, diagnostics }, uploadRes.error.httpStatus)
       }
       mediaId = uploadRes.mediaId
     } else if (!mediaUrl) {
@@ -882,6 +1159,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const errMsg = isTimeout
       ? 'Timed out waiting for Meta WhatsApp Cloud API.'
       : `Failed to reach Meta Cloud API: ${err instanceof Error ? err.message : 'Network error'}`
+    const diagnostics = getMetaErrorDiagnostics(
+      isTimeout ? 504 : 502,
+      {},
+      `https://graph.facebook.com/${cfg.graphApiVersion}/${encodeURIComponent(cfg.phoneNumberId)}/messages`,
+      messageType === 'template' ? 'template_send' : 'message_send',
+      { code: errCode, message: errMsg }
+    )
 
     await supabase
       .from('whatsapp_messages')
@@ -891,6 +1175,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         error_message: errMsg,
         failed_at: new Date().toISOString(),
         status_updated_at: new Date().toISOString(),
+        raw_payload: { requestId, diagnostics },
       })
       .eq('id', queuedRow.id)
 
@@ -903,13 +1188,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
       httpStatus: isTimeout ? 504 : 502,
       metaErrorCode: errCode,
       metaErrorMessage: errMsg,
+      endpoint: diagnostics.endpoint,
+      failureStage: diagnostics.failureStage,
       status: 'failed',
     })
-    return json({ ok: false, error: errMsg, code: errCode, recordId: queuedRow.id }, isTimeout ? 504 : 502)
+    return json({ ok: false, error: errMsg, code: errCode, diagnostics, recordId: queuedRow.id }, isTimeout ? 504 : 502)
   }
 
   if (!metaRes.ok || !metaData?.messages?.[0]?.id) {
     const classified = classifyMetaApiError(metaRes.status, metaData)
+    const diagnostics = getMetaErrorDiagnostics(
+      metaRes.status,
+      metaData,
+      `https://graph.facebook.com/${cfg.graphApiVersion}/${encodeURIComponent(cfg.phoneNumberId)}/messages`,
+      messageType === 'template' ? 'template_send' : 'message_send'
+    )
     const failedAt = new Date().toISOString()
 
     await Promise.all([
@@ -921,7 +1214,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           error_message: classified.message,
           failed_at: failedAt,
           status_updated_at: failedAt,
-          raw_payload: { requestId, error: metaData?.error || metaData },
+          raw_payload: { requestId, diagnostics, metaResponse: metaData },
         })
         .eq('id', queuedRow.id),
       supabase.from('communication_logs').insert({
@@ -939,14 +1232,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
         messageType,
         templateName: templateName || undefined,
         httpStatus: classified.httpStatus,
-        metaErrorCode: classified.code,
-        metaErrorMessage: classified.message,
+        metaErrorCode: diagnostics.metaErrorCode,
+        metaErrorMessage: diagnostics.metaErrorMessage,
+        metaErrorSubcode: diagnostics.metaErrorSubcode,
+        metaErrorDetails: diagnostics.errorDataDetails,
+        fbtraceId: diagnostics.fbtraceId,
+        endpoint: diagnostics.endpoint,
+        failureStage: diagnostics.failureStage,
+        errorPayload: metaData?.error || metaData,
         status: 'failed',
       }),
     ])
 
     return json(
-      { ok: false, error: classified.message, code: classified.code, recordId: queuedRow.id, conversationId: convo.id },
+      { ok: false, error: classified.message, code: classified.code, diagnostics, recordId: queuedRow.id, conversationId: convo.id },
       classified.httpStatus
     )
   }

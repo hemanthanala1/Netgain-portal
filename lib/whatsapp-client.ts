@@ -57,6 +57,11 @@ export interface WhatsAppIntegrationStatus {
     http_status?: number
     meta_error_code?: string
     meta_error_message?: string
+    meta_error_subcode?: string | null
+    meta_error_details?: string | null
+    fbtrace_id?: string | null
+    endpoint?: string | null
+    failure_stage?: string | null
     created_at: string
   } | null
   lastWebhookEvent?: {
@@ -87,6 +92,7 @@ export interface SendWhatsAppRequest {
     headerParam?: {
       type: 'text' | 'image' | 'document' | 'video'
       value: string
+      mediaId?: string
       filename?: string
     } | null
     bodyParams?: string[]
@@ -104,6 +110,8 @@ export interface SendWhatsAppRequest {
     caption?: string
   }
   clientId?: string
+  headerMediaMimeType?: string
+  headerMediaFilename?: string
   idempotencyKey?: string
   allowUnrecordedWindow?: boolean
 }
@@ -120,6 +128,16 @@ export interface SendWhatsAppResponse {
   duplicatePrevented?: boolean
   code?: string
   error?: string
+  diagnostics?: {
+    httpStatus?: number
+    metaErrorCode?: string
+    metaErrorMessage?: string
+    metaErrorSubcode?: string | null
+    errorDataDetails?: string | null
+    fbtraceId?: string | null
+    endpoint?: string
+    failureStage?: string
+  }
 }
 
 export function normalizeWhatsAppNumberClient(
@@ -310,6 +328,18 @@ export async function fetchMetaApprovedTemplates(): Promise<{
 export async function sendWhatsAppViaEdge(payload: SendWhatsAppRequest): Promise<SendWhatsAppResponse> {
   return await invokeWhatsAppEdgeFunction<SendWhatsAppResponse>({
     action: 'send',
+    ...payload,
+  })
+}
+
+export async function uploadWhatsAppTemplateHeaderMedia(payload: {
+  template: { name: string; language: string }
+  to: string
+  clientId?: string
+  media: { base64: string; mimeType: string; filename: string }
+}): Promise<{ ok: boolean; mediaId?: string; error?: string; code?: string; diagnostics?: SendWhatsAppResponse['diagnostics'] }> {
+  return await invokeWhatsAppEdgeFunction({
+    action: 'upload_template_header_media',
     ...payload,
   })
 }
