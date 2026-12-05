@@ -90,7 +90,7 @@ function buildCalBookingUrl(baseUrl: string, session: any): string {
     const url = new URL(baseUrl)
     if (session?.name) url.searchParams.set('name', String(session.name).trim())
     if (session?.email) url.searchParams.set('email', String(session.email).trim())
-    if (session?.phone) url.searchParams.set('metadata[phone]', String(session.phone).trim())
+    if (session?.phone) url.searchParams.set('attendeePhoneNumber', String(session.phone).trim())
     if (session?.company) url.searchParams.set('metadata[company]', String(session.company).trim())
     return url.toString()
   } catch {

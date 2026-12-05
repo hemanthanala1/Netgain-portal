@@ -105,6 +105,7 @@ function SupportListContent() {
   const [staff, setStaff] = useState<any[]>([])
   const [projectsList, setProjectsList] = useState<any[]>([])
   const [currentUser, setCurrentUser] = useState<any>(null)
+  const [calBookingUrl, setCalBookingUrl] = useState(process.env.NEXT_PUBLIC_CAL_BOOKING_URL || '')
   const [selectedTicketIds, setSelectedTicketIds] = useState<Set<string>>(new Set())
   const selectedTicketRef = useRef<any>(null)
   selectedTicketRef.current = selectedTicket
@@ -116,14 +117,17 @@ function SupportListContent() {
         const [
           { data: staffData },
           { data: projs },
+          { data: settingsData },
           { data: { user } }
         ] = await Promise.all([
           supabase.from('profiles').select('id, full_name, email, role'),
           supabase.from('projects').select('id, title, client'),
+          supabase.from('company_settings').select('company').limit(1).maybeSingle(),
           supabase.auth.getUser()
         ])
         setStaff(staffData || [])
         setProjectsList(projs || [])
+        setCalBookingUrl(settingsData?.company?.calBookingUrl || process.env.NEXT_PUBLIC_CAL_BOOKING_URL || '')
         setCurrentUser(user)
       }
     }
@@ -1144,21 +1148,34 @@ function SupportListContent() {
                     Convert to Requirement
                   </Button>
 
-                  <a 
-                    href="https://cal.com" 
-                    target="_blank" 
-                    rel="noopener noreferrer"
-                    className="w-full"
-                  >
-                    <Button 
-                      size="sm" 
-                      variant="outline" 
+                  {calBookingUrl.trim() ? (
+                    <a
+                      href={calBookingUrl.trim()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full"
+                    >
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 text-xs justify-start gap-2 font-medium w-full"
+                      >
+                        <Calendar className="h-3.5 w-3.5 text-emerald-500" />
+                        Schedule Meeting
+                      </Button>
+                    </a>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled
+                      title="Configure the Cal.com booking URL in Settings"
                       className="h-8 text-xs justify-start gap-2 font-medium w-full"
                     >
                       <Calendar className="h-3.5 w-3.5 text-emerald-500" />
-                      Schedule Meeting
+                      Booking Link Not Configured
                     </Button>
-                  </a>
+                  )}
                 </div>
               </div>
             </div>
