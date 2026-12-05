@@ -53,7 +53,14 @@ import { downloadAuthorizedFile, extractGoogleDriveFileId, fetchSharedSettings }
 import { formatters } from '@/lib/ads/aggregator'
 import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { usePushNotifications } from '@/hooks/use-push-notifications'
-import { ERP_TIMEZONE, extractMeetingNotes, formatMeetingDate, formatMeetingTime } from '@/lib/date-format'
+import {
+  ERP_TIMEZONE,
+  buildDocumentTimeline,
+  extractMeetingNotes,
+  formatMeetingDate,
+  formatMeetingTime,
+  formatTimelineTimestamp,
+} from '@/lib/date-format'
 
 const AdsDashboard = dynamic(() => import('@/components/ads/ads-dashboard').then(m => m.AdsDashboard), {
   ssr: false,
@@ -114,6 +121,58 @@ interface ClientDoc {
   downloaded_at: string | null
   signed_at: string | null
   visibility_status: string
+}
+
+const GENERIC_PROJECT_NAMES = new Set(['service quotation', 'service agreement', 'scope of work', 'tax invoice'])
+
+function getSharedDocumentValueSummary(docs: ClientDoc[]) {
+  const groups = new Map<string, ClientDoc[]>()
+  for (const doc of docs) {
+    const raw = doc.raw || {}
+    const clientKey = String(raw.client_id || raw.client_email || raw.email || raw.client || '').trim().toLowerCase()
+    const projectId = raw.project_id || raw.projectId || raw.workspace_id
+    const serviceIds = Array.isArray(raw.service_ids)
+      ? raw.service_ids.map((id: unknown) => String(id)).filter(Boolean).sort()
+      : Array.isArray(raw.serviceIds)
+        ? raw.serviceIds.map((id: unknown) => String(id)).filter(Boolean).sort()
+        : []
+    const projectName = String(
+      raw.project_title
+      || raw.project_name
+      || (typeof raw.project === 'string' ? raw.project : raw.project?.title || raw.project?.name)
+      || ''
+    ).trim().toLowerCase()
+    const scopeKey = projectId
+      ? `project:${clientKey}:${projectId}`
+      : serviceIds.length
+        ? `services:${clientKey}:${serviceIds.join('|')}`
+        : projectName && !GENERIC_PROJECT_NAMES.has(projectName)
+          ? `name:${clientKey}:${projectName}`
+          : `document:${doc.type}:${doc.id}`
+    groups.set(scopeKey, [...(groups.get(scopeKey) || []), doc])
+  }
+
+  const contributionByDocument = new Map<string, number>()
+  let totalValue = 0
+  Array.from(groups.values()).forEach(group => {
+    const invoices = group.filter(doc => doc.type === 'Invoice')
+    const billedDocuments = invoices.length > 0 ? invoices : group
+    const groupValue = invoices.length > 0
+      ? invoices.reduce((sum, doc) => sum + Math.max(0, Number(doc.amount) || 0), 0)
+      : Math.max(0, ...group.map(doc => Number(doc.amount) || 0))
+    totalValue += groupValue
+    const rawTotal = billedDocuments.reduce((sum, doc) => sum + Math.max(0, Number(doc.amount) || 0), 0)
+    if (rawTotal > 0) {
+      for (const doc of billedDocuments) {
+        const key = `${doc.type}:${doc.id}`
+        contributionByDocument.set(key, groupValue * Math.max(0, Number(doc.amount) || 0) / rawTotal)
+      }
+    } else if (billedDocuments.length > 0) {
+      contributionByDocument.set(`${billedDocuments[0].type}:${billedDocuments[0].id}`, groupValue)
+    }
+  })
+
+  return { totalValue, projectCount: groups.size, contributionByDocument }
 }
 
 interface Project {
@@ -851,6 +910,23 @@ function ClientDashboardContent() {
             id: r.id, docId: r.doc_id, type: 'Marketing', title: titleVal, amount: 0, status: r.status || 'published', date: r.created || r.created_at?.slice(0, 10), token: null, raw: r, published_version: r.published_version || 1, published_at: r.published_at || r.created_at, viewed_at: r.viewed_at, downloaded_at: r.downloaded_at, signed_at: r.signed_at, visibility_status: r.visibility_status || 'visible'
           })
         })
+
+      if (combined.length > 0) {
+        const { data: timelineRows, error: timelineError } = await supabase
+          .from('document_timeline')
+          .select('document_id, document_type, event, user_name, created_at, notes')
+          .in('document_id', combined.map(doc => doc.id))
+          .order('created_at', { ascending: true })
+        if (timelineError) {
+          console.warn('[CLIENT DOCUMENT TIMELINE] Could not load timeline events:', timelineError.message)
+        } else {
+          for (const doc of combined) {
+            doc.raw.documentTimeline = (timelineRows || []).filter((entry: any) =>
+              entry.document_id === doc.id && entry.document_type?.toLowerCase() === doc.type.toLowerCase()
+            )
+          }
+        }
+      }
 
       const matchedProjects: Project[] = (projRes.data || []).filter(matchDoc).map((p: any) => {
         let extra: any = { type: 'Web Development', budget: 0, spent: 0, timeline: '', progress: 0, milestones: [] as string[], pm: 'Netgain Team', currentStage: '', sprintGoal: '' }
@@ -2735,8 +2811,10 @@ function ClientDashboardContent() {
             {activeTab === 'dashboard' && !selectedDoc && (() => {
               const paidInvoices = docs.filter((d) => d.type === 'Invoice' && d.status.toLowerCase() === 'paid')
               const unpaidInvoicesList = docs.filter((d) => d.type === 'Invoice' && d.status.toLowerCase() !== 'paid')
-              const totalPaidAmount = paidInvoices.reduce((sum, d) => sum + (Number(d.amount) || 0), 0)
-              const totalPendingAmount = unpaidInvoicesList.reduce((sum, d) => sum + (Number(d.amount) || 0), 0)
+              const sharedDocumentValueSummary = getSharedDocumentValueSummary(docs)
+              const documentContribution = (doc: ClientDoc) => sharedDocumentValueSummary.contributionByDocument.get(`${doc.type}:${doc.id}`) || 0
+              const totalPaidAmount = paidInvoices.reduce((sum, d) => sum + documentContribution(d), 0)
+              const totalPendingAmount = unpaidInvoicesList.reduce((sum, d) => sum + documentContribution(d), 0)
 
               // Last 6 months billing & deliverables points from real docs
               const monthBuckets = Array.from({ length: 6 }, (_, idx) => {
@@ -2755,10 +2833,10 @@ function ClientDashboardContent() {
                 })
                 const settled = monthDocs
                   .filter((d) => ['paid', 'signed', 'completed', 'approved'].includes(d.status.toLowerCase()))
-                  .reduce((s, d) => s + (Number(d.amount) || 0), 0)
+                  .reduce((s, d) => s + documentContribution(d), 0)
                 const pending = monthDocs
                   .filter((d) => !['paid', 'signed', 'completed', 'approved'].includes(d.status.toLowerCase()))
-                  .reduce((s, d) => s + (Number(d.amount) || 0), 0)
+                  .reduce((s, d) => s + documentContribution(d), 0)
                 return {
                   label: b.label,
                   primary: settled,
@@ -2773,9 +2851,9 @@ function ClientDashboardContent() {
               const revisionDocsCount = docs.filter((d) => ['needs revision', 'rejected', 'declined', 'overdue'].includes(d.status.toLowerCase())).length
               const otherDocsCount = Math.max(0, docs.length - completedDocsCount - pendingDocsCount - revisionDocsCount)
 
-              const totalDocValue = docs.reduce((sum, d) => sum + (Number(d.amount) || 0), 0)
+              const totalDocValue = sharedDocumentValueSummary.totalValue
               const breakdownDocRows = docs.slice(0, 8).map((doc) => {
-                const amt = Number(doc.amount) || 0
+                const amt = documentContribution(doc)
                 const sharePct = totalDocValue > 0 ? (amt / totalDocValue) * 100 : docs.length > 0 ? 100 / Math.min(docs.length, 8) : 0
                 const badgeColor =
                   ['paid', 'signed', 'completed', 'approved'].includes(doc.status.toLowerCase())
@@ -2791,7 +2869,11 @@ function ClientDashboardContent() {
                   countBadge: `V${doc.published_version || 1}`,
                   primaryMetric: formatDate(doc.date),
                   sharePct,
-                  secondaryMetric: amt > 0 ? formatCurrency(amt) : doc.status,
+                  secondaryMetric: amt > 0
+                    ? formatCurrency(amt)
+                    : Number(doc.amount) > 0
+                      ? 'Included in project value'
+                      : doc.status,
                   onClick: () => openDoc(doc),
                   actions: [{ label: 'Open Document', onClick: () => openDoc(doc) }],
                 }
@@ -2837,12 +2919,6 @@ function ClientDashboardContent() {
                         label: 'Analytics & BI',
                         icon: <BarChart3 className="h-3.5 w-3.5" />,
                         count: adsReports.length + projects.length > 0 ? adsReports.length + projects.length : undefined,
-                      },
-                      {
-                        id: 'operations',
-                        label: 'Operations & Audit',
-                        icon: <Activity className="h-3.5 w-3.5" />,
-                        count: pendingActions.length > 0 ? pendingActions.length : undefined,
                       },
                     ]}
                   />
@@ -5445,15 +5521,20 @@ function ClientDashboardContent() {
                           <CardTitle className="text-xs font-bold text-primary uppercase tracking-wider">Document Timeline</CardTitle>
                         </CardHeader>
                         <CardContent className="p-4 space-y-4 max-h-[220px] overflow-y-auto">
-                          {(currentDoc.raw.history || []).slice().reverse().map((h: any, i: number) => (
-                            <div key={i} className="flex gap-2.5 text-[11px]">
-                              <div className="w-1.5 h-1.5 rounded-full bg-primary/50 mt-1.5 shrink-0" />
-                              <div>
-                                <p className="text-foreground/90 leading-snug">{h.action}</p>
-                                <p className="text-[9px] text-muted-foreground mt-0.5">{formatDate(h.date)}</p>
-                              </div>
-                            </div>
-                          ))}
+                          {(() => {
+                            const timeline = buildDocumentTimeline(currentDoc)
+                            return timeline.length > 0
+                              ? timeline.map((h, i) => (
+                                <div key={i} className="flex gap-2.5 text-[11px]">
+                                  <div className="w-1.5 h-1.5 rounded-full bg-primary/50 mt-1.5 shrink-0" />
+                                  <div>
+                                    <p className="text-foreground/90 leading-snug">{h.action}</p>
+                                    <p className="text-[9px] text-muted-foreground mt-0.5">{formatTimelineTimestamp(h.date)}</p>
+                                  </div>
+                                </div>
+                              ))
+                              : <p className="text-[10px] text-muted-foreground">No timeline events are available yet.</p>
+                          })()}
                         </CardContent>
                       </Card>
                     </div>

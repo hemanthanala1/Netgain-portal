@@ -63,6 +63,7 @@ type Invoice = {
   signed_at?: string
   paid_at?: string | null
   payment_date?: string | null
+  payment_gateway?: string | null
   published_version?: number
   visibility_status?: string
   ip_address?: string;
@@ -73,6 +74,22 @@ type Invoice = {
 }
 
 const INITIAL: Invoice[] = []
+
+function getInvoiceHistoryForDisplay(invoice: Invoice | null): Invoice['history'] {
+  if (!invoice) return []
+  const paymentAt = invoice.payment_date || invoice.paid_at
+  if (invoice.status.toLowerCase() !== 'paid' || !paymentAt) return invoice.history || []
+  const paidLabel = formatPaymentTimestamp(paymentAt)
+  const providerLabel = invoice.payment_gateway?.toLowerCase() === 'razorpay' ? ' via Razorpay' : ''
+  return [
+    ...(invoice.history || []).filter(entry => !/payment received|invoice marked paid/i.test(entry.action)),
+    {
+      date: paymentAt,
+      action: `Payment received${providerLabel} — Invoice marked Paid on ${paidLabel}`,
+      canDownload: true,
+    },
+  ]
+}
 
 function compileDefaultInvoiceTerms(invoiceTerms: string, ptOneTime: string, ptMonthly: string, gstPct: number, extraTerms: string) {
   if (invoiceTerms && invoiceTerms.trim()) {
@@ -552,6 +569,7 @@ function InvoicesPageContent() {
               signed_at: i.signed_at || '',
               paid_at: i.paid_at || null,
               payment_date: i.payment_date || null,
+              payment_gateway: i.payment_gateway || null,
               published_version: i.published_version || 1,
               visibility_status: i.visibility_status || 'visible',
               ip_address: i.ip_address || '',
@@ -2317,7 +2335,7 @@ function InvoicesPageContent() {
             <p className="text-xs text-muted-foreground mt-1">{historyDoc?.client} · Click any entry to download that version</p>
           </DialogHeader>
           <div className="space-y-2 py-4 max-h-[50vh] overflow-y-auto">
-            {historyDoc?.history.slice().reverse().map((h, i) => (
+            {getInvoiceHistoryForDisplay(historyDoc).slice().reverse().map((h, i) => (
               <div key={i} className="flex items-center gap-3 p-3 rounded-lg border border-border hover:border-gold/30 hover:bg-gold/5 cursor-pointer group transition-all"
                 onClick={() => { if (historyDoc) handleDownload(historyDoc) }}
               >

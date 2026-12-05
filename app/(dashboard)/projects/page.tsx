@@ -1806,7 +1806,9 @@ function CampaignStrategyPageContent() {
       })
       const data = await res.json().catch(() => ({}))
       if (res.ok) {
-        const fetched: AdsReportRecord[] = Array.isArray(data.reports) ? data.reports : []
+        const fetched: AdsReportRecord[] = Array.isArray(data.reports)
+          ? Array.from(new Map((data.reports as AdsReportRecord[]).map(report => [report.id, report])).values())
+          : []
         const keep = opts?.keepReport
         const filteredFetched = fetched.filter((r) => !deletedPerfIdsRef.current.has(r.id))
         const merged = keep && !deletedPerfIdsRef.current.has(keep.id) && !filteredFetched.some((r) => r.id === keep.id)

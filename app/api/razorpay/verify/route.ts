@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { formatPaymentTimestamp } from '@/lib/date-format'
 import { createClient } from '@supabase/supabase-js'
+import Razorpay from 'razorpay'
 import crypto from 'crypto'
 import { decrypt } from '@/lib/crypto-helper'
 import { isMaskedValue, loadLatestCompanySettings } from '@/lib/settings-security'
@@ -43,7 +44,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Payment gateway not configured' }, { status: 400 })
     }
 
-    const { razorpaySecretKey } = settings.payment
+    const { razorpayKeyId, razorpaySecretKey } = settings.payment
     const decryptedSecret = razorpaySecretKey && !isMaskedValue(razorpaySecretKey)
       ? String(decrypt(String(razorpaySecretKey)) || '').trim()
       : ''
@@ -74,13 +75,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true })
     }
 
-    const nowISO = new Date().toISOString()
-    const paidLabel = formatPaymentTimestamp(nowISO)
+    let paymentTimestamp = new Date().toISOString()
+    try {
+      const razorpay = new Razorpay({
+        key_id: String(razorpayKeyId || '').trim(),
+        key_secret: decryptedSecret
+      })
+      const payment = await razorpay.payments.fetch(razorpay_payment_id)
+      if (payment.created_at) {
+        paymentTimestamp = new Date(Number(payment.created_at) * 1000).toISOString()
+      }
+    } catch (paymentFetchError) {
+      console.warn('[RAZORPAY VERIFY] Could not fetch provider payment timestamp; using verified callback time.', paymentFetchError)
+    }
+
+    const paidLabel = formatPaymentTimestamp(paymentTimestamp)
     const existingHistory = Array.isArray(invoiceRow?.history) ? invoiceRow.history : []
     const newHistory = [
-      ...existingHistory,
+      ...existingHistory.filter((entry: any) => !/payment received|invoice marked paid/i.test(String(entry?.action || ''))),
       {
-        date: nowISO.split('T')[0],
+        date: paymentTimestamp,
         action: `Payment received via Razorpay — Invoice marked Paid on ${paidLabel}`,
         canDownload: true
       }
@@ -91,14 +105,14 @@ export async function POST(request: NextRequest) {
       .from('invoices')
       .update({
         status: 'paid',
-        paid_at: nowISO,
+        paid_at: paymentTimestamp,
         history: newHistory,
         payment_gateway: 'razorpay',
         payment_id: razorpay_payment_id,
         payment_order_id: razorpay_order_id,
         payment_signature: razorpay_signature,
         payment_method: 'Razorpay Online',
-        payment_date: nowISO
+        payment_date: paymentTimestamp
       })
       .eq('doc_id', invoiceId)
 

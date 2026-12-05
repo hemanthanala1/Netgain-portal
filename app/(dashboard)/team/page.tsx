@@ -227,6 +227,10 @@ export default function TeamPage() {
 
   const handleAddOrEdit = async () => {
     if (!form.name || !form.email) { toast({ title: 'Fill required fields', variant: 'destructive' }); return }
+    if (editId && form.password && form.password.length < 8) {
+      toast({ title: 'Password is too short', description: 'Use at least 8 characters.', variant: 'destructive' })
+      return
+    }
     setSubmitting(true)
     
     if (editId) {
@@ -302,6 +306,38 @@ export default function TeamPage() {
           toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
           setSubmitting(false)
           return
+        }
+
+        if (form.password) {
+          try {
+            const { data: { session } } = await supabase.auth.getSession()
+            const response = await fetch('/api/team/password', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+              },
+              body: JSON.stringify({ userId: editId, password: form.password }),
+            })
+            const result = await response.json()
+            if (!response.ok) {
+              toast({
+                title: 'Employee updated, password not changed',
+                description: result.error || 'Could not update the team member password.',
+                variant: 'destructive',
+              })
+              setSubmitting(false)
+              return
+            }
+          } catch (err: any) {
+            toast({
+              title: 'Employee updated, password not changed',
+              description: err.message || 'Could not update the team member password.',
+              variant: 'destructive',
+            })
+            setSubmitting(false)
+            return
+          }
         }
       }
       setTeam(team.map(t => t.id === editId ? { ...t, name: form.name, email: form.email, phone: form.phone, role: form.role, hourly_rate: Number(form.hourly_rate) || 500 } : t))
@@ -731,6 +767,16 @@ export default function TeamPage() {
           <FormSelect label="Role" value={form.role} onChange={e => setForm({...form, role: e.target.value})} options={ROLES.filter(r => r !== 'Founder').map(r => ({ label: r, value: r }))} />
           <FormInput label="Hourly Cost / Rate (₹/hr)" type="number" placeholder="500" value={String(form.hourly_rate)} onChange={e => setForm({...form, hourly_rate: Number(e.target.value) || 0})} />
           {!editId && <FormInput label="Temporary Password" type="password" autoComplete="new-password" placeholder="Must be changed on first login" value={form.password} onChange={e => setForm({...form, password: e.target.value})} />}
+          {editId && isSupabaseConfigured() && (
+            <FormInput
+              label="Set New Password (optional)"
+              type="password"
+              autoComplete="new-password"
+              placeholder="Leave blank to keep current password"
+              value={form.password}
+              onChange={e => setForm({...form, password: e.target.value})}
+            />
+          )}
         </div>
       </Drawer>
 

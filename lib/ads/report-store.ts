@@ -314,20 +314,31 @@ export async function deleteReportRecord(
   ipAddress?: string
 ): Promise<boolean> {
   const existing = await fetchReportById(id)
-  if (!existing) return false
-
-  // Delete from storage
-  if (existing.storage_path) {
-    await deleteReportFile(existing.storage_path)
-  }
+  if (!existing || existing.status === 'archived') return false
 
   if (isLiveSupabaseAvailable && supabaseAdmin) {
-    const { error } = await supabaseAdmin.from('ads_reports').delete().eq('id', id)
+    const { data, error } = await supabaseAdmin
+      .from('ads_reports')
+      .update({
+        status: 'archived',
+        published_to_client: false,
+        published_at: null,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id)
+      .neq('status', 'archived')
+      .select('id')
+      .maybeSingle()
     if (error) {
       throw new Error(`Failed to delete report: ${error.message}`)
     }
+    if (!data) return false
   } else {
     inMemoryReports.delete(id)
+  }
+
+  if (existing.storage_path) {
+    await deleteReportFile(existing.storage_path)
   }
 
   await recordAdsAudit(
