@@ -28,6 +28,7 @@ import { useUser } from '@/components/user-provider'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { fetchFounderProfile } from '@/lib/founder-helper'
 import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
+import { formatPaymentTimestamp } from '@/lib/date-format'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { LineItemsTable } from '@/components/ui/line-items-table'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
@@ -61,6 +62,7 @@ type Invoice = {
   downloaded_at?: string
   signed_at?: string
   paid_at?: string | null
+  payment_date?: string | null
   published_version?: number
   visibility_status?: string
   ip_address?: string;
@@ -549,6 +551,7 @@ function InvoicesPageContent() {
               downloaded_at: i.downloaded_at || '',
               signed_at: i.signed_at || '',
               paid_at: i.paid_at || null,
+              payment_date: i.payment_date || null,
               published_version: i.published_version || 1,
               visibility_status: i.visibility_status || 'visible',
               ip_address: i.ip_address || '',
@@ -964,11 +967,7 @@ function InvoicesPageContent() {
       adBudgetFixed: inv.adBudgetFixed,
       adBudgetOverride: inv.adBudgetOverride,
       adBudgetBillThrough: inv.adBudgetBillThrough,
-      paidAt: inv.paid_at
-        ? new Date(inv.paid_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })
-        : (inv.status === 'paid' && (inv.published_at || (inv as any).created_at || inv.created))
-          ? new Date(inv.published_at || (inv as any).created_at || inv.created).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })
-          : undefined,
+      paidAt: formatPaymentTimestamp(inv.paid_at || inv.payment_date),
       docsSettings: {
         gstRate: String(gst),
         invoiceTerms: inv.invoiceTerms !== undefined && inv.invoiceTerms !== null ? inv.invoiceTerms : (companyDocs?.invoiceTerms || ''),
@@ -1322,7 +1321,7 @@ function InvoicesPageContent() {
     const nowDate = nowISO.split('T')[0]
     const paidAt = status === 'paid' ? nowISO : null
     const historyAction = status === 'paid'
-      ? `Payment received — Invoice marked Paid on ${new Date(nowISO).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })}`
+      ? `Payment received — Invoice marked Paid on ${formatPaymentTimestamp(nowISO)}`
       : `Status changed to ${STATUS_LABELS[status]}`
     const targetHistory = [
       ...targetInv.history,

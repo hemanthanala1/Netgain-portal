@@ -2,6 +2,7 @@ import { SupabaseClient } from '@supabase/supabase-js'
 import { PdfPayload } from './pdf-template'
 import { getOrSetServerCache } from './server-cache'
 import { resolveConfiguredGstRate, resolveGstRate } from './gst-utils'
+import { formatPaymentTimestamp } from './date-format'
 
 const formatCurrency = (val: number) => {
   return 'INR ' + val.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -147,11 +148,7 @@ export async function buildPdfPayload(
     founderSettings,
     docsSettings,
     signatureDetails,
-    paidAt: doc.paid_at
-      ? new Date(doc.paid_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })
-      : (doc.status === 'paid' && (doc.published_at || doc.created_at || doc.created))
-        ? new Date(doc.published_at || doc.created_at || doc.created).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })
-        : undefined
+    paidAt: formatPaymentTimestamp(doc.paid_at || doc.payment_date)
   }
 
   // 4. Construct payload based on document type

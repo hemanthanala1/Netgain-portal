@@ -691,6 +691,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json({ ok: false, error: 'Unauthorized: invalid or expired session.' }, 401)
   }
 
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('role')
+    .eq('id', user.id)
+    .maybeSingle()
+  const { data: teamProfile } = await supabase
+    .from('team_members')
+    .select('role')
+    .eq('email', user.email || '')
+    .maybeSingle()
+
   let body: Record<string, any>
   try {
     body = await req.json()
@@ -700,6 +711,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   const action = String(body.action || 'send').trim().toLowerCase()
   const cfg = loadWhatsAppConfigFromEnv()
+  const requesterRole = profile?.role || teamProfile?.role || 'Employee'
+  if (requesterRole !== 'Founder' && requesterRole !== 'Admin') {
+    const { data: customRole } = await supabase
+      .from('custom_roles')
+      .select('permissions')
+      .eq('name', requesterRole)
+      .maybeSingle()
+    const permissions = customRole?.permissions || []
+    if (!permissions.includes('all') && !permissions.includes('communication') && !permissions.includes('communications')) {
+      return json({ ok: false, error: 'Forbidden: Admin communication access required.' }, 403)
+    }
+  }
 
   if (action === 'status') {
     const pingMeta = Boolean(body.pingMeta ?? true)

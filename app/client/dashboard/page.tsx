@@ -53,6 +53,7 @@ import { downloadAuthorizedFile, extractGoogleDriveFileId, fetchSharedSettings }
 import { formatters } from '@/lib/ads/aggregator'
 import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { usePushNotifications } from '@/hooks/use-push-notifications'
+import { ERP_TIMEZONE, extractMeetingNotes, formatMeetingDate, formatMeetingTime } from '@/lib/date-format'
 
 const AdsDashboard = dynamic(() => import('@/components/ads/ads-dashboard').then(m => m.AdsDashboard), {
   ssr: false,
@@ -82,6 +83,20 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
+
+function buildCalBookingUrl(baseUrl: string, session: any): string {
+  if (!baseUrl) return ''
+  try {
+    const url = new URL(baseUrl)
+    if (session?.name) url.searchParams.set('name', String(session.name).trim())
+    if (session?.email) url.searchParams.set('email', String(session.email).trim())
+    if (session?.phone) url.searchParams.set('metadata[phone]', String(session.phone).trim())
+    if (session?.company) url.searchParams.set('metadata[company]', String(session.company).trim())
+    return url.toString()
+  } catch {
+    return baseUrl
+  }
+}
 
 interface ClientDoc {
   id: string
@@ -454,6 +469,9 @@ function ClientDashboardContent() {
   // UI Interaction States
   const [search, setSearch] = useState('')
   const [selectedDoc, setSelectedDoc] = useState<ClientDoc | null>(null)
+  const [documentLoading, setDocumentLoading] = useState(false)
+  const [documentError, setDocumentError] = useState('')
+  const [documentRetryKey, setDocumentRetryKey] = useState(0)
   const [showSignModal, setShowSignModal] = useState(false)
   const [signerName, setSignerName] = useState('')
   const [signingAgreed, setSigningAgreed] = useState(false)
@@ -1291,7 +1309,14 @@ function ClientDashboardContent() {
     }
   }
 
-  const openDoc = (doc: ClientDoc) => { setSelectedDoc(doc); trackActivity(doc, 'view') }
+  const openDoc = (doc: ClientDoc) => {
+    if (selectedDoc?.id === doc.id && selectedDoc?.type === doc.type && documentLoading) return
+    setSelectedDoc(doc)
+    setDocumentLoading(true)
+    setDocumentError('')
+    setDocumentRetryKey(0)
+    trackActivity(doc, 'view')
+  }
 
   const handleDeclineDoc = async () => {
     if (!selectedDoc) return
@@ -4437,7 +4462,10 @@ function ClientDashboardContent() {
                     </div>
                     {((companySettings?.company?.calBookingUrl || process.env.NEXT_PUBLIC_CAL_BOOKING_URL || '').trim()) ? (
                       <a
-                        href={companySettings?.company?.calBookingUrl || process.env.NEXT_PUBLIC_CAL_BOOKING_URL}
+                        href={buildCalBookingUrl(
+                          companySettings?.company?.calBookingUrl || process.env.NEXT_PUBLIC_CAL_BOOKING_URL || '',
+                          session
+                        )}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="shrink-0"
@@ -4456,9 +4484,9 @@ function ClientDashboardContent() {
 
                 <div className="grid grid-cols-1 gap-4">
                   {workspaceMeetings.map((meet: any) => {
-                    const dateStr = new Date(`${meet.meeting_date}T00:00:00`).toLocaleString('en-IN', {
-                      day: 'numeric', month: 'long', year: 'numeric'
-                    })
+                    const dateStr = formatMeetingDate(meet.meeting_date)
+                    const timeStr = formatMeetingTime(meet.meeting_time)
+                    const agendaNotes = extractMeetingNotes(meet.notes)
                     const isUpcoming = meet.status === 'upcoming'
                     return (
                       <Card key={meet.id} className="bg-card border-border/80 p-5 text-xs text-foreground/90 relative overflow-hidden">
@@ -4468,8 +4496,9 @@ function ClientDashboardContent() {
                               <span className="text-sm font-bold text-foreground">{meet.event_type || 'Consultation Meeting'}</span>
                               <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full uppercase ${isUpcoming ? 'text-primary bg-primary/10' : 'text-muted-foreground bg-slate-500/10'}`}>{meet.status}</span>
                             </div>
-                            <p className="text-muted-foreground font-medium">{dateStr} at {meet.meeting_time.slice(0, 5)} ({meet.meeting_duration} Mins)</p>
-                            {meet.notes && <p className="text-muted-foreground mt-1.5 italic font-sans">Agenda Notes: "{meet.notes}"</p>}
+                            <p className="text-muted-foreground font-medium">{dateStr}{timeStr ? ` at ${timeStr}` : ''} · {meet.meeting_duration || 30} mins</p>
+                            <p className="text-[10px] text-muted-foreground">Timezone: {meet.timezone || ERP_TIMEZONE}</p>
+                            {agendaNotes && <p className="text-muted-foreground mt-1.5 font-sans"><span className="font-semibold text-foreground/80">Agenda Notes:</span> {agendaNotes}</p>}
                           </div>
 
                           {isUpcoming && meet.meet_link && (
@@ -5270,8 +5299,34 @@ function ClientDashboardContent() {
                         }
                         const vParam = getCacheBuster(currentDoc)
                         return (
+                          <>
+                          {documentLoading && (
+                            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background/95" role="status" aria-live="polite">
+                              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                              <p className="text-sm font-semibold text-foreground">Loading document...</p>
+                              <p className="text-xs text-muted-foreground">Preparing a secure preview</p>
+                            </div>
+                          )}
+                          {documentError && (
+                            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background/95 px-6 text-center">
+                              <AlertTriangle className="h-8 w-8 text-destructive" />
+                              <p className="text-sm font-semibold text-foreground">Document could not be loaded</p>
+                              <p className="text-xs text-muted-foreground max-w-sm">{documentError}</p>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  setDocumentError('')
+                                  setDocumentLoading(true)
+                                  setDocumentRetryKey(key => key + 1)
+                                }}
+                              >
+                                <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Retry
+                              </Button>
+                            </div>
+                          )}
                           <iframe
-                            key={`${currentDoc.type}-${currentDoc.id}-${vParam}`}
+                            key={`${currentDoc.type}-${currentDoc.id}-${vParam}-${documentRetryKey}`}
                             id="doc-viewer-iframe"
                             src={currentDoc.token
                               ? `/api/document-pdf?token=${currentDoc.token}&v=${vParam}#toolbar=0`
@@ -5280,7 +5335,16 @@ function ClientDashboardContent() {
                             style={{ minHeight: '400px', colorScheme: 'light' }}
                             title={currentDoc.title}
                             scrolling="yes"
+                            onLoad={() => {
+                              setDocumentLoading(false)
+                              setDocumentError('')
+                            }}
+                            onError={() => {
+                              setDocumentLoading(false)
+                              setDocumentError('The document service returned an error. Please try again.')
+                            }}
                           />
+                          </>
                         )
                       })()}
                     </div>

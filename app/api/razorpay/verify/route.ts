@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { formatPaymentTimestamp } from '@/lib/date-format'
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
 import { decrypt } from '@/lib/crypto-helper'
@@ -74,10 +75,7 @@ export async function POST(request: NextRequest) {
     }
 
     const nowISO = new Date().toISOString()
-    const paidLabel = new Date(nowISO).toLocaleString('en-IN', {
-      day: '2-digit', month: 'short', year: 'numeric',
-      hour: '2-digit', minute: '2-digit', hour12: true
-    })
+    const paidLabel = formatPaymentTimestamp(nowISO)
     const existingHistory = Array.isArray(invoiceRow?.history) ? invoiceRow.history : []
     const newHistory = [
       ...existingHistory,

@@ -26,11 +26,49 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .maybeSingle()
+    const { data: teamProfile } = await supabase
+      .from('team_members')
+      .select('role')
+      .eq('email', user.email || '')
+      .maybeSingle()
+    const requesterRole = profile?.role || teamProfile?.role || 'Employee'
+    if (requesterRole !== 'Founder' && requesterRole !== 'Admin') {
+      const { data: customRole } = await supabase
+        .from('custom_roles')
+        .select('permissions')
+        .eq('name', requesterRole)
+        .maybeSingle()
+      const permissions = customRole?.permissions || []
+      if (!permissions.includes('all') && !permissions.includes('communication') && !permissions.includes('communications')) {
+        return NextResponse.json({ error: 'Forbidden: Admin communication access required' }, { status: 403 })
+      }
+    }
+
     const body = await request.json()
-    const { meetingId, channel, recipient, message, subject, pdfPayload, pdfFilename, templateName, templateLanguage } = body
+    const { meetingId, recipient, message, subject, pdfPayload, pdfFilename, templateName, templateLanguage } = body
+    const channel = String(body.channel || '').trim().toLowerCase()
 
     if (!channel || !recipient || (!message && !templateName && !pdfPayload)) {
       return NextResponse.json({ error: 'Channel, recipient, and message are required' }, { status: 400 })
+    }
+
+    const normalizedChannel = String(channel).trim().toLowerCase()
+    if (!['email', 'sms', 'whatsapp'].includes(normalizedChannel)) {
+      return NextResponse.json({ error: 'Invalid communication channel' }, { status: 400 })
+    }
+    if (normalizedChannel === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(recipient).trim())) {
+      return NextResponse.json({ error: 'Invalid recipient email address' }, { status: 400 })
+    }
+    if (normalizedChannel === 'sms') {
+      const smsDigits = String(recipient).replace(/\D/g, '')
+      if (smsDigits.length < 10 || smsDigits.length > 15) {
+        return NextResponse.json({ error: 'Invalid recipient phone number' }, { status: 400 })
+      }
     }
 
     // Retrieve workspace communication settings (active user -> latest workspace -> local fallback)
@@ -153,9 +191,8 @@ export async function POST(request: NextRequest) {
           }
         }
       } else {
-        // SMTP: simulate since nodemailer is omitted to prevent bundling size inflation
-        console.log('[SIMULATED SMTP EMAIL] To:', recipient, 'Subject:', subject, 'Message:', message, 'Has Attachment:', !!attachment)
-        status = 'sent'
+        dispatchError = 'SMTP delivery is not configured by this server. Configure Resend or SendGrid before dispatching email.'
+        status = 'failed'
       }
     } else if (status === 'failed') {
       // PDF generation failed
