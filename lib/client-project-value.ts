@@ -153,7 +153,7 @@ export function getClientProjectValueSummary(
     genericByClient.set(clientKey, [...(genericByClient.get(clientKey) || []), doc])
   }
 
-  for (const [clientKey, clientDocs] of genericByClient) {
+  for (const [clientKey, clientDocs] of Array.from(genericByClient.entries())) {
     const clientGroups = Array.from(groups.values()).filter(group => group.clientKey === clientKey)
     if (clientGroups.length === 1) {
       clientGroups[0].docs.push(...clientDocs)
@@ -185,7 +185,7 @@ export function getClientProjectValueSummary(
   let totalValue = 0
   let projectCount = 0
 
-  for (const group of groups.values()) {
+  for (const group of Array.from(groups.values())) {
     const { value, source } = getGroupValue(group)
     if (value > 0) {
       totalValue += value
