@@ -3,6 +3,8 @@ import React, { useEffect, useRef, useState, useCallback } from 'react'
 import { Loader2, FileText, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { PdfPayload } from '@/lib/pdf-template'
+import { renderUploadedTemplate } from '@/lib/document-templates/client-render'
+import type { DocumentCategory } from '@/lib/document-templates/types'
 
 interface LivePreviewPanelProps {
   payload: Partial<PdfPayload> | null
@@ -26,17 +28,22 @@ export function LivePreviewPanel({ payload, debounceMs = 1400, visible = true }:
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch('/api/generate-pdf', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(p),
-      })
-      if (!res.ok) {
-        const e = await res.json().catch(() => ({}))
-        throw new Error(e.error || 'Preview generation failed')
+      const category = p.docType as DocumentCategory
+      const uploadedTemplateUrl = await renderUploadedTemplate(category, p as any, false)
+      let url = uploadedTemplateUrl
+      if (!url) {
+        const res = await fetch('/api/generate-pdf', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(p),
+        })
+        if (!res.ok) {
+          const e = await res.json().catch(() => ({}))
+          throw new Error(e.error || 'Preview generation failed')
+        }
+        const blob = await res.blob()
+        url = URL.createObjectURL(blob)
       }
-      const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
       // Revoke previous blob to avoid memory leaks
       if (currentBlobRef.current) {
         URL.revokeObjectURL(currentBlobRef.current)

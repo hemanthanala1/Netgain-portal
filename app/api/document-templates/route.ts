@@ -4,18 +4,9 @@ export const dynamic = 'force-dynamic'
 import { getAllTemplates, loadStoredTemplates, saveStoredTemplates } from '@/lib/document-templates/store'
 import type { DocumentCategory, DocumentTemplate } from '@/lib/document-templates/types'
 import { getOrSetServerCache, invalidateServerCachePrefix } from '@/lib/server-cache'
+import { sanitizeTemplateHtml } from '@/lib/document-templates/html'
 
 const VALID_CATEGORIES: DocumentCategory[] = ['Quotation', 'Invoice', 'SOW', 'Agreement']
-
-// Simple HTML sanitizer to strip dangerous script tags and event handlers
-function sanitizeHtml(html: string): string {
-  if (!html) return ''
-  return html
-    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-    .replace(/\bon\w+\s*=\s*(["']).*?\1/gi, '')
-    .replace(/\bon\w+\s*=\s*[^>\s]+/gi, '')
-    .replace(/javascript:/gi, '')
-}
 
 /**
  * GET /api/document-templates
@@ -67,7 +58,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: `Category must be one of: ${VALID_CATEGORIES.join(', ')}` }, { status: 400 })
     }
 
-    const sanitizedHtml = htmlContent ? sanitizeHtml(htmlContent) : undefined
+    if (htmlContent !== undefined && typeof htmlContent !== 'string') {
+      return NextResponse.json({ error: 'HTML template content must be text.' }, { status: 400 })
+    }
+    if (typeof htmlContent === 'string' && htmlContent.length > 1_000_000) {
+      return NextResponse.json({ error: 'HTML template files must be smaller than 1 MB.' }, { status: 413 })
+    }
+
+    const sanitizedHtml = htmlContent ? sanitizeTemplateHtml(htmlContent) : undefined
     const all = loadStoredTemplates()
 
     const newId = `tpl_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`

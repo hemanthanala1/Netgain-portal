@@ -34,14 +34,17 @@ import { TemplateSelector, type TemplateId } from '@/components/ui/template-sele
 import { LivePreviewPanel } from '@/components/ui/live-preview-panel'
 import { resolveConfiguredGstRate } from '@/lib/gst-utils'
 import { ProjectAssociationField } from '@/components/documents/project-association-field'
+import { renderUploadedTemplate } from '@/lib/document-templates/client-render'
 
 const AGR_TYPES = ['Service Agreement', 'Retainer Agreement', 'NDA', 'Freelance Contract', 'Partnership Agreement']
 const STATUS_OPTS = ['draft', 'sent', 'published', 'viewed', 'needs revision', 'signed', 'completed', 'expired', 'rejected']
 
 type Agreement = {
-  id: string; docId: string; client: string; contact: string; phone: string; email: string
+  id: string; docId: string; client: string; contact: string; phone: string; email: string; clientAddress?: string
   type: string; value: number; duration: string; services: string
   projectId?: string
+  quotationRef?: string; sowRef?: string; effectiveDate?: string; endDate?: string; template_id?: string
+  paymentTerms?: string; confidentiality?: string; liability?: string; revisions?: string; disputeResolution?: string
   ip: string; cancellation: string; jurisdiction: string;
   status: string; created: string
   history: { date: string; action: string; canDownload?: boolean }[]
@@ -88,8 +91,8 @@ function getAgreementTerms(agr: Agreement | any, companyDocs?: any) {
   return compileDefaultAgreementTerms(companyDocs)
 }
 
-function blank(companyDocs?: any): Omit<Agreement, 'id' | 'docId' | 'created' | 'history'> & { items: any[] } {
-  return { client: '', contact: '', phone: '', email: '', type: 'Service Agreement', value: 0, duration: '', services: '', projectId: '', ip: 'All intellectual property created during this engagement transfers to the Client upon receipt of final payment.', cancellation: '30 days written notice required from either party to terminate this agreement.', jurisdiction: 'Hyderabad, Telangana, India', status: 'draft', customTerms: compileDefaultAgreementTerms(companyDocs), items: [] }
+function blank(companyDocs?: any): Omit<Agreement, 'id' | 'docId' | 'created' | 'history'> & { issueDate: string; items: any[] } {
+  return { client: '', contact: '', phone: '', email: '', clientAddress: '', type: 'Service Agreement', value: 0, duration: '', services: '', projectId: '', quotationRef: '', sowRef: '', issueDate: new Date().toISOString().slice(0, 10), effectiveDate: '', endDate: '', paymentTerms: 'Payment will be invoiced against the agreed project milestones in the approved Scope of Work.', confidentiality: 'Both parties agree to protect confidential information shared for this engagement and use it only to perform this agreement.', liability: '', revisions: '', disputeResolution: '', ip: 'All intellectual property created during this engagement transfers to the Client upon receipt of final payment.', cancellation: '30 days written notice required from either party to terminate this agreement.', jurisdiction: 'Hyderabad, Telangana, India', status: 'draft', customTerms: compileDefaultAgreementTerms(companyDocs), items: [] }
 }
 
 function AgreementsPageContent() {
@@ -222,7 +225,7 @@ function AgreementsPageContent() {
               <DropdownMenuItem onClick={() => handleDownload(a)} disabled={downloadingId === a.id} className="cursor-pointer gap-2">
                 {downloadingId === a.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download PDF
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => { setEditItem(a); resetForm(a, companyDocs); setShowCreate(true); }} className="cursor-pointer gap-2 text-blue-400 focus:text-blue-400">
+              <DropdownMenuItem onClick={() => { setEditItem(a); resetForm(a, companyDocs); }} className="cursor-pointer gap-2 text-blue-400 focus:text-blue-400">
                 <Pencil className="h-4 w-4" /> Edit
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setPublishDoc(a)} className={`cursor-pointer gap-2 ${a.published ? 'text-purple-400 focus:text-purple-400' : ''}`}>
@@ -343,13 +346,24 @@ function AgreementsPageContent() {
         contact: agr.contact,
         phone: agr.phone,
         email: agr.email || '',
+        clientAddress: agr.clientAddress || '',
         projectId: agr.projectId || '',
+        quotationRef: agr.quotationRef || '',
+        sowRef: agr.sowRef || '',
+        issueDate: agr.created || new Date().toISOString().slice(0, 10),
+        effectiveDate: agr.effectiveDate || '',
+        endDate: agr.endDate || '',
         type: agr.type,
         value: agr.value,
         duration: agr.duration,
         services: agr.services,
         ip: agr.ip,
         cancellation: agr.cancellation,
+        paymentTerms: agr.paymentTerms || '',
+        confidentiality: agr.confidentiality || '',
+        liability: agr.liability || '',
+        revisions: agr.revisions || '',
+        disputeResolution: agr.disputeResolution || '',
         jurisdiction: agr.jurisdiction,
         status: agr.status,
         customTerms: getAgreementTerms(agr, docs),
@@ -362,13 +376,24 @@ function AgreementsPageContent() {
         contact: '',
         phone: '',
         email: '',
+        clientAddress: '',
         projectId: '',
+        quotationRef: '',
+        sowRef: '',
+        issueDate: new Date().toISOString().slice(0, 10),
+        effectiveDate: '',
+        endDate: '',
         type: 'Service Agreement',
         value: 0,
         duration: '',
         services: '',
         ip: 'All intellectual property created during this engagement transfers to the Client upon receipt of final payment.',
         cancellation: '30 days written notice required from either party to terminate this agreement.',
+        paymentTerms: 'Payment will be invoiced against the agreed project milestones in the approved Scope of Work.',
+        confidentiality: 'Both parties agree to protect confidential information shared for this engagement and use it only to perform this agreement.',
+        liability: '',
+        revisions: '',
+        disputeResolution: '',
         jurisdiction: 'Hyderabad, Telangana, India',
         status: 'draft',
         customTerms: compileDefaultAgreementTerms(docs),
@@ -394,10 +419,10 @@ function AgreementsPageContent() {
       if (!cached) setLoading(true)
       if (isSupabaseConfigured()) {
         try {
-          const [aRes, qRes, iRes, svRes, cRes] = await Promise.all([
+          const [aRes, qRes, sRes, svRes, cRes] = await Promise.all([
             supabase.from('agreements').select('*, agreement_items(*)').order('created_at', { ascending: false }),
-            supabase.from('quotations').select('id, doc_id, client, contact, phone, email, project_title, amount, service_ids').order('created_at', { ascending: false }),
-            supabase.from('invoices').select('id, doc_id, client, contact, phone, email, amount, service_ids').order('created', { ascending: false }),
+            supabase.from('quotations').select('id, doc_id, client, contact, phone, email, client_address, project_title, project_id, amount, service_ids, status').order('created_at', { ascending: false }),
+            supabase.from('sows').select('id, doc_id, client, contact, phone, email, client_address, quotation_ref, project, project_id, value, deliverables, status, sow_items(*)').order('created_at', { ascending: false }),
             supabase.from('services').select('id, name, deliverables').eq('status', 'active'),
             supabase.from('company_settings').select('*').limit(1).maybeSingle()
           ])
@@ -419,12 +444,8 @@ function AgreementsPageContent() {
           }
 
           const docs: any[] = []
-          if (qRes.data) {
-            qRes.data.forEach((q: any) => docs.push({ type: 'Quotation', id: q.id, docId: q.doc_id, client: q.client, contact: q.contact, phone: q.phone, email: q.email, project: q.project_title, projectId: q.project_id || '', value: q.amount, serviceIds: q.service_ids || [] }))
-          }
-          if (iRes.data) {
-            iRes.data.forEach((i: any) => docs.push({ type: 'Invoice', id: i.id, docId: i.doc_id, client: i.client, contact: i.contact, phone: i.phone, email: i.email, project: `Project for ${i.client}`, projectId: i.project_id || '', value: i.amount, serviceIds: i.service_ids || [] }))
-          }
+          if (qRes.data) qRes.data.forEach((q: any) => docs.push({ type: 'Quotation', id: q.id, docId: q.doc_id, client: q.client, contact: q.contact, phone: q.phone, email: q.email, clientAddress: q.client_address || '', project: q.project_title, projectId: q.project_id || '', value: q.amount, status: q.status, serviceIds: q.service_ids || [] }))
+          if (sRes.data) sRes.data.forEach((s: any) => docs.push({ type: 'SOW', id: s.id, docId: s.doc_id, client: s.client, contact: s.contact, phone: s.phone, email: s.email, clientAddress: s.client_address || '', quotationRef: s.quotation_ref || '', project: s.project, projectId: s.project_id || '', value: s.value, status: s.status, items: s.sow_items || [], services: s.deliverables || '' }))
           setSourceDocs(docs)
 
           let mappedAgreements: Agreement[] = []
@@ -436,8 +457,18 @@ function AgreementsPageContent() {
               contact: a.contact || '',
               phone: a.phone || '',
               email: a.email || '',
+              clientAddress: a.client_address || '',
               type: a.type || '',
               projectId: a.project_id || '',
+              quotationRef: a.quotation_ref || '',
+              sowRef: a.sow_ref || '',
+              effectiveDate: a.effective_date || '',
+              endDate: a.end_date || '',
+              paymentTerms: a.payment_terms || '',
+              confidentiality: a.confidentiality || '',
+              liability: a.liability || '',
+              revisions: a.revisions || '',
+              disputeResolution: a.dispute_resolution || '',
               value: Number(a.value) || 0,
               duration: a.duration || '',
               services: a.services || '',
@@ -445,6 +476,7 @@ function AgreementsPageContent() {
               cancellation: a.cancellation || '',
               jurisdiction: a.jurisdiction || '',
               status: a.status || 'draft',
+              template_id: a.template_id || '',
               history: Array.isArray(a.history) ? a.history : [],
               customTerms: a.custom_terms || '',
               created: a.created || a.created_at || '',
@@ -519,7 +551,11 @@ function AgreementsPageContent() {
     
     // Build services list
     let servicesStr = ''
-    if (doc.serviceIds && doc.serviceIds.length > 0) {
+    if (doc.services) {
+      servicesStr = doc.services
+    } else if (doc.items && doc.items.length > 0) {
+      servicesStr = doc.items.map((item: any) => `${item.service_name || item.name}${item.description ? `\n${item.description}` : ''}`).join('\n')
+    } else if (doc.serviceIds && doc.serviceIds.length > 0) {
       doc.serviceIds.forEach((id: string) => {
         const svc = servicesMap[id]
         if (svc) {
@@ -530,10 +566,13 @@ function AgreementsPageContent() {
 
     setForm(prev => ({
       ...prev,
+      sowRef: doc.type === 'SOW' ? doc.docId : prev.sowRef,
+      quotationRef: doc.type === 'SOW' && doc.quotationRef ? doc.quotationRef : (doc.type === 'Quotation' ? doc.docId : prev.quotationRef),
       client: doc.client || '',
       contact: doc.contact || '',
       phone: doc.phone || '',
       email: doc.email || '',
+      clientAddress: doc.clientAddress || prev.clientAddress,
       projectId: doc.projectId || prev.projectId,
       value: doc.value ? Number(doc.value) : prev.value,
       services: servicesStr.trim() || prev.services
@@ -544,8 +583,14 @@ function AgreementsPageContent() {
     const parts = [
       `## Agreement Details`,
       `**Agreement Type:** ${f.type}`,
+      f.issueDate || f.created ? `**Issue Date:** ${f.issueDate || f.created}` : '',
+      f.effectiveDate ? `**Effective Date:** ${f.effectiveDate}` : '',
+      f.endDate ? `**End Date:** ${f.endDate}` : '',
+      f.quotationRef ? `**Approved Quotation:** ${f.quotationRef}` : '',
+      f.sowRef ? `**Scope of Work:** ${f.sowRef}` : '',
       `**Client Name:** ${f.contact || '-'}`,
       `**Business Name:** ${client}`,
+      f.clientAddress ? `**Client Address:** ${f.clientAddress}` : '',
       f.phone ? `**Phone:** ${f.phone}` : '',
       f.email ? `**Email:** ${f.email}` : '',
       `**Contract Value:** ${calculatedValue > 0 ? formatCurrency(calculatedValue) : '-'}`,
@@ -561,23 +606,20 @@ function AgreementsPageContent() {
       parts.push('## Intellectual Property', f.ip)
     }
 
-    parts.push('## Payment Schedule', '__PAYMENT_SCHEDULE__')
+    if (f.paymentTerms && f.paymentTerms.trim()) parts.push('## Payment Obligations', f.paymentTerms)
 
-    parts.push(
-      '## Confidentiality',
-      'Both parties agree to maintain strict confidentiality of all proprietary information, business processes, and client data shared during this engagement.'
-    )
+    if (f.confidentiality && f.confidentiality.trim()) parts.push('## Confidentiality', f.confidentiality)
+    if (f.revisions && f.revisions.trim()) parts.push('## Changes and Revisions', f.revisions)
+    if (f.liability && f.liability.trim()) parts.push('## Liability', f.liability)
 
     if (f.cancellation && f.cancellation.trim()) {
       parts.push('## Cancellation Policy', f.cancellation)
     }
 
     if (f.jurisdiction && f.jurisdiction.trim()) {
-      parts.push(
-        '## Governing Law',
-        `This agreement is governed by the laws of **${f.jurisdiction}**. Any disputes shall be resolved through arbitration in ${f.jurisdiction}.`
-      )
+      parts.push('## Governing Law', `This agreement is governed by the laws of **${f.jurisdiction}**.`)
     }
+    if (f.disputeResolution && f.disputeResolution.trim()) parts.push('## Dispute Resolution', f.disputeResolution)
 
     return parts.join('\n\n')
   }
@@ -630,12 +672,19 @@ function AgreementsPageContent() {
       docType: 'Agreement',
       docNumber: agr.docId,
       date: agr.created || new Date().toISOString().slice(0, 10),
-      validUntil: agr.duration || '12 Months',
-      templateId,
+      validUntil: agr.endDate || agr.duration || 'As agreed',
+      templateId: agr.template_id || templateId,
       clientName: agr.contact || agr.client,
       projectTitle: `${agr.type} - ${agr.client}`,
       companyName: agr.client,
-      clientInfo: { business: agr.type, mobile: agr.phone, email: agr.email },
+      clientInfo: { business: agr.type, mobile: agr.phone, email: agr.email, address: agr.clientAddress },
+      templateFields: {
+        quotationRef: agr.quotationRef || '', sowRef: agr.sowRef || '', duration: agr.duration || '',
+        effectiveDate: agr.effectiveDate || '', endDate: agr.endDate || '', paymentTerms: agr.paymentTerms || '',
+        confidentiality: agr.confidentiality || '', liability: agr.liability || '', revisions: agr.revisions || '',
+        disputeResolution: agr.disputeResolution || '', governingLaw: agr.jurisdiction || '',
+        intellectualProperty: agr.ip || '', cancellation: agr.cancellation || '', status: agr.status || '',
+      },
       content: buildContent({ ...agr, value: tot }, agr.client, tot, servicesStr),
       items: pdfItems,
       subtotal: sub,
@@ -645,6 +694,8 @@ function AgreementsPageContent() {
         customTerms: agr.customTerms || getAgreementTerms(agr, companyDocs)
       }
     }
+    const customResult = await renderUploadedTemplate('Agreement', payload, !isPreview)
+    if (customResult) return customResult
     const res = await fetch('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
     if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
     const blob = await res.blob()
@@ -674,7 +725,10 @@ function AgreementsPageContent() {
 
   async function handleDownload(agr: Agreement) {
     setDownloadingId(agr.id)
-    try { await downloadPdf(agr); toast({ title: `✅ ${agr.docId} downloaded` }) }
+    try {
+      const result = await downloadPdf(agr)
+      toast({ title: result === 'print' ? 'Print dialog opened' : `✅ ${agr.docId} downloaded`, description: result === 'print' ? 'Choose “Save as PDF” in the print dialog to keep this uploaded design.' : undefined })
+    }
     catch (e: any) { toast({ title: 'Download failed', description: e.message, variant: 'destructive' }) }
     finally { setDownloadingId(null) }
   }
@@ -685,7 +739,7 @@ function AgreementsPageContent() {
     try {
       const docId = generateDocId('NG-AGR')
       const targetId = String(Date.now())
-      const targetCreated = new Date().toISOString().slice(0, 10)
+      const targetCreated = form.issueDate || new Date().toISOString().slice(0, 10)
       const targetHistory = [{ date: new Date().toISOString().split('T')[0], action: 'Document generated' }]
 
       const lineSubtotal = form.items && form.items.length > 0
@@ -706,6 +760,7 @@ function AgreementsPageContent() {
         value: calculatedValue, 
         created: targetCreated, 
         history: targetHistory,
+        template_id: templateId,
         items: form.items || []
       }
 
@@ -717,13 +772,23 @@ function AgreementsPageContent() {
           contact: form.contact,
           phone: form.phone,
           email: (form as any).email || '',
+          client_address: form.clientAddress || null,
           project_id: form.projectId || null,
+          quotation_ref: form.quotationRef || null,
+          sow_ref: form.sowRef || null,
+          effective_date: form.effectiveDate || null,
+          end_date: form.endDate || null,
           type: form.type,
           value: calculatedValue,
           duration: form.duration,
           services: form.services,
           ip: form.ip,
           cancellation: form.cancellation,
+          payment_terms: form.paymentTerms,
+          confidentiality: form.confidentiality,
+          liability: form.liability,
+          revisions: form.revisions,
+          dispute_resolution: form.disputeResolution,
           jurisdiction: form.jurisdiction,
           status: form.status,
           created: targetCreated,
@@ -788,6 +853,8 @@ function AgreementsPageContent() {
     const updated: Agreement = { 
       ...editItem, 
       ...form, 
+      created: form.issueDate,
+      template_id: templateId,
       value: calculatedValue, 
       history: targetHistory,
       items: form.items || []
@@ -801,13 +868,24 @@ function AgreementsPageContent() {
             contact: form.contact,
             phone: form.phone,
             email: (form as any).email || '',
+            client_address: form.clientAddress || null,
             project_id: form.projectId || null,
+            quotation_ref: form.quotationRef || null,
+            sow_ref: form.sowRef || null,
+            created: form.issueDate,
+            effective_date: form.effectiveDate || null,
+            end_date: form.endDate || null,
             type: form.type,
             value: calculatedValue,
             duration: form.duration,
             services: form.services,
             ip: form.ip,
             cancellation: form.cancellation,
+            payment_terms: form.paymentTerms,
+            confidentiality: form.confidentiality,
+            liability: form.liability,
+            revisions: form.revisions,
+            dispute_resolution: form.disputeResolution,
             jurisdiction: form.jurisdiction,
             status: form.status,
             history: targetHistory,
@@ -1120,13 +1198,22 @@ function AgreementsPageContent() {
                   const previewPayload = {
                     docType: 'Agreement' as const,
                     docNumber: 'PREVIEW-AGR',
-                    date: new Date().toISOString().slice(0, 10),
-                    validUntil: form.duration || '12 Months',
+                    date: form.issueDate,
+                    validUntil: form.endDate || form.duration || 'As agreed',
+                    effectiveDate: form.effectiveDate || '',
+                    endDate: form.endDate || '',
                     templateId: id,
                     clientName: form.contact || form.client || 'Preview Client',
                     projectTitle: 'Agreement Preview',
                     companyName: form.client || 'Preview Company',
-                    clientInfo: { business: form.type, mobile: form.phone, email: form.email },
+                    clientInfo: { business: form.type, mobile: form.phone, email: form.email, address: form.clientAddress },
+                    templateFields: {
+                      quotationRef: form.quotationRef || '', sowRef: form.sowRef || '', duration: form.duration || '',
+                      effectiveDate: form.effectiveDate || '', endDate: form.endDate || '', paymentTerms: form.paymentTerms || '',
+                      confidentiality: form.confidentiality || '', liability: form.liability || '', revisions: form.revisions || '',
+                      disputeResolution: form.disputeResolution || '', governingLaw: form.jurisdiction || '',
+                      intellectualProperty: form.ip || '', cancellation: form.cancellation || '', status: form.status || '',
+                    },
                     items: previewItems,
                     subtotal: sub,
                     discountTotal: dAmt,
@@ -1140,6 +1227,8 @@ function AgreementsPageContent() {
                   setPreviewLoading(true)
                   setPreviewBlobUrl(null)
                   try {
+                    const customUrl = await renderUploadedTemplate('Agreement', previewPayload, false)
+                    if (customUrl) { setPreviewBlobUrl(customUrl); return }
                     const res = await fetch('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(previewPayload) })
                     if (res.ok) {
                       const blob = await res.blob()
@@ -1151,25 +1240,32 @@ function AgreementsPageContent() {
               />
             </div>
           <div className="space-y-5 py-2">
-            {!editItem && sourceDocs.length > 0 && (
-              <div className="bg-muted/30 p-4 rounded-lg border border-border">
-                <p className="text-xs font-semibold text-gold mb-3 uppercase tracking-wide">Convert from Document</p>
+            <div className="bg-muted/30 p-4 rounded-lg border border-border space-y-3">
+              <p className="text-xs font-semibold text-gold uppercase tracking-wide">Approved Documents</p>
+              <p className="text-xs text-muted-foreground">Link the accepted quotation and approved Scope of Work. The agreement refers to both; it does not create a second project value.</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <Label>Source Quotation or Invoice</Label>
-                  <Select onValueChange={handleSourceDocSelect}>
-                    <SelectTrigger><SelectValue placeholder="Select a document to auto-fill details..." /></SelectTrigger>
+                  <Label>Approved Quotation</Label>
+                  <Select value={form.quotationRef || 'none'} onValueChange={value => value === 'none' ? setForm(prev => ({ ...prev, quotationRef: '' })) : handleSourceDocSelect(value)}>
+                    <SelectTrigger><SelectValue placeholder="Select approved quotation" /></SelectTrigger>
                     <SelectContent>
-                      {sourceDocs.map(d => (
-                        <SelectItem key={d.docId} value={d.docId}>
-                          {d.docId} - {d.client} ({d.type})
-                        </SelectItem>
-                      ))}
+                      <SelectItem value="none">No quotation linked</SelectItem>
+                      {sourceDocs.filter(d => d.type === 'Quotation' && (['approved', 'accepted', 'signed', 'completed'].includes(String(d.status).toLowerCase()) || d.docId === form.quotationRef)).map(d => <SelectItem key={d.docId} value={d.docId}>{d.docId} · {d.client}</SelectItem>)}
                     </SelectContent>
                   </Select>
-                  <p className="text-xs text-muted-foreground mt-1">Automatically fills client details, contract value, and services covered.</p>
+                </div>
+                <div className="space-y-1">
+                  <Label>Approved Scope of Work</Label>
+                  <Select value={form.sowRef || 'none'} onValueChange={value => value === 'none' ? setForm(prev => ({ ...prev, sowRef: '' })) : handleSourceDocSelect(value)}>
+                    <SelectTrigger><SelectValue placeholder="Select approved SOW" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">No SOW linked</SelectItem>
+                      {sourceDocs.filter(d => d.type === 'SOW' && (['approved', 'accepted', 'signed', 'completed'].includes(String(d.status).toLowerCase()) || d.docId === form.sowRef)).map(d => <SelectItem key={d.docId} value={d.docId}>{d.docId} · {d.client}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
-            )}
+            </div>
             <div>
               <p className="text-xs font-semibold text-gold mb-3 uppercase tracking-wide">Agreement Details</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1183,12 +1279,14 @@ function AgreementsPageContent() {
                       ...form,
                       client: client.business || client.name,
                       contact: client.name,
-                      phone: client.phone || ''
+                      phone: client.phone || '',
+                      clientAddress: client.address || ''
                     })}
                   />
                 </div>
                 <div className="space-y-1"><Label>Contact Person</Label><Input placeholder="Representative name" value={form.contact} onChange={e => setForm({ ...form, contact: e.target.value })} /></div>
                 <div className="col-span-1 sm:col-span-2"><ProjectAssociationField clientName={form.client} value={form.projectId || ''} onChange={projectId => setForm({ ...form, projectId } as any)} /></div>
+                <div className="col-span-1 sm:col-span-2 space-y-1"><Label>Client Address</Label><Textarea rows={2} placeholder="Registered or billing address" value={form.clientAddress || ''} onChange={e => setForm({ ...form, clientAddress: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Agreement Type</Label>
                   <Select value={form.type} onValueChange={v => setForm({ ...form, type: v })}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
@@ -1209,6 +1307,9 @@ function AgreementsPageContent() {
                   />
                 </div>
                 <div className="space-y-1"><Label>Duration</Label><Input placeholder="e.g. 6 months, 12 months" value={form.duration} onChange={e => setForm({ ...form, duration: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Issue Date *</Label><Input type="date" value={form.issueDate} onChange={e => setForm({ ...form, issueDate: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Effective Date</Label><Input type="date" value={form.effectiveDate || ''} onChange={e => setForm({ ...form, effectiveDate: e.target.value })} /></div>
+                <div className="space-y-1"><Label>End Date</Label><Input type="date" value={form.endDate || ''} onChange={e => setForm({ ...form, endDate: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Phone</Label><Input placeholder="Client phone" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Client Email</Label><Input type="email" placeholder="client@company.com" value={(form as any).email || ''} onChange={e => setForm({ ...form, email: e.target.value } as any)} /></div>
                 
@@ -1245,6 +1346,11 @@ function AgreementsPageContent() {
                 <div className="space-y-1"><Label>IP Ownership</Label><Textarea className="h-14 resize-none" value={form.ip} onChange={e => setForm({ ...form, ip: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Cancellation Policy</Label><Textarea className="h-14 resize-none" value={form.cancellation} onChange={e => setForm({ ...form, cancellation: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Jurisdiction</Label><Input value={form.jurisdiction} onChange={e => setForm({ ...form, jurisdiction: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Payment Obligations</Label><Textarea className="h-16 resize-none" value={form.paymentTerms || ''} onChange={e => setForm({ ...form, paymentTerms: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Confidentiality</Label><Textarea className="h-16 resize-none" value={form.confidentiality || ''} onChange={e => setForm({ ...form, confidentiality: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Revisions and Change Requests</Label><Textarea className="h-16 resize-none" value={form.revisions || ''} onChange={e => setForm({ ...form, revisions: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Liability</Label><Textarea className="h-16 resize-none" value={form.liability || ''} onChange={e => setForm({ ...form, liability: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Dispute Resolution</Label><Textarea className="h-16 resize-none" value={form.disputeResolution || ''} onChange={e => setForm({ ...form, disputeResolution: e.target.value })} /></div>
                 <div className="space-y-1">
                   <Label>Terms & Conditions Bottom Block (One per line)</Label>
                   <Textarea className="h-28 font-mono text-xs" placeholder="Enter each term on a new line..." value={form.customTerms} onChange={e => setForm({ ...form, customTerms: e.target.value })} />
@@ -1279,17 +1385,26 @@ function AgreementsPageContent() {
                   return {
                     docType: 'Agreement',
                     docNumber: 'DRAFT-AGR',
-                    date: new Date().toISOString().slice(0, 10),
-                    validUntil: form.duration || '12 Months',
+                    date: form.issueDate,
+                    validUntil: form.endDate || form.duration || 'As agreed',
+                    effectiveDate: form.effectiveDate || '',
+                    endDate: form.endDate || '',
                     templateId,
                     clientName: form.contact || form.client,
                     projectTitle: `${form.type} - ${form.client}`,
                     companyName: form.client,
-                    clientInfo: { business: form.type, mobile: form.phone, email: form.email },
+                    clientInfo: { business: form.type, mobile: form.phone, email: form.email, address: form.clientAddress },
                     items: previewItems,
                     subtotal: sub,
                     discountTotal: dAmt,
                     grandTotal: tot,
+                    templateFields: {
+                      quotationRef: form.quotationRef || '', sowRef: form.sowRef || '', duration: form.duration || '',
+                      effectiveDate: form.effectiveDate || '', endDate: form.endDate || '', paymentTerms: form.paymentTerms || '',
+                      confidentiality: form.confidentiality || '', liability: form.liability || '', revisions: form.revisions || '',
+                      disputeResolution: form.disputeResolution || '', governingLaw: form.jurisdiction || '',
+                      intellectualProperty: form.ip || '', cancellation: form.cancellation || '', status: form.status || '',
+                    },
                     content: buildContent({ ...form, value: tot }, form.client, tot, servicesStr),
                   }
                 })() : null}
@@ -1327,7 +1442,8 @@ function AgreementsPageContent() {
                       ...form,
                       client: client.business || client.name,
                       contact: client.name,
-                      phone: client.phone || ''
+                      phone: client.phone || '',
+                      clientAddress: client.address || ''
                     })}
                   />
                 </div>
@@ -1353,8 +1469,16 @@ function AgreementsPageContent() {
                   />
                 </div>
                 <div className="space-y-1"><Label>Duration</Label><Input placeholder="e.g. 6 months, 12 months" value={form.duration} onChange={e => setForm({ ...form, duration: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Issue Date *</Label><Input type="date" value={form.issueDate} onChange={e => setForm({ ...form, issueDate: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Effective Date</Label><Input type="date" value={form.effectiveDate || ''} onChange={e => setForm({ ...form, effectiveDate: e.target.value })} /></div>
+                <div className="space-y-1"><Label>End Date</Label><Input type="date" value={form.endDate || ''} onChange={e => setForm({ ...form, endDate: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Phone</Label><Input placeholder="Client phone" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Client Email</Label><Input type="email" placeholder="client@company.com" value={(form as any).email || ''} onChange={e => setForm({ ...form, email: e.target.value } as any)} /></div>
+                <div className="col-span-1 sm:col-span-2 space-y-1"><Label>Client Address</Label><Textarea rows={2} placeholder="Registered or billing address" value={form.clientAddress || ''} onChange={e => setForm({ ...form, clientAddress: e.target.value })} /></div>
+                <div className="col-span-1 sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1"><Label>Approved Quotation Reference</Label><Select value={form.quotationRef || 'none'} onValueChange={value => value === 'none' ? setForm(prev => ({ ...prev, quotationRef: '' })) : handleSourceDocSelect(value)}><SelectTrigger><SelectValue placeholder="Select quotation" /></SelectTrigger><SelectContent><SelectItem value="none">No quotation linked</SelectItem>{sourceDocs.filter(d => d.type === 'Quotation' && (['approved', 'accepted', 'signed', 'completed'].includes(String(d.status).toLowerCase()) || d.docId === form.quotationRef)).map(d => <SelectItem key={d.docId} value={d.docId}>{d.docId} · {d.client}</SelectItem>)}</SelectContent></Select></div>
+                  <div className="space-y-1"><Label>Approved SOW Reference</Label><Select value={form.sowRef || 'none'} onValueChange={value => value === 'none' ? setForm(prev => ({ ...prev, sowRef: '' })) : handleSourceDocSelect(value)}><SelectTrigger><SelectValue placeholder="Select SOW" /></SelectTrigger><SelectContent><SelectItem value="none">No SOW linked</SelectItem>{sourceDocs.filter(d => d.type === 'SOW' && (['approved', 'accepted', 'signed', 'completed'].includes(String(d.status).toLowerCase()) || d.docId === form.sowRef)).map(d => <SelectItem key={d.docId} value={d.docId}>{d.docId} · {d.client}</SelectItem>)}</SelectContent></Select></div>
+                </div>
                 
                 {(!form.items || (form.items.length === 0 && form.services)) ? (
                   <>
@@ -1389,6 +1513,11 @@ function AgreementsPageContent() {
                 <div className="space-y-1"><Label>IP Ownership</Label><Textarea className="h-14 resize-none" value={form.ip} onChange={e => setForm({ ...form, ip: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Cancellation Policy</Label><Textarea className="h-14 resize-none" value={form.cancellation} onChange={e => setForm({ ...form, cancellation: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Jurisdiction</Label><Input value={form.jurisdiction} onChange={e => setForm({ ...form, jurisdiction: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Payment Obligations</Label><Textarea className="h-16 resize-none" value={form.paymentTerms || ''} onChange={e => setForm({ ...form, paymentTerms: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Confidentiality</Label><Textarea className="h-16 resize-none" value={form.confidentiality || ''} onChange={e => setForm({ ...form, confidentiality: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Revisions and Change Requests</Label><Textarea className="h-16 resize-none" value={form.revisions || ''} onChange={e => setForm({ ...form, revisions: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Liability</Label><Textarea className="h-16 resize-none" value={form.liability || ''} onChange={e => setForm({ ...form, liability: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Dispute Resolution</Label><Textarea className="h-16 resize-none" value={form.disputeResolution || ''} onChange={e => setForm({ ...form, disputeResolution: e.target.value })} /></div>
                 <div className="space-y-1">
                   <Label>Terms & Conditions Bottom Block (One per line)</Label>
                   <Textarea className="h-28 font-mono text-xs" placeholder="Enter each term on a new line..." value={form.customTerms} onChange={e => setForm({ ...form, customTerms: e.target.value })} />

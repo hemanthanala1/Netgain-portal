@@ -18,7 +18,8 @@ import {
   FileCode,
   Layers,
   Sparkles,
-  RefreshCw
+  RefreshCw,
+  Pencil
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -56,6 +57,7 @@ export function DocumentTemplatesTab() {
   const [uploadHtml, setUploadHtml] = useState('')
   const [uploadIsDefault, setUploadIsDefault] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [editingTemplate, setEditingTemplate] = useState<DocumentTemplate | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   // Delete confirmation modal state
@@ -247,12 +249,17 @@ export function DocumentTemplatesTab() {
     const file = e.target.files?.[0]
     if (!file) return
 
-    if (!file.name.endsWith('.html') && !file.name.endsWith('.htm')) {
+    if (!/\.html?$/i.test(file.name)) {
       toast({
         title: 'Invalid File',
         description: 'Please upload a valid .html document template.',
         variant: 'destructive'
       })
+      return
+    }
+    if (file.size > 1_000_000) {
+      toast({ title: 'Template is too large', description: 'HTML template files must be smaller than 1 MB.', variant: 'destructive' })
+      e.target.value = ''
       return
     }
 
@@ -282,16 +289,15 @@ export function DocumentTemplatesTab() {
 
     try {
       setUploading(true)
-      const res = await fetch('/api/document-templates', {
-        method: 'POST',
+      const res = await fetch(editingTemplate ? `/api/document-templates/${editingTemplate.id}` : '/api/document-templates', {
+        method: editingTemplate ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: uploadName.trim(),
           category: uploadCategory,
           description: uploadDesc.trim() || undefined,
           htmlContent: uploadHtml || undefined,
-          isDefault: uploadIsDefault,
-          isActive: true
+          ...(editingTemplate ? {} : { isDefault: uploadIsDefault, isActive: true })
         })
       })
 
@@ -300,10 +306,7 @@ export function DocumentTemplatesTab() {
         throw new Error(d.error || 'Failed to save template')
       }
 
-      toast({
-        title: 'Template Saved',
-        description: `"${uploadName}" has been added to your template library.`
-      })
+      toast({ title: editingTemplate ? 'Template Updated' : 'Template Saved', description: `"${uploadName}" is ready to use in ${uploadCategory} documents.` })
 
       // Reset modal state
       setShowUploadModal(false)
@@ -311,6 +314,7 @@ export function DocumentTemplatesTab() {
       setUploadDesc('')
       setUploadHtml('')
       setUploadIsDefault(false)
+      setEditingTemplate(null)
       loadTemplates()
     } catch (err: any) {
       toast({
@@ -321,6 +325,25 @@ export function DocumentTemplatesTab() {
     } finally {
       setUploading(false)
     }
+  }
+
+  const handleEditTemplate = (template: DocumentTemplate) => {
+    setEditingTemplate(template)
+    setUploadName(template.name)
+    setUploadCategory(template.category)
+    setUploadDesc(template.description || '')
+    setUploadHtml(template.htmlContent || '')
+    setUploadIsDefault(template.isDefault)
+    setShowUploadModal(true)
+  }
+
+  const closeUploadModal = () => {
+    setShowUploadModal(false)
+    setEditingTemplate(null)
+    setUploadName('')
+    setUploadDesc('')
+    setUploadHtml('')
+    setUploadIsDefault(false)
   }
 
   return (
@@ -603,6 +626,17 @@ export function DocumentTemplatesTab() {
                         Default
                       </Button>
                     )}
+                    {!template.isSystem && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => handleEditTemplate(template)}
+                        className="h-7 w-7 text-muted-foreground hover:text-gold"
+                        title="Edit uploaded HTML template"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1">
@@ -746,12 +780,12 @@ export function DocumentTemplatesTab() {
             <div className="px-5 py-4 border-b border-border flex items-center justify-between bg-muted/20">
               <div className="flex items-center gap-2">
                 <Upload className="h-4 w-4 text-gold" />
-                <h3 className="text-sm font-bold text-foreground">Upload Document Template</h3>
+                <h3 className="text-sm font-bold text-foreground">{editingTemplate ? 'Edit Document Template' : 'Upload Document Template'}</h3>
               </div>
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={() => setShowUploadModal(false)}
+                onClick={closeUploadModal}
                 className="h-7 w-7 text-muted-foreground hover:text-foreground"
               >
                 <X className="h-4 w-4" />
@@ -761,7 +795,7 @@ export function DocumentTemplatesTab() {
             <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
               {/* File Dropzone */}
               <div>
-                <Label className="text-xs font-semibold">Template File (.html)</Label>
+                <Label className="text-xs font-semibold">{editingTemplate ? 'Replace HTML File (optional)' : 'Template File (.html)'}</Label>
                 <div
                   onClick={() => fileInputRef.current?.click()}
                   className="mt-1.5 border-2 border-dashed border-border hover:border-gold/60 rounded-xl p-5 text-center cursor-pointer transition-colors bg-muted/10 hover:bg-muted/20 flex flex-col items-center justify-center gap-2"
@@ -776,7 +810,7 @@ export function DocumentTemplatesTab() {
                   <FileCode className="h-7 w-7 text-gold/80" />
                   <div>
                     <p className="text-xs font-semibold text-foreground">
-                      Click to choose an HTML template file
+                      {uploadHtml ? 'Click to replace the HTML file' : 'Click to choose an HTML template file'}
                     </p>
                     <p className="text-[10px] text-muted-foreground mt-0.5">
                       Supports templates inspired by Netgain Document Builder
@@ -788,6 +822,14 @@ export function DocumentTemplatesTab() {
                     </Badge>
                   )}
                 </div>
+              </div>
+
+              <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-1.5">
+                <p className="text-[11px] font-semibold text-foreground">Add editable document fields with placeholders</p>
+                <p className="text-[10px] leading-relaxed text-muted-foreground">
+                  Use {'{{docNumber}}'}, {'{{issueDate}}'}, {'{{dueDate}}'}, {'{{effectiveDate}}'}, {'{{endDate}}'}, {'{{clientName}}'}, {'{{clientCompany}}'}, {'{{clientAddress}}'}, {'{{clientEmail}}'}, {'{{clientPhone}}'}, {'{{projectTitle}}'}, {'{{items}}'}, {'{{subtotal}}'}, {'{{discountAmount}}'}, {'{{gstAmount}}'}, {'{{totalAmount}}'}, {'{{terms}}'}, {'{{paymentTerms}}'}, {'{{scope}}'}, {'{{timeline}}'}, {'{{signatory}}'}, and document-specific fields such as {'{{quotationRef}}'}, {'{{sowRef}}'}, {'{{milestones}}'}, {'{{confidentiality}}'}, or {'{{invoiceNotes}}'}. For a table, wrap a row in {'{{#items}}...{{/items}}'} and use {'{{item.name}}'}, {'{{item.description}}'}, {'{{item.quantity}}'}, {'{{item.unitPrice}}'}, and {'{{item.amount}}'} inside it.
+                </p>
+                <p className="text-[10px] text-muted-foreground">Existing styles and layout stay as authored. Values are filled from each document when previewed or printed.</p>
               </div>
 
               {/* Template Name */}
@@ -807,6 +849,7 @@ export function DocumentTemplatesTab() {
                 <Select
                   value={uploadCategory}
                   onValueChange={(val) => setUploadCategory(val as DocumentCategory)}
+                  disabled={!!editingTemplate}
                 >
                   <SelectTrigger className="h-9 text-xs">
                     <SelectValue placeholder="Select document category" />
@@ -833,7 +876,7 @@ export function DocumentTemplatesTab() {
               </div>
 
               {/* Default checkbox */}
-              <div className="flex items-center gap-2 pt-1">
+              {!editingTemplate && <div className="flex items-center gap-2 pt-1">
                 <Checkbox
                   id="setAsDefaultCheckbox"
                   checked={uploadIsDefault}
@@ -842,14 +885,14 @@ export function DocumentTemplatesTab() {
                 <Label htmlFor="setAsDefaultCheckbox" className="text-xs font-normal cursor-pointer">
                   Set as active default template for <b>{uploadCategory}</b> documents
                 </Label>
-              </div>
+              </div>}
             </div>
 
             <div className="px-5 py-3 border-t border-border flex items-center justify-end gap-2 bg-muted/20">
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setShowUploadModal(false)}
+                onClick={closeUploadModal}
                 disabled={uploading}
                 className="h-8 text-xs"
               >
@@ -869,7 +912,7 @@ export function DocumentTemplatesTab() {
                 ) : (
                   <>
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    Save Template
+                    {editingTemplate ? 'Save Changes' : 'Save Template'}
                   </>
                 )}
               </Button>

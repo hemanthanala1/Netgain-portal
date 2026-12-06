@@ -39,6 +39,7 @@ export interface PdfItem {
 export interface PdfPayload {
   docType: 'Quotation' | 'Invoice' | 'SOW' | 'Agreement' | 'PRD' | 'ProjectPlan' | 'MarketingReport'
   templateId?: 'modern' | 'corporate' | 'minimal' | 'elegant' | string
+  templateFields?: Record<string, unknown>
   docNumber?: string
   date?: string
   validUntil?: string

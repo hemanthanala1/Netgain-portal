@@ -36,6 +36,8 @@ export interface DocumentRenderData {
   docNumber: string
   issueDate: string
   dueDate?: string
+  effectiveDate?: string
+  endDate?: string
   currency?: string // INR, USD, EUR, GBP
   projectTitle?: string
   
@@ -104,4 +106,7 @@ export interface DocumentRenderData {
     signatureImage?: string
     verificationId?: string
   }
+
+  // Additional document-specific values exposed to uploaded HTML designs.
+  fields?: Record<string, unknown>
 }

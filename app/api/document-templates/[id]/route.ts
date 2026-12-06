@@ -11,6 +11,7 @@ import {
   removeTemplate
 } from '@/lib/document-templates/store'
 import { invalidateServerCachePrefix } from '@/lib/server-cache'
+import { sanitizeTemplateHtml } from '@/lib/document-templates/html'
 
 export async function GET(
   request: NextRequest,
@@ -61,13 +62,21 @@ export async function PUT(
       return NextResponse.json({ error: 'System templates core definitions cannot be modified.' }, { status: 400 })
     }
 
+    if (body.htmlContent !== undefined && typeof body.htmlContent !== 'string') {
+      return NextResponse.json({ error: 'HTML template content must be text.' }, { status: 400 })
+    }
+    if (typeof body.htmlContent === 'string' && body.htmlContent.length > 1_000_000) {
+      return NextResponse.json({ error: 'HTML template files must be smaller than 1 MB.' }, { status: 413 })
+    }
+
     const updatedList = all.map(t => {
       if (t.id === params.id) {
         return {
           ...t,
           name: body.name ? body.name.trim() : t.name,
           description: body.description !== undefined ? body.description.trim() : t.description,
-          htmlContent: body.htmlContent !== undefined ? body.htmlContent : t.htmlContent,
+          htmlContent: body.htmlContent !== undefined ? sanitizeTemplateHtml(body.htmlContent) : t.htmlContent,
+          version: body.htmlContent !== undefined ? (t.version || 1) + 1 : t.version,
           updatedAt: new Date().toISOString()
         }
       }

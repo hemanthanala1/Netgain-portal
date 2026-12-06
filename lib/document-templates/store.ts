@@ -35,6 +35,7 @@ export function saveStoredTemplates(templates: DocumentTemplate[]): void {
     fs.writeFileSync(TEMPLATES_FILE, JSON.stringify(templates, null, 2), 'utf-8')
   } catch (err) {
     console.error('[Template Store] Error writing templates file:', err)
+    throw new Error('Could not save document templates. Check that the application data directory is writable.')
   }
 }
 

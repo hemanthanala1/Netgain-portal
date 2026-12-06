@@ -35,15 +35,17 @@ import { TemplateSelector, type TemplateId } from '@/components/ui/template-sele
 import { LivePreviewPanel } from '@/components/ui/live-preview-panel'
 import { resolveConfiguredGstRate, resolveGstRate } from '@/lib/gst-utils'
 import { ProjectAssociationField } from '@/components/documents/project-association-field'
+import { renderUploadedTemplate } from '@/lib/document-templates/client-render'
 
 const STATUS_OPTS = ['draft', 'sent', 'published', 'viewed', 'paid', 'overdue', 'completed', 'rejected']
 const STATUS_LABELS: Record<string, string> = { draft: 'Draft', sent: 'Sent', published: 'Published', viewed: 'Viewed', paid: 'Paid', overdue: 'Overdue', completed: 'Completed', rejected: 'Rejected' }
 
 type Invoice = {
-  id: string; docId: string; client: string; contact: string; email: string; phone: string
+  id: string; docId: string; client: string; contact: string; email: string; phone: string; clientAddress?: string
   businessType: string; gst: string; serviceIds: string[]; discountType: 'percentage' | 'fixed'; discountValue: number; gstPct: number
   notes: string; amount: number; status: string; created: string; due: string
   projectId?: string
+  template_id?: string
   history: { date: string; action: string; canDownload?: boolean }[]
   paymentScheduleId?: string;
   paymentScheduleEntry?: string;
@@ -139,6 +141,7 @@ function blankForm(initialDocs?: any) {
     contact: '', 
     email: '', 
     phone: '', 
+    clientAddress: '',
     businessType: 'E-Commerce', 
     gst: '', 
     selectedIds: [] as string[], 
@@ -148,6 +151,7 @@ function blankForm(initialDocs?: any) {
     notes: initialDocs?.invoiceNotes || 'Thank you for your business!', 
     paymentScheduleId: '',
     paymentSchedulePointIndex: 'none',
+    issueDate: new Date().toISOString().slice(0, 10),
     due: new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10),
     invoiceTerms,
     invoicePaymentInstructions: initialDocs?.invoicePaymentInstructions || '',
@@ -540,6 +544,7 @@ function InvoicesPageContent() {
               contact: i.contact || '',
               email: i.email || '',
               phone: i.phone || '',
+              clientAddress: i.client_address || '',
               businessType: i.business_type || '',
               gst: i.gst || '',
               projectId: i.project_id || '',
@@ -550,6 +555,7 @@ function InvoicesPageContent() {
               notes: i.notes || '',
               amount: Number(i.amount) || 0,
               status: i.status || 'draft',
+              template_id: i.template_id || '',
               created: i.created,
               due: i.due,
               history: Array.isArray(i.history) ? i.history : [],
@@ -747,6 +753,7 @@ function InvoicesPageContent() {
       contact: inv.contact, 
       email: inv.email, 
       phone: inv.phone, 
+      clientAddress: inv.clientAddress || '',
       businessType: inv.businessType, 
       gst: inv.gst, 
       projectId: inv.projectId || '',
@@ -757,6 +764,7 @@ function InvoicesPageContent() {
       notes: inv.notes, 
       paymentScheduleId: inv.paymentScheduleId || '',
       paymentSchedulePointIndex: pointIdx,
+      issueDate: inv.created || new Date().toISOString().slice(0, 10),
       due: inv.due ? inv.due.slice(0, 10) : new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10),
       invoiceTerms: inv.invoiceTerms !== undefined && inv.invoiceTerms !== null ? inv.invoiceTerms : (companyDocs?.invoiceTerms || ''),
       invoicePaymentInstructions: inv.invoicePaymentInstructions !== undefined && inv.invoicePaymentInstructions !== null ? inv.invoicePaymentInstructions : (companyDocs?.invoicePaymentInstructions || ''),
@@ -942,7 +950,9 @@ function InvoicesPageContent() {
     const scaledGAmt = roundToTwo(scaledAft * gst / 100)
     const scaledTot = scaledAft + scaledGAmt
 
-    const today = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+    const today = inv.created
+      ? new Date(`${inv.created.slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+      : new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
     const dueFormatted = dueDate
       ? new Date(dueDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
       : new Date(Date.now() + 10 * 864e5).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
@@ -953,11 +963,17 @@ function InvoicesPageContent() {
       date: inv.created || new Date().toISOString().slice(0, 10),
       validUntil: dueDate || new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10),
       status: inv.status,
-      templateId,
+      templateId: inv.template_id || templateId,
       clientName: inv.contact || inv.client,
       projectTitle: `Invoice - ${docId}`,
       companyName: inv.client,
-      clientInfo: { business: inv.businessType, mobile: inv.phone, gst: inv.gst, email: inv.email },
+      clientInfo: { business: inv.businessType, mobile: inv.phone, gst: inv.gst, email: inv.email, address: inv.clientAddress },
+      templateFields: {
+        issueDate: inv.created || '', dueDate: dueDate || inv.due || '', invoiceRef: docId,
+        notes: inv.notes || '', invoiceNotes: inv.notes || '', invoicePaymentInstructions: inv.invoicePaymentInstructions || '',
+        invoiceAdditionalText: inv.invoiceAdditionalText || '', paymentScheduleEntry: paymentScheduleEntry || '',
+        paymentStatus: inv.status || '', paidAt: inv.paid_at || '',
+      },
       content: [
         `## Invoice Details`,
         `**Invoice Date:** ${today}  |  **Due Date:** ${dueFormatted}`,
@@ -1013,6 +1029,11 @@ function InvoicesPageContent() {
     isPreview: boolean = false,
     forceClientSide: boolean = false
   ) {
+    const payload = buildInvoicePdfPayload(inv, svcIds, discType, discVal, gst, docId, paymentScheduleId, paymentScheduleEntry, dueDate)
+    if (!(inv.status === 'signed' || inv.status === 'completed' || inv.signed_at) || forceClientSide) {
+      const customResult = await renderUploadedTemplate('Invoice', payload, !isPreview)
+      if (customResult) return customResult
+    }
     if ((inv.status === 'signed' || inv.status === 'completed' || inv.signed_at) && !forceClientSide) {
       const cacheBuster = `${inv.status || ''}-${inv.signed_at ? new Date(inv.signed_at).getTime() : Date.now()}`
       const res = await fetch(`/api/document-pdf?id=${inv.id}&type=Invoice&v=${cacheBuster}`, { cache: 'no-store' })
@@ -1026,8 +1047,6 @@ function InvoicesPageContent() {
       setTimeout(() => URL.revokeObjectURL(url), 1000)
       return url
     }
-
-    const payload = buildInvoicePdfPayload(inv, svcIds, discType, discVal, gst, docId, paymentScheduleId, paymentScheduleEntry, dueDate)
 
     const res = await fetch('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
     if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
@@ -1059,8 +1078,8 @@ function InvoicesPageContent() {
   async function handleDownload(inv: Invoice) {
     setDownloadingId(inv.id)
     try {
-      await buildAndDownloadPdf(inv, inv.serviceIds, inv.discountType, inv.discountValue, inv.gstPct, inv.docId, inv.paymentScheduleId, inv.paymentScheduleEntry, inv.due)
-      toast({ title: `✅ ${inv.docId} downloaded` })
+      const result = await buildAndDownloadPdf(inv, inv.serviceIds, inv.discountType, inv.discountValue, inv.gstPct, inv.docId, inv.paymentScheduleId, inv.paymentScheduleEntry, inv.due)
+      toast({ title: result === 'print' ? 'Print dialog opened' : `✅ ${inv.docId} downloaded`, description: result === 'print' ? 'Choose “Save as PDF” in the print dialog to keep this uploaded design.' : undefined })
     } catch (e: any) { toast({ title: 'Download failed', description: e.message, variant: 'destructive' }) }
     finally { setDownloadingId(null) }
   }
@@ -1072,7 +1091,7 @@ function InvoicesPageContent() {
     try {
       const docId = generateDocId('NG-INV')
       const targetId = String(Date.now())
-      const targetCreated = new Date().toISOString().slice(0,10)
+      const targetCreated = form.issueDate || new Date().toISOString().slice(0,10)
       const targetDue = form.due || new Date(Date.now()+10*864e5).toISOString().slice(0,10)
       const targetHistory = [{ date: new Date().toISOString().split('T')[0], action: 'Document generated', canDownload: true }]
 
@@ -1089,6 +1108,7 @@ function InvoicesPageContent() {
         contact: form.contact, 
         email: form.email, 
         phone: form.phone, 
+        clientAddress: form.clientAddress,
         businessType: form.businessType, 
         gst: form.gst, 
         projectId: form.projectId,
@@ -1099,6 +1119,7 @@ function InvoicesPageContent() {
         notes: form.notes, 
         amount: finalAmount, 
         status: 'draft', 
+        template_id: templateId,
         created: targetCreated, 
         due: targetDue, 
         history: targetHistory,
@@ -1126,6 +1147,7 @@ function InvoicesPageContent() {
           contact: form.contact,
           email: form.email,
           phone: form.phone,
+          client_address: form.clientAddress,
           business_type: form.businessType,
           gst: form.gst,
           project_id: form.projectId || null,
@@ -1207,10 +1229,12 @@ function InvoicesPageContent() {
 
     const updated: Invoice = { 
       ...editInvoice, 
+      created: form.issueDate,
       client: form.client, 
       contact: form.contact, 
       email: form.email, 
       phone: form.phone, 
+      clientAddress: form.clientAddress,
       businessType: form.businessType, 
       gst: form.gst, 
       projectId: form.projectId,
@@ -1246,6 +1270,7 @@ function InvoicesPageContent() {
             contact: form.contact,
             email: form.email,
             phone: form.phone,
+            client_address: form.clientAddress,
             business_type: form.businessType,
             gst: form.gst,
             project_id: form.projectId || null,
@@ -1255,6 +1280,7 @@ function InvoicesPageContent() {
             gst_pct: form.gstPct,
             notes: form.notes,
             amount: finalAmount,
+            created: form.issueDate,
             history: targetHistory,
             payment_schedule_id: form.paymentScheduleId,
             payment_schedule_entry: milestoneText,
@@ -1592,13 +1618,13 @@ function InvoicesPageContent() {
                   const previewPayload = {
                     docType: 'Invoice' as const,
                     docNumber: 'PREVIEW-INV',
-                    date: new Date().toISOString().slice(0, 10),
+                    date: form.issueDate,
                     validUntil: form.due || new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10),
                     templateId: id,
                     clientName: form.contact || form.client || 'Preview Client',
                     projectTitle: 'Invoice Preview',
                     companyName: form.client || 'Preview Company',
-                    clientInfo: { business: form.businessType || 'Digital Business', mobile: form.phone, email: form.email, gst: form.gst },
+                    clientInfo: { business: form.businessType || 'Digital Business', mobile: form.phone, email: form.email, gst: form.gst, address: form.clientAddress },
                     items: previewItems,
                     subtotal: pSub,
                     discountTotal: pDisc,
@@ -1613,6 +1639,8 @@ function InvoicesPageContent() {
                   setPreviewLoading(true)
                   setPreviewBlobUrl(null)
                   try {
+                    const customUrl = await renderUploadedTemplate('Invoice', previewPayload, false)
+                    if (customUrl) { setPreviewBlobUrl(customUrl); return }
                     const res = await fetch('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(previewPayload) })
                     if (res.ok) {
                       const blob = await res.blob()
@@ -1639,6 +1667,7 @@ function InvoicesPageContent() {
                       contact: client.name,
                       email: client.email || '',
                       phone: client.phone || '',
+                      clientAddress: client.address || '',
                       businessType: client.type || form.businessType,
                       gst: client.gst || form.gst
                     })}
@@ -1657,6 +1686,8 @@ function InvoicesPageContent() {
                   />
                 </div>
                 <div className="space-y-1"><Label>GST Number</Label><Input placeholder="Optional" value={form.gst} onChange={e => setForm({ ...form, gst: e.target.value })} /></div>
+                <div className="col-span-1 sm:col-span-2 space-y-1"><Label>Client Billing Address</Label><Textarea rows={2} placeholder="Billing or registered address" value={form.clientAddress} onChange={e => setForm({ ...form, clientAddress: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Issue Date *</Label><Input type="date" value={form.issueDate} onChange={e => setForm({ ...form, issueDate: e.target.value })} /></div>
                 <div className="space-y-1">
                   <Label>Due Date *</Label>
                   <Input type="date" value={form.due} onChange={e => setForm({ ...form, due: e.target.value })} />
@@ -1922,13 +1953,13 @@ function InvoicesPageContent() {
                 payload={form.client ? {
                   docType: 'Invoice',
                   docNumber: (form as any).docId || 'DRAFT-INV',
-                  date: new Date().toISOString().slice(0, 10),
+                  date: form.issueDate,
                   validUntil: form.due || undefined,
                   templateId,
                   clientName: form.contact || form.client,
                   projectTitle: `Invoice - ${(form as any).docId || 'Preview'}`,
                   companyName: form.client,
-                  clientInfo: { business: form.businessType, mobile: form.phone, email: form.email, gst: form.gst },
+                  clientInfo: { business: form.businessType, mobile: form.phone, email: form.email, gst: form.gst, address: form.clientAddress },
                   items: (form.items && form.items.length > 0)
                     ? form.items.map((it: any) => ({
                         serviceName: it.service_name,
@@ -1940,6 +1971,10 @@ function InvoicesPageContent() {
                   subtotal,
                   discountTotal: discAmt,
                   grandTotal: invoiceAmount,
+                  templateFields: {
+                    issueDate: form.issueDate || '', dueDate: form.due || '', invoiceRef: (form as any).docId || 'DRAFT-INV',
+                    notes: form.notes || '', invoiceNotes: form.notes || '', paymentScheduleEntry: (form as any).paymentScheduleEntry || '',
+                  },
                   docsSettings: {
                     gstRate: String(form.gstPct),
                     invoiceNotes: form.notes,
@@ -1984,6 +2019,7 @@ function InvoicesPageContent() {
                       contact: client.name,
                       email: client.email || '',
                       phone: client.phone || '',
+                      clientAddress: client.address || '',
                       businessType: client.type || form.businessType,
                       gst: client.gst || form.gst
                     })}
@@ -2002,6 +2038,8 @@ function InvoicesPageContent() {
                   />
                 </div>
                 <div className="space-y-1"><Label>GST Number</Label><Input placeholder="Optional" value={form.gst} onChange={e => setForm({ ...form, gst: e.target.value })} /></div>
+                <div className="col-span-1 sm:col-span-2 space-y-1"><Label>Client Billing Address</Label><Textarea rows={2} placeholder="Billing or registered address" value={form.clientAddress} onChange={e => setForm({ ...form, clientAddress: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Issue Date *</Label><Input type="date" value={form.issueDate} onChange={e => setForm({ ...form, issueDate: e.target.value })} /></div>
                 <div className="space-y-1">
                   <Label>Due Date *</Label>
                   <Input type="date" value={form.due} onChange={e => setForm({ ...form, due: e.target.value })} />

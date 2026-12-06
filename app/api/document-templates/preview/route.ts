@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 
-import { getTemplateById } from '@/lib/document-templates/store'
+import { getTemplateById, loadStoredTemplates } from '@/lib/document-templates/store'
 import { renderDocumentHtml } from '@/lib/document-templates/renderer'
 import type { DocumentCategory, DocumentRenderData } from '@/lib/document-templates/types'
 import { resolveConfiguredGstRate } from '@/lib/gst-utils'
+import { interpolateTemplateHtml } from '@/lib/document-templates/html'
 import path from 'path'
 import fs from 'fs'
 
@@ -25,7 +26,9 @@ export async function POST(request: NextRequest) {
     const category: DocumentCategory = body.category || 'Quotation'
     const templateId: string = body.templateId || ''
 
-    const template = getTemplateById(templateId, category)
+    const storedMatch = loadStoredTemplates().find(item => item.id === templateId && item.category === category && !item.archivedAt)
+    const template = storedMatch || getTemplateById(templateId, category)
+    if (template.category !== category) return NextResponse.json({ error: 'The selected template belongs to a different document category.' }, { status: 400 })
     const settings = loadCompanySettings()
 
     const company = settings.company || {}
@@ -115,13 +118,24 @@ export async function POST(request: NextRequest) {
       terms: docs.customTerms || 'Quotation validity: 15 days from issue date.\nWork outside the agreed scope will be quoted separately.\nFinal source files / access are handed over after full payment.',
       notes: docs.invoiceNotes || 'Thank you for choosing Netgain Studio as your digital growth partner.',
       signatory: founder.name ? `${founder.name} (${founder.designation || 'Authorised Signatory'})` : 'For Netgain Studio',
+      fields: {
+        quotationRef: 'QUO-2026-001', sowRef: 'SOW-2026-001', duration: '6 months',
+        effectiveDate: todayStr, endDate: dueDateStr, paymentTerms: '30% advance; remaining balance at delivery.',
+        confidentiality: 'Both parties will protect confidential information.', liability: 'Liability is limited to fees paid under this agreement.',
+        revisions: 'Two rounds of revisions per deliverable.', disputeResolution: 'Good faith discussion, then mediation.',
+        governingLaw: 'Hyderabad, Telangana, India', invoiceRef: `${category.substring(0, 3).toUpperCase()}-2026-001`,
+        invoiceNotes: docs.invoiceNotes || '', invoicePaymentInstructions: docs.invoicePaymentInstructions || '',
+        invoiceAdditionalText: docs.invoiceAdditionalText || '', objectives: 'Deliver the approved project outcomes.',
+        deliverables: 'Design, implementation, testing, and handover.', milestones: 'Kickoff; review; delivery.',
+        exclusions: 'Third-party subscriptions and advertising spend.',
+      },
       ...(body.sampleData || {})
     }
 
     // If template has custom HTML content, return it; otherwise render with our engine
     let html = ''
     if (template.htmlContent) {
-      html = template.htmlContent
+      html = interpolateTemplateHtml(template.htmlContent, renderData)
     } else {
       html = await renderDocumentHtml(renderData, template)
     }

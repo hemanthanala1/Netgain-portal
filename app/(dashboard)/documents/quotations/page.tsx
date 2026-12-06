@@ -34,6 +34,7 @@ import { TemplateSelector, type TemplateId } from '@/components/ui/template-sele
 import { LivePreviewPanel } from '@/components/ui/live-preview-panel'
 import { resolveConfiguredGstRate, resolveGstRate } from '@/lib/gst-utils'
 import { ProjectAssociationField } from '@/components/documents/project-association-field'
+import { renderUploadedTemplate } from '@/lib/document-templates/client-render'
 
 
 
@@ -51,11 +52,12 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 type Quote = {
-  id: string; docId: string; client: string; contact: string; email: string; phone: string
+  id: string; docId: string; client: string; contact: string; email: string; phone: string; clientAddress?: string
   businessType: string; industry: string; gst: string; projectTitle: string
   serviceIds: string[]; discountPct: number; gstPct: number; notes: string
   amount: number; status: string; created: string; valid: string
   projectId?: string
+  template_id?: string
   history: { date: string; action: string; canDownload?: boolean }[]
   paymentScheduleId?: string;
   validityDays?: number;
@@ -121,18 +123,23 @@ function getQuotationTerms(q: Quote | any, companyDocs?: any) {
 
 function blankForm(initialDocs?: any) {
   const validityDays = initialDocs?.quotationValidity ? Number(initialDocs.quotationValidity) : 14
+  const issueDate = new Date().toISOString().slice(0, 10)
+  const validUntil = new Date(Date.now() + validityDays * 864e5).toISOString().slice(0, 10)
   const paymentTermsOneTime = initialDocs?.paymentTermsOneTime || '50% advance to begin, 50% balance on final delivery'
   const paymentTermsMonthly = initialDocs?.paymentTermsMonthly || 'Full monthly fee payable in advance each cycle'
   const extraTerms = initialDocs?.extraTerms || ''
   const gstPct = initialDocs ? resolveConfiguredGstRate(initialDocs, 18) : 18
 
   return {
+    issueDate,
+    validUntil,
     projectTitle: '',
     projectId: '',
     client: '',
     contact: '',
     email: '',
     phone: '',
+    clientAddress: '',
     businessType: 'E-Commerce',
     industry: '',
     gst: '',
@@ -180,6 +187,10 @@ const FormBody = ({ form, setForm, allSvcs, selSvcs, subtotal, discAmt, gstAmt, 
         <p className="text-xs font-semibold text-gold mb-3 uppercase tracking-wide">Project Details</p>
         <Input placeholder="Project / Quotation Title (e.g. Digital Growth Package Q3 2024)" value={form.projectTitle} onChange={e => setForm({ ...form, projectTitle: e.target.value })} />
       </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="space-y-1"><Label>Issue Date *</Label><Input type="date" value={form.issueDate} onChange={e => setForm({ ...form, issueDate: e.target.value })} /></div>
+        <div className="space-y-1"><Label>Valid Until *</Label><Input type="date" value={form.validUntil} onChange={e => setForm({ ...form, validUntil: e.target.value })} /></div>
+      </div>
       <ProjectAssociationField clientName={form.client} value={form.projectId} onChange={projectId => setForm({ ...form, projectId })} />
       <div>
         <p className="text-xs font-semibold text-gold mb-3 uppercase tracking-wide">Client Information</p>
@@ -196,6 +207,7 @@ const FormBody = ({ form, setForm, allSvcs, selSvcs, subtotal, discAmt, gstAmt, 
                 contact: client.name,
                 email: client.email || '',
                 phone: client.phone || '',
+                clientAddress: client.address || '',
                 businessType: client.type || form.businessType,
                 industry: client.type || form.industry,
                 gst: client.gst || form.gst
@@ -216,6 +228,7 @@ const FormBody = ({ form, setForm, allSvcs, selSvcs, subtotal, discAmt, gstAmt, 
           </div>
           <div className="space-y-1"><Label>Industry</Label><Input placeholder="e.g. Fashion, Tech, Food" value={form.industry} onChange={e => setForm({ ...form, industry: e.target.value })} /></div>
           <div className="col-span-1 sm:col-span-2 space-y-1"><Label>GST Number (optional)</Label><Input placeholder="29AABCN1234D1Z1" value={form.gst} onChange={e => setForm({ ...form, gst: e.target.value })} /></div>
+          <div className="col-span-1 sm:col-span-2 space-y-1"><Label>Client Address</Label><Textarea rows={2} placeholder="Billing or registered address" value={form.clientAddress} onChange={e => setForm({ ...form, clientAddress: e.target.value })} /></div>
         </div>
       </div>
       <div>
@@ -696,6 +709,7 @@ function QuotationsPageContent() {
               contact: q.contact || '',
               email: q.email || '',
               phone: q.phone || '',
+              clientAddress: q.client_address || '',
               businessType: q.business_type || '',
               industry: q.industry || '',
               gst: q.gst || '',
@@ -707,6 +721,7 @@ function QuotationsPageContent() {
               notes: q.notes || '',
               amount: Number(q.amount) || 0,
               status: q.status || 'draft',
+              template_id: q.template_id || '',
               created: q.created,
               valid: q.valid,
               history: Array.isArray(q.history) ? q.history : [],
@@ -867,6 +882,7 @@ function QuotationsPageContent() {
       contact: q.contact,
       email: q.email,
       phone: q.phone,
+      clientAddress: q.clientAddress || '',
       businessType: q.businessType,
       industry: q.industry,
       gst: q.gst,
@@ -875,6 +891,8 @@ function QuotationsPageContent() {
       gstPct: q.gstPct,
       notes: q.notes,
       paymentScheduleId: (q as any).paymentScheduleId || '',
+      issueDate: q.created || new Date().toISOString().slice(0, 10),
+      validUntil: q.valid || '',
       validityDays: q.validityDays !== undefined && q.validityDays !== null ? q.validityDays : (companyDocs?.quotationValidity ? Number(companyDocs.quotationValidity) : 14),
       paymentTermsOneTime: q.paymentTermsOneTime || companyDocs?.paymentTermsOneTime || '50% advance to begin, 50% balance on final delivery',
       paymentTermsMonthly: q.paymentTermsMonthly || companyDocs?.paymentTermsMonthly || 'Full monthly fee payable in advance each cycle',
@@ -1034,12 +1052,19 @@ function QuotationsPageContent() {
       docType: 'Quotation',
       docNumber: docId,
       date: data.created || new Date().toISOString().slice(0, 10),
+      validUntil: data.valid || '',
       status: data.status,
-      templateId,
+      templateId: data.template_id || templateId,
       clientName: data.contact || data.client,
       projectTitle: title || `Quotation - ${data.client}`,
       companyName: data.client,
-      clientInfo: { business: data.businessType, industry: data.industry, mobile: data.phone, gst: data.gst, email: data.email },
+      clientInfo: { business: data.businessType, industry: data.industry, mobile: data.phone, gst: data.gst, email: data.email, address: data.clientAddress },
+      templateFields: {
+        issueDate: data.created || '', validUntil: data.valid || '', validityDays: data.validityDays ?? '',
+        industry: data.industry || '', businessType: data.businessType || '', projectId: data.projectId || '',
+        paymentTermsOneTime: data.paymentTermsOneTime || '', paymentTermsMonthly: data.paymentTermsMonthly || '',
+        notes: data.notes || '',
+      },
       content: buildContentBody(data, svcs),
       items: pdfItems,
       subtotal: sub,
@@ -1065,6 +1090,11 @@ function QuotationsPageContent() {
   }
 
   async function buildAndDownloadPdf(data: Quote, svcIds: string[], disc: number, gst: number, title: string, docId: string, paymentScheduleId?: string, isPreview: boolean = false, forceClientSide: boolean = false) {
+    const payload = buildQuotationPdfPayload(data, svcIds, disc, gst, title, docId, paymentScheduleId)
+    if (!(data.status === 'signed' || data.status === 'approved' || data.status === 'completed' || (data as any).signed_at)) {
+      const customResult = await renderUploadedTemplate('Quotation', payload, !isPreview)
+      if (customResult) return customResult
+    }
     if ((data.status === 'signed' || data.status === 'approved' || data.status === 'completed' || (data as any).signed_at) && !forceClientSide) {
       const signedAt = (data as any).signed_at
       const cacheBuster = `${data.status || ''}-${signedAt ? new Date(signedAt).getTime() : Date.now()}`
@@ -1080,7 +1110,6 @@ function QuotationsPageContent() {
       return url
     }
 
-    const payload = buildQuotationPdfPayload(data, svcIds, disc, gst, title, docId, paymentScheduleId)
     const res = await fetch('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
     if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
     const blob = await res.blob()
@@ -1111,8 +1140,8 @@ function QuotationsPageContent() {
   async function handleDownload(q: Quote) {
     setDownloadingId(q.id)
     try {
-      await buildAndDownloadPdf(q, q.serviceIds, q.discountPct, q.gstPct, q.projectTitle, q.docId, (q as any).paymentScheduleId)
-      toast({ title: `✅ ${q.docId} downloaded` })
+      const result = await buildAndDownloadPdf(q, q.serviceIds, q.discountPct, q.gstPct, q.projectTitle, q.docId, (q as any).paymentScheduleId)
+      toast({ title: result === 'print' ? 'Print dialog opened' : `✅ ${q.docId} downloaded`, description: result === 'print' ? 'Choose “Save as PDF” in the print dialog to keep this uploaded design.' : undefined })
     } catch (e: any) { toast({ title: 'Download failed', description: e.message, variant: 'destructive' }) }
     finally { setDownloadingId(null) }
   }
@@ -1123,8 +1152,8 @@ function QuotationsPageContent() {
     setGenerating(true)
     try {
       const docId = generateDocId('NG-QUO')
-      const createdDate = new Date().toISOString().slice(0,10)
-      const validDate = new Date(Date.now()+14*864e5).toISOString().slice(0,10)
+      const createdDate = form.issueDate || new Date().toISOString().slice(0,10)
+      const validDate = form.validUntil || new Date(Date.now() + Number(form.validityDays || 14) * 864e5).toISOString().slice(0,10)
       const newQ: Quote = { 
         id: String(Date.now()), 
         docId, 
@@ -1132,6 +1161,7 @@ function QuotationsPageContent() {
         contact: form.contact, 
         email: form.email, 
         phone: form.phone, 
+        clientAddress: form.clientAddress,
         businessType: form.businessType, 
         industry: form.industry, 
         gst: form.gst, 
@@ -1143,6 +1173,7 @@ function QuotationsPageContent() {
         notes: form.notes, 
         amount: grandTotal, 
         status: 'draft', 
+        template_id: templateId,
         created: createdDate, 
         valid: validDate, 
         history: [{ date: new Date().toISOString().split('T')[0], action: 'Document generated', canDownload: true }], 
@@ -1170,6 +1201,7 @@ function QuotationsPageContent() {
             contact: newQ.contact,
             email: newQ.email,
             phone: newQ.phone,
+            client_address: newQ.clientAddress,
             business_type: newQ.businessType,
             industry: newQ.industry,
             gst: newQ.gst,
@@ -1249,10 +1281,13 @@ function QuotationsPageContent() {
     const updatedHistory = [...editQuote.history, { date: new Date().toISOString().split('T')[0], action: 'Document updated', canDownload: true }]
     const updated = { 
       ...editQuote, 
+      created: form.issueDate,
+      valid: form.validUntil,
       client: form.client, 
       contact: form.contact, 
       email: form.email, 
       phone: form.phone, 
+      clientAddress: form.clientAddress,
       businessType: form.businessType, 
       industry: form.industry, 
       gst: form.gst, 
@@ -1287,6 +1322,7 @@ function QuotationsPageContent() {
             contact: updated.contact,
             email: updated.email,
             phone: updated.phone,
+            client_address: updated.clientAddress,
             business_type: updated.businessType,
             industry: updated.industry,
             gst: updated.gst,
@@ -1297,6 +1333,8 @@ function QuotationsPageContent() {
             gst_pct: updated.gstPct,
             notes: updated.notes,
             amount: updated.amount,
+            created: updated.created,
+            valid: updated.valid,
             history: updated.history,
             payment_schedule_id: form.paymentScheduleId,
             validity_days: form.validityDays,
@@ -1618,12 +1656,13 @@ function QuotationsPageContent() {
                   const previewPayload = {
                     docType: 'Quotation' as const,
                     docNumber: 'PREVIEW-QUO',
-                    date: new Date().toISOString().slice(0, 10),
+                    date: form.issueDate,
+                    validUntil: form.validUntil,
                     templateId: id,
                     clientName: form.contact || form.client || 'Preview Client',
                     projectTitle: form.projectTitle || 'Quotation Preview',
                     companyName: form.client || 'Preview Company',
-                    clientInfo: { business: form.businessType || 'Enterprise', industry: form.industry, mobile: form.phone, email: form.email, gst: form.gst },
+                    clientInfo: { business: form.businessType || 'Enterprise', industry: form.industry, mobile: form.phone, email: form.email, gst: form.gst, address: form.clientAddress },
                     items: previewItems,
                     subtotal: pSub,
                     discountTotal: pDisc,
@@ -1639,6 +1678,8 @@ function QuotationsPageContent() {
                   setPreviewLoading(true)
                   setPreviewBlobUrl(null)
                   try {
+                    const customUrl = await renderUploadedTemplate('Quotation', previewPayload, false)
+                    if (customUrl) { setPreviewBlobUrl(customUrl); return }
                     const res = await fetch('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(previewPayload) })
                     if (res.ok) {
                       const blob = await res.blob()
@@ -1658,12 +1699,13 @@ function QuotationsPageContent() {
                 payload={form.client ? {
                   docType: 'Quotation',
                   docNumber: 'DRAFT-QUO',
-                  date: new Date().toISOString().slice(0, 10),
+                  date: form.issueDate,
+                  validUntil: form.validUntil,
                   templateId,
                   clientName: form.contact || form.client,
                   projectTitle: form.projectTitle || `Quotation - ${form.client}`,
                   companyName: form.client,
-                  clientInfo: { business: form.businessType, industry: form.industry, mobile: form.phone, email: form.email, gst: form.gst },
+                  clientInfo: { business: form.businessType, industry: form.industry, mobile: form.phone, email: form.email, gst: form.gst, address: form.clientAddress },
                   items: (form.items && form.items.length > 0)
                     ? form.items.map((it: any) => ({
                         serviceName: it.service_name,
@@ -1675,6 +1717,12 @@ function QuotationsPageContent() {
                   subtotal,
                   discountTotal: discAmt,
                   grandTotal,
+                  templateFields: {
+                    issueDate: form.issueDate || '', validUntil: form.validUntil || '', validityDays: form.validityDays ?? '',
+                    industry: form.industry || '', businessType: form.businessType || '', projectId: form.projectId || '',
+                    paymentTermsOneTime: form.paymentTermsOneTime || '', paymentTermsMonthly: form.paymentTermsMonthly || '',
+                    notes: form.notes || '',
+                  },
                   docsSettings: {
                     gstRate: String(form.gstPct),
                     quotationValidity: String(form.validityDays || companyDocs?.quotationValidity || '14'),
@@ -1947,7 +1995,9 @@ function buildContentBody(q: Quote, svcs: any[]) {
   }
 
   if (q.validityDays !== undefined && q.validityDays !== null && String(q.validityDays).trim() !== '') {
-    parts.push(`## Validity\nThis quotation is valid for **${q.validityDays} days** from the date of issue.`)
+    parts.push(q.valid
+      ? `## Validity\nThis quotation is valid through **${q.valid}**.`
+      : `## Validity\nThis quotation is valid for **${q.validityDays} days** from the date of issue.`)
   }
 
   return parts.join('\n\n')

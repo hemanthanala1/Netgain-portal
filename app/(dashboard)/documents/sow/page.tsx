@@ -32,12 +32,14 @@ import { TemplateSelector, type TemplateId } from '@/components/ui/template-sele
 import { LivePreviewPanel } from '@/components/ui/live-preview-panel'
 import { resolveConfiguredGstRate } from '@/lib/gst-utils'
 import { ProjectAssociationField } from '@/components/documents/project-association-field'
+import { renderUploadedTemplate } from '@/lib/document-templates/client-render'
 
 type SOW = { 
-  id: string; docId: string; client: string; contact: string; phone: string; email: string
-  project: string; projectId?: string; value: number; timeline: string; objectives: string; deliverables: string
+  id: string; docId: string; client: string; contact: string; phone: string; email: string; clientAddress?: string
+  project: string; projectId?: string; quotationRef?: string; value: number; timeline: string; objectives: string; deliverables: string
   milestones: string; payment: string; exclusions: string; revisions: string; jurisdiction: string
-  status: string; created: string
+  confidentiality?: string
+  status: string; created: string; startDate?: string; endDate?: string; template_id?: string
   history: { date: string; action: string; canDownload?: boolean }[]
   customTerms?: string
   published?: boolean
@@ -88,7 +90,6 @@ function SOWPageContent() {
   const [sows, setSows] = useState<SOW[]>([])
   const [sourceDocs, setSourceDocs] = useState<any[]>([])
   const [quotations, setQuotations] = useState<any[]>([])
-  const [invoices, setInvoices] = useState<any[]>([])
   const [servicesMap, setServicesMap] = useState<Record<string, any>>({})
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -291,8 +292,8 @@ function SOWPageContent() {
   }
 
   const [form, setForm] = useState({
-    client: '', contact: '', phone: '', email: '', businessType: 'E-Commerce',
-    project: '', projectId: '', value: '', timeline: '', startDate: '',
+    client: '', contact: '', phone: '', email: '', clientAddress: '', businessType: 'E-Commerce',
+    project: '', projectId: '', quotationRef: '', value: '', timeline: '', issueDate: new Date().toISOString().slice(0, 10), startDate: '', endDate: '',
     objectives: '', deliverables: '', milestones: '',
     payment: '50% advance to start, balance on delivery',
     exclusions: 'Domain registration and renewal, Hosting fees, Third-party API/tool subscriptions, Ad spend',
@@ -324,6 +325,7 @@ function SOWPageContent() {
               contact: client.name,
               phone: client.phone || '',
               email: client.email || '',
+              clientAddress: client.address || '',
               businessType: client.type || prev.businessType
             }))
             setShowCreate(true)
@@ -342,20 +344,24 @@ function SOWPageContent() {
         client: sow.client,
         contact: sow.contact,
         phone: sow.phone,
-        email: '',
+        email: sow.email || '',
+        clientAddress: sow.clientAddress || '',
+        quotationRef: sow.quotationRef || '',
         businessType: '',
         project: sow.project,
         projectId: sow.projectId || '',
         value: String(sow.value),
         timeline: sow.timeline,
-        startDate: '',
+        issueDate: sow.created || new Date().toISOString().slice(0, 10),
+        startDate: sow.startDate || '',
+        endDate: sow.endDate || '',
         objectives: sow.objectives,
         deliverables: sow.deliverables,
         milestones: sow.milestones,
         payment: sow.payment,
         exclusions: sow.exclusions,
         revisions: sow.revisions,
-        confidentiality: '',
+        confidentiality: sow.confidentiality || '',
         jurisdiction: sow.jurisdiction,
         customTerms: getSowTerms(sow, docs),
         items: sow.items || []
@@ -367,12 +373,16 @@ function SOWPageContent() {
         contact: '',
         phone: '',
         email: '',
+        clientAddress: '',
+        quotationRef: '',
         businessType: 'E-Commerce',
         project: '',
         projectId: '',
         value: '',
         timeline: '',
+        issueDate: new Date().toISOString().slice(0, 10),
         startDate: '',
+        endDate: '',
         objectives: '',
         deliverables: '',
         milestones: '',
@@ -404,10 +414,9 @@ function SOWPageContent() {
       if (!cached) setLoading(true)
       if (isSupabaseConfigured()) {
         try {
-          const [sRes, qRes, iRes, svRes, cRes] = await Promise.all([
+          const [sRes, qRes, svRes, cRes] = await Promise.all([
             supabase.from('sows').select('*, sow_items(*)').order('created_at', { ascending: false }),
             supabase.from('quotations').select('*').order('created_at', { ascending: false }),
-            supabase.from('invoices').select('*').order('created', { ascending: false }),
             supabase.from('services').select('id, name, deliverables').eq('status', 'active'),
             supabase.from('company_settings').select('*').limit(1).maybeSingle()
           ])
@@ -439,9 +448,11 @@ function SOWPageContent() {
                 contact: q.contact || '',
                 phone: q.phone || '',
                 email: q.email || '',
+                clientAddress: q.client_address || '',
                 projectTitle: q.project_title || '',
                 projectId: q.project_id || '',
                 amount: Number(q.amount) || 0,
+                status: q.status || 'draft',
                 serviceIds: q.service_ids || [],
                 customTerms: q.custom_terms || '',
                 paymentTermsOneTime: q.payment_terms_one_time,
@@ -454,37 +465,11 @@ function SOWPageContent() {
                 adBudgetBillThrough: q.ad_budget_bill_through,
               }
               mappedQuos.push(quoItem)
-              docs.push({ type: 'Quotation', id: q.id, docId: q.doc_id, client: q.client, contact: q.contact, phone: q.phone, email: q.email, project: q.project_title, projectId: q.project_id || '', value: q.amount, serviceIds: q.service_ids || [] })
+              docs.push({ type: 'Quotation', id: q.id, docId: q.doc_id, client: q.client, contact: q.contact, phone: q.phone, email: q.email, clientAddress: q.client_address || '', project: q.project_title, projectId: q.project_id || '', value: q.amount, status: q.status, serviceIds: q.service_ids || [] })
             })
           }
           setQuotations(mappedQuos)
 
-          const mappedInvs: any[] = []
-          if (iRes.data) {
-            iRes.data.forEach((i: any) => {
-              const invItem = {
-                id: i.id,
-                docId: i.doc_id,
-                client: i.client,
-                contact: i.contact || '',
-                phone: i.phone || '',
-                email: i.email || '',
-                projectId: i.project_id || '',
-                amount: Number(i.amount) || 0,
-                serviceIds: i.service_ids || [],
-                customTerms: i.custom_terms || '',
-                adBudget: i.ad_budget,
-                adBudgetPct: i.ad_budget_pct,
-                adBudgetFixed: i.ad_budget_fixed,
-                adBudgetOverride: i.ad_budget_override,
-                adBudgetBillThrough: i.ad_budget_bill_through,
-                customSubtotal: i.custom_subtotal ? Number(i.custom_subtotal) : null,
-              }
-              mappedInvs.push(invItem)
-              docs.push({ type: 'Invoice', id: i.id, docId: i.doc_id, client: i.client, contact: i.contact, phone: i.phone, email: i.email, project: `Project for ${i.client}`, projectId: i.project_id || '', value: i.amount, serviceIds: i.service_ids || [] })
-            })
-          }
-          setInvoices(mappedInvs)
           setSourceDocs(docs)
 
           let mappedSows: SOW[] = []
@@ -496,10 +481,15 @@ function SOWPageContent() {
               contact: s.contact || '',
               phone: s.phone || '',
               email: s.email || '',
+              clientAddress: s.client_address || '',
+              quotationRef: s.quotation_ref || '',
+              confidentiality: s.confidentiality || '',
               project: s.project,
               projectId: s.project_id || '',
               value: Number(s.value) || 0,
               timeline: s.timeline || '',
+              startDate: s.start_date || '',
+              endDate: s.end_date || '',
               objectives: s.objectives || '',
               deliverables: s.deliverables || '',
               milestones: s.milestones || '',
@@ -508,6 +498,7 @@ function SOWPageContent() {
               revisions: s.revisions || '',
               jurisdiction: s.jurisdiction || '',
               status: s.status || 'draft',
+              template_id: s.template_id || '',
               created: s.created,
               history: Array.isArray(s.history) ? s.history : [],
               customTerms: s.custom_terms || '',
@@ -577,6 +568,10 @@ function SOWPageContent() {
   }, [showCreate, editItem, form.contact])
 
   function handleQuotationSelect(docId: string) {
+    if (docId === 'none') {
+      setForm(prev => ({ ...prev, quotationRef: '' }))
+      return
+    }
     const q = quotations.find(quo => quo.docId === docId)
     if (!q) return
 
@@ -619,8 +614,11 @@ function SOWPageContent() {
       contact: q.contact || '',
       phone: q.phone || '',
       email: q.email || '',
+      clientAddress: q.clientAddress || prev.clientAddress,
       project: q.projectTitle || prev.project,
       projectId: q.projectId || prev.projectId,
+      quotationRef: q.docId,
+      value: String(q.amount || prev.value),
       objectives: objectivesText,
       deliverables: deliverablesStr.trim(),
       milestones: milestonesStr,
@@ -628,18 +626,6 @@ function SOWPageContent() {
       customTerms: termsStr,
     }))
     toast({ title: 'Extracted Scope from Quotation' })
-  }
-
-  function handleInvoiceSelect(docId: string) {
-    const inv = invoices.find(i => i.docId === docId)
-    if (!inv) return
-
-    setForm(prev => ({
-      ...prev,
-      projectId: inv.projectId || prev.projectId,
-      value: inv.amount ? String(inv.amount) : '',
-    }))
-    toast({ title: 'Extracted Pricing from Invoice' })
   }
 
   function buildPayload(f: typeof form | any, clientName: string, project: string, docId: string) {
@@ -677,8 +663,13 @@ function SOWPageContent() {
     const contentParts = [
       '## Project Overview',
       `**Project:** ${project}`,
+      `**Document Date:** ${f.issueDate || ''}`,
+      f.quotationRef ? `**Quotation Reference:** ${f.quotationRef}` : '',
+      f.startDate ? `**Start Date:** ${f.startDate}` : '',
+      f.endDate ? `**Target End Date:** ${f.endDate}` : '',
       f.contact ? `**Client Name:** ${f.contact}` : '',
       `**Business Name:** ${clientName}`,
+      f.clientAddress ? `**Client Address:** ${f.clientAddress}` : '',
       f.phone ? `**Phone:** ${f.phone}` : '',
       f.email ? `**Email:** ${f.email}` : '',
       `**Contract Value:** ${formatCurrency(tot)}`,
@@ -696,6 +687,9 @@ function SOWPageContent() {
     if (f.payment && f.payment.trim()) {
       contentParts.push('## Payment Terms', f.payment)
     }
+    if (f.confidentiality && f.confidentiality.trim()) {
+      contentParts.push('## Confidentiality', f.confidentiality)
+    }
     if (f.revisions && f.revisions.trim()) {
       contentParts.push('## Revision Policy', f.revisions)
     }
@@ -710,12 +704,21 @@ function SOWPageContent() {
     return {
       docType: 'SOW' as const,
       docNumber: docId,
-      validUntil: f.timeline || 'As agreed',
-      templateId,
+      date: f.issueDate || new Date().toISOString().slice(0, 10),
+      timeline: f.timeline || '',
+      effectiveDate: f.startDate || '',
+      endDate: f.endDate || '',
+      templateId: f.template_id || templateId,
       clientName: f.contact || clientName,
       projectTitle: project || `SOW - ${clientName}`,
       companyName: clientName,
-      clientInfo: { mobile: f.phone, email: f.email },
+      clientInfo: { mobile: f.phone, email: f.email, address: f.clientAddress },
+      templateFields: {
+        quotationRef: f.quotationRef || '', objectives: f.objectives || '', deliverables: f.deliverables || '',
+        milestones: f.milestones || '', payment: f.payment || '', exclusions: f.exclusions || '',
+        revisions: f.revisions || '', confidentiality: f.confidentiality || '', jurisdiction: f.jurisdiction || '',
+        startDate: f.startDate || '', endDate: f.endDate || '', issueDate: f.issueDate || '',
+      },
       content,
       items: pdfItems,
       subtotal: sub,
@@ -728,6 +731,12 @@ function SOWPageContent() {
   }
 
   async function downloadSowPdf(sow: SOW, forceClientSide = false, isPreview = false) {
+    const payload = buildPayload({ ...sow, value: String(sow.value), email: sow.email || '', businessType: '', issueDate: sow.created, customTerms: sow.customTerms || '' }, sow.client, sow.project, sow.docId)
+    payload.templateId = sow.template_id || templateId
+    if (!(sow.status === 'signed' || sow.status === 'completed' || sow.signed_at) || forceClientSide) {
+      const customResult = await renderUploadedTemplate('SOW', payload, !isPreview)
+      if (customResult) return customResult
+    }
     if ((sow.status === 'signed' || sow.status === 'completed' || sow.signed_at) && !forceClientSide) {
       const cacheBuster = `${sow.status || ''}-${sow.signed_at ? new Date(sow.signed_at).getTime() : Date.now()}`
       const res = await fetch(`/api/document-pdf?id=${sow.id}&type=SOW&v=${cacheBuster}`, { cache: 'no-store' })
@@ -742,7 +751,6 @@ function SOWPageContent() {
       return url
     }
 
-    const payload = buildPayload({ ...sow, value: String(sow.value), email: '', businessType: '', startDate: '', confidentiality: 'Both parties agree to maintain strict confidentiality of all shared information.', customTerms: sow.customTerms || '' }, sow.client, sow.project, sow.docId)
     const res = await fetch('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
     if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
     const blob = await res.blob()
@@ -772,7 +780,10 @@ function SOWPageContent() {
 
   async function handleDownload(sow: SOW) {
     setDownloadingId(sow.id)
-    try { await downloadSowPdf(sow); toast({ title: `✅ ${sow.docId} downloaded` }) }
+    try {
+      const result = await downloadSowPdf(sow)
+      toast({ title: result === 'print' ? 'Print dialog opened' : `✅ ${sow.docId} downloaded`, description: result === 'print' ? 'Choose “Save as PDF” in the print dialog to keep this uploaded design.' : undefined })
+    }
     catch (e: any) { toast({ title: 'Download failed', description: e.message, variant: 'destructive' }) }
     finally { setDownloadingId(null) }
   }
@@ -932,7 +943,7 @@ function SOWPageContent() {
     try {
       const docId = editItem ? editItem.docId : generateDocId('NG-SOW')
       const targetId = editItem ? editItem.id : String(Date.now())
-      const targetCreated = editItem ? editItem.created : new Date().toISOString().slice(0, 10)
+      const targetCreated = form.issueDate || new Date().toISOString().slice(0, 10)
       const targetHistory = editItem 
         ? [...editItem.history, { date: new Date().toISOString().split('T')[0], action: 'Document updated' }] 
         : [{ date: new Date().toISOString().split('T')[0], action: 'Document generated' }]
@@ -956,10 +967,15 @@ function SOWPageContent() {
         contact: form.contact, 
         phone: form.phone,
         email: form.email || '',
+        clientAddress: form.clientAddress,
+        quotationRef: form.quotationRef,
         project: form.project, 
         projectId: form.projectId,
         value: calculatedValue, 
         timeline: form.timeline, 
+        startDate: form.startDate,
+        endDate: form.endDate,
+        confidentiality: form.confidentiality,
         objectives: form.objectives, 
         deliverables: form.deliverables, 
         milestones: form.milestones, 
@@ -969,6 +985,7 @@ function SOWPageContent() {
         jurisdiction: form.jurisdiction, 
         status: targetStatus, 
         created: targetCreated, 
+        template_id: templateId,
         history: targetHistory,
         customTerms: form.customTerms,
         items: form.items || []
@@ -982,10 +999,15 @@ function SOWPageContent() {
           contact: form.contact,
           phone: form.phone,
           email: form.email || '',
+          client_address: form.clientAddress || null,
+          quotation_ref: form.quotationRef || null,
           project: form.project,
           project_id: form.projectId || null,
           value: calculatedValue,
           timeline: form.timeline,
+          start_date: form.startDate || null,
+          end_date: form.endDate || null,
+          confidentiality: form.confidentiality,
           objectives: form.objectives,
           deliverables: form.deliverables,
           milestones: form.milestones,
@@ -1150,6 +1172,8 @@ function SOWPageContent() {
                   setPreviewLoading(true)
                   setPreviewBlobUrl(null)
                   try {
+                    const customUrl = await renderUploadedTemplate('SOW', previewPayload, false)
+                    if (customUrl) { setPreviewBlobUrl(customUrl); return }
                     const res = await fetch('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(previewPayload) })
                     if (res.ok) {
                       const blob = await res.blob()
@@ -1161,17 +1185,18 @@ function SOWPageContent() {
               />
             </div>
           <div className="space-y-5 py-2">
-            {!editItem && (quotations.length > 0 || invoices.length > 0) && (
+            {quotations.some(q => ['approved', 'accepted', 'signed', 'completed'].includes(String(q.status || '').toLowerCase()) || q.docId === form.quotationRef) && (
               <div className="bg-muted/30 p-4 rounded-lg border border-border space-y-4">
                 <p className="text-xs font-semibold text-gold uppercase tracking-wide">Extract Details from Existing Documents</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4">
                   {quotations.length > 0 && (
                     <div className="space-y-1">
                       <Label>Extract Scope from Quotation</Label>
-                      <Select onValueChange={handleQuotationSelect}>
+                      <Select value={form.quotationRef || 'none'} onValueChange={handleQuotationSelect}>
                         <SelectTrigger><SelectValue placeholder="Select quotation..." /></SelectTrigger>
                         <SelectContent>
-                          {quotations.map(q => (
+                          <SelectItem value="none">No quotation linked</SelectItem>
+                          {quotations.filter(q => ['approved', 'accepted', 'signed', 'completed'].includes(String(q.status || '').toLowerCase()) || q.docId === form.quotationRef).map(q => (
                             <SelectItem key={q.docId} value={q.docId}>
                               {q.docId} - {q.client}
                             </SelectItem>
@@ -1179,22 +1204,6 @@ function SOWPageContent() {
                         </SelectContent>
                       </Select>
                       <p className="text-[10px] text-muted-foreground">Fills Client Info, Project Name, Deliverables, Payment Terms, and SOW Terms.</p>
-                    </div>
-                  )}
-                  {invoices.length > 0 && (
-                    <div className="space-y-1">
-                      <Label>Extract Pricing from Invoice</Label>
-                      <Select onValueChange={handleInvoiceSelect}>
-                        <SelectTrigger><SelectValue placeholder="Select invoice..." /></SelectTrigger>
-                        <SelectContent>
-                          {invoices.map(i => (
-                            <SelectItem key={i.docId} value={i.docId}>
-                              {i.docId} - {i.client} ({formatCurrency(i.amount)})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <p className="text-[10px] text-muted-foreground">Fills Contract Value from the selected invoice's total payable amount.</p>
                     </div>
                   )}
                 </div>
@@ -1215,6 +1224,7 @@ function SOWPageContent() {
                       contact: client.name,
                       phone: client.phone || '',
                       email: client.email || '',
+                      clientAddress: client.address || '',
                       businessType: client.type || form.businessType
                     })}
                   />
@@ -1222,6 +1232,8 @@ function SOWPageContent() {
                 <div className="space-y-1"><Label>Contact Person</Label><Input placeholder="Representative" value={form.contact} onChange={e => setForm({ ...form, contact: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Phone</Label><Input placeholder="Client phone" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Client Email</Label><Input type="email" placeholder="client@company.com" value={form.email || ''} onChange={e => setForm({ ...form, email: e.target.value })} /></div>
+                <div className="col-span-1 sm:col-span-2 space-y-1"><Label>Client Address</Label><Textarea rows={2} placeholder="Registered or billing address" value={form.clientAddress} onChange={e => setForm({ ...form, clientAddress: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Issue Date *</Label><Input type="date" value={form.issueDate} onChange={e => setForm({ ...form, issueDate: e.target.value })} /></div>
         <div className="col-span-1 sm:col-span-2 space-y-1"><Label>Project Name *</Label><Input placeholder="e.g. E-Commerce Platform Build" value={form.project} onChange={e => setForm({ ...form, project: e.target.value })} /></div>
                 <div className="col-span-1 sm:col-span-2"><ProjectAssociationField clientName={form.client} value={form.projectId} onChange={projectId => setForm({ ...form, projectId })} /></div>
                 <div className="space-y-1">
@@ -1238,6 +1250,8 @@ function SOWPageContent() {
                   />
                 </div>
                 <div className="space-y-1"><Label>Timeline</Label><Input placeholder="e.g. 8 Weeks from kickoff" value={form.timeline} onChange={e => setForm({ ...form, timeline: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Start Date</Label><Input type="date" value={form.startDate} onChange={e => setForm({ ...form, startDate: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Target End Date</Label><Input type="date" value={form.endDate} onChange={e => setForm({ ...form, endDate: e.target.value })} /></div>
               </div>
             </div>
             <div>
@@ -1284,6 +1298,7 @@ function SOWPageContent() {
                 <div className="space-y-1"><Label>Payment Terms</Label><Input value={form.payment} onChange={e => setForm({ ...form, payment: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Exclusions (comma-separated)</Label><Textarea className="h-14 resize-none" value={form.exclusions} onChange={e => setForm({ ...form, exclusions: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Revision Policy</Label><Input value={form.revisions} onChange={e => setForm({ ...form, revisions: e.target.value })} /></div>
+                <div className="space-y-1"><Label>Confidentiality</Label><Textarea className="h-14 resize-none" value={form.confidentiality} onChange={e => setForm({ ...form, confidentiality: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Jurisdiction</Label><Input value={form.jurisdiction} onChange={e => setForm({ ...form, jurisdiction: e.target.value })} /></div>
                 <div className="space-y-1">
                   <Label>Terms & Conditions Bottom Block (One per line)</Label>
@@ -1414,8 +1429,10 @@ function SOWPageContent() {
                 value: String(sow.value),
                 email: sow.email || '',
                 businessType: '',
-                startDate: '',
-                confidentiality: 'Both parties agree to maintain strict confidentiality of all shared information.',
+                issueDate: sow.created,
+                startDate: sow.startDate || '',
+                endDate: sow.endDate || '',
+                confidentiality: sow.confidentiality || '',
                 customTerms: sow.customTerms || ''
               } as any, sow.client, sow.project, sow.docId)
             : undefined
