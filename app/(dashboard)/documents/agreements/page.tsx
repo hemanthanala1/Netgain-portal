@@ -33,6 +33,7 @@ import { LineItemsTable } from '@/components/ui/line-items-table'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
 import { LivePreviewPanel } from '@/components/ui/live-preview-panel'
 import { resolveConfiguredGstRate } from '@/lib/gst-utils'
+import { ProjectAssociationField } from '@/components/documents/project-association-field'
 
 const AGR_TYPES = ['Service Agreement', 'Retainer Agreement', 'NDA', 'Freelance Contract', 'Partnership Agreement']
 const STATUS_OPTS = ['draft', 'sent', 'published', 'viewed', 'needs revision', 'signed', 'completed', 'expired', 'rejected']
@@ -40,6 +41,7 @@ const STATUS_OPTS = ['draft', 'sent', 'published', 'viewed', 'needs revision', '
 type Agreement = {
   id: string; docId: string; client: string; contact: string; phone: string; email: string
   type: string; value: number; duration: string; services: string
+  projectId?: string
   ip: string; cancellation: string; jurisdiction: string;
   status: string; created: string
   history: { date: string; action: string; canDownload?: boolean }[]
@@ -87,7 +89,7 @@ function getAgreementTerms(agr: Agreement | any, companyDocs?: any) {
 }
 
 function blank(companyDocs?: any): Omit<Agreement, 'id' | 'docId' | 'created' | 'history'> & { items: any[] } {
-  return { client: '', contact: '', phone: '', email: '', type: 'Service Agreement', value: 0, duration: '', services: '', ip: 'All intellectual property created during this engagement transfers to the Client upon receipt of final payment.', cancellation: '30 days written notice required from either party to terminate this agreement.', jurisdiction: 'Hyderabad, Telangana, India', status: 'draft', customTerms: compileDefaultAgreementTerms(companyDocs), items: [] }
+  return { client: '', contact: '', phone: '', email: '', type: 'Service Agreement', value: 0, duration: '', services: '', projectId: '', ip: 'All intellectual property created during this engagement transfers to the Client upon receipt of final payment.', cancellation: '30 days written notice required from either party to terminate this agreement.', jurisdiction: 'Hyderabad, Telangana, India', status: 'draft', customTerms: compileDefaultAgreementTerms(companyDocs), items: [] }
 }
 
 function AgreementsPageContent() {
@@ -341,6 +343,7 @@ function AgreementsPageContent() {
         contact: agr.contact,
         phone: agr.phone,
         email: agr.email || '',
+        projectId: agr.projectId || '',
         type: agr.type,
         value: agr.value,
         duration: agr.duration,
@@ -359,6 +362,7 @@ function AgreementsPageContent() {
         contact: '',
         phone: '',
         email: '',
+        projectId: '',
         type: 'Service Agreement',
         value: 0,
         duration: '',
@@ -416,10 +420,10 @@ function AgreementsPageContent() {
 
           const docs: any[] = []
           if (qRes.data) {
-            qRes.data.forEach((q: any) => docs.push({ type: 'Quotation', id: q.id, docId: q.doc_id, client: q.client, contact: q.contact, phone: q.phone, email: q.email, project: q.project_title, value: q.amount, serviceIds: q.service_ids || [] }))
+            qRes.data.forEach((q: any) => docs.push({ type: 'Quotation', id: q.id, docId: q.doc_id, client: q.client, contact: q.contact, phone: q.phone, email: q.email, project: q.project_title, projectId: q.project_id || '', value: q.amount, serviceIds: q.service_ids || [] }))
           }
           if (iRes.data) {
-            iRes.data.forEach((i: any) => docs.push({ type: 'Invoice', id: i.id, docId: i.doc_id, client: i.client, contact: i.contact, phone: i.phone, email: i.email, project: `Project for ${i.client}`, value: i.amount, serviceIds: i.service_ids || [] }))
+            iRes.data.forEach((i: any) => docs.push({ type: 'Invoice', id: i.id, docId: i.doc_id, client: i.client, contact: i.contact, phone: i.phone, email: i.email, project: `Project for ${i.client}`, projectId: i.project_id || '', value: i.amount, serviceIds: i.service_ids || [] }))
           }
           setSourceDocs(docs)
 
@@ -433,6 +437,7 @@ function AgreementsPageContent() {
               phone: a.phone || '',
               email: a.email || '',
               type: a.type || '',
+              projectId: a.project_id || '',
               value: Number(a.value) || 0,
               duration: a.duration || '',
               services: a.services || '',
@@ -529,6 +534,7 @@ function AgreementsPageContent() {
       contact: doc.contact || '',
       phone: doc.phone || '',
       email: doc.email || '',
+      projectId: doc.projectId || prev.projectId,
       value: doc.value ? Number(doc.value) : prev.value,
       services: servicesStr.trim() || prev.services
     }))
@@ -711,6 +717,7 @@ function AgreementsPageContent() {
           contact: form.contact,
           phone: form.phone,
           email: (form as any).email || '',
+          project_id: form.projectId || null,
           type: form.type,
           value: calculatedValue,
           duration: form.duration,
@@ -794,6 +801,7 @@ function AgreementsPageContent() {
             contact: form.contact,
             phone: form.phone,
             email: (form as any).email || '',
+            project_id: form.projectId || null,
             type: form.type,
             value: calculatedValue,
             duration: form.duration,
@@ -1180,6 +1188,7 @@ function AgreementsPageContent() {
                   />
                 </div>
                 <div className="space-y-1"><Label>Contact Person</Label><Input placeholder="Representative name" value={form.contact} onChange={e => setForm({ ...form, contact: e.target.value })} /></div>
+                <div className="col-span-1 sm:col-span-2"><ProjectAssociationField clientName={form.client} value={form.projectId || ''} onChange={projectId => setForm({ ...form, projectId } as any)} /></div>
                 <div className="space-y-1"><Label>Agreement Type</Label>
                   <Select value={form.type} onValueChange={v => setForm({ ...form, type: v })}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
@@ -1323,6 +1332,7 @@ function AgreementsPageContent() {
                   />
                 </div>
                 <div className="space-y-1"><Label>Contact Person</Label><Input placeholder="Representative name" value={form.contact} onChange={e => setForm({ ...form, contact: e.target.value })} /></div>
+                <div className="col-span-1 sm:col-span-2"><ProjectAssociationField clientName={form.client} value={form.projectId || ''} onChange={projectId => setForm({ ...form, projectId } as any)} /></div>
                 <div className="space-y-1"><Label>Agreement Type</Label>
                   <Select value={form.type} onValueChange={v => setForm({ ...form, type: v })}>
                     <SelectTrigger><SelectValue /></SelectTrigger>

@@ -34,6 +34,7 @@ import { LineItemsTable } from '@/components/ui/line-items-table'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
 import { LivePreviewPanel } from '@/components/ui/live-preview-panel'
 import { resolveConfiguredGstRate, resolveGstRate } from '@/lib/gst-utils'
+import { ProjectAssociationField } from '@/components/documents/project-association-field'
 
 const STATUS_OPTS = ['draft', 'sent', 'published', 'viewed', 'paid', 'overdue', 'completed', 'rejected']
 const STATUS_LABELS: Record<string, string> = { draft: 'Draft', sent: 'Sent', published: 'Published', viewed: 'Viewed', paid: 'Paid', overdue: 'Overdue', completed: 'Completed', rejected: 'Rejected' }
@@ -42,6 +43,7 @@ type Invoice = {
   id: string; docId: string; client: string; contact: string; email: string; phone: string
   businessType: string; gst: string; serviceIds: string[]; discountType: 'percentage' | 'fixed'; discountValue: number; gstPct: number
   notes: string; amount: number; status: string; created: string; due: string
+  projectId?: string
   history: { date: string; action: string; canDownload?: boolean }[]
   paymentScheduleId?: string;
   paymentScheduleEntry?: string;
@@ -132,6 +134,7 @@ function blankForm(initialDocs?: any) {
   const gstPct = initialDocs ? resolveConfiguredGstRate(initialDocs, 18) : 18
 
   return { 
+    projectId: '',
     client: '', 
     contact: '', 
     email: '', 
@@ -539,6 +542,7 @@ function InvoicesPageContent() {
               phone: i.phone || '',
               businessType: i.business_type || '',
               gst: i.gst || '',
+              projectId: i.project_id || '',
               serviceIds: i.service_ids || [],
               discountType: i.discount_type || 'percentage',
               discountValue: Number(i.discount_value) || 0,
@@ -745,6 +749,7 @@ function InvoicesPageContent() {
       phone: inv.phone, 
       businessType: inv.businessType, 
       gst: inv.gst, 
+      projectId: inv.projectId || '',
       selectedIds: inv.serviceIds, 
       discountType: inv.discountType, 
       discountValue: inv.discountValue, 
@@ -1086,6 +1091,7 @@ function InvoicesPageContent() {
         phone: form.phone, 
         businessType: form.businessType, 
         gst: form.gst, 
+        projectId: form.projectId,
         serviceIds: form.selectedIds, 
         discountType: form.discountType, 
         discountValue: form.discountValue, 
@@ -1122,6 +1128,7 @@ function InvoicesPageContent() {
           phone: form.phone,
           business_type: form.businessType,
           gst: form.gst,
+          project_id: form.projectId || null,
           service_ids: form.selectedIds,
           discount_type: form.discountType,
           discount_value: form.discountValue,
@@ -1206,6 +1213,7 @@ function InvoicesPageContent() {
       phone: form.phone, 
       businessType: form.businessType, 
       gst: form.gst, 
+      projectId: form.projectId,
       serviceIds: form.selectedIds, 
       discountType: form.discountType, 
       discountValue: form.discountValue, 
@@ -1240,6 +1248,7 @@ function InvoicesPageContent() {
             phone: form.phone,
             business_type: form.businessType,
             gst: form.gst,
+            project_id: form.projectId || null,
             service_ids: form.selectedIds,
             discount_type: form.discountType,
             discount_value: form.discountValue,
@@ -1654,6 +1663,7 @@ function InvoicesPageContent() {
                 </div>
               </div>
             </div>
+            <ProjectAssociationField clientName={form.client} value={form.projectId} onChange={projectId => setForm({ ...form, projectId })} />
             <div>
               <LineItemsTable variant="full"
                 items={form.items || []}
@@ -1998,6 +2008,7 @@ function InvoicesPageContent() {
                 </div>
               </div>
             </div>
+            <ProjectAssociationField clientName={form.client} value={form.projectId} onChange={projectId => setForm({ ...form, projectId })} />
             <div>
               <LineItemsTable variant="full"
                 items={form.items || []}

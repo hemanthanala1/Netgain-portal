@@ -33,6 +33,7 @@ import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
 import { LivePreviewPanel } from '@/components/ui/live-preview-panel'
 import { resolveConfiguredGstRate, resolveGstRate } from '@/lib/gst-utils'
+import { ProjectAssociationField } from '@/components/documents/project-association-field'
 
 
 
@@ -54,6 +55,7 @@ type Quote = {
   businessType: string; industry: string; gst: string; projectTitle: string
   serviceIds: string[]; discountPct: number; gstPct: number; notes: string
   amount: number; status: string; created: string; valid: string
+  projectId?: string
   history: { date: string; action: string; canDownload?: boolean }[]
   paymentScheduleId?: string;
   validityDays?: number;
@@ -126,6 +128,7 @@ function blankForm(initialDocs?: any) {
 
   return {
     projectTitle: '',
+    projectId: '',
     client: '',
     contact: '',
     email: '',
@@ -177,6 +180,7 @@ const FormBody = ({ form, setForm, allSvcs, selSvcs, subtotal, discAmt, gstAmt, 
         <p className="text-xs font-semibold text-gold mb-3 uppercase tracking-wide">Project Details</p>
         <Input placeholder="Project / Quotation Title (e.g. Digital Growth Package Q3 2024)" value={form.projectTitle} onChange={e => setForm({ ...form, projectTitle: e.target.value })} />
       </div>
+      <ProjectAssociationField clientName={form.client} value={form.projectId} onChange={projectId => setForm({ ...form, projectId })} />
       <div>
         <p className="text-xs font-semibold text-gold mb-3 uppercase tracking-wide">Client Information</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -696,6 +700,7 @@ function QuotationsPageContent() {
               industry: q.industry || '',
               gst: q.gst || '',
               projectTitle: q.project_title || '',
+              projectId: q.project_id || '',
               serviceIds: q.service_ids || [],
               discountPct: Number(q.discount_pct) || 0,
               gstPct: Number(q.gst_pct) || 0,
@@ -857,6 +862,7 @@ function QuotationsPageContent() {
 
     setForm({
       projectTitle: q.projectTitle,
+      projectId: q.projectId || '',
       client: q.client,
       contact: q.contact,
       email: q.email,
@@ -1130,6 +1136,7 @@ function QuotationsPageContent() {
         industry: form.industry, 
         gst: form.gst, 
         projectTitle: form.projectTitle, 
+        projectId: form.projectId,
         serviceIds: form.selectedIds, 
         discountPct: form.discountPct, 
         gstPct: form.gstPct, 
@@ -1167,6 +1174,7 @@ function QuotationsPageContent() {
             industry: newQ.industry,
             gst: newQ.gst,
             project_title: newQ.projectTitle,
+            project_id: newQ.projectId || null,
             service_ids: newQ.serviceIds,
             discount_pct: newQ.discountPct,
             gst_pct: newQ.gstPct,
@@ -1249,6 +1257,7 @@ function QuotationsPageContent() {
       industry: form.industry, 
       gst: form.gst, 
       projectTitle: form.projectTitle, 
+      projectId: form.projectId,
       serviceIds: form.selectedIds, 
       discountPct: form.discountPct, 
       gstPct: form.gstPct, 
@@ -1282,6 +1291,7 @@ function QuotationsPageContent() {
             industry: updated.industry,
             gst: updated.gst,
             project_title: updated.projectTitle,
+            project_id: updated.projectId || null,
             service_ids: updated.serviceIds,
             discount_pct: updated.discountPct,
             gst_pct: updated.gstPct,

@@ -34,10 +34,11 @@ export function HeroKpiStrip({ items, loading = false, className }: HeroKpiStrip
       <div
         className={cn(
           'hero-kpi-strip rounded-[14px] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 lg:divide-x divide-white/10 overflow-hidden',
+          items.length > 4 && 'lg:grid-cols-5',
           className
         )}
       >
-        {Array.from({ length: 4 }).map((_, idx) => (
+        {Array.from({ length: items.length }).map((_, idx) => (
           <div key={idx} className="px-5 py-4 space-y-3 animate-pulse">
             <div className="flex items-center justify-between">
               <div className="h-3 w-24 rounded bg-white/15" />
@@ -56,6 +57,7 @@ export function HeroKpiStrip({ items, loading = false, className }: HeroKpiStrip
       <div
         className={cn(
           'hero-kpi-strip rounded-[14px] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 lg:divide-x divide-white/10 overflow-hidden',
+          items.length > 4 && 'lg:grid-cols-5',
           className
         )}
       >

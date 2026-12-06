@@ -45,6 +45,7 @@ import {
   hydrateProjectBudgetFields,
 } from '@/lib/project-budget'
 import { MonthlyBudgetLedgerCard } from '@/components/projects/MonthlyBudgetManager'
+import { getClientProjectValueSummary } from '@/lib/client-project-value'
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { GlobalSearch } from '@/components/ui/global-search'
@@ -121,58 +122,6 @@ interface ClientDoc {
   downloaded_at: string | null
   signed_at: string | null
   visibility_status: string
-}
-
-const GENERIC_PROJECT_NAMES = new Set(['service quotation', 'service agreement', 'scope of work', 'tax invoice'])
-
-function getSharedDocumentValueSummary(docs: ClientDoc[]) {
-  const groups = new Map<string, ClientDoc[]>()
-  for (const doc of docs) {
-    const raw = doc.raw || {}
-    const clientKey = String(raw.client_id || raw.client_email || raw.email || raw.client || '').trim().toLowerCase()
-    const projectId = raw.project_id || raw.projectId || raw.workspace_id
-    const serviceIds = Array.isArray(raw.service_ids)
-      ? raw.service_ids.map((id: unknown) => String(id)).filter(Boolean).sort()
-      : Array.isArray(raw.serviceIds)
-        ? raw.serviceIds.map((id: unknown) => String(id)).filter(Boolean).sort()
-        : []
-    const projectName = String(
-      raw.project_title
-      || raw.project_name
-      || (typeof raw.project === 'string' ? raw.project : raw.project?.title || raw.project?.name)
-      || ''
-    ).trim().toLowerCase()
-    const scopeKey = projectId
-      ? `project:${clientKey}:${projectId}`
-      : serviceIds.length
-        ? `services:${clientKey}:${serviceIds.join('|')}`
-        : projectName && !GENERIC_PROJECT_NAMES.has(projectName)
-          ? `name:${clientKey}:${projectName}`
-          : `document:${doc.type}:${doc.id}`
-    groups.set(scopeKey, [...(groups.get(scopeKey) || []), doc])
-  }
-
-  const contributionByDocument = new Map<string, number>()
-  let totalValue = 0
-  Array.from(groups.values()).forEach(group => {
-    const invoices = group.filter(doc => doc.type === 'Invoice')
-    const billedDocuments = invoices.length > 0 ? invoices : group
-    const groupValue = invoices.length > 0
-      ? invoices.reduce((sum, doc) => sum + Math.max(0, Number(doc.amount) || 0), 0)
-      : Math.max(0, ...group.map(doc => Number(doc.amount) || 0))
-    totalValue += groupValue
-    const rawTotal = billedDocuments.reduce((sum, doc) => sum + Math.max(0, Number(doc.amount) || 0), 0)
-    if (rawTotal > 0) {
-      for (const doc of billedDocuments) {
-        const key = `${doc.type}:${doc.id}`
-        contributionByDocument.set(key, groupValue * Math.max(0, Number(doc.amount) || 0) / rawTotal)
-      }
-    } else if (billedDocuments.length > 0) {
-      contributionByDocument.set(`${billedDocuments[0].type}:${billedDocuments[0].id}`, groupValue)
-    }
-  })
-
-  return { totalValue, projectCount: groups.size, contributionByDocument }
 }
 
 interface Project {
@@ -2823,10 +2772,10 @@ function ClientDashboardContent() {
             {activeTab === 'dashboard' && !selectedDoc && (() => {
               const paidInvoices = docs.filter((d) => d.type === 'Invoice' && d.status.toLowerCase() === 'paid')
               const unpaidInvoicesList = docs.filter((d) => d.type === 'Invoice' && d.status.toLowerCase() !== 'paid')
-              const sharedDocumentValueSummary = getSharedDocumentValueSummary(docs)
+              const sharedDocumentValueSummary = getClientProjectValueSummary(docs, projects)
               const documentContribution = (doc: ClientDoc) => sharedDocumentValueSummary.contributionByDocument.get(`${doc.type}:${doc.id}`) || 0
-              const totalPaidAmount = paidInvoices.reduce((sum, d) => sum + documentContribution(d), 0)
-              const totalPendingAmount = unpaidInvoicesList.reduce((sum, d) => sum + documentContribution(d), 0)
+              const totalPaidAmount = paidInvoices.reduce((sum, d) => sum + Math.max(0, Number(d.amount) || 0), 0)
+              const totalPendingAmount = unpaidInvoicesList.reduce((sum, d) => sum + Math.max(0, Number(d.amount) || 0), 0)
 
               // Last 6 months billing & deliverables points from real docs
               const monthBuckets = Array.from({ length: 6 }, (_, idx) => {
@@ -2840,21 +2789,22 @@ function ClientDashboardContent() {
               })
               const clientBarData = monthBuckets.map((b) => {
                 const monthDocs = docs.filter((d) => {
+                  if (d.type !== 'Invoice') return false
                   const dt = new Date(d.date || d.published_at || '')
                   return !Number.isNaN(dt.getTime()) && dt.getMonth() === b.monthIdx && dt.getFullYear() === b.year
                 })
                 const settled = monthDocs
-                  .filter((d) => ['paid', 'signed', 'completed', 'approved'].includes(d.status.toLowerCase()))
-                  .reduce((s, d) => s + documentContribution(d), 0)
+                  .filter((d) => d.status.toLowerCase() === 'paid')
+                  .reduce((s, d) => s + Math.max(0, Number(d.amount) || 0), 0)
                 const pending = monthDocs
-                  .filter((d) => !['paid', 'signed', 'completed', 'approved'].includes(d.status.toLowerCase()))
-                  .reduce((s, d) => s + documentContribution(d), 0)
+                  .filter((d) => d.status.toLowerCase() !== 'paid')
+                  .reduce((s, d) => s + Math.max(0, Number(d.amount) || 0), 0)
                 return {
                   label: b.label,
                   primary: settled,
                   secondary: compareBillingOverlay ? pending : 0,
-                  displayValue: settled > 0 ? formatCurrency(settled) : `${monthDocs.length} docs`,
-                  tooltipDetail: `${monthDocs.length} shared document(s)`,
+                  displayValue: monthDocs.length === 0 ? '—' : settled > 0 ? formatCurrency(settled) : `${monthDocs.length} invoice(s)`,
+                  tooltipDetail: `${monthDocs.length} invoice(s) · ${formatCurrency(pending)} pending`,
                 }
               })
 
@@ -2863,10 +2813,10 @@ function ClientDashboardContent() {
               const revisionDocsCount = docs.filter((d) => ['needs revision', 'rejected', 'declined', 'overdue'].includes(d.status.toLowerCase())).length
               const otherDocsCount = Math.max(0, docs.length - completedDocsCount - pendingDocsCount - revisionDocsCount)
 
-              const totalDocValue = sharedDocumentValueSummary.totalValue
-              const breakdownDocRows = docs.slice(0, 8).map((doc) => {
+              const totalProjectValue = sharedDocumentValueSummary.totalValue
+              const breakdownDocRows = docs.map((doc) => {
                 const amt = documentContribution(doc)
-                const sharePct = totalDocValue > 0 ? (amt / totalDocValue) * 100 : docs.length > 0 ? 100 / Math.min(docs.length, 8) : 0
+                const sharePct = totalProjectValue > 0 ? (amt / totalProjectValue) * 100 : 0
                 const badgeColor =
                   ['paid', 'signed', 'completed', 'approved'].includes(doc.status.toLowerCase())
                     ? '#9FE000'
@@ -2876,16 +2826,18 @@ function ClientDashboardContent() {
                 return {
                   id: doc.id,
                   name: doc.title,
-                  subtitle: `${doc.docId} · ${doc.type}`,
+                  subtitle: `${doc.docId} · ${doc.type} · ${sharedDocumentValueSummary.projectNameByDocument.get(`${doc.type}:${doc.id}`) || 'Project link needed'}`,
                   badgeColor,
                   countBadge: `V${doc.published_version || 1}`,
                   primaryMetric: formatDate(doc.date),
                   sharePct,
-                  secondaryMetric: amt > 0
-                    ? formatCurrency(amt)
-                    : Number(doc.amount) > 0
-                      ? 'Included in project value'
-                      : doc.status,
+                  secondaryMetric: doc.type === 'Invoice'
+                    ? `${Number(doc.amount) > 0 ? formatCurrency(Number(doc.amount)) : '—'} · ${doc.status}`
+                    : amt > 0
+                      ? formatCurrency(amt)
+                      : Number(doc.amount) > 0
+                        ? 'Included in project value'
+                        : doc.status,
                   onClick: () => openDoc(doc),
                   actions: [{ label: 'Open Document', onClick: () => openDoc(doc) }],
                 }
@@ -2955,7 +2907,7 @@ function ClientDashboardContent() {
                     onCompareChange={setCompareBillingOverlay}
                   />
 
-                  {/* Signature 4-Cell Dark Plum Hero KPI Strip */}
+                  {/* Project value and invoice billing KPIs */}
                   <HeroKpiStrip
                     items={[
                       {
@@ -2975,6 +2927,15 @@ function ClientDashboardContent() {
                         deltaTone: statsSummary.unpaidInvoices > 0 ? 'negative' : 'positive',
                         icon: <Clock className="h-3.5 w-3.5" />,
                         onClick: () => setActiveTab('invoices'),
+                      },
+                      {
+                        id: 'client-project-value',
+                        label: 'Total Project Value',
+                        value: formatCurrency(totalProjectValue),
+                        delta: `${sharedDocumentValueSummary.projectCount} project(s) counted once`,
+                        deltaTone: 'neutral',
+                        icon: <Target className="h-3.5 w-3.5" />,
+                        onClick: () => setActiveTab('documents'),
                       },
                       {
                         id: 'client-projects',
@@ -3001,10 +2962,10 @@ function ClientDashboardContent() {
                       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                         <StackedBarCard
                           className="lg:col-span-8"
-                          title="Billing & deliverables by month"
-                          subtitle={`${formatCurrency(totalPaidAmount)} settled · ${docs.length} shared documents`}
-                          primaryLabel="Settled / Signed"
-                          secondaryLabel="Pending"
+                          title="Invoice billing by month"
+                          subtitle={`${formatCurrency(totalPaidAmount)} collected · ${docs.filter(d => d.type === 'Invoice').length} invoices`}
+                          primaryLabel="Paid invoices"
+                          secondaryLabel="Unpaid invoices"
                           data={clientBarData}
                           valueFormatter={(v) => formatCurrency(v)}
                         />
@@ -3022,17 +2983,20 @@ function ClientDashboardContent() {
                         />
                       </div>
 
+                      <p className="px-1 text-xs text-muted-foreground">
+                        Project value is counted once per linked project. Quotes, scope, and agreements describe that value; invoice amounts are shown as billing and do not increase it.
+                      </p>
                       <BreakdownTableCard
-                        title="Shared documents & billing breakdown"
-                        colHeaders={['Document', 'Shared Date', 'Value Share', 'Amount / Status']}
+                        title="Project value & billing breakdown"
+                        colHeaders={['Document / Project', 'Shared Date', 'Project Value Share', 'Document Amount / Status']}
                         rows={breakdownDocRows}
                         totalRow={
-                          totalDocValue > 0
+                          totalProjectValue > 0
                             ? {
-                                label: 'Total Shared Value',
-                                primaryMetric: `${docs.length} docs`,
+                                label: 'Total Project Value',
+                                primaryMetric: `${sharedDocumentValueSummary.projectCount} project(s) · ${docs.length} docs`,
                                 sharePct: '100%',
-                                secondaryMetric: formatCurrency(totalDocValue),
+                                secondaryMetric: formatCurrency(totalProjectValue),
                               }
                             : undefined
                         }
@@ -3052,10 +3016,10 @@ function ClientDashboardContent() {
                       const items = docs.filter((d) => d.type === t)
                       const settled = items
                         .filter((d) => ['paid', 'signed', 'completed', 'approved'].includes(d.status.toLowerCase()))
-                        .reduce((s, d) => s + (Number(d.amount) || 0), 0)
+                        .reduce((s, d) => s + documentContribution(d), 0)
                       const open = items
                         .filter((d) => !['paid', 'signed', 'completed', 'approved'].includes(d.status.toLowerCase()))
-                        .reduce((s, d) => s + (Number(d.amount) || 0), 0)
+                        .reduce((s, d) => s + documentContribution(d), 0)
                       return {
                         label: t === 'SOW' ? 'SOW' : `${t}s`,
                         primary: settled,
@@ -3099,11 +3063,11 @@ function ClientDashboardContent() {
                     const docCategorySlices = docTypesOrder
                       .map((t, idx) => {
                         const typeDocs = docs.filter((d) => d.type === t)
-                        const val = typeDocs.reduce((s, d) => s + (Number(d.amount) || 0), 0)
+                        const val = typeDocs.reduce((s, d) => s + documentContribution(d), 0)
                         return {
                           name: t === 'SOW' ? 'Scope of Work' : `${t}s`,
-                          value: val > 0 ? val : typeDocs.length,
-                          displayValue: val > 0 ? formatCurrency(val) : `${typeDocs.length} doc(s)`,
+                          value: val,
+                          displayValue: formatCurrency(val),
                           color: docCategoryColors[idx % docCategoryColors.length],
                         }
                       })
@@ -3144,14 +3108,14 @@ function ClientDashboardContent() {
                         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                           <StackedBarCard
                             className="lg:col-span-8"
-                            title={activeBiMode === 'campaigns' ? 'Ad spend by published campaign' : 'Document value by stage'}
+                            title={activeBiMode === 'campaigns' ? 'Ad spend by published campaign' : 'Project value by document type'}
                             subtitle={
                               activeBiMode === 'campaigns'
                                 ? `${formatCurrency(adsTotals.spend)} total ad spend across ${adsReports.length} report(s)`
-                                : `${formatCurrency(totalPaidAmount + totalPendingAmount)} total invoiced · ${docs.length} documents`
+                                : `${formatCurrency(totalPaidAmount + totalPendingAmount)} invoiced across ${docs.filter(d => d.type === 'Invoice').length} invoices`
                             }
-                            primaryLabel={activeBiMode === 'campaigns' ? 'Ad Spend' : 'Settled / Signed'}
-                            secondaryLabel="Pending"
+                            primaryLabel={activeBiMode === 'campaigns' ? 'Ad Spend' : 'Accepted / Settled'}
+                            secondaryLabel="Under review"
                             data={activeBiMode === 'campaigns' ? campaignBarPoints : pipelineByType}
                             valueFormatter={(v) => formatCurrency(v)}
                             rightSlot={
@@ -3171,9 +3135,9 @@ function ClientDashboardContent() {
 
                           <DonutDistributionCard
                             className="lg:col-span-4"
-                            title="Investment breakdown"
-                            centerValue={formatCurrency(totalDocValue)}
-                            centerLabel="Total Scope"
+                            title="Project value by document type"
+                            centerValue={formatCurrency(totalProjectValue)}
+                            centerLabel="Project value"
                             slices={docCategorySlices}
                           />
                         </div>

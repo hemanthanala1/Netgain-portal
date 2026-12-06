@@ -31,10 +31,11 @@ import { LineItemsTable } from '@/components/ui/line-items-table'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
 import { LivePreviewPanel } from '@/components/ui/live-preview-panel'
 import { resolveConfiguredGstRate } from '@/lib/gst-utils'
+import { ProjectAssociationField } from '@/components/documents/project-association-field'
 
 type SOW = { 
   id: string; docId: string; client: string; contact: string; phone: string; email: string
-  project: string; value: number; timeline: string; objectives: string; deliverables: string
+  project: string; projectId?: string; value: number; timeline: string; objectives: string; deliverables: string
   milestones: string; payment: string; exclusions: string; revisions: string; jurisdiction: string
   status: string; created: string
   history: { date: string; action: string; canDownload?: boolean }[]
@@ -291,7 +292,7 @@ function SOWPageContent() {
 
   const [form, setForm] = useState({
     client: '', contact: '', phone: '', email: '', businessType: 'E-Commerce',
-    project: '', value: '', timeline: '', startDate: '',
+    project: '', projectId: '', value: '', timeline: '', startDate: '',
     objectives: '', deliverables: '', milestones: '',
     payment: '50% advance to start, balance on delivery',
     exclusions: 'Domain registration and renewal, Hosting fees, Third-party API/tool subscriptions, Ad spend',
@@ -344,6 +345,7 @@ function SOWPageContent() {
         email: '',
         businessType: '',
         project: sow.project,
+        projectId: sow.projectId || '',
         value: String(sow.value),
         timeline: sow.timeline,
         startDate: '',
@@ -367,6 +369,7 @@ function SOWPageContent() {
         email: '',
         businessType: 'E-Commerce',
         project: '',
+        projectId: '',
         value: '',
         timeline: '',
         startDate: '',
@@ -437,6 +440,7 @@ function SOWPageContent() {
                 phone: q.phone || '',
                 email: q.email || '',
                 projectTitle: q.project_title || '',
+                projectId: q.project_id || '',
                 amount: Number(q.amount) || 0,
                 serviceIds: q.service_ids || [],
                 customTerms: q.custom_terms || '',
@@ -450,7 +454,7 @@ function SOWPageContent() {
                 adBudgetBillThrough: q.ad_budget_bill_through,
               }
               mappedQuos.push(quoItem)
-              docs.push({ type: 'Quotation', id: q.id, docId: q.doc_id, client: q.client, contact: q.contact, phone: q.phone, email: q.email, project: q.project_title, value: q.amount, serviceIds: q.service_ids || [] })
+              docs.push({ type: 'Quotation', id: q.id, docId: q.doc_id, client: q.client, contact: q.contact, phone: q.phone, email: q.email, project: q.project_title, projectId: q.project_id || '', value: q.amount, serviceIds: q.service_ids || [] })
             })
           }
           setQuotations(mappedQuos)
@@ -465,6 +469,7 @@ function SOWPageContent() {
                 contact: i.contact || '',
                 phone: i.phone || '',
                 email: i.email || '',
+                projectId: i.project_id || '',
                 amount: Number(i.amount) || 0,
                 serviceIds: i.service_ids || [],
                 customTerms: i.custom_terms || '',
@@ -476,7 +481,7 @@ function SOWPageContent() {
                 customSubtotal: i.custom_subtotal ? Number(i.custom_subtotal) : null,
               }
               mappedInvs.push(invItem)
-              docs.push({ type: 'Invoice', id: i.id, docId: i.doc_id, client: i.client, contact: i.contact, phone: i.phone, email: i.email, project: `Project for ${i.client}`, value: i.amount, serviceIds: i.service_ids || [] })
+              docs.push({ type: 'Invoice', id: i.id, docId: i.doc_id, client: i.client, contact: i.contact, phone: i.phone, email: i.email, project: `Project for ${i.client}`, projectId: i.project_id || '', value: i.amount, serviceIds: i.service_ids || [] })
             })
           }
           setInvoices(mappedInvs)
@@ -492,6 +497,7 @@ function SOWPageContent() {
               phone: s.phone || '',
               email: s.email || '',
               project: s.project,
+              projectId: s.project_id || '',
               value: Number(s.value) || 0,
               timeline: s.timeline || '',
               objectives: s.objectives || '',
@@ -614,6 +620,7 @@ function SOWPageContent() {
       phone: q.phone || '',
       email: q.email || '',
       project: q.projectTitle || prev.project,
+      projectId: q.projectId || prev.projectId,
       objectives: objectivesText,
       deliverables: deliverablesStr.trim(),
       milestones: milestonesStr,
@@ -629,6 +636,7 @@ function SOWPageContent() {
 
     setForm(prev => ({
       ...prev,
+      projectId: inv.projectId || prev.projectId,
       value: inv.amount ? String(inv.amount) : '',
     }))
     toast({ title: 'Extracted Pricing from Invoice' })
@@ -949,6 +957,7 @@ function SOWPageContent() {
         phone: form.phone,
         email: form.email || '',
         project: form.project, 
+        projectId: form.projectId,
         value: calculatedValue, 
         timeline: form.timeline, 
         objectives: form.objectives, 
@@ -974,6 +983,7 @@ function SOWPageContent() {
           phone: form.phone,
           email: form.email || '',
           project: form.project,
+          project_id: form.projectId || null,
           value: calculatedValue,
           timeline: form.timeline,
           objectives: form.objectives,
@@ -1212,7 +1222,8 @@ function SOWPageContent() {
                 <div className="space-y-1"><Label>Contact Person</Label><Input placeholder="Representative" value={form.contact} onChange={e => setForm({ ...form, contact: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Phone</Label><Input placeholder="Client phone" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Client Email</Label><Input type="email" placeholder="client@company.com" value={form.email || ''} onChange={e => setForm({ ...form, email: e.target.value })} /></div>
-                <div className="col-span-1 sm:col-span-2 space-y-1"><Label>Project Name *</Label><Input placeholder="e.g. E-Commerce Platform Build" value={form.project} onChange={e => setForm({ ...form, project: e.target.value })} /></div>
+        <div className="col-span-1 sm:col-span-2 space-y-1"><Label>Project Name *</Label><Input placeholder="e.g. E-Commerce Platform Build" value={form.project} onChange={e => setForm({ ...form, project: e.target.value })} /></div>
+                <div className="col-span-1 sm:col-span-2"><ProjectAssociationField clientName={form.client} value={form.projectId} onChange={projectId => setForm({ ...form, projectId })} /></div>
                 <div className="space-y-1">
                   <Label>Contract Value (₹)</Label>
                   <Input 
