@@ -1033,7 +1033,9 @@ function ClientDashboardContent() {
         adsReportsList: adsJson?.reports || []
       }
 
-      setCachedData(`client_portal_${session.email}`, returnData)
+      // Publication can change independently of the portal cache. Never restore
+      // previously published performance report cards from local storage.
+      setCachedData(`client_portal_${session.email}`, { ...returnData, adsReportsList: [] })
       return returnData
     } catch (err) {
       console.error(err)
@@ -1092,6 +1094,16 @@ function ClientDashboardContent() {
       if (res.ok && data.report) {
         setSelectedAdsReport(data.report)
       } else {
+        if (res.status === 404) {
+          setAdsReports((current: any[]) => current.filter((report) => report.id !== reportId))
+          if (session?.email) {
+            const cached = getCachedData<any>(`client_portal_${session.email}`)
+            if (cached) setCachedData(`client_portal_${session.email}`, {
+              ...cached,
+              adsReportsList: (cached.adsReportsList || []).filter((report: any) => report.id !== reportId)
+            })
+          }
+        }
         toast({ title: 'Unable to Load Report', description: data.error || 'Could not load report dashboard.', variant: 'destructive' })
       }
     } catch (err: any) {

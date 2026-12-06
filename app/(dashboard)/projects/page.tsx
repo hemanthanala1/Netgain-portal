@@ -1925,7 +1925,7 @@ function CampaignStrategyPageContent() {
         credentials: 'include'
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok && res.status !== 404) {
+      if (!res.ok) {
         throw new Error(data.error || 'Failed to delete report')
       }
 

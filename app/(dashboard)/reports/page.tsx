@@ -257,7 +257,7 @@ function ReportsPageContent() {
         credentials: 'include'
       })
       const json = await res.json().catch(() => ({}))
-      if (!res.ok && res.status !== 404) throw new Error(json.error || 'Failed to delete report')
+      if (!res.ok) throw new Error(json.error || 'Failed to delete report')
 
       deletedPerfIdsRef.current.add(targetId)
       toast({
