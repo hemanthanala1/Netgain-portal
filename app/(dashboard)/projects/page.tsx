@@ -1776,13 +1776,14 @@ function CampaignStrategyPageContent() {
     const clientId = matchedClient?.id
     const clientName = (detailProject.client || '').trim().toLowerCase()
     return perfReports.filter(r => {
+      if (viewRoleMode === 'client' && !r.published_to_client) return false
       if (clientId && r.client_id === clientId) return true
       if (r.client_id === detailProject.client) return true
       if (r.client?.name && r.client.name.trim().toLowerCase() === clientName) return true
       if (r.client?.business && r.client.business.trim().toLowerCase() === clientName) return true
       return false
     })
-  }, [perfReports, detailProject, matchedClient])
+  }, [perfReports, detailProject, matchedClient, viewRoleMode])
 
   // Active performance reports list displayed in Project Workspace based on selected scope
   const projectPerfReports = useMemo(() => {
@@ -4074,12 +4075,12 @@ function CampaignStrategyPageContent() {
                               <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Type</TableHead>
                               <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Version</TableHead>
                               <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Date Uploaded</TableHead>
-                              <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Visibility</TableHead>
-                              <TableHead className="text-right py-2 px-3 font-semibold h-auto text-[10px]">Actions</TableHead>
+                              {viewRoleMode !== 'client' && <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Visibility</TableHead>}
+                              {viewRoleMode !== 'client' && <TableHead className="text-right py-2 px-3 font-semibold h-auto text-[10px]">Actions</TableHead>}
                             </TableRow>
                           </TableHeader>
                           <TableBody>
-                            {workspaceReports.map((rep: any) => {
+                            {workspaceReports.filter((rep: any) => viewRoleMode !== 'client' || rep.visibility === 'Published to Client').map((rep: any) => {
                               const isDrive = rep.file_path?.includes('drive.google.com') || rep.file_path?.includes('googleapis.com')
                               return (
                                 <TableRow key={rep.id} className="border-b border-border hover:bg-muted/30">
@@ -4094,7 +4095,7 @@ function CampaignStrategyPageContent() {
                                   <TableCell className="py-2 px-3 text-muted-foreground">{rep.report_type}</TableCell>
                                   <TableCell className="py-2 px-3 text-muted-foreground tabular-nums-lining">V{rep.version}</TableCell>
                                   <TableCell className="py-2 px-3 text-muted-foreground">{formatDate(rep.uploaded_at)}</TableCell>
-                                  <TableCell className="py-2 px-3">
+                                  {viewRoleMode !== 'client' && <TableCell className="py-2 px-3">
                                     <Select value={rep.visibility} onValueChange={v => handleUpdateReportVisibility(detailProject.id, rep.id, rep.title, v)}>
                                       <SelectTrigger className="h-6 w-28 text-[10px] bg-background border-input"><SelectValue /></SelectTrigger>
                                       <SelectContent>
@@ -4103,8 +4104,8 @@ function CampaignStrategyPageContent() {
                                         <SelectItem value="Hidden" className="text-[10px]">Hidden</SelectItem>
                                       </SelectContent>
                                     </Select>
-                                  </TableCell>
-                                  <TableCell className="py-2 px-3 text-right">
+                                  </TableCell>}
+                                  {viewRoleMode !== 'client' && <TableCell className="py-2 px-3 text-right">
                                     <div className="flex items-center justify-end gap-1">
                                       {isDrive && (
                                         <a href={rep.file_path} target="_blank" rel="noopener noreferrer" title="Open in Google Drive">
@@ -4149,12 +4150,12 @@ function CampaignStrategyPageContent() {
                                         <Trash2 className="h-3.5 w-3.5 text-destructive" />
                                       </Button>
                                     </div>
-                                  </TableCell>
+                                  </TableCell>}
                                 </TableRow>
                               )
                             })}
-                            {workspaceReports.length === 0 && (
-                              <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground italic">No manual reports uploaded yet.</TableCell></TableRow>
+                            {workspaceReports.filter((rep: any) => viewRoleMode !== 'client' || rep.visibility === 'Published to Client').length === 0 && (
+                              <TableRow><TableCell colSpan={viewRoleMode === 'client' ? 4 : 6} className="text-center py-8 text-muted-foreground italic">No manual reports uploaded yet.</TableCell></TableRow>
                             )}
                           </TableBody>
                         </Table>
