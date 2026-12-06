@@ -22,6 +22,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import type { Prompt } from '@/lib/ai-types'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { PageHeader } from '@/components/ui/page-header'
+import { usePermissions } from '@/hooks/use-permissions'
 
 export default function PromptLibraryPage() {
   const [prompts, setPrompts] = useState<Prompt[]>([])
@@ -38,7 +39,8 @@ export default function PromptLibraryPage() {
   const [newCategoryName, setNewCategoryName] = useState('')
   const { toast } = useToast()
   const { user } = useUser()
-  const isFounder = user?.role === 'Founder' || user?.role === 'Admin'
+  const { hasPermission } = usePermissions()
+  const isFounder = hasPermission('ai_prompts', 'manage')
 
   const [form, setForm] = useState({ title: '', description: '', category: 'Custom' as string, content: '', tags: '' })
 

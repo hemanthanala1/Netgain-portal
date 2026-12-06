@@ -48,20 +48,22 @@ export async function POST(request: NextRequest) {
 
     const { data: teamProfile } = await supabaseAdmin
       .from('team_members')
-      .select('role')
+      .select('role, permissions')
       .eq('email', requester.email || '')
       .maybeSingle()
 
     const requesterRole = requesterProfile?.role || teamProfile?.role || 'Employee'
 
-    if (requesterRole !== 'Founder' && requesterRole !== 'Admin') {
+    if (requesterRole !== 'Founder') {
       const { data: customRole } = await supabaseAdmin
         .from('custom_roles')
         .select('permissions')
         .eq('name', requesterRole)
         .maybeSingle()
 
-      const permissions = customRole?.permissions || []
+      const permissions = Array.isArray(teamProfile?.permissions)
+        ? teamProfile.permissions
+        : customRole?.permissions || []
       const hasTeamCreate = permissions.includes('all') || permissions.includes('team') || permissions.includes('team:create') || permissions.includes('team:manage')
       
       if (!hasTeamCreate) {

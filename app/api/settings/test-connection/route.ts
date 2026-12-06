@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/crypto-helper'
 import { loadWorkspaceCommSettings, cleanMetaAccessToken } from '@/lib/comm-settings'
 import { loadLatestCompanySettings } from '@/lib/settings-security'
+import { getStaffPermissions, serverHasPermission } from '@/lib/server-permissions'
 import net from 'net'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -42,8 +43,17 @@ export async function POST(request: NextRequest) {
 
     let userId: string | undefined
     if (supabase && token) {
-      const { data: { user } } = await supabase.auth.getUser(token)
+      const { data: { user }, error: authError } = await supabase.auth.getUser(token)
+      if (authError || !user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      }
+      const { permissions } = await getStaffPermissions(supabase, user.id, user.email || '')
+      if (!serverHasPermission(permissions, 'settings', 'update')) {
+        return NextResponse.json({ error: 'Forbidden: Settings update permission required' }, { status: 403 })
+      }
       userId = user?.id
+    } else if (supabase) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     const existingComm = await loadWorkspaceCommSettings(supabase, userId)
 

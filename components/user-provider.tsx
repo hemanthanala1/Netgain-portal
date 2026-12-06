@@ -47,7 +47,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         { data: rolesList }
       ] = await Promise.all([
         supabase.from('profiles').select('id, full_name, email, role, settings').eq('id', authId).maybeSingle(),
-        supabase.from('team_members').select('name, role, phone, joined, projects, hourly_rate').eq('email', email).maybeSingle(),
+        supabase.from('team_members').select('name, role, phone, joined, projects, hourly_rate, permissions').eq('email', email).maybeSingle(),
         supabase.from('custom_roles').select('name, permissions')
       ])
 
@@ -72,7 +72,9 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       }
 
       const roleInfo = (rolesList || []).find((r: any) => r.name === userRole)
-      const permissions = roleInfo?.permissions || []
+      const permissions = Array.isArray(teamDataMerged?.permissions)
+        ? teamDataMerged.permissions
+        : roleInfo?.permissions || []
 
       return {
         id: authId,
@@ -174,6 +176,30 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       }
     }
   }, [])
+
+  useEffect(() => {
+    if (!user?.email || !isSupabaseConfigured()) return
+
+    const channel = supabase.channel(`member_permissions_${user.id}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'team_members',
+        filter: `email=eq.${user.email}`
+      }, () => {
+        refreshUser()
+      })
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'custom_roles'
+      }, () => {
+        refreshUser()
+      })
+      .subscribe()
+
+    return () => { supabase.removeChannel(channel) }
+  }, [user?.email, user?.id])
 
   return (
     <UserContext.Provider value={{ user, loading, refreshUser }}>

@@ -50,20 +50,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unable to verify requester permissions' }, { status: 500 })
   }
 
-  let requesterRole = requesterProfile?.role
-  if (!requesterRole) {
-    const { data: teamProfile, error: teamError } = await supabaseAdmin
-      .from('team_members')
-      .select('role')
-      .eq('email', requester.email || '')
-      .maybeSingle()
-    if (teamError) {
-      return NextResponse.json({ error: 'Unable to verify requester permissions' }, { status: 500 })
-    }
-    requesterRole = teamProfile?.role
+  const { data: teamProfile, error: teamError } = await supabaseAdmin
+    .from('team_members')
+    .select('role, permissions')
+    .eq('email', requester.email || '')
+    .maybeSingle()
+  if (teamError) {
+    return NextResponse.json({ error: 'Unable to verify requester permissions' }, { status: 500 })
   }
+  const requesterRole = requesterProfile?.role || teamProfile?.role
 
-  if (requesterRole !== 'Founder' && requesterRole !== 'Admin') {
+  if (requesterRole !== 'Founder') {
     const { data: customRole, error: roleError } = await supabaseAdmin
       .from('custom_roles')
       .select('permissions')
@@ -73,7 +70,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unable to verify requester permissions' }, { status: 500 })
     }
 
-    const permissions = customRole?.permissions || []
+    const permissions = Array.isArray(teamProfile?.permissions)
+      ? teamProfile.permissions
+      : customRole?.permissions || []
     const canManageTeam = permissions.includes('all')
       || permissions.includes('team')
       || permissions.includes('team:update')

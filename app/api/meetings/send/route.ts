@@ -33,17 +33,19 @@ export async function POST(request: NextRequest) {
       .maybeSingle()
     const { data: teamProfile } = await supabase
       .from('team_members')
-      .select('role')
+      .select('role, permissions')
       .eq('email', user.email || '')
       .maybeSingle()
     const requesterRole = profile?.role || teamProfile?.role || 'Employee'
-    if (requesterRole !== 'Founder' && requesterRole !== 'Admin') {
+    if (requesterRole !== 'Founder') {
       const { data: customRole } = await supabase
         .from('custom_roles')
         .select('permissions')
         .eq('name', requesterRole)
         .maybeSingle()
-      const permissions = customRole?.permissions || []
+      const permissions = Array.isArray(teamProfile?.permissions)
+        ? teamProfile.permissions
+        : customRole?.permissions || []
       if (!permissions.includes('all') && !permissions.includes('communication') && !permissions.includes('communications')) {
         return NextResponse.json({ error: 'Forbidden: Admin communication access required' }, { status: 403 })
       }

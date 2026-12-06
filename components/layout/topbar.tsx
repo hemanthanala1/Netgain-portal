@@ -23,6 +23,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { cn, getInitials } from '@/lib/utils'
 import Link from 'next/link'
 import { useUser } from '@/components/user-provider'
+import { usePermissions } from '@/hooks/use-permissions'
 import { GlobalSearch } from '@/components/ui/global-search'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { useToast } from '@/hooks/use-toast'
@@ -66,12 +67,12 @@ function resolveBreadcrumb(pathname: string): { module: string; page: string } {
 }
 
 const QUICK_ADD_ITEMS = [
-  { label: 'New Client / Lead', href: '/crm?autoOpen=true' },
-  { label: 'New Quotation', href: '/documents/quotations?autoOpen=true' },
-  { label: 'New Invoice', href: '/documents/invoices?autoOpen=true' },
-  { label: 'New Scope of Work', href: '/documents/sow?autoOpen=true' },
-  { label: 'New Project', href: '/projects?autoOpen=true' },
-  { label: 'Schedule Meeting', href: '/meetings?autoOpen=true' },
+  { label: 'New Client / Lead', href: '/crm?autoOpen=true', permission: 'crm' },
+  { label: 'New Quotation', href: '/documents/quotations?autoOpen=true', permission: 'documents' },
+  { label: 'New Invoice', href: '/documents/invoices?autoOpen=true', permission: 'documents' },
+  { label: 'New Scope of Work', href: '/documents/sow?autoOpen=true', permission: 'documents' },
+  { label: 'New Project', href: '/projects?autoOpen=true', permission: 'projects' },
+  { label: 'Schedule Meeting', href: '/meetings?autoOpen=true', permission: 'meetings' },
 ]
 
 const notifIcon: Record<string, React.ReactNode> = {
@@ -132,6 +133,8 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
   const [filterCategory, setFilterCategory] = useState('All')
   const unreadCount = notifs.filter(n => !n.read).length
   const { user } = useUser()
+  const { hasPermission } = usePermissions()
+  const visibleQuickAddItems = QUICK_ADD_ITEMS.filter(item => hasPermission(item.permission, 'create'))
   const { toast } = useToast()
   const [showPushBanner, setShowPushBanner] = useState(false)
 
@@ -440,7 +443,7 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
           </Popover>
 
           {/* Primary Deep Plum Quick Create CTA */}
-          <DropdownMenu>
+          {visibleQuickAddItems.length > 0 && <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button size="sm" className="h-8 gap-1.5 px-3 text-xs hidden sm:inline-flex bg-primary text-primary-foreground hover:bg-primary/90 shadow-none rounded-lg">
                 <Plus className="h-3.5 w-3.5" />
@@ -452,13 +455,13 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
                 Create Record
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              {QUICK_ADD_ITEMS.map(item => (
+              {visibleQuickAddItems.map(item => (
                 <DropdownMenuItem key={item.href} asChild className="text-xs cursor-pointer">
                   <Link href={item.href}>{item.label}</Link>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
-          </DropdownMenu>
+          </DropdownMenu>}
 
           {/* Profile Dropdown */}
           <DropdownMenu>
@@ -499,12 +502,12 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
               <DropdownMenuItem asChild className="rounded-md gap-2 cursor-pointer py-1.5 text-xs">
                 <Link href="/profile"><User className="h-3.5 w-3.5 text-muted-foreground" /> My Profile</Link>
               </DropdownMenuItem>
-              <DropdownMenuItem asChild className="rounded-md gap-2 cursor-pointer py-1.5 text-xs">
+              {hasPermission('settings', 'read') && <DropdownMenuItem asChild className="rounded-md gap-2 cursor-pointer py-1.5 text-xs">
                 <Link href="/settings"><Settings className="h-3.5 w-3.5 text-muted-foreground" /> Workspace Settings</Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild className="rounded-md gap-2 cursor-pointer py-1.5 text-xs">
+              </DropdownMenuItem>}
+              {hasPermission('team', 'read') && <DropdownMenuItem asChild className="rounded-md gap-2 cursor-pointer py-1.5 text-xs">
                 <Link href="/team"><Shield className="h-3.5 w-3.5 text-muted-foreground" /> Manage Team</Link>
-              </DropdownMenuItem>
+              </DropdownMenuItem>}
 
               <div className="h-px bg-border my-1 mx-1" />
 

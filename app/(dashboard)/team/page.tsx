@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog'
 import { PageHeader } from '@/components/ui/page-header'
 import { KPICard } from '@/components/ui/kpi-card'
 import { Drawer } from '@/components/ui/drawer'
@@ -21,6 +21,9 @@ import { Plus, UserCog, Mail, Phone, Shield, MoreHorizontal, Edit, Trash2, Activ
 import { getInitials, formatDate, cn } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import { getCachedData, setCachedData } from '@/lib/data-cache'
+import { useUser } from '@/components/user-provider'
+import { usePermissions } from '@/hooks/use-permissions'
+import { togglePermission } from '@/lib/permissions'
 
 const ROLES = [
   'Founder','Co-Founder','CEO','CTO','COO','CFO',
@@ -35,15 +38,18 @@ const ROLES = [
 
 const initialRoles = [
   { id: 'role-founder', name: 'Founder', isSystem: true, permissions: ['all'] },
-  { id: 'role-admin', name: 'Admin', isSystem: true, permissions: ['crm', 'services', 'documents', 'projects', 'prd', 'marketing', 'finance', 'meetings', 'communications', 'team', 'settings'] },
+  { id: 'role-admin', name: 'Admin', isSystem: true, permissions: ['crm', 'services', 'documents', 'projects', 'prd', 'marketing', 'finance', 'meetings', 'communications', 'team'] },
   { id: 'role-pm', name: 'Project Manager', isSystem: true, permissions: ['crm', 'services', 'documents', 'projects', 'prd', 'meetings', 'communications'] },
   { id: 'role-sales', name: 'Sales Executive', isSystem: true, permissions: ['crm', 'meetings', 'communications', 'marketing'] },
   { id: 'role-employee', name: 'Employee', isSystem: true, permissions: ['projects', 'prd', 'meetings'] },
 ]
 
-const MODULES = ['crm', 'services', 'documents', 'projects', 'prd', 'marketing', 'finance', 'meetings', 'communications', 'team', 'settings', 'self_assign']
+const MODULES = ['dashboard', 'ads', 'support', 'crm', 'services', 'documents', 'projects', 'prd', 'marketing', 'finance', 'meetings', 'communications', 'ai_hub', 'ai_skills', 'ai_prompts', 'ai_knowledge', 'ai_providers', 'campaign_strategy', 'team', 'settings', 'self_assign']
 
 const MODULE_LABELS: Record<string, string> = {
+  dashboard: 'Workspace Dashboard',
+  ads: 'Enterprise Reports',
+  support: 'Approvals & Support',
   crm: 'CRM Hub',
   services: 'Services Library',
   documents: 'Documents Vault',
@@ -53,6 +59,12 @@ const MODULE_LABELS: Record<string, string> = {
   finance: 'Finance Module',
   meetings: 'Meetings Hub',
   communications: 'Communication Center',
+  ai_hub: 'AI Hub Dashboard',
+  ai_skills: 'AI Skills Library',
+  ai_prompts: 'AI Prompt Library',
+  ai_knowledge: 'AI Knowledge Base',
+  ai_providers: 'AI Providers',
+  campaign_strategy: 'Campaign Strategy',
   team: 'Team Management',
   settings: 'Portal Settings',
   self_assign: 'Self Assign Projects & Tasks'
@@ -108,7 +120,16 @@ export default function TeamPage() {
   const [editRoleId, setEditRoleId] = useState<string | null>(null)
   const [deleteRole, setDeleteRole] = useState<Role | null>(null)
   const [matrixRoleId, setMatrixRoleId] = useState<string>('')
+  const [permissionMember, setPermissionMember] = useState<any | null>(null)
+  const [memberAccessPermissions, setMemberAccessPermissions] = useState<string[]>([])
   const { toast } = useToast()
+  const { user } = useUser()
+  const { hasPermission } = usePermissions()
+  const canManageTeam = hasPermission('team', 'manage')
+  const canCreateMember = hasPermission('team', 'create') || canManageTeam
+  const canUpdateMember = hasPermission('team', 'update') || canManageTeam
+  const canDeleteMember = hasPermission('team', 'delete') || canManageTeam
+  const canManageRoles = canManageTeam
   const [form, setForm] = useState({ name: '', email: '', phone: '', role: 'Employee', password: '', hourly_rate: 500 })
 
   useEffect(() => {
@@ -174,6 +195,8 @@ export default function TeamPage() {
                 email: profile.email,
                 phone: matchingMember?.phone || profile.settings?.phone || '',
                 role: profile.role || 'Employee',
+                permissions: matchingMember?.permissions ?? null,
+                team_member_id: matchingMember?.id || profile.id,
                 hourly_rate: Number(matchingMember?.hourly_rate || profile.settings?.hourly_rate) || 500,
                 status: matchingMember?.status || 'active',
                 joined: matchingMember?.joined || profile.updated_at?.split('T')[0] || new Date().toISOString().slice(0, 10),
@@ -449,29 +472,58 @@ export default function TeamPage() {
     setShowAdd(true)
   }
 
+  const openMemberPermissions = (member: any) => {
+    const assigned = member.permissions ?? roles.find(role => role.name === member.role)?.permissions ?? []
+    setPermissionMember(member)
+    setMemberAccessPermissions([...assigned])
+  }
+
+  const saveMemberPermissions = async () => {
+    if (!permissionMember) return
+    setSubmitting(true)
+    if (isSupabaseConfigured()) {
+      try {
+        const { data: { session } } = await supabase.auth.getSession()
+        const response = await fetch('/api/team/permissions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {})
+          },
+          body: JSON.stringify({
+            memberId: permissionMember.team_member_id || permissionMember.id,
+            permissions: memberAccessPermissions
+          })
+        })
+        const result = await response.json()
+        if (!response.ok) {
+          toast({ title: 'Error saving member permissions', description: result.error || 'Could not save permissions.', variant: 'destructive' })
+          setSubmitting(false)
+          return
+        }
+      } catch (err: any) {
+        toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
+        setSubmitting(false)
+        return
+      }
+    }
+
+    const updatedTeam = team.map(member => member.id === permissionMember.id
+      ? { ...member, permissions: memberAccessPermissions }
+      : member)
+    setTeam(updatedTeam)
+    setCachedData('team', { team: updatedTeam, roles })
+    toast({ title: 'Member permissions updated' })
+    setPermissionMember(null)
+    setSubmitting(false)
+  }
+
   const handleTogglePermission = async (roleId: string, mod: string, op: string) => {
     const role = roles.find(r => r.id === roleId)
     if (!role) return
     if (role.name === 'Founder') return
 
-    const perm = `${mod}:${op}`
-    let updatedPermissions = [...role.permissions]
-
-    if (updatedPermissions.includes(perm)) {
-      updatedPermissions = updatedPermissions.filter(p => p !== perm)
-    } else {
-      updatedPermissions.push(perm)
-    }
-
-    if (role.permissions.includes('all')) {
-      updatedPermissions = []
-      MODULES.forEach(m => {
-        OPERATIONS.forEach(o => {
-          if (m === mod && o === op) return
-          updatedPermissions.push(`${m}:${o}`)
-        })
-      })
-    }
+    const updatedPermissions = togglePermission(role.permissions, mod, op, MODULES, OPERATIONS)
 
     if (isSupabaseConfigured()) {
       try {
@@ -506,12 +558,12 @@ export default function TeamPage() {
           { label: 'Dashboard', href: '/dashboard' },
           { label: 'Team' }
         ]}
-        primaryAction={{
+        primaryAction={canCreateMember ? {
           label: 'Add Employee',
           onClick: () => { setEditId(null); setForm({ name: '', email: '', phone: '', role: 'Employee', password: '', hourly_rate: 500 }); setShowAdd(true) },
           icon: Plus,
           variant: 'gold'
-        }}
+        } : undefined}
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -524,8 +576,8 @@ export default function TeamPage() {
       <Tabs defaultValue="team">
         <TabsList className="mb-4">
           <TabsTrigger value="team">Employees</TabsTrigger>
-          <TabsTrigger value="roles">Roles & Permissions</TabsTrigger>
-          <TabsTrigger value="matrix">Permission Matrix</TabsTrigger>
+          {canManageRoles && <TabsTrigger value="roles">Roles & Permissions</TabsTrigger>}
+          {canManageRoles && <TabsTrigger value="matrix">Permission Matrix</TabsTrigger>}
         </TabsList>
         <TabsContent value="team">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -535,7 +587,7 @@ export default function TeamPage() {
               icon={UserCog}
               title="No team members found"
               description="Add your first team member to get started."
-              action={{ label: 'Add Employee', onClick: () => { setEditId(null); setForm({ name: '', email: '', phone: '', role: 'Employee', password: '', hourly_rate: 500 }); setShowAdd(true) }, icon: Plus }}
+              action={canCreateMember ? { label: 'Add Employee', onClick: () => { setEditId(null); setForm({ name: '', email: '', phone: '', role: 'Employee', password: '', hourly_rate: 500 }); setShowAdd(true) }, icon: Plus } : undefined}
             />
           )}
           {team.map(member => (
@@ -561,8 +613,9 @@ export default function TeamPage() {
                     <p className="text-xs text-muted-foreground mt-0.5">Joined {formatDate(member.joined)} · {member.projects} active projects</p>
                   </div>
                   <div className="flex gap-1">
-                    <Button variant="ghost" size="icon" aria-label="Edit" className="h-7 w-7" onClick={() => openEdit(member)}><Edit className="h-3.5 w-3.5" /></Button>
-                    {member.role !== 'Founder' && <Button variant="ghost" size="icon" aria-label="Delete" className="h-7 w-7 text-destructive hover:text-destructive" onClick={() => setDeleteMember({id: member.id, name: member.name})}><Trash2 className="h-3.5 w-3.5" /></Button>}
+                    {user?.role === 'Founder' && member.role !== 'Founder' && <Button variant="ghost" size="icon" aria-label={`Set ${member.name}'s permissions`} title="Assign individual permissions" className="h-7 w-7" onClick={() => openMemberPermissions(member)}><Shield className="h-3.5 w-3.5" /></Button>}
+                    {canUpdateMember && <Button variant="ghost" size="icon" aria-label="Edit" className="h-7 w-7" onClick={() => openEdit(member)}><Edit className="h-3.5 w-3.5" /></Button>}
+                    {canDeleteMember && member.role !== 'Founder' && <Button variant="ghost" size="icon" aria-label="Delete" className="h-7 w-7 text-destructive hover:text-destructive" onClick={() => setDeleteMember({id: member.id, name: member.name})}><Trash2 className="h-3.5 w-3.5" /></Button>}
                   </div>
                 </div>
               </CardContent>
@@ -586,7 +639,7 @@ export default function TeamPage() {
         </div>
           </div>
         </TabsContent>
-        <TabsContent value="roles" className="space-y-4">
+        {canManageRoles && <TabsContent value="roles" className="space-y-4">
           <div className="flex justify-end">
             <Button variant="gold" size="sm" onClick={() => setShowRoleCreate(true)} className="gap-1.5"><Plus className="h-4 w-4" />Create Custom Role</Button>
           </div>
@@ -646,16 +699,14 @@ export default function TeamPage() {
               </Card>
             ))}
           </div>
-        </TabsContent>
+        </TabsContent>}
         {/* ── PERMISSION MATRIX TAB ── */}
-        <TabsContent value="matrix" className="space-y-4">
+        {canManageRoles && <TabsContent value="matrix" className="space-y-4">
           {(() => {
             const activeRole = roles.find(r => r.id === matrixRoleId) || roles[0]
             if (!activeRole) return <div className="text-xs text-muted-foreground italic">No roles available</div>
 
             const isFounder = activeRole.name === 'Founder'
-            const isAdmin = activeRole.name === 'Admin'
-
             return (
               <>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-card p-3 rounded-xl border border-border/40">
@@ -706,12 +757,11 @@ export default function TeamPage() {
                                   {MODULE_LABELS[mod] || mod}
                                 </TableCell>
                                 {OPERATIONS.map(op => {
-                                  const hasPerm = activeRole.permissions.includes('all') || activeRole.permissions.includes(`${mod}:${op}`)
+                                  const hasPerm = activeRole.permissions.includes('all') || activeRole.permissions.includes(mod) || activeRole.permissions.includes(`${mod}:${op}`)
                                   return (
                                     <TableCell key={op} className="py-3.5 px-2 text-center">
                                       <Checkbox
                                         checked={hasPerm}
-                                        disabled={isAdmin}
                                         onCheckedChange={() => handleTogglePermission(activeRole.id, mod, op)}
                                         aria-label={`Toggle ${op} permission for ${mod}`}
                                       />
@@ -726,15 +776,10 @@ export default function TeamPage() {
                     </div>
                   </div>
                 )}
-                {isAdmin && (
-                  <p className="text-[10px] text-muted-foreground italic text-center">
-                    * The System Admin role has full module permissions enabled by default.
-                  </p>
-                )}
               </>
             )
           })()}
-        </TabsContent>
+        </TabsContent>}
       </Tabs>
 
       <Drawer
@@ -779,6 +824,56 @@ export default function TeamPage() {
           )}
         </div>
       </Drawer>
+
+      <Dialog open={!!permissionMember} onOpenChange={open => { if (!open && !submitting) setPermissionMember(null) }}>
+        <DialogContent className="max-w-5xl">
+          <DialogHeader>
+            <DialogTitle>Permissions for {permissionMember?.name}</DialogTitle>
+            <DialogDescription>
+              Select the exact features and actions this team member can use. These permissions override their role.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[60vh] overflow-auto rounded-lg border border-border">
+            <Table className="min-w-[780px] text-xs">
+              <TableHeader className="sticky top-0 z-10 bg-card">
+                <TableRow>
+                  <TableHead className="sticky left-0 z-20 min-w-48 border-r bg-card">Feature</TableHead>
+                  {OPERATIONS.map(operation => <TableHead key={operation} className="min-w-20 text-center">{OPERATION_LABELS[operation]}</TableHead>)}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {MODULES.map(module => (
+                  <TableRow key={module}>
+                    <TableCell className="sticky left-0 border-r bg-card font-medium">{MODULE_LABELS[module] || module}</TableCell>
+                    {OPERATIONS.map(operation => {
+                      const checked = memberAccessPermissions.includes('all')
+                        || memberAccessPermissions.includes(module)
+                        || memberAccessPermissions.includes(`${module}:${operation}`)
+                      return (
+                        <TableCell key={operation} className="text-center">
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={() => setMemberAccessPermissions(current =>
+                              togglePermission(current, module, operation, MODULES, OPERATIONS)
+                            )}
+                            aria-label={`${MODULE_LABELS[module] || module}: ${OPERATION_LABELS[operation]}`}
+                          />
+                        </TableCell>
+                      )
+                    })}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPermissionMember(null)} disabled={submitting}>Cancel</Button>
+            <Button variant="gold" onClick={saveMemberPermissions} disabled={submitting}>
+              {submitting ? 'Saving...' : 'Save Permissions'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={showRoleCreate} onOpenChange={v => { setShowRoleCreate(v); if (!v) { setEditRoleId(null); setRoleForm({ name: '', permissions: [] }) } }}>
         <DialogContent className="max-w-md">

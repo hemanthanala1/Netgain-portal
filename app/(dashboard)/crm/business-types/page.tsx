@@ -3,7 +3,6 @@
 import { useState, useEffect } from 'react'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { useToast } from '@/hooks/use-toast'
-import { useUser } from '@/components/user-provider'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -14,7 +13,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { ArrowLeft, Search, Plus, Pencil, Trash2, Archive, Loader2, CheckCircle2, XCircle } from 'lucide-react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { usePermissions } from '@/hooks/use-permissions'
 
 interface BusinessType {
   id: string
@@ -24,9 +23,8 @@ interface BusinessType {
 }
 
 export default function BusinessTypesPage() {
-  const { user } = useUser()
+  const { hasPermission } = usePermissions()
   const { toast } = useToast()
-  const router = useRouter()
   const [types, setTypes] = useState<BusinessType[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -39,7 +37,9 @@ export default function BusinessTypesPage() {
   const [editTypeName, setEditTypeName] = useState('')
   const [deleteId, setDeleteId] = useState<string | null>(null)
 
-  const isPrivileged = user?.role === 'Founder' || user?.role === 'Admin'
+  const canCreate = hasPermission('crm', 'create')
+  const canUpdate = hasPermission('crm', 'update')
+  const canDelete = hasPermission('crm', 'delete')
 
   async function fetchBusinessTypes() {
     setLoading(true)
@@ -59,13 +59,8 @@ export default function BusinessTypesPage() {
   }
 
   useEffect(() => {
-    if (!isPrivileged && user !== null) {
-      toast({ title: 'Access Denied', description: 'Only Founders and Admins can manage business types.', variant: 'destructive' })
-      router.push('/crm')
-      return
-    }
     fetchBusinessTypes()
-  }, [user])
+  }, [])
 
   const handleCreate = async () => {
     if (!newTypeName.trim()) return
@@ -197,9 +192,9 @@ export default function BusinessTypesPage() {
             onChange={e => setSearch(e.target.value)}
           />
         </div>
-        <Button variant="gold" className="gap-1.5 w-full sm:w-auto" onClick={() => setShowCreate(true)}>
+        {canCreate && <Button variant="gold" className="gap-1.5 w-full sm:w-auto" onClick={() => setShowCreate(true)}>
           <Plus className="h-4 w-4" /> New Business Type
-        </Button>
+        </Button>}
       </div>
 
       <Card>
@@ -235,7 +230,7 @@ export default function BusinessTypesPage() {
                     </TableCell>
                     <TableCell className="py-3.5 px-4">
                       <div className="flex justify-end gap-1.5">
-                        <Button
+                        {canUpdate && <Button
                           variant="ghost"
                           size="icon"
                           className="h-7 w-7 text-blue-400 hover:text-blue-300"
@@ -245,8 +240,8 @@ export default function BusinessTypesPage() {
                           }}
                         >
                           <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
+                        </Button>}
+                        {canUpdate && <Button
                           variant="ghost"
                           size="icon"
                           className={`h-7 w-7 ${t.status === 'active' ? 'text-amber-500 hover:text-amber-400' : 'text-emerald-500 hover:text-emerald-400'}`}
@@ -254,15 +249,15 @@ export default function BusinessTypesPage() {
                           onClick={() => handleToggleStatus(t)}
                         >
                           <Archive className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
+                        </Button>}
+                        {canDelete && <Button
                           variant="ghost"
                           size="icon"
                           className="h-7 w-7 text-red-400 hover:text-red-300"
                           onClick={() => setDeleteId(t.id)}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        </Button>}
                       </div>
                     </TableCell>
                   </TableRow>

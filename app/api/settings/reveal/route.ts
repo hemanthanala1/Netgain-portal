@@ -7,6 +7,7 @@ import {
   SENSITIVE_FIELDS,
   type SensitiveSection
 } from '@/lib/settings-security'
+import { getStaffPermissions, serverHasPermission } from '@/lib/server-permissions'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -31,6 +32,11 @@ export async function POST(request: NextRequest) {
     const { data: { user }, error: authError } = await supabase.auth.getUser(token)
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: NO_STORE_HEADERS })
+    }
+
+    const { permissions } = await getStaffPermissions(supabase, user.id, user.email || '')
+    if (!serverHasPermission(permissions, 'settings', 'manage')) {
+      return NextResponse.json({ error: 'Forbidden: Settings manage permission required' }, { status: 403, headers: NO_STORE_HEADERS })
     }
 
     const body = await request.json().catch(() => ({}))

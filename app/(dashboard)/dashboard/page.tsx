@@ -12,6 +12,7 @@ import { useToast } from '@/hooks/use-toast'
 import Link from 'next/link'
 
 import { useUser } from '@/components/user-provider'
+import { usePermissions } from '@/hooks/use-permissions'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { formatCurrency } from '@/lib/utils'
@@ -96,7 +97,9 @@ const ROLE_DEFAULT_LAYOUTS: Record<string, WidgetConfig[]> = {
 
 export default function DashboardPage() {
   const { user, loading: userLoading } = useUser()
+  const { hasPermission, permissions } = usePermissions()
   const { toast } = useToast()
+  const permissionKey = permissions.join('|')
 
   const [loading, setLoading] = React.useState(true)
   const [roleOverride, setRoleOverride] = React.useState<string | null>(null)
@@ -171,14 +174,25 @@ export default function DashboardPage() {
 
   const loadData = React.useCallback(async () => {
     if (!user) {
+      setRawData({
+        clients: [], invoices: [], projects: [], quotations: [], sows: [],
+        agreements: [], meetings: [], approvals: [], systemLogs: [],
+        projectReqs: [], teamMembers: [], expenses: []
+      })
       setLoading(false)
       return
     }
-    const cached = getCachedData<any>('dashboard_raw_v2')
+    const cacheKey = `dashboard_raw_v3_${user.id}_${permissionKey}`
+    const cached = getCachedData<any>(cacheKey)
     if (cached) {
       setRawData(cached)
       setLoading(false)
     } else {
+      setRawData({
+        clients: [], invoices: [], projects: [], quotations: [], sows: [],
+        agreements: [], meetings: [], approvals: [], systemLogs: [],
+        projectReqs: [], teamMembers: [], expenses: []
+      })
       setLoading(true)
     }
     if (isSupabaseConfigured()) {
@@ -197,18 +211,18 @@ export default function DashboardPage() {
           { data: teamMembers },
           { data: expenses },
         ] = await Promise.all([
-          supabase.from('crm_clients').select('*'),
-          supabase.from('invoices').select('*'),
-          supabase.from('projects').select('*'),
-          supabase.from('quotations').select('*'),
-          supabase.from('sows').select('*'),
-          supabase.from('agreements').select('*'),
-          supabase.from('meetings').select('*'),
-          supabase.from('document_approvals').select('*'),
-          supabase.from('system_activities').select('*').order('created_at', { ascending: false }).limit(50),
-          supabase.from('project_requirements').select('*'),
-          supabase.from('team_members').select('*'),
-          supabase.from('expenses').select('id, amount, date, created_at'),
+          hasPermission('crm', 'read') ? supabase.from('crm_clients').select('*') : Promise.resolve({ data: null }),
+          hasPermission('documents', 'read') || hasPermission('finance', 'read') ? supabase.from('invoices').select('*') : Promise.resolve({ data: null }),
+          hasPermission('projects', 'read') ? supabase.from('projects').select('*') : Promise.resolve({ data: null }),
+          hasPermission('documents', 'read') || hasPermission('crm', 'read') ? supabase.from('quotations').select('*') : Promise.resolve({ data: null }),
+          hasPermission('documents', 'read') ? supabase.from('sows').select('*') : Promise.resolve({ data: null }),
+          hasPermission('documents', 'read') ? supabase.from('agreements').select('*') : Promise.resolve({ data: null }),
+          hasPermission('meetings', 'read') ? supabase.from('meetings').select('*') : Promise.resolve({ data: null }),
+          hasPermission('support', 'read') ? supabase.from('document_approvals').select('*') : Promise.resolve({ data: null }),
+          hasPermission('team', 'manage') ? supabase.from('system_activities').select('*').order('created_at', { ascending: false }).limit(50) : Promise.resolve({ data: null }),
+          hasPermission('projects', 'read') || hasPermission('prd', 'read') ? supabase.from('project_requirements').select('*') : Promise.resolve({ data: null }),
+          hasPermission('team', 'read') ? supabase.from('team_members').select('id, name, role, hourly_rate') : Promise.resolve({ data: null }),
+          hasPermission('finance', 'read') ? supabase.from('expenses').select('id, amount, date, created_at') : Promise.resolve({ data: null }),
         ])
 
         const nextRaw = {
@@ -226,14 +240,14 @@ export default function DashboardPage() {
           expenses: expenses || [],
         }
         setRawData(nextRaw)
-        setCachedData('dashboard_raw_v2', nextRaw)
+        setCachedData(cacheKey, nextRaw)
       } catch (err: any) {
         console.error('Error fetching dashboard database details:', err)
         toast({ title: 'Analytics Sync Error', description: err.message, variant: 'destructive' })
       }
     }
     setLoading(false)
-  }, [user, toast])
+  }, [user, toast, permissionKey, hasPermission])
 
   React.useEffect(() => {
     if (userLoading) return
@@ -251,17 +265,31 @@ export default function DashboardPage() {
       if (refreshTimer) clearTimeout(refreshTimer)
       refreshTimer = setTimeout(() => { loadData() }, 250)
     }
-    const channel = supabase
-      .channel('admin-overview-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'crm_clients' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'meetings' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'document_approvals' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_requirements' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'system_activities' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses' }, scheduleReload)
-      .subscribe()
+    let channel = supabase.channel('admin-overview-realtime')
+    if (hasPermission('projects', 'read')) {
+      channel = channel
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, scheduleReload)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'project_requirements' }, scheduleReload)
+    }
+    if (hasPermission('documents', 'read') || hasPermission('finance', 'read')) {
+      channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, scheduleReload)
+    }
+    if (hasPermission('crm', 'read')) {
+      channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'crm_clients' }, scheduleReload)
+    }
+    if (hasPermission('meetings', 'read')) {
+      channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'meetings' }, scheduleReload)
+    }
+    if (hasPermission('support', 'read')) {
+      channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'document_approvals' }, scheduleReload)
+    }
+    if (hasPermission('team', 'manage')) {
+      channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'system_activities' }, scheduleReload)
+    }
+    if (hasPermission('finance', 'read')) {
+      channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'expenses' }, scheduleReload)
+    }
+    channel.subscribe()
 
     return () => {
       if (refreshTimer) clearTimeout(refreshTimer)
@@ -845,9 +873,35 @@ export default function DashboardPage() {
     }
   })
 
+  const widgetPermissionRequirements: Record<string, string[][]> = {
+    'founder-intelligence': [['finance', 'crm', 'projects', 'documents', 'support']],
+    'revenue-forecast': [['finance'], ['documents']],
+    'cash-flow': [['finance'], ['documents']],
+    'sales-funnel': [['crm']],
+    'top-clients-services': [['crm', 'services']],
+    'project-profitability': [['projects']],
+    'employee-utilization': [['projects', 'team']],
+    health: [['finance', 'projects', 'meetings', 'support', 'documents']],
+    'revenue-chart': [['finance'], ['documents']],
+    'leads-chart': [['crm']],
+    'projects-chart': [['projects']],
+    'invoices-chart': [['finance'], ['documents']],
+    'meetings-chart': [['meetings']],
+    'tasks-chart': [['team:manage']],
+    'support-chart': [['support', 'finance', 'projects']],
+    'activity-feed': [['team:manage']]
+  }
+  const canViewWidget = (id: string) => (widgetPermissionRequirements[id] || []).some(requirements =>
+    requirements.every(requirement => {
+      const [module, operation = 'read'] = requirement.split(':')
+      return hasPermission(module, operation)
+    })
+  )
+  const accessibleWidgetLayout = widgetLayout.filter(widget => canViewWidget(widget.id))
+
   // Configured widgets rendering (Symmetric 12-col Grid)
   const renderConfiguredWidgets = () => {
-    return widgetLayout
+    return accessibleWidgetLayout
       .filter(w => w.visible)
       .map((widget) => {
         switch (widget.id) {
@@ -1012,12 +1066,12 @@ export default function DashboardPage() {
               <Settings className="h-3.5 w-3.5" />
               Customize
             </Button>
-            <Button asChild size="sm" className="h-8 gap-1.5 text-xs bg-primary text-primary-foreground hover:bg-primary/90 shadow-none">
+            {hasPermission('documents', 'create') && <Button asChild size="sm" className="h-8 gap-1.5 text-xs bg-primary text-primary-foreground hover:bg-primary/90 shadow-none">
               <Link href="/documents/quotations?autoOpen=true">
                 <Plus className="h-3.5 w-3.5" />
                 New Quotation
               </Link>
-            </Button>
+            </Button>}
           </div>
         }
       />
@@ -1028,8 +1082,8 @@ export default function DashboardPage() {
         onChange={setActiveOverviewTab}
         tabs={[
           { id: 'summary', label: 'Summary', icon: <LayoutDashboard className="h-3.5 w-3.5" /> },
-          { id: 'detailed', label: 'Analytics & BI', icon: <BarChart3 className="h-3.5 w-3.5" />, count: widgetLayout.filter((w) => w.visible).length },
-          { id: 'activity', label: 'Operations & Audit', icon: <Activity className="h-3.5 w-3.5" />, count: activities.length },
+          ...(accessibleWidgetLayout.some(widget => widget.visible) ? [{ id: 'detailed', label: 'Analytics & BI', icon: <BarChart3 className="h-3.5 w-3.5" />, count: accessibleWidgetLayout.filter((w) => w.visible).length }] : []),
+          ...(hasPermission('team', 'manage') ? [{ id: 'activity', label: 'Operations & Audit', icon: <Activity className="h-3.5 w-3.5" />, count: activities.length }] : []),
         ]}
       />
 
@@ -1139,7 +1193,7 @@ export default function DashboardPage() {
       )}
 
       {/* Tab 3: Operations Health & Real-Time Activity Trail */}
-      {activeOverviewTab === 'activity' && (
+      {activeOverviewTab === 'activity' && hasPermission('team', 'manage') && (
         <motion.div variants={fadeUp} className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
           <div className="lg:col-span-4">
             <BusinessHealthPanel
@@ -1165,7 +1219,7 @@ export default function DashboardPage() {
         isOpen={isCustomizing}
         onClose={() => setIsCustomizing(false)}
         role={currentRole}
-        currentConfig={widgetLayout}
+        currentConfig={accessibleWidgetLayout}
         onSave={handleSaveLayout}
         onReset={handleResetLayout}
       />

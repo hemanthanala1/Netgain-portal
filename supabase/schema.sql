@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS team_members (
     status TEXT DEFAULT 'active',
     joined DATE DEFAULT CURRENT_DATE,
     projects INTEGER DEFAULT 0,
+    permissions TEXT[] DEFAULT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW())
 );
 

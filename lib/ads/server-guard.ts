@@ -70,7 +70,7 @@ export async function authenticateClientRequest(
 }
 
 /**
- * Validates that an incoming request is from authorized ERP staff (Founder, Admin, or Ads/Projects permission)
+ * Validates that an incoming request is from authorized ERP staff with the required permission.
  */
 export async function authenticateStaffRequest(
   request: NextRequest,
@@ -137,16 +137,13 @@ export async function authenticateStaffRequest(
 
         let role = profile?.role || 'Employee'
 
-        // Check team_members if role is Employee or not Founder
-        if (role !== 'Founder') {
-          const { data: teamData } = await supabaseAdmin
-            .from('team_members')
-            .select('role')
-            .eq('email', authUser.email || '')
-            .maybeSingle()
-          if (teamData?.role) {
-            role = teamData.role
-          }
+        const { data: teamData } = await supabaseAdmin
+          .from('team_members')
+          .select('role, permissions')
+          .eq('email', authUser.email || '')
+          .maybeSingle()
+        if (teamData?.role && !profile?.role) {
+          role = teamData.role
         }
 
         // Founder has absolute system-wide access
@@ -164,16 +161,14 @@ export async function authenticateStaffRequest(
           .eq('name', role)
           .maybeSingle()
 
-        const permissions: string[] = roleData?.permissions || []
+        const permissions: string[] = Array.isArray(teamData?.permissions)
+          ? teamData.permissions
+          : roleData?.permissions || []
 
-        // Check if role or permissions has access
-        const hasAccess =
-          role === 'Admin' ||
-          role === 'Founder' ||
-          permissions.includes('all') ||
-          permissions.includes('ads') ||
-          permissions.includes('projects') ||
-          permissions.includes(requiredPermission)
+        const requiredModule = requiredPermission.split(':')[0]
+        const hasAccess = permissions.includes('all')
+          || permissions.includes(requiredPermission)
+          || permissions.includes(requiredModule)
 
         if (hasAccess) {
           return {

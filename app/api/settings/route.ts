@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import fs from 'fs'
 import { encrypt } from '@/lib/crypto-helper'
 import { invalidateServerCache } from '@/lib/server-cache'
+import { getStaffPermissions, serverHasPermission } from '@/lib/server-permissions'
 import {
   isMaskedValue,
   maskSensitiveData,
@@ -77,6 +78,13 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: NO_STORE_HEADERS })
       }
 
+      const { permissions } = await getStaffPermissions(supabase, user.id, user.email || '')
+      const canReadSettings = serverHasPermission(permissions, 'settings', 'read')
+      const canReadCommunications = serverHasPermission(permissions, 'communications', 'read')
+      if (!canReadSettings && !canReadCommunications) {
+        return NextResponse.json({ error: 'Forbidden: Settings read permission required' }, { status: 403, headers: NO_STORE_HEADERS })
+      }
+
       let { data, error } = await supabase
         .from('company_settings')
         .select('*')
@@ -102,6 +110,11 @@ export async function GET(request: NextRequest) {
 
       if (data) {
         const masked = maskSensitiveData(data.comm || {}, data.ai || {}, data.payment || {})
+        if (!canReadSettings) {
+          return NextResponse.json({
+            comm: { ...data.comm, ...masked.comm }
+          }, { headers: NO_STORE_HEADERS })
+        }
         return NextResponse.json({
           company: data.company,
           founder: data.founder,
@@ -158,6 +171,10 @@ export async function POST(request: NextRequest) {
     const authHeader = request.headers.get('authorization')
     const token = authHeader?.replace('Bearer ', '')
 
+    if (supabase && !token) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
     let existingComm: any = {}
     let existingAi: any = {}
     let existingPayment: any = {}
@@ -167,6 +184,11 @@ export async function POST(request: NextRequest) {
 
       if (authError || !user) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      }
+
+      const { permissions } = await getStaffPermissions(supabase, user.id, user.email || '')
+      if (!serverHasPermission(permissions, 'settings', 'update')) {
+        return NextResponse.json({ error: 'Forbidden: Settings update permission required' }, { status: 403 })
       }
 
       let { data: existingData } = await supabase

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { cn, getInitials } from '@/lib/utils'
 import { useUser } from '@/components/user-provider'
+import { usePermissions } from '@/hooks/use-permissions'
 import {
   LayoutDashboard, Users, Briefcase, FileText, Receipt, ClipboardList, HandshakeIcon,
   FolderOpen, Cpu, TrendingUp, MessageSquare, UserCog, Settings, PanelLeftClose,
@@ -30,8 +31,8 @@ const navGroups = [
     defaultHref: '/dashboard',
     items: [
       { href: '/dashboard', icon: LayoutDashboard, label: 'Overview' },
-      { href: '/reports', icon: PieChart, label: 'Enterprise Reports' },
-      { href: '/support', icon: LifeBuoy, label: 'Approvals & Support' },
+      { href: '/reports', icon: PieChart, label: 'Enterprise Reports', permission: 'ads' },
+      { href: '/support', icon: LifeBuoy, label: 'Approvals & Support', permission: 'support' },
     ],
   },
   {
@@ -40,14 +41,14 @@ const navGroups = [
     railIcon: Briefcase,
     defaultHref: '/crm',
     items: [
-      { href: '/crm', icon: Users, label: 'CRM & Clients' },
-      { href: '/services', icon: Layers, label: 'Services Library' },
-      { href: '/documents/quotations', icon: FileText, label: 'Quotations' },
-      { href: '/documents/invoices', icon: Receipt, label: 'Invoices' },
-      { href: '/documents/sow', icon: ClipboardList, label: 'Scope of Work' },
-      { href: '/documents/agreements', icon: HandshakeIcon, label: 'Agreements' },
-      { href: '/documents/vault', icon: FolderOpen, label: 'Documents Vault' },
-      { href: '/finance', icon: DollarSign, label: 'Finance' },
+      { href: '/crm', icon: Users, label: 'CRM & Clients', permission: 'crm' },
+      { href: '/services', icon: Layers, label: 'Services Library', permission: 'services' },
+      { href: '/documents/quotations', icon: FileText, label: 'Quotations', permission: 'documents' },
+      { href: '/documents/invoices', icon: Receipt, label: 'Invoices', permission: 'documents' },
+      { href: '/documents/sow', icon: ClipboardList, label: 'Scope of Work', permission: 'documents' },
+      { href: '/documents/agreements', icon: HandshakeIcon, label: 'Agreements', permission: 'documents' },
+      { href: '/documents/vault', icon: FolderOpen, label: 'Documents Vault', permission: 'documents' },
+      { href: '/finance', icon: DollarSign, label: 'Finance', permission: 'finance' },
     ],
   },
   {
@@ -56,9 +57,9 @@ const navGroups = [
     railIcon: Calendar,
     defaultHref: '/projects',
     items: [
-      { href: '/projects', icon: Briefcase, label: 'Project Workspace' },
-      { href: '/meetings', icon: Calendar, label: 'Meetings' },
-      { href: '/communications', icon: MessageSquare, label: 'Communications' },
+      { href: '/projects', icon: Briefcase, label: 'Project Workspace', permission: 'projects' },
+      { href: '/meetings', icon: Calendar, label: 'Meetings', permission: 'meetings' },
+      { href: '/communications', icon: MessageSquare, label: 'Communications', permission: 'communications' },
     ],
   },
   {
@@ -67,14 +68,14 @@ const navGroups = [
     railIcon: Zap,
     defaultHref: '/ai-hub',
     items: [
-      { href: '/ai-hub', icon: Zap, label: 'AI Hub Dashboard' },
-      { href: '/ai-hub/skills', icon: Sparkles, label: 'Skills Library' },
-      { href: '/ai-hub/prompts', icon: BookOpen, label: 'Prompt Library' },
-      { href: '/ai-hub/knowledge', icon: FolderOpen, label: 'Knowledge Base' },
-      { href: '/ai-hub/providers', icon: Cpu, label: 'AI Providers' },
-      { href: '/campaign-strategy', icon: TrendingUp, label: 'Campaign Strategy' },
-      { href: '/prd', icon: FileCode2, label: 'Development Blueprint' },
-      { href: '/marketing', icon: Brain, label: 'Marketing Intelligence' },
+      { href: '/ai-hub', icon: Zap, label: 'AI Hub Dashboard', permission: 'ai_hub' },
+      { href: '/ai-hub/skills', icon: Sparkles, label: 'Skills Library', permission: 'ai_skills' },
+      { href: '/ai-hub/prompts', icon: BookOpen, label: 'Prompt Library', permission: 'ai_prompts' },
+      { href: '/ai-hub/knowledge', icon: FolderOpen, label: 'Knowledge Base', permission: 'ai_knowledge' },
+      { href: '/ai-hub/providers', icon: Cpu, label: 'AI Providers', permission: 'ai_providers' },
+      { href: '/campaign-strategy', icon: TrendingUp, label: 'Campaign Strategy', permission: 'campaign_strategy' },
+      { href: '/prd', icon: FileCode2, label: 'Development Blueprint', permission: 'prd' },
+      { href: '/marketing', icon: Brain, label: 'Marketing Intelligence', permission: 'marketing' },
     ],
   },
   {
@@ -83,18 +84,18 @@ const navGroups = [
     railIcon: BarChart3,
     defaultHref: '/team',
     items: [
-      { href: '/team', icon: UserCog, label: 'Team Management' },
-      { href: '/settings', icon: Settings, label: 'Settings' },
+      { href: '/team', icon: UserCog, label: 'Team Management', permission: 'team' },
+      { href: '/settings', icon: Settings, label: 'Settings', permission: 'settings' },
     ],
   },
 ]
 
 const QUICK_RECORD_LINKS = [
-  { label: 'New Client / Lead', href: '/crm?autoOpen=true' },
-  { label: 'New Quotation', href: '/documents/quotations?autoOpen=true' },
-  { label: 'New Invoice', href: '/documents/invoices?autoOpen=true' },
-  { label: 'New Project', href: '/projects?autoOpen=true' },
-  { label: 'Schedule Meeting', href: '/meetings?autoOpen=true' },
+  { label: 'New Client / Lead', href: '/crm?autoOpen=true', permission: 'crm' },
+  { label: 'New Quotation', href: '/documents/quotations?autoOpen=true', permission: 'documents' },
+  { label: 'New Invoice', href: '/documents/invoices?autoOpen=true', permission: 'documents' },
+  { label: 'New Project', href: '/projects?autoOpen=true', permission: 'projects' },
+  { label: 'Schedule Meeting', href: '/meetings?autoOpen=true', permission: 'meetings' },
 ]
 
 export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseAction?: () => void }) {
@@ -103,7 +104,15 @@ export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseA
   const [drawerCollapsed, setDrawerCollapsed] = useState(false)
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
   const { user } = useUser()
+  const { hasPermission } = usePermissions()
   const showDrawer = !drawerCollapsed || !!onMobileClose
+  const visibleNavGroups = navGroups
+    .map(group => {
+      const items = group.items.filter(item => !item.permission || hasPermission(item.permission, 'read'))
+      return { ...group, items, defaultHref: items[0]?.href || group.defaultHref }
+    })
+    .filter(group => group.items.length > 0)
+  const visibleQuickLinks = QUICK_RECORD_LINKS.filter(item => hasPermission(item.permission, 'create'))
 
   const [companyName, setCompanyName] = useState('Netgain Studio')
   const [companyLogo, setCompanyLogo] = useState('/logo.png')
@@ -146,7 +155,7 @@ export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseA
   }
 
   const activeGroupId =
-    navGroups.find((g) =>
+    visibleNavGroups.find((g) =>
       g.items.some((item) =>
         item.href === '/ai-hub'
           ? pathname === '/ai-hub'
@@ -201,7 +210,7 @@ export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseA
 
               {/* Module Quick-Switch Icons */}
               <div className="flex flex-col items-center gap-1.5">
-                {navGroups.map((group) => {
+                {visibleNavGroups.map((group) => {
                   const RailIcon = group.railIcon
                   const isActive = activeGroupId === group.id
                   return (
@@ -238,7 +247,7 @@ export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseA
 
             {/* Bottom Utility Rail Icons */}
             <div className="flex flex-col items-center gap-1.5">
-              <Tooltip>
+              {hasPermission('support', 'read') && <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
                     type="button"
@@ -252,7 +261,7 @@ export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseA
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="right">Support</TooltipContent>
-              </Tooltip>
+              </Tooltip>}
 
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -276,7 +285,7 @@ export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseA
                 </TooltipContent>
               </Tooltip>
 
-              <Tooltip>
+              {hasPermission('settings', 'read') && <Tooltip>
                 <TooltipTrigger asChild>
                   <Link
                     href="/settings"
@@ -287,7 +296,7 @@ export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseA
                   </Link>
                 </TooltipTrigger>
                 <TooltipContent side="right">Settings</TooltipContent>
-              </Tooltip>
+              </Tooltip>}
             </div>
           </div>
         )}
@@ -339,7 +348,7 @@ export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseA
             </div>
 
             {/* Quick Create CTA Button (Matching Reference "+ New ... [N]") */}
-            <div className="px-3 pt-3 pb-1.5 shrink-0">
+            {visibleQuickLinks.length > 0 && <div className="px-3 pt-3 pb-1.5 shrink-0">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -361,7 +370,7 @@ export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseA
                     Quick Create
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  {QUICK_RECORD_LINKS.map((item) => (
+                  {visibleQuickLinks.map((item) => (
                     <DropdownMenuItem key={item.href} asChild className="text-xs cursor-pointer">
                       <Link href={item.href} onClick={onMobileClose}>
                         {item.label}
@@ -370,12 +379,12 @@ export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseA
                   ))}
                 </DropdownMenuContent>
               </DropdownMenu>
-            </div>
+            </div>}
 
             {/* Navigation Groups */}
             <ScrollArea className="flex-1">
               <nav className="py-2 px-2.5 space-y-3" aria-label="Workspace navigation">
-                {navGroups.map((group, groupIdx) => {
+                {visibleNavGroups.map((group, groupIdx) => {
                   const isGroupCollapsed = !!collapsedGroups[group.id]
                   const showHeader = group.id !== 'workspace'
                   return (
@@ -448,13 +457,13 @@ export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseA
                 </div>
                 <div className="flex items-center justify-between text-[10.5px]">
                   <span className="text-muted-foreground truncate">Realtime active</span>
-                  <Link
+                  {hasPermission('ads', 'read') && <Link
                     href="/reports"
                     onClick={onMobileClose}
                     className="font-semibold text-orchid hover:underline shrink-0"
                   >
                     Reports →
-                  </Link>
+                  </Link>}
                 </div>
               </div>
             </div>

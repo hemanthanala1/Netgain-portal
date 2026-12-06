@@ -23,6 +23,7 @@ import { resolveGstRate } from '@/lib/gst-utils'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { useUser } from '@/components/user-provider'
+import { usePermissions } from '@/hooks/use-permissions'
 import { motion, AnimatePresence } from 'framer-motion'
 import { CheckCircle2, Clock, AlertTriangle, ShieldCheck, User, Building2, Globe, Send, X, CopyCheck, RefreshCw, Layers } from 'lucide-react'
 
@@ -248,7 +249,8 @@ function VaultListContent() {
   ], [downloadingId])
 
   // Custom approvals/e-sign state
-  const isFounder = user?.role === 'Founder' || user?.role === 'Admin'
+  const { hasPermission } = usePermissions()
+  const isFounder = hasPermission('documents', 'manage')
 
   const [selectedDoc, setSelectedDoc] = useState<VaultDoc | null>(null)
   const [showDetails, setShowDetails] = useState(false)

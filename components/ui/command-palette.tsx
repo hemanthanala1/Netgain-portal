@@ -12,6 +12,7 @@ import {
   CommandList,
 } from './command'
 import { Badge } from './badge'
+import { usePermissions } from '@/hooks/use-permissions'
 import {
   FileText,
   FolderKanban,
@@ -28,16 +29,17 @@ interface SearchItem {
   subtitle: string
   category: 'Clients' | 'Projects' | 'Documents' | 'Meetings' | 'Services' | 'Actions'
   link: string
+  permission?: string
 }
 
 const QUICK_ACTIONS: SearchItem[] = [
-  { id: 'act-1', title: 'Create Client', subtitle: 'Add a new client to the CRM', category: 'Actions', link: '/crm?autoOpen=true' },
-  { id: 'act-2', title: 'Create Quotation', subtitle: 'Generate a new client quotation', category: 'Actions', link: '/documents/quotations?autoOpen=true' },
-  { id: 'act-3', title: 'Create Invoice', subtitle: 'Generate a tax invoice', category: 'Actions', link: '/documents/invoices?autoOpen=true' },
-  { id: 'act-4', title: 'Create SOW', subtitle: 'Draft a new Scope of Work document', category: 'Actions', link: '/documents/sow?autoOpen=true' },
-  { id: 'act-5', title: 'Create Agreement', subtitle: 'Draft a service agreement or contract', category: 'Actions', link: '/documents/agreements?autoOpen=true' },
-  { id: 'act-6', title: 'Create Project', subtitle: 'Initialize a project strategy workspace', category: 'Actions', link: '/projects?autoOpen=true' },
-  { id: 'act-7', title: 'Create Meeting', subtitle: 'Schedule calendar event or appointment', category: 'Actions', link: '/meetings?autoOpen=true' },
+  { id: 'act-1', title: 'Create Client', subtitle: 'Add a new client to the CRM', category: 'Actions', link: '/crm?autoOpen=true', permission: 'crm:create' },
+  { id: 'act-2', title: 'Create Quotation', subtitle: 'Generate a new client quotation', category: 'Actions', link: '/documents/quotations?autoOpen=true', permission: 'documents:create' },
+  { id: 'act-3', title: 'Create Invoice', subtitle: 'Generate a tax invoice', category: 'Actions', link: '/documents/invoices?autoOpen=true', permission: 'documents:create' },
+  { id: 'act-4', title: 'Create SOW', subtitle: 'Draft a new Scope of Work document', category: 'Actions', link: '/documents/sow?autoOpen=true', permission: 'documents:create' },
+  { id: 'act-5', title: 'Create Agreement', subtitle: 'Draft a service agreement or contract', category: 'Actions', link: '/documents/agreements?autoOpen=true', permission: 'documents:create' },
+  { id: 'act-6', title: 'Create Project', subtitle: 'Initialize a project strategy workspace', category: 'Actions', link: '/projects?autoOpen=true', permission: 'projects:create' },
+  { id: 'act-7', title: 'Create Meeting', subtitle: 'Schedule calendar event or appointment', category: 'Actions', link: '/meetings?autoOpen=true', permission: 'meetings:create' },
   { id: 'act-8', title: 'Open Dashboard', subtitle: 'View system health & core metrics', category: 'Actions', link: '/dashboard' },
 ]
 
@@ -55,6 +57,8 @@ export function CommandPalette() {
   const [items, setItems] = useState<SearchItem[]>(QUICK_ACTIONS)
   const [loading, setLoading] = useState(false)
   const router = useRouter()
+  const { hasPermission, permissions, role } = usePermissions()
+  const permissionKey = permissions.join('|')
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -72,19 +76,23 @@ export function CommandPalette() {
 
     async function loadSearchData() {
       setLoading(true)
-      const searchItems: SearchItem[] = [...QUICK_ACTIONS]
+      const searchItems: SearchItem[] = QUICK_ACTIONS.filter(item => {
+        if (!item.permission) return true
+        const [module, operation] = item.permission.split(':')
+        return hasPermission(module, operation)
+      })
 
       if (isSupabaseConfigured()) {
         try {
           const [clients, projects, meetings, services, quotations, invoices, sows, agreements] = await Promise.all([
-            supabase.from('crm_clients').select('id, name, business'),
-            supabase.from('projects').select('id, title, client'),
-            supabase.from('meetings').select('id, client_name, event_type'),
-            supabase.from('services').select('id, name').eq('status', 'active'),
-            supabase.from('quotations').select('id, doc_id, client'),
-            supabase.from('invoices').select('id, doc_id, client'),
-            supabase.from('sows').select('id, doc_id, client'),
-            supabase.from('agreements').select('id, doc_id, client'),
+            hasPermission('crm', 'read') ? supabase.from('crm_clients').select('id, name, business') : Promise.resolve({ data: null }),
+            hasPermission('projects', 'read') ? supabase.from('projects').select('id, title, client') : Promise.resolve({ data: null }),
+            hasPermission('meetings', 'read') ? supabase.from('meetings').select('id, client_name, event_type') : Promise.resolve({ data: null }),
+            hasPermission('services', 'read') ? supabase.from('services').select('id, name').eq('status', 'active') : Promise.resolve({ data: null }),
+            hasPermission('documents', 'read') ? supabase.from('quotations').select('id, doc_id, client') : Promise.resolve({ data: null }),
+            hasPermission('documents', 'read') ? supabase.from('invoices').select('id, doc_id, client') : Promise.resolve({ data: null }),
+            hasPermission('documents', 'read') ? supabase.from('sows').select('id, doc_id, client') : Promise.resolve({ data: null }),
+            hasPermission('documents', 'read') ? supabase.from('agreements').select('id, doc_id, client') : Promise.resolve({ data: null }),
           ])
 
           clients.data?.forEach((c) =>
@@ -94,6 +102,7 @@ export function CommandPalette() {
               subtitle: `Client Contact: ${c.name}`,
               category: 'Clients',
               link: `/crm/${c.id}`,
+              permission: 'crm:read',
             })
           )
           projects.data?.forEach((p) =>
@@ -103,6 +112,7 @@ export function CommandPalette() {
               subtitle: `Project — Client: ${p.client}`,
               category: 'Projects',
               link: `/projects?projectId=${p.id}`,
+              permission: 'projects:read',
             })
           )
           meetings.data?.forEach((m) =>
@@ -112,6 +122,7 @@ export function CommandPalette() {
               subtitle: 'Calendar Appointment',
               category: 'Meetings',
               link: '/meetings',
+              permission: 'meetings:read',
             })
           )
           services.data?.forEach((s) =>
@@ -121,6 +132,7 @@ export function CommandPalette() {
               subtitle: 'Services Catalog',
               category: 'Services',
               link: '/services',
+              permission: 'services:read',
             })
           )
 
@@ -132,6 +144,7 @@ export function CommandPalette() {
                 subtitle: `Document — Client: ${d.client}`,
                 category: 'Documents',
                 link: path,
+                permission: 'documents:read',
               })
             )
           }
@@ -148,17 +161,21 @@ export function CommandPalette() {
     }
 
     loadSearchData()
-  }, [open])
+  }, [open, permissionKey, role])
 
   const grouped = React.useMemo(() => {
     const map = new Map<string, SearchItem[]>()
     items.forEach((item) => {
+      if (item.permission) {
+        const [module, operation] = item.permission.split(':')
+        if (!hasPermission(module, operation)) return
+      }
       const list = map.get(item.category) || []
       list.push(item)
       map.set(item.category, list)
     })
     return Array.from(map.entries())
-  }, [items])
+  }, [items, hasPermission])
 
   return (
     <CommandDialog open={open} onOpenChange={setOpen}>

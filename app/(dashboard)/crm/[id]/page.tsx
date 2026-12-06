@@ -3,6 +3,7 @@ import { useState, useEffect, Suspense } from 'react'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { useToast } from '@/hooks/use-toast'
 import { useUser } from '@/components/user-provider'
+import { usePermissions } from '@/hooks/use-permissions'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -43,6 +44,7 @@ function ClientDetailPage({ id }: { id: string }) {
   const [submitting, setSubmitting] = useState(false)
   const { toast } = useToast()
   const { user } = useUser()
+  const { hasPermission } = usePermissions()
 
   // Portal account state
   const [portalAccount, setPortalAccount] = useState<any>(null)
@@ -97,7 +99,7 @@ function ClientDetailPage({ id }: { id: string }) {
     setLoadingNoteHistory(false)
   }
 
-  const isPrivileged = user?.role === 'Founder' || user?.role === 'Admin'
+  const isPrivileged = hasPermission('crm', 'manage')
 
   async function fetchPortalAccount(clientId: string) {
     if (!isSupabaseConfigured()) return

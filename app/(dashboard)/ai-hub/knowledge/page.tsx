@@ -22,6 +22,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import type { KnowledgeBaseItem } from '@/lib/ai-types'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { PageHeader } from '@/components/ui/page-header'
+import { usePermissions } from '@/hooks/use-permissions'
 
 export default function KnowledgeBasePage() {
   const [items, setItems] = useState<KnowledgeBaseItem[]>([])
@@ -37,7 +38,8 @@ export default function KnowledgeBasePage() {
   const [newFolderName, setNewFolderName] = useState('')
   const { toast } = useToast()
   const { user } = useUser()
-  const isFounder = user?.role === 'Founder' || user?.role === 'Admin'
+  const { hasPermission } = usePermissions()
+  const isFounder = hasPermission('ai_knowledge', 'manage')
 
   const [form, setForm] = useState({ title: '', description: '', folder: 'General' as string, tags: '' })
 

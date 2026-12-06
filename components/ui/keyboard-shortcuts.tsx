@@ -10,10 +10,12 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog'
 import { HelpCircle, Keyboard, X } from 'lucide-react'
+import { usePermissions } from '@/hooks/use-permissions'
 
 export function KeyboardShortcuts() {
   const [open, setOpen] = useState(false)
   const router = useRouter()
+  const { hasPermission } = usePermissions()
 
   useEffect(() => {
     let lastKey = ''
@@ -62,31 +64,31 @@ export function KeyboardShortcuts() {
             return
           case 'c':
             e.preventDefault()
-            router.push('/crm')
+            if (hasPermission('crm', 'read')) router.push('/crm')
             return
           case 'p':
             e.preventDefault()
-            router.push('/projects')
+            if (hasPermission('projects', 'read')) router.push('/projects')
             return
           case 'm':
             e.preventDefault()
-            router.push('/meetings')
+            if (hasPermission('meetings', 'read')) router.push('/meetings')
             return
           case 's':
             e.preventDefault()
-            router.push('/support')
+            if (hasPermission('support', 'read')) router.push('/support')
             return
           case 't':
             e.preventDefault()
-            router.push('/team')
+            if (hasPermission('team', 'read')) router.push('/team')
             return
           case 'r':
             e.preventDefault()
-            router.push('/reports')
+            if (hasPermission('ads', 'read')) router.push('/reports')
             return
           case 'v':
             e.preventDefault()
-            router.push('/documents/vault')
+            if (hasPermission('documents', 'read')) router.push('/documents/vault')
             return
           default:
             break
@@ -119,7 +121,7 @@ export function KeyboardShortcuts() {
       window.removeEventListener('keydown', handleKeyDown)
       clearTimeout(keyTimeout)
     }
-  }, [open, router])
+  }, [open, router, hasPermission])
 
   const shortcutsList = [
     { keys: ['?'], desc: 'Toggle keyboard shortcuts cheatsheet' },
@@ -127,13 +129,13 @@ export function KeyboardShortcuts() {
     { keys: ['Alt', 'N'], desc: 'Trigger current page primary action (New)' },
     { keys: ['Esc'], desc: 'Close dialogs, drawers, and menus' },
     { keys: ['g', 'd'], desc: 'Go to Dashboard', isSequence: true },
-    { keys: ['g', 'c'], desc: 'Go to CRM Hub', isSequence: true },
-    { keys: ['g', 'p'], desc: 'Go to Projects Engine', isSequence: true },
-    { keys: ['g', 'm'], desc: 'Go to Meetings & Calendar', isSequence: true },
-    { keys: ['g', 's'], desc: 'Go to Support Tickets', isSequence: true },
-    { keys: ['g', 't'], desc: 'Go to Team Management', isSequence: true },
-    { keys: ['g', 'r'], desc: 'Go to Reporting Center', isSequence: true },
-    { keys: ['g', 'v'], desc: 'Go to Documents Vault', isSequence: true },
+    { keys: ['g', 'c'], desc: 'Go to CRM Hub', isSequence: true, permission: 'crm' },
+    { keys: ['g', 'p'], desc: 'Go to Projects Engine', isSequence: true, permission: 'projects' },
+    { keys: ['g', 'm'], desc: 'Go to Meetings & Calendar', isSequence: true, permission: 'meetings' },
+    { keys: ['g', 's'], desc: 'Go to Support Tickets', isSequence: true, permission: 'support' },
+    { keys: ['g', 't'], desc: 'Go to Team Management', isSequence: true, permission: 'team' },
+    { keys: ['g', 'r'], desc: 'Go to Reporting Center', isSequence: true, permission: 'ads' },
+    { keys: ['g', 'v'], desc: 'Go to Documents Vault', isSequence: true, permission: 'documents' },
   ]
 
   return (
@@ -150,7 +152,7 @@ export function KeyboardShortcuts() {
         </DialogHeader>
 
         <div className="py-2.5 space-y-2.5 max-h-[350px] overflow-y-auto">
-          {shortcutsList.map((s, idx) => (
+          {shortcutsList.filter(shortcut => !shortcut.permission || hasPermission(shortcut.permission, 'read')).map((s, idx) => (
             <div
               key={idx}
               className="flex items-center justify-between text-xs py-1 hover:bg-muted/10 px-2 rounded-lg transition-colors"

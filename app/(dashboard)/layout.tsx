@@ -6,12 +6,17 @@ import { useState, useEffect } from 'react'
 import { UserProvider, useUser } from '@/components/user-provider'
 import { CommandPalette } from '@/components/ui/command-palette'
 import { KeyboardShortcuts } from '@/components/ui/keyboard-shortcuts'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
+import { usePermissions } from '@/hooks/use-permissions'
+import { getRequiredModuleForPathname } from '@/lib/permissions'
+import { PermissionDeniedState } from '@/components/ui/permission-denied'
 
 function DashboardAuthGuard({ children }: { children: React.ReactNode }) {
   const { user, loading } = useUser()
   const router = useRouter()
+  const pathname = usePathname()
+  const { hasPermission } = usePermissions()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   useEffect(() => {
@@ -52,6 +57,10 @@ function DashboardAuthGuard({ children }: { children: React.ReactNode }) {
     )
   }
 
+  const requiredModule = getRequiredModuleForPathname(pathname)
+  const canAccessRoute = requiredModule !== undefined
+    && (requiredModule === null || hasPermission(requiredModule, 'read'))
+
   return (
     <div className="flex h-[100dvh] w-full overflow-hidden bg-background">
       {/* Desktop Sidebar */}
@@ -81,7 +90,7 @@ function DashboardAuthGuard({ children }: { children: React.ReactNode }) {
         <TopBar onMenuClickAction={() => setMobileMenuOpen(true)} />
         <main className="flex-1 overflow-y-auto bg-background">
           <div className="px-4 sm:px-6 lg:px-7 py-5 max-w-[1440px] mx-auto">
-            {children}
+            {canAccessRoute ? children : <PermissionDeniedState />}
           </div>
         </main>
       </div>
