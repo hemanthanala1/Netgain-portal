@@ -153,7 +153,7 @@ export async function fetchReportsList(filters?: {
     if (filters?.status) {
       query = query.eq('status', filters.status)
     } else {
-      // default: do not show archived unless asked
+      // Archived records are deleted reports and are never part of normal lists.
       query = query.neq('status', 'archived')
     }
     if (filters?.platform) {
@@ -230,12 +230,15 @@ export async function fetchReportById(
     if (enforcePublishedOnly) {
       query = query.eq('published_to_client', true)
     }
+    // Never return archived reports by ID, including to clients with stale links.
+    query = query.neq('status', 'archived')
 
     let { data, error } = await query.maybeSingle()
     if (error) {
       console.warn('[Ads Store] fetchReportById join error, trying simple query:', error)
       let fallback = supabaseAdmin.from('ads_reports').select('*').eq('id', id)
       if (enforcePublishedOnly) fallback = fallback.eq('published_to_client', true)
+      fallback = fallback.neq('status', 'archived')
       const res = await fallback.maybeSingle()
       data = res.data
     }
@@ -245,6 +248,7 @@ export async function fetchReportById(
 
   const record = inMemoryReports.get(id)
   if (!record) return null
+  if (record.status === 'archived') return null
   if (enforcePublishedOnly && !record.published_to_client) return null
   return record
 }

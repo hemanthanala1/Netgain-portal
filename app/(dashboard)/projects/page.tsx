@@ -1195,7 +1195,8 @@ function CampaignStrategyPageContent() {
       setWorkspaceRequirements(reqList)
       setWorkspaceFiles(files.data || [])
       setWorkspaceLinks(links.data || [])
-      setWorkspaceReports(reps.data || [])
+      const liveReports = reps.data || []
+      setWorkspaceReports(liveReports)
       setWorkspaceTimeline(timeline.data || [])
       setWorkspaceApprovals(approvalsRes.data || [])
       setWorkspaceRisks(risksRes.data || [])
@@ -1229,7 +1230,7 @@ function CampaignStrategyPageContent() {
         workspaceRequirements: reqList,
         workspaceFiles: files.data || [],
         workspaceLinks: links.data || [],
-        workspaceReports: reps.data || [],
+        workspaceReports: liveReports,
         workspaceTimeline: timeline.data || [],
         workspaceApprovals: approvalsRes.data || [],
         workspaceRisks: risksRes.data || [],
@@ -1954,12 +1955,14 @@ function CampaignStrategyPageContent() {
     setDeletingManualReport(true)
     try {
       if (isSupabaseConfigured()) {
-        const { error } = await supabase.from('project_reports').delete().eq('id', reportId)
+        const { error } = await supabase.from('project_reports').delete().eq('id', reportId).eq('project_id', detailProject.id)
         if (error) throw error
       }
       setWorkspaceReports(prev => prev.filter(r => r.id !== reportId))
-      if (detailProject?.id) {
-        invalidateCache(`workspace_${detailProject.id}`)
+      if (detailProject) {
+        const cached = getCachedData<any>(`workspace_${detailProject.id}`)
+        if (cached) setCachedData(`workspace_${detailProject.id}`, { ...cached, workspaceReports: (cached.workspaceReports || []).filter((r: any) => r.id !== reportId) })
+        else invalidateCache(`workspace_${detailProject.id}`)
       }
       toast({
         title: '🗑️ Report Deleted',
