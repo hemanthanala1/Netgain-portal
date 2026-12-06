@@ -2729,8 +2729,8 @@ function CampaignStrategyPageContent() {
           <FormInput label="Project Title" required placeholder="e.g. Netgain Website Redesign" value={quickTitle} onChange={e => setQuickTitle(e.target.value)} />
           
           <div className="space-y-1.5">
-            <Label className="text-xs font-semibold">Client Name *</Label>
-            <ClientAutocomplete value={quickClient} onChange={setQuickClient} onSelect={(c) => setQuickClient(c.name)} placeholder="Select or type client name" />
+            <Label className="text-xs font-semibold">Client / Company *</Label>
+            <ClientAutocomplete value={quickClient} onChange={setQuickClient} onSelect={(c) => setQuickClient(c.business || c.name)} placeholder="Select or type client name" />
           </div>
 
           <FormSelect
@@ -4984,11 +4984,11 @@ function CampaignStrategyPageContent() {
             <FormInput label="Project Title" required value={quickTitle} onChange={e => setQuickTitle(e.target.value)} />
             
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Client Name *</Label>
+              <Label className="text-xs font-semibold">Client / Company *</Label>
               <ClientAutocomplete
                 value={quickClient}
                 onChange={setQuickClient}
-                onSelect={(client) => setQuickClient(client.name)}
+                onSelect={(client) => setQuickClient(client.business || client.name)}
                 placeholder="Select or type client name"
               />
             </div>
