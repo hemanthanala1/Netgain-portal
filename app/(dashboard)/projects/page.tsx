@@ -1952,6 +1952,7 @@ function CampaignStrategyPageContent() {
   }
 
   const handleDeleteManualReport = async (reportId: string, title: string) => {
+    if (!detailProject) return
     setDeletingManualReport(true)
     try {
       if (isSupabaseConfigured()) {
