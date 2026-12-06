@@ -68,7 +68,8 @@
     "googleConnectedAt": "2026-06-26T16:42:43.377Z",
     "googleRefreshToken": "967569cc3aabe11e73684307e72d1c26:dcab4522f7b8d345c97e0f06ce82245b8333a293cabe76dfcad31ba1c97495a7e459e7636f6e6f7dea83473af8472385516131f5271f85cde360961d441d79463be93529f1fbf22c863229ddd0e04fa0e5176c760c2ed0234fdd4c29e61e0f8a0203f77d9639a2021fec4fcc410a8b4e",
     "supabaseServiceKey": "",
-    "googleTokenExpiresAt": "2026-07-29T19:04:29.154Z"
+    "googleTokenExpiresAt": "2026-07-29T19:04:29.154Z",
+    "twilioWaPhoneNumber": ""
   },
   "ai": {
     "claudeKey": "",
@@ -89,7 +90,7 @@
   "docs": {
     "tagline": "Your Growth Partner, Powered by AI",
     "quotationValidity": "14",
-    "paymentTermsOneTime": "50% advance to begin, 50% balance on final delivery",
+    "paymentTermsOneTime": "Pay 100% Advance",
     "paymentTermsMonthly": "Full monthly fee payable in advance each cycle",
     "gstRate": "0",
     "extraTerms": "",
@@ -143,6 +144,22 @@
     "invoicePaymentInstructions": "Please transfer the payment to our bank account or scan the UPI QR code.",
     "invoiceFooter": "Netgain Studio | mail.netgain@gmail.com | 9347102347",
     "invoiceAdditionalText": "",
+    "sowTimeline": "As agreed in the approved project plan",
+    "sowObjectives": "Deliver the outcomes agreed in the approved quotation and project plan.",
+    "sowDeliverables": "",
+    "sowExclusions": "Third-party subscriptions, hosting, domain renewal, and paid advertising spend",
+    "sowRevisions": "Two rounds of revisions per deliverable",
+    "sowConfidentiality": "Both parties will protect confidential information shared for this engagement.",
+    "sowJurisdiction": "",
+    "agreementPaymentTerms": "Invoices will be raised against the approved project milestones.",
+    "agreementConfidentiality": "Both parties will protect confidential information shared for this engagement.",
+    "agreementLiability": "",
+    "agreementRevisions": "Changes outside the agreed scope require written approval and may affect fees or timeline.",
+    "agreementDisputeResolution": "The parties will first attempt to resolve disputes through good-faith discussion.",
+    "agreementIp": "Project intellectual property transfers to the client after final payment.",
+    "agreementCancellation": "Either party may terminate this agreement with 30 days written notice.",
+    "agreementJurisdiction": "Hyderabad, Telangana, India",
+    "agreementDuration": "",
     "quotationPrefix": "QT-",
     "invoicePrefix": "INV-",
     "agreementPrefix": "AGR-",
@@ -175,7 +192,24 @@
       "CRM",
       "ERP",
       "Website"
-    ]
+    ],
+    "defaultTemplateId": "quotation-classic-blue",
+    "defaultTemplateIds": {
+      "Agreement": "agreement-standard",
+      "Quotation": "quotation-minimal",
+      "SOW": "sow-professional"
+    }
   },
-  "updatedAt": "2026-12-01T15:18:31.510Z"
+  "storage": {
+    "enableGoogleDrive": true,
+    "enableClientUpload": true,
+    "allowFolderUpload": true,
+    "allowLargeFiles": true,
+    "defaultLocation": "internal",
+    "autoCreateFolder": false,
+    "syncPermissions": true,
+    "enableActivityLog": true,
+    "enablePreview": false
+  },
+  "updatedAt": "2026-12-06T14:43:05.286Z"
 }

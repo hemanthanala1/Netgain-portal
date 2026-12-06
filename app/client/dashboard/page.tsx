@@ -2988,6 +2988,7 @@ function ClientDashboardContent() {
                       </p>
                       <BreakdownTableCard
                         title="Project value & billing breakdown"
+                        fitViewport
                         colHeaders={['Document / Project', 'Shared Date', 'Project Value Share', 'Document Amount / Status']}
                         rows={breakdownDocRows}
                         totalRow={

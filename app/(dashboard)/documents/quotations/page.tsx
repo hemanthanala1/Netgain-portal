@@ -604,8 +604,8 @@ function QuotationsPageContent() {
   const [companyDocs, setCompanyDocs] = useState<any>(null)
 
   useEffect(() => {
-    if (companyDocs?.defaultTemplateId) {
-      setTemplateId(companyDocs.defaultTemplateId)
+    if (companyDocs?.defaultTemplateIds?.Quotation || companyDocs?.defaultTemplateId) {
+      setTemplateId(companyDocs.defaultTemplateIds?.Quotation || companyDocs.defaultTemplateId)
     }
   }, [companyDocs])
 
@@ -906,7 +906,7 @@ function QuotationsPageContent() {
       customSubtotal: q.customSubtotal || null,
       items: (q.items && q.items.length > 0) ? q.items : legacyItems,
     })
-    setTemplateId((q as any).template_id || (q as any).templateId || companyDocs?.defaultTemplateId || 'modern')
+    setTemplateId((q as any).template_id || (q as any).templateId || companyDocs?.defaultTemplateIds?.Quotation || companyDocs?.defaultTemplateId || 'modern')
   }
 
   function toggleSvc(id: string) {

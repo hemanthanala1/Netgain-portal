@@ -244,6 +244,8 @@ function toAmountWords(num?: number, currency = 'INR'): string {
   return `${currLabel} ${out.trim()} Only`
 }
 
+const NETGAIN_PAGE_GUTTER = 30
+
 const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.create({
   page: {
     backgroundColor: '#FFFFFF',
@@ -256,19 +258,20 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
     backgroundColor: bannerBg,
     borderBottomWidth: 3,
     borderBottomColor: brandColor,
-    paddingHorizontal: 28,
-    paddingVertical: 14,
+    paddingHorizontal: NETGAIN_PAGE_GUTTER,
+    paddingVertical: 16,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start'
   },
   topLeft: {
-    width: '51%',
-    paddingRight: 10
+    width: '53%',
+    paddingRight: 14
   },
   topRight: {
-    width: '47%',
-    alignItems: 'flex-end'
+    width: '45%',
+    alignItems: 'flex-end',
+    justifyContent: 'flex-start'
   },
   logoRow: {
     flexDirection: 'row',
@@ -334,14 +337,14 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
     textTransform: 'uppercase'
   },
   statusPending: {
-    backgroundColor: '#DCFCE7',
-    color: '#166534'
+    backgroundColor: '#FEF3C7',
+    color: '#92400E'
   },
   statusPaid: {
-    backgroundColor: '#FEE2E2',
-    color: '#991B1B',
+    backgroundColor: '#DCFCE7',
+    color: '#166534',
     borderWidth: 1,
-    borderColor: '#F87171'
+    borderColor: '#86EFAC'
   },
   docSubtitle: {
     fontSize: 8,
@@ -373,7 +376,7 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
   },
   metaGrid: {
     flexDirection: 'row',
-    marginHorizontal: 28,
+    marginHorizontal: NETGAIN_PAGE_GUTTER,
     marginTop: 10,
     marginBottom: 11,
     justifyContent: 'space-between'
@@ -398,7 +401,7 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
   },
   partiesRow: {
     flexDirection: 'row',
-    marginHorizontal: 28,
+    marginHorizontal: NETGAIN_PAGE_GUTTER,
     marginBottom: 11,
     justifyContent: 'space-between'
   },
@@ -429,7 +432,7 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
     lineHeight: 1.3
   },
   projectHeader: {
-    marginHorizontal: 28,
+    marginHorizontal: NETGAIN_PAGE_GUTTER,
     marginBottom: 7
   },
   projectHeaderTitle: {
@@ -443,14 +446,14 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
     marginTop: 1
   },
   table: {
-    marginHorizontal: 28,
+    marginHorizontal: NETGAIN_PAGE_GUTTER,
     marginBottom: 10
   },
   thRow: {
     flexDirection: 'row',
     backgroundColor: brandColor,
     paddingVertical: 5,
-    paddingHorizontal: 6,
+    paddingHorizontal: 0,
     borderRadius: 3
   },
   th: {
@@ -462,13 +465,13 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
   tr: {
     flexDirection: 'row',
     paddingVertical: 6,
-    paddingHorizontal: 6,
+    paddingHorizontal: 0,
     borderBottomWidth: 1,
     borderBottomColor: '#E5EAF0'
   },
   colNum: { width: '6%', textAlign: 'center' },
-  colDesc: { width: '48%' },
-  colQty: { width: '12%', textAlign: 'center' },
+  colDesc: { width: '50%' },
+  colQty: { width: '10%', textAlign: 'center' },
   colPrice: { width: '16%', textAlign: 'right' },
   colAmount: { width: '18%', textAlign: 'right' },
   itemName: {
@@ -484,7 +487,7 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
   },
   bottomGrid: {
     flexDirection: 'row',
-    marginHorizontal: 28,
+    marginHorizontal: NETGAIN_PAGE_GUTTER,
     justifyContent: 'space-between',
     marginTop: 4
   },
@@ -620,8 +623,8 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
   footerNote: {
     position: 'absolute',
     bottom: 14,
-    left: 28,
-    right: 28,
+    left: NETGAIN_PAGE_GUTTER,
+    right: NETGAIN_PAGE_GUTTER,
     flexDirection: 'row',
     justifyContent: 'space-between',
     borderTopWidth: 1,
@@ -868,8 +871,8 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
 
         {/* Content markdown: render for SOW / Agreement / PRD / Marketing OR when no line items exist */}
         {(isSow || isAgreement || payload.docType === 'PRD' || payload.docType === 'MarketingReport' || items.length === 0) && payload.content ? (
-          <View style={{ marginHorizontal: 28, marginBottom: 12 }}>
-            <MarkdownRenderer content={payload.content} style={{ fontSize: 7.5, lineHeight: 1.4, color: '#334155' }} />
+          <View style={{ marginHorizontal: NETGAIN_PAGE_GUTTER, marginBottom: 12 }}>
+            <MarkdownRenderer content={payload.content} style={{ fontSize: 7.5, lineHeight: 1.4, color: '#334155', textAlign: isSow ? 'left' : undefined }} />
           </View>
         ) : null}
 
@@ -1003,7 +1006,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
         {payload.signatureDetails ? (
           <View
             style={{
-              marginHorizontal: 28,
+              marginHorizontal: NETGAIN_PAGE_GUTTER,
               marginTop: 6,
               paddingTop: 6,
               borderTopWidth: 1,
@@ -1700,7 +1703,7 @@ function LuxuryTemplate({ payload }: { payload: PdfPayload }) {
 
         {payload.content && (
           <View style={{ paddingHorizontal: 20, marginBottom: 40 }}>
-            <MarkdownRenderer content={payload.content} style={{ fontSize: 11, lineHeight: 1.8, textAlign: 'justify' }} />
+            <MarkdownRenderer content={payload.content} style={{ fontSize: 11, lineHeight: 1.8, textAlign: payload.docType === 'SOW' ? 'left' : 'justify' }} />
           </View>
         )}
 

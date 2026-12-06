@@ -49,6 +49,7 @@ interface BreakdownTableCardProps {
   }
   emptyMessage?: string
   className?: string
+  fitViewport?: boolean
 }
 
 export function BreakdownTableCard({
@@ -59,6 +60,7 @@ export function BreakdownTableCard({
   totalRow,
   emptyMessage = 'No records available for the selected filters.',
   className,
+  fitViewport = false,
 }: BreakdownTableCardProps) {
   const [expanded, setExpanded] = React.useState<Record<string, boolean>>({})
 
@@ -67,7 +69,7 @@ export function BreakdownTableCard({
   }
 
   return (
-    <Card className={cn('border-border bg-card shadow-none rounded-xl overflow-hidden', className)}>
+    <Card className={cn('w-full min-w-0 max-w-full border-border bg-card shadow-none rounded-xl overflow-hidden', className)}>
       <CardHeader className="px-5 py-4 border-b border-border/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <CardTitle className="text-[14px] font-semibold tracking-[-0.01em] text-foreground">
           {title}
@@ -79,15 +81,15 @@ export function BreakdownTableCard({
         )}
       </CardHeader>
 
-      <div className="overflow-x-auto">
-        <Table>
+      <div className={cn('w-full min-w-0', fitViewport ? 'overflow-hidden' : 'overflow-x-auto')}>
+        <Table className={fitViewport ? 'table-fixed' : undefined}>
           <TableHeader>
             <TableRow className="hover:bg-transparent border-b border-border/70">
-              <TableHead className="pl-5 min-w-[240px]">{colHeaders[0]}</TableHead>
-              <TableHead className="w-[120px]">{colHeaders[1]}</TableHead>
-              <TableHead className="min-w-[180px]">{colHeaders[2]}</TableHead>
-              <TableHead className="text-right w-[120px]">{colHeaders[3]}</TableHead>
-              <TableHead className="w-10 pr-4" />
+              <TableHead className={cn('pl-5', fitViewport ? 'w-[40%] min-w-0 whitespace-normal' : 'min-w-[240px]')}>{colHeaders[0]}</TableHead>
+              <TableHead className={fitViewport ? 'w-[16%] whitespace-normal' : 'w-[120px]'}>{colHeaders[1]}</TableHead>
+              <TableHead className={fitViewport ? 'w-[22%] whitespace-normal' : 'min-w-[180px]'}>{colHeaders[2]}</TableHead>
+              <TableHead className={cn('text-right', fitViewport ? 'w-[19%] whitespace-normal' : 'w-[120px]')}>{colHeaders[3]}</TableHead>
+              <TableHead className={cn(fitViewport ? 'w-[3%]' : 'w-10', 'pr-4')} />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -109,7 +111,7 @@ export function BreakdownTableCard({
                       onClick={row.onClick}
                       className={cn(row.onClick && 'cursor-pointer')}
                     >
-                      <TableCell className="pl-4">
+                      <TableCell className={cn('pl-4', fitViewport && 'min-w-0')}>
                         <div className="flex items-center gap-2 min-w-0">
                           {isExpandable ? (
                             <Button
@@ -160,13 +162,13 @@ export function BreakdownTableCard({
                         </div>
                       </TableCell>
 
-                      <TableCell className="tabular-nums-lining text-[13px] font-medium text-foreground">
+                      <TableCell className={cn('tabular-nums-lining text-[13px] font-medium text-foreground', fitViewport && 'whitespace-normal break-words')}>
                         {row.primaryMetric}
                       </TableCell>
 
                       <TableCell>
-                        <div className="flex items-center gap-3">
-                          <div className="h-1.5 w-24 sm:w-28 rounded-full bg-muted overflow-hidden shrink-0">
+                        <div className={cn('flex items-center gap-3', fitViewport && 'min-w-0 gap-2')}>
+                          <div className={cn('h-1.5 w-24 sm:w-28 rounded-full bg-muted overflow-hidden shrink-0', fitViewport && 'w-12 sm:w-14 lg:w-20')}>
                             <div
                               className="h-full rounded-full transition-all duration-300"
                               style={{
@@ -181,7 +183,7 @@ export function BreakdownTableCard({
                         </div>
                       </TableCell>
 
-                      <TableCell className="text-right tabular-nums-lining text-[13px] font-medium text-foreground">
+                      <TableCell className={cn('text-right tabular-nums-lining text-[13px] font-medium text-foreground', fitViewport && 'whitespace-normal break-words')}>
                         {row.secondaryMetric}
                       </TableCell>
 
@@ -242,16 +244,16 @@ export function BreakdownTableCard({
 
             {totalRow && rows.length > 0 && (
               <TableRow className="bg-muted/30 hover:bg-muted/30 border-t border-border font-semibold">
-                <TableCell className="pl-10 text-[13px] font-semibold text-foreground">
+                <TableCell className={cn('pl-10 text-[13px] font-semibold text-foreground', fitViewport && 'pl-4 whitespace-normal break-words')}>
                   {totalRow.label || 'Total'}
                 </TableCell>
-                <TableCell className="text-[13px] font-semibold text-foreground tabular-nums-lining">
+                <TableCell className={cn('text-[13px] font-semibold text-foreground tabular-nums-lining', fitViewport && 'whitespace-normal break-words')}>
                   {totalRow.primaryMetric}
                 </TableCell>
-                <TableCell className="text-[13px] font-semibold text-foreground tabular-nums-lining">
+                <TableCell className={cn('text-[13px] font-semibold text-foreground tabular-nums-lining', fitViewport && 'whitespace-normal break-words')}>
                   {totalRow.sharePct || '100%'}
                 </TableCell>
-                <TableCell className="text-right text-[13px] font-semibold text-foreground tabular-nums-lining">
+                <TableCell className={cn('text-right text-[13px] font-semibold text-foreground tabular-nums-lining', fitViewport && 'whitespace-normal break-words')}>
                   {totalRow.secondaryMetric}
                 </TableCell>
                 <TableCell />

@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useMemo, Suspense } from 'react'
+import { useState, useEffect, useMemo, useRef, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { DataTable } from '@/components/ui/data-table'
 import { Card, CardContent } from '@/components/ui/card'
@@ -92,7 +92,7 @@ function getAgreementTerms(agr: Agreement | any, companyDocs?: any) {
 }
 
 function blank(companyDocs?: any): Omit<Agreement, 'id' | 'docId' | 'created' | 'history'> & { issueDate: string; items: any[] } {
-  return { client: '', contact: '', phone: '', email: '', clientAddress: '', type: 'Service Agreement', value: 0, duration: '', services: '', projectId: '', quotationRef: '', sowRef: '', issueDate: new Date().toISOString().slice(0, 10), effectiveDate: '', endDate: '', paymentTerms: 'Payment will be invoiced against the agreed project milestones in the approved Scope of Work.', confidentiality: 'Both parties agree to protect confidential information shared for this engagement and use it only to perform this agreement.', liability: '', revisions: '', disputeResolution: '', ip: 'All intellectual property created during this engagement transfers to the Client upon receipt of final payment.', cancellation: '30 days written notice required from either party to terminate this agreement.', jurisdiction: 'Hyderabad, Telangana, India', status: 'draft', customTerms: compileDefaultAgreementTerms(companyDocs), items: [] }
+  return { client: '', contact: '', phone: '', email: '', clientAddress: '', type: 'Service Agreement', value: 0, duration: companyDocs?.agreementDuration || '', services: '', projectId: '', quotationRef: '', sowRef: '', issueDate: new Date().toISOString().slice(0, 10), effectiveDate: '', endDate: '', paymentTerms: companyDocs?.agreementPaymentTerms || 'Payment will be invoiced against the agreed project milestones in the approved Scope of Work.', confidentiality: companyDocs?.agreementConfidentiality || 'Both parties agree to protect confidential information shared for this engagement and use it only to perform this agreement.', liability: companyDocs?.agreementLiability || '', revisions: companyDocs?.agreementRevisions || '', disputeResolution: companyDocs?.agreementDisputeResolution || '', ip: companyDocs?.agreementIp || 'All intellectual property created during this engagement transfers to the Client upon receipt of final payment.', cancellation: companyDocs?.agreementCancellation || '30 days written notice required from either party to terminate this agreement.', jurisdiction: companyDocs?.agreementJurisdiction || 'Hyderabad, Telangana, India', status: 'draft', customTerms: compileDefaultAgreementTerms(companyDocs), items: [] }
 }
 
 function AgreementsPageContent() {
@@ -121,8 +121,8 @@ function AgreementsPageContent() {
   const [companyDocs, setCompanyDocs] = useState<any>(null)
 
   useEffect(() => {
-    if (companyDocs?.defaultTemplateId) {
-      setTemplateId(companyDocs.defaultTemplateId)
+    if (companyDocs?.defaultTemplateIds?.Agreement || companyDocs?.defaultTemplateId) {
+      setTemplateId(companyDocs.defaultTemplateIds?.Agreement || companyDocs.defaultTemplateId)
     }
   }, [companyDocs])
   const [form, setForm] = useState<ReturnType<typeof blank>>(blank())
@@ -369,7 +369,7 @@ function AgreementsPageContent() {
         customTerms: getAgreementTerms(agr, docs),
         items: agr.items || []
       } as any)
-      setTemplateId((agr as any).template_id || (agr as any).templateId || docs?.defaultTemplateId || 'modern')
+      setTemplateId((agr as any).template_id || (agr as any).templateId || docs?.defaultTemplateIds?.Agreement || docs?.defaultTemplateId || 'modern')
     } else {
       setForm({
         client: '',
@@ -385,16 +385,16 @@ function AgreementsPageContent() {
         endDate: '',
         type: 'Service Agreement',
         value: 0,
-        duration: '',
+        duration: docs?.agreementDuration || '',
         services: '',
-        ip: 'All intellectual property created during this engagement transfers to the Client upon receipt of final payment.',
-        cancellation: '30 days written notice required from either party to terminate this agreement.',
-        paymentTerms: 'Payment will be invoiced against the agreed project milestones in the approved Scope of Work.',
-        confidentiality: 'Both parties agree to protect confidential information shared for this engagement and use it only to perform this agreement.',
-        liability: '',
-        revisions: '',
-        disputeResolution: '',
-        jurisdiction: 'Hyderabad, Telangana, India',
+        ip: docs?.agreementIp || 'All intellectual property created during this engagement transfers to the Client upon receipt of final payment.',
+        cancellation: docs?.agreementCancellation || '30 days written notice required from either party to terminate this agreement.',
+        paymentTerms: docs?.agreementPaymentTerms || 'Payment will be invoiced against the agreed project milestones in the approved Scope of Work.',
+        confidentiality: docs?.agreementConfidentiality || 'Both parties agree to protect confidential information shared for this engagement and use it only to perform this agreement.',
+        liability: docs?.agreementLiability || '',
+        revisions: docs?.agreementRevisions || '',
+        disputeResolution: docs?.agreementDisputeResolution || '',
+        jurisdiction: docs?.agreementJurisdiction || 'Hyderabad, Telangana, India',
         status: 'draft',
         customTerms: compileDefaultAgreementTerms(docs),
         items: [] as any[]
@@ -576,6 +576,84 @@ function AgreementsPageContent() {
       projectId: doc.projectId || prev.projectId,
       value: doc.value ? Number(doc.value) : prev.value,
       services: servicesStr.trim() || prev.services
+    }))
+  }
+
+  const sourceDocsForProject = (projectId: string) => {
+    const projectQuotations = sourceDocs.filter(doc => doc.type === 'Quotation' && doc.projectId === projectId)
+    const quotationIds = new Set(projectQuotations.map(doc => doc.docId))
+    return sourceDocs.filter(doc =>
+      doc.projectId === projectId || (doc.type === 'SOW' && doc.quotationRef && quotationIds.has(doc.quotationRef))
+    )
+  }
+
+  const linkedProjectDocs = (type: 'Quotation' | 'SOW') => {
+    const clientKey = String(form.client || '').trim().toLocaleLowerCase()
+    const projectDocs = form.projectId ? sourceDocsForProject(form.projectId) : []
+    return sourceDocs
+      .filter(doc => {
+        if (doc.type !== type) return false
+        if (doc.docId === (type === 'Quotation' ? form.quotationRef : form.sowRef)) return true
+        if (!form.projectId) return !clientKey || String(doc.client || '').trim().toLocaleLowerCase() === clientKey
+        if (projectDocs.includes(doc)) return true
+        // Older documents may have a client link but no project_id. Keep those
+        // available so they can still be attached to the selected project.
+        return !doc.projectId && clientKey && String(doc.client || '').trim().toLocaleLowerCase() === clientKey
+      })
+      .sort((a, b) => {
+        const aLinked = a.projectId === form.projectId ? 1 : 0
+        const bLinked = b.projectId === form.projectId ? 1 : 0
+        if (aLinked !== bLinked) return bLinked - aLinked
+        const approved = ['approved', 'accepted', 'signed', 'completed']
+        const aApproved = approved.includes(String(a.status || '').toLowerCase()) ? 1 : 0
+        const bApproved = approved.includes(String(b.status || '').toLowerCase()) ? 1 : 0
+        return bApproved - aApproved
+      })
+  }
+
+  const autoLinkedProject = useRef('')
+  useEffect(() => {
+    const projectId = form.projectId
+    if (!projectId || sourceDocs.length === 0 || autoLinkedProject.current === projectId) return
+    autoLinkedProject.current = projectId
+    const relatedDocs = sourceDocsForProject(projectId)
+    const preferred = (type: 'Quotation' | 'SOW') => relatedDocs
+      .filter(doc => doc.type === type)
+      .sort((a, b) => {
+        const approved = ['approved', 'accepted', 'signed', 'completed']
+        return Number(approved.includes(String(b.status || '').toLowerCase())) - Number(approved.includes(String(a.status || '').toLowerCase()))
+      })[0]
+    const quotation = preferred('Quotation')
+    const sow = preferred('SOW')
+    if (quotation || sow) {
+      setForm(prev => prev.projectId !== projectId ? prev : ({
+        ...prev,
+        quotationRef: prev.quotationRef || quotation?.docId || '',
+        sowRef: prev.sowRef || sow?.docId || '',
+      }))
+    }
+  }, [form.projectId, sourceDocs])
+
+  function handleProjectChange(projectId: string) {
+    autoLinkedProject.current = projectId
+    if (!projectId) {
+      setForm(prev => ({ ...prev, projectId: '', quotationRef: '', sowRef: '' }))
+      return
+    }
+    const relatedDocs = sourceDocsForProject(projectId)
+    const preferred = (type: 'Quotation' | 'SOW') => relatedDocs
+      .filter(doc => doc.type === type)
+      .sort((a, b) => {
+        const approved = ['approved', 'accepted', 'signed', 'completed']
+        return Number(approved.includes(String(b.status || '').toLowerCase())) - Number(approved.includes(String(a.status || '').toLowerCase()))
+      })[0]
+    const quotation = preferred('Quotation')
+    const sow = preferred('SOW')
+    setForm(prev => ({
+      ...prev,
+      projectId,
+      quotationRef: quotation?.docId || '',
+      sowRef: sow?.docId || '',
     }))
   }
 
@@ -1241,26 +1319,26 @@ function AgreementsPageContent() {
             </div>
           <div className="space-y-5 py-2">
             <div className="bg-muted/30 p-4 rounded-lg border border-border space-y-3">
-              <p className="text-xs font-semibold text-gold uppercase tracking-wide">Approved Documents</p>
-              <p className="text-xs text-muted-foreground">Link the accepted quotation and approved Scope of Work. The agreement refers to both; it does not create a second project value.</p>
+              <p className="text-xs font-semibold text-gold uppercase tracking-wide">Project Documents</p>
+              <p className="text-xs text-muted-foreground">Documents linked to this project appear first, with their current status. The agreement refers to them; it does not create a second project value.</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <Label>Approved Quotation</Label>
+                  <Label>Quotation Reference</Label>
                   <Select value={form.quotationRef || 'none'} onValueChange={value => value === 'none' ? setForm(prev => ({ ...prev, quotationRef: '' })) : handleSourceDocSelect(value)}>
-                    <SelectTrigger><SelectValue placeholder="Select approved quotation" /></SelectTrigger>
+                    <SelectTrigger><SelectValue placeholder="Select a project quotation" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">No quotation linked</SelectItem>
-                      {sourceDocs.filter(d => d.type === 'Quotation' && (['approved', 'accepted', 'signed', 'completed'].includes(String(d.status).toLowerCase()) || d.docId === form.quotationRef)).map(d => <SelectItem key={d.docId} value={d.docId}>{d.docId} · {d.client}</SelectItem>)}
+                      {linkedProjectDocs('Quotation').map(d => <SelectItem key={d.docId} value={d.docId}>{d.docId} · {d.client} · {d.status || 'unknown status'}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>
                 <div className="space-y-1">
-                  <Label>Approved Scope of Work</Label>
+                  <Label>Scope of Work Reference</Label>
                   <Select value={form.sowRef || 'none'} onValueChange={value => value === 'none' ? setForm(prev => ({ ...prev, sowRef: '' })) : handleSourceDocSelect(value)}>
-                    <SelectTrigger><SelectValue placeholder="Select approved SOW" /></SelectTrigger>
+                    <SelectTrigger><SelectValue placeholder="Select a project SOW" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">No SOW linked</SelectItem>
-                      {sourceDocs.filter(d => d.type === 'SOW' && (['approved', 'accepted', 'signed', 'completed'].includes(String(d.status).toLowerCase()) || d.docId === form.sowRef)).map(d => <SelectItem key={d.docId} value={d.docId}>{d.docId} · {d.client}</SelectItem>)}
+                      {linkedProjectDocs('SOW').map(d => <SelectItem key={d.docId} value={d.docId}>{d.docId} · {d.client} · {d.status || 'unknown status'}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>
@@ -1285,7 +1363,7 @@ function AgreementsPageContent() {
                   />
                 </div>
                 <div className="space-y-1"><Label>Contact Person</Label><Input placeholder="Representative name" value={form.contact} onChange={e => setForm({ ...form, contact: e.target.value })} /></div>
-                <div className="col-span-1 sm:col-span-2"><ProjectAssociationField clientName={form.client} value={form.projectId || ''} onChange={projectId => setForm({ ...form, projectId } as any)} /></div>
+                <div className="col-span-1 sm:col-span-2"><ProjectAssociationField clientName={form.client} value={form.projectId || ''} onChange={handleProjectChange} /></div>
                 <div className="col-span-1 sm:col-span-2 space-y-1"><Label>Client Address</Label><Textarea rows={2} placeholder="Registered or billing address" value={form.clientAddress || ''} onChange={e => setForm({ ...form, clientAddress: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Agreement Type</Label>
                   <Select value={form.type} onValueChange={v => setForm({ ...form, type: v })}>
@@ -1448,7 +1526,7 @@ function AgreementsPageContent() {
                   />
                 </div>
                 <div className="space-y-1"><Label>Contact Person</Label><Input placeholder="Representative name" value={form.contact} onChange={e => setForm({ ...form, contact: e.target.value })} /></div>
-                <div className="col-span-1 sm:col-span-2"><ProjectAssociationField clientName={form.client} value={form.projectId || ''} onChange={projectId => setForm({ ...form, projectId } as any)} /></div>
+                <div className="col-span-1 sm:col-span-2"><ProjectAssociationField clientName={form.client} value={form.projectId || ''} onChange={handleProjectChange} /></div>
                 <div className="space-y-1"><Label>Agreement Type</Label>
                   <Select value={form.type} onValueChange={v => setForm({ ...form, type: v })}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
@@ -1476,8 +1554,8 @@ function AgreementsPageContent() {
                 <div className="space-y-1"><Label>Client Email</Label><Input type="email" placeholder="client@company.com" value={(form as any).email || ''} onChange={e => setForm({ ...form, email: e.target.value } as any)} /></div>
                 <div className="col-span-1 sm:col-span-2 space-y-1"><Label>Client Address</Label><Textarea rows={2} placeholder="Registered or billing address" value={form.clientAddress || ''} onChange={e => setForm({ ...form, clientAddress: e.target.value })} /></div>
                 <div className="col-span-1 sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1"><Label>Approved Quotation Reference</Label><Select value={form.quotationRef || 'none'} onValueChange={value => value === 'none' ? setForm(prev => ({ ...prev, quotationRef: '' })) : handleSourceDocSelect(value)}><SelectTrigger><SelectValue placeholder="Select quotation" /></SelectTrigger><SelectContent><SelectItem value="none">No quotation linked</SelectItem>{sourceDocs.filter(d => d.type === 'Quotation' && (['approved', 'accepted', 'signed', 'completed'].includes(String(d.status).toLowerCase()) || d.docId === form.quotationRef)).map(d => <SelectItem key={d.docId} value={d.docId}>{d.docId} · {d.client}</SelectItem>)}</SelectContent></Select></div>
-                  <div className="space-y-1"><Label>Approved SOW Reference</Label><Select value={form.sowRef || 'none'} onValueChange={value => value === 'none' ? setForm(prev => ({ ...prev, sowRef: '' })) : handleSourceDocSelect(value)}><SelectTrigger><SelectValue placeholder="Select SOW" /></SelectTrigger><SelectContent><SelectItem value="none">No SOW linked</SelectItem>{sourceDocs.filter(d => d.type === 'SOW' && (['approved', 'accepted', 'signed', 'completed'].includes(String(d.status).toLowerCase()) || d.docId === form.sowRef)).map(d => <SelectItem key={d.docId} value={d.docId}>{d.docId} · {d.client}</SelectItem>)}</SelectContent></Select></div>
+                  <div className="space-y-1"><Label>Quotation Reference</Label><Select value={form.quotationRef || 'none'} onValueChange={value => value === 'none' ? setForm(prev => ({ ...prev, quotationRef: '' })) : handleSourceDocSelect(value)}><SelectTrigger><SelectValue placeholder="Select quotation" /></SelectTrigger><SelectContent><SelectItem value="none">No quotation linked</SelectItem>{linkedProjectDocs('Quotation').map(d => <SelectItem key={d.docId} value={d.docId}>{d.docId} · {d.client} · {d.status || 'unknown status'}</SelectItem>)}</SelectContent></Select></div>
+                  <div className="space-y-1"><Label>Scope of Work Reference</Label><Select value={form.sowRef || 'none'} onValueChange={value => value === 'none' ? setForm(prev => ({ ...prev, sowRef: '' })) : handleSourceDocSelect(value)}><SelectTrigger><SelectValue placeholder="Select SOW" /></SelectTrigger><SelectContent><SelectItem value="none">No SOW linked</SelectItem>{linkedProjectDocs('SOW').map(d => <SelectItem key={d.docId} value={d.docId}>{d.docId} · {d.client} · {d.status || 'unknown status'}</SelectItem>)}</SelectContent></Select></div>
                 </div>
                 
                 {(!form.items || (form.items.length === 0 && form.services)) ? (

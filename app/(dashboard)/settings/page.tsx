@@ -286,6 +286,22 @@ function SettingsPageContent() {
     invoicePaymentInstructions: 'Please transfer the payment to our bank account or scan the UPI QR code.',
     invoiceFooter: 'Netgain Studio | mail.netgain@gmail.com | 9347102347',
     invoiceAdditionalText: '',
+    sowTimeline: 'As agreed in the approved project plan',
+    sowObjectives: 'Deliver the outcomes agreed in the approved quotation and project plan.',
+    sowDeliverables: '',
+    sowExclusions: 'Third-party subscriptions, hosting, domain renewal, and paid advertising spend',
+    sowRevisions: 'Two rounds of revisions per deliverable',
+    sowConfidentiality: 'Both parties will protect confidential information shared for this engagement.',
+    sowJurisdiction: 'Hyderabad, Telangana, India',
+    agreementPaymentTerms: 'Invoices will be raised against the approved project milestones.',
+    agreementConfidentiality: 'Both parties will protect confidential information shared for this engagement.',
+    agreementLiability: '',
+    agreementRevisions: 'Changes outside the agreed scope require written approval and may affect fees or timeline.',
+    agreementDisputeResolution: 'The parties will first attempt to resolve disputes through good-faith discussion.',
+    agreementIp: 'Project intellectual property transfers to the client after final payment.',
+    agreementCancellation: 'Either party may terminate this agreement with 30 days written notice.',
+    agreementJurisdiction: 'Hyderabad, Telangana, India',
+    agreementDuration: '',
     quotationPrefix: 'QT-',
     invoicePrefix: 'INV-',
     agreementPrefix: 'AGR-',
@@ -1026,12 +1042,18 @@ function SettingsPageContent() {
           <Card className="mb-6">
             <CardHeader><CardTitle className="text-sm flex items-center gap-2"><FileText className="h-4 w-4 text-gold" />Document Templates</CardTitle></CardHeader>
             <CardContent>
-              <p className="text-xs text-muted-foreground mb-4">Select the default visual design that will be used for all generated PDFs (Quotations, Invoices, SOWs, Agreements). Users can still override this per-document when generating.</p>
-              <div className="max-w-2xl">
-                <TemplateSelector
-                  value={(docs as any).defaultTemplateId || 'modern'}
-                  onChange={id => setDocs({ ...docs, defaultTemplateId: id } as any)}
-                />
+              <p className="text-xs text-muted-foreground mb-4">Choose a saved default design for each document type. Staff can still change the design for an individual document.</p>
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                {(['Quotation', 'Invoice', 'SOW', 'Agreement'] as const).map(category => (
+                  <div key={category} className="rounded-xl border border-border/70 bg-muted/10 p-4 space-y-3">
+                    <Label className="text-xs font-semibold uppercase tracking-wide text-gold">{category === 'SOW' ? 'Scope of Work' : category}</Label>
+                    <TemplateSelector
+                      category={category}
+                      value={(docs as any).defaultTemplateIds?.[category] || 'modern'}
+                      onChange={id => setDocs({ ...docs, defaultTemplateIds: { ...((docs as any).defaultTemplateIds || {}), [category]: id } } as any)}
+                    />
+                  </div>
+                ))}
               </div>
             </CardContent>
           </Card>
@@ -1097,6 +1119,44 @@ function SettingsPageContent() {
               <FieldRow label="Agreement Payment Schedule" hint="One schedule point per line. Used in Agreements.">
                 <Textarea className="min-h-24" value={docs.paymentSchedule} onChange={e => setDocs({ ...docs, paymentSchedule: e.target.value })} placeholder="- 50% advance payment to commence work&#10;- Remaining balance due upon project completion / monthly for retainers&#10;- All amounts are exclusive of applicable GST" />
               </FieldRow>
+              <Separator />
+              <div className="space-y-4">
+                <div>
+                  <Label className="text-base font-semibold text-gold">Default Scope of Work</Label>
+                  <p className="text-xs text-muted-foreground mt-1">These values prefill new SOWs and can be changed on each document.</p>
+                </div>
+                <FieldRow label="Default Timeline"><Input value={(docs as any).sowTimeline || ''} onChange={e => setDocs({ ...docs, sowTimeline: e.target.value })} placeholder="As agreed in the approved project plan" /></FieldRow>
+                <FieldRow label="Default Objectives"><Textarea rows={2} value={(docs as any).sowObjectives || ''} onChange={e => setDocs({ ...docs, sowObjectives: e.target.value })} /></FieldRow>
+                <FieldRow label="Default Deliverables"><Textarea rows={3} value={(docs as any).sowDeliverables || ''} onChange={e => setDocs({ ...docs, sowDeliverables: e.target.value })} placeholder="One deliverable per line" /></FieldRow>
+                <FieldRow label="Default Exclusions"><Textarea rows={2} value={(docs as any).sowExclusions || ''} onChange={e => setDocs({ ...docs, sowExclusions: e.target.value })} /></FieldRow>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <FieldRow label="Revision Policy"><Textarea rows={2} value={(docs as any).sowRevisions || ''} onChange={e => setDocs({ ...docs, sowRevisions: e.target.value })} /></FieldRow>
+                  <FieldRow label="Confidentiality"><Textarea rows={2} value={(docs as any).sowConfidentiality || ''} onChange={e => setDocs({ ...docs, sowConfidentiality: e.target.value })} /></FieldRow>
+                </div>
+                <FieldRow label="Jurisdiction"><Input value={(docs as any).sowJurisdiction || ''} onChange={e => setDocs({ ...docs, sowJurisdiction: e.target.value })} /></FieldRow>
+              </div>
+              <Separator />
+              <div className="space-y-4">
+                <div>
+                  <Label className="text-base font-semibold text-gold">Default Agreement Clauses</Label>
+                  <p className="text-xs text-muted-foreground mt-1">Defaults fill new agreements. Edit them for each client or project as needed.</p>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <FieldRow label="Duration"><Input value={(docs as any).agreementDuration || ''} onChange={e => setDocs({ ...docs, agreementDuration: e.target.value })} placeholder="Optional" /></FieldRow>
+                  <FieldRow label="Governing Jurisdiction"><Input value={(docs as any).agreementJurisdiction || ''} onChange={e => setDocs({ ...docs, agreementJurisdiction: e.target.value })} /></FieldRow>
+                </div>
+                <FieldRow label="Payment Obligations"><Textarea rows={2} value={(docs as any).agreementPaymentTerms || ''} onChange={e => setDocs({ ...docs, agreementPaymentTerms: e.target.value })} /></FieldRow>
+                <FieldRow label="Confidentiality"><Textarea rows={2} value={(docs as any).agreementConfidentiality || ''} onChange={e => setDocs({ ...docs, agreementConfidentiality: e.target.value })} /></FieldRow>
+                <FieldRow label="Intellectual Property"><Textarea rows={2} value={(docs as any).agreementIp || ''} onChange={e => setDocs({ ...docs, agreementIp: e.target.value })} /></FieldRow>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <FieldRow label="Liability"><Textarea rows={2} value={(docs as any).agreementLiability || ''} onChange={e => setDocs({ ...docs, agreementLiability: e.target.value })} placeholder="Optional clause" /></FieldRow>
+                  <FieldRow label="Changes and Revisions"><Textarea rows={2} value={(docs as any).agreementRevisions || ''} onChange={e => setDocs({ ...docs, agreementRevisions: e.target.value })} /></FieldRow>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <FieldRow label="Dispute Resolution"><Textarea rows={2} value={(docs as any).agreementDisputeResolution || ''} onChange={e => setDocs({ ...docs, agreementDisputeResolution: e.target.value })} /></FieldRow>
+                  <FieldRow label="Cancellation"><Textarea rows={2} value={(docs as any).agreementCancellation || ''} onChange={e => setDocs({ ...docs, agreementCancellation: e.target.value })} /></FieldRow>
+                </div>
+              </div>
               <Separator />
               <FieldRow label="Additional Custom Terms" hint="One term per line. These will appear as bullet points.">
                 <Textarea className="min-h-32" value={docs.extraTerms} onChange={e => setDocs({ ...docs, extraTerms: e.target.value })} placeholder="Intellectual property will be transferred upon final payment.&#10;Support covers bug fixes for 30 days post-launch." />

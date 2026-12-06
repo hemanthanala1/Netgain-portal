@@ -111,8 +111,8 @@ function SOWPageContent() {
   const [companyDocs, setCompanyDocs] = useState<any>(null)
 
   useEffect(() => {
-    if (companyDocs?.defaultTemplateId) {
-      setTemplateId(companyDocs.defaultTemplateId)
+    if (companyDocs?.defaultTemplateIds?.SOW || companyDocs?.defaultTemplateId) {
+      setTemplateId(companyDocs.defaultTemplateIds?.SOW || companyDocs.defaultTemplateId)
     }
   }, [companyDocs])
 
@@ -366,7 +366,7 @@ function SOWPageContent() {
         customTerms: getSowTerms(sow, docs),
         items: sow.items || []
       })
-      setTemplateId((sow as any).template_id || (sow as any).templateId || docs?.defaultTemplateId || 'modern')
+      setTemplateId((sow as any).template_id || (sow as any).templateId || docs?.defaultTemplateIds?.SOW || docs?.defaultTemplateId || 'modern')
     } else {
       setForm({
         client: '',
@@ -379,18 +379,18 @@ function SOWPageContent() {
         project: '',
         projectId: '',
         value: '',
-        timeline: '',
+        timeline: docs?.sowTimeline || '',
         issueDate: new Date().toISOString().slice(0, 10),
         startDate: '',
         endDate: '',
-        objectives: '',
-        deliverables: '',
+        objectives: docs?.sowObjectives || '',
+        deliverables: docs?.sowDeliverables || '',
         milestones: '',
         payment: '50% advance to start, balance on delivery',
-        exclusions: 'Domain registration and renewal, Hosting fees, Third-party API/tool subscriptions, Ad spend',
-        revisions: '2 rounds of revisions included per deliverable',
-        confidentiality: 'Both parties agree to maintain strict confidentiality of all shared information.',
-        jurisdiction: 'Hyderabad, Telangana, India',
+        exclusions: docs?.sowExclusions || '',
+        revisions: docs?.sowRevisions || '',
+        confidentiality: docs?.sowConfidentiality || '',
+        jurisdiction: docs?.sowJurisdiction || '',
         customTerms: compileDefaultSowTerms(docs),
         items: [] as any[]
       })
@@ -678,7 +678,9 @@ function SOWPageContent() {
     if (f.objectives && f.objectives.trim()) {
       contentParts.push('## Objectives', f.objectives)
     }
-    if (deliverablesMarkdown) {
+    // When structured service items exist, their descriptions are already
+    // rendered inside the investment table. Avoid printing the same block twice.
+    if (deliverablesMarkdown && (!f.items || f.items.length === 0)) {
       contentParts.push('## Deliverables', deliverablesMarkdown)
     }
     if (f.milestones && f.milestones.trim()) {

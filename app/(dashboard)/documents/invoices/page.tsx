@@ -375,8 +375,8 @@ function InvoicesPageContent() {
   const [companyDocs, setCompanyDocs] = useState<any>(null)
 
   useEffect(() => {
-    if (companyDocs?.defaultTemplateId) {
-      setTemplateId(companyDocs.defaultTemplateId)
+    if (companyDocs?.defaultTemplateIds?.Invoice || companyDocs?.defaultTemplateId) {
+      setTemplateId(companyDocs.defaultTemplateIds?.Invoice || companyDocs.defaultTemplateId)
     }
   }, [companyDocs])
   const [businessTypes, setBusinessTypes] = useState<string[]>([
@@ -779,7 +779,7 @@ function InvoicesPageContent() {
       customSubtotal: inv.customSubtotal || null,
       items: (inv.items && inv.items.length > 0) ? inv.items : legacyItems,
     })
-    setTemplateId((inv as any).template_id || (inv as any).templateId || companyDocs?.defaultTemplateId || 'modern')
+    setTemplateId((inv as any).template_id || (inv as any).templateId || companyDocs?.defaultTemplateIds?.Invoice || companyDocs?.defaultTemplateId || 'modern')
   }
 
   function toggleSvc(id: string) {
