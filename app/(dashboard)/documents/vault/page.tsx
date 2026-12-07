@@ -1323,7 +1323,7 @@ function VaultListContent() {
       ) : (
         <>
           {/* Folder Grouping Tabs */}
-          <div className="flex overflow-x-auto pb-2 no-scrollbar gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {folders.map(folder => {
               const Icon = folder.icon
               const isActive = selectedFolder === folder.id

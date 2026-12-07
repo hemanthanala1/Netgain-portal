@@ -3401,11 +3401,27 @@ function ClientDashboardContent() {
             {['quotations', 'sow', 'agreements', 'invoices', 'marketing', 'documents'].includes(activeTab) && !selectedDoc && (
               <div className="p-4 sm:p-6 space-y-4">
                 <div>
-                  <h1 className="text-xl font-bold capitalize text-foreground">{activeTab === 'documents' ? 'Documents' : activeTab === 'invoices' ? 'Billing' : activeTab}</h1>
-                  <p className="text-xs text-muted-foreground mt-1">Search and manage all shared {activeTab} files.</p>
+                  <h1 className="text-xl font-bold capitalize text-foreground">{activeTab === 'documents' ? 'Documents' : activeTab === 'invoices' ? 'Billing' : activeTab === 'sow' ? 'Scope of Work' : activeTab}</h1>
+                  <p className="text-xs text-muted-foreground mt-1">View shared documents by category, search, or status.</p>
                 </div>
 
+                {activeTab !== 'invoices' && (
+                  <nav aria-label="Document categories" className="flex flex-wrap gap-2">
+                    {[['documents', 'All documents', null], ['quotations', 'Quotations', 'Quotation'], ['sow', 'Scope of Work', 'SOW'], ['agreements', 'Agreements', 'Agreement']].map(([tab, label, type]) => (
+                      <Button key={tab!} variant={activeTab === tab ? 'default' : 'outline'} size="sm" aria-pressed={activeTab === tab} onClick={() => setActiveTab(tab!)}>
+                        {label}<span className="ml-2 opacity-70">{docs.filter(d => type ? d.type === type : d.type !== 'Invoice').length}</span>
+                      </Button>
+                    ))}
+                  </nav>
+                )}
                 <DataTable
+                  key={activeTab}
+                  filterDefs={[
+                    ...(activeTab === 'documents' ? [{ key: 'type', label: 'Document type', options: [{ label: 'Quotation', value: 'Quotation' }, { label: 'Scope of Work', value: 'SOW' }, { label: 'Agreement', value: 'Agreement' }, { label: 'Report', value: 'Marketing' }] }] : []),
+                    { key: 'status', label: 'Status', options: Array.from(new Set(tabDocs.map(d => d.status))).sort().map(status => ({ label: status.replace(/\b\w/g, c => c.toUpperCase()), value: status })) }
+                  ]}
+                  emptyTitle="No documents found"
+                  emptyDescription="Try another category, status, or search."
                   data={tabDocs}
                   columns={documentColumns}
                   searchPlaceholder="Search documents by ID or Title..."

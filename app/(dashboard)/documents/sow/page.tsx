@@ -1099,6 +1099,20 @@ function SOWPageContent() {
           variant: 'gold'
         }}
       />
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4" aria-label="Scope of Work summary">
+        {[
+          { label: 'Total', value: sows.length },
+          { label: 'Signed', value: sows.filter(s => s.status.trim().toLowerCase() === 'signed').length },
+          { label: 'Draft', value: sows.filter(s => s.status.trim().toLowerCase() === 'draft').length },
+          { label: 'Sent', value: sows.filter(s => ['sent', 'sent to client'].includes(s.status.trim().toLowerCase())).length }
+        ].map(stat => (
+          <Card key={stat.label}><CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">{stat.label}</p>
+            <p className="text-2xl font-bold mt-1">{loading ? '—' : stat.value}</p>
+          </CardContent></Card>
+        ))}
+      </div>
+
       <DataTable
         data={sows}
         columns={columns}

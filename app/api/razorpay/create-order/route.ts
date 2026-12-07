@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import Razorpay from 'razorpay'
+import { canReadDocument } from '@/lib/document-access'
 import { decrypt } from '@/lib/crypto-helper'
 import { isMaskedValue, loadLatestCompanySettings } from '@/lib/settings-security'
 
@@ -48,21 +49,25 @@ export async function POST(request: NextRequest) {
     // Check authoritative invoice record to prevent paying already-settled invoices or empty amounts
     const { data: invoiceRow } = await supabase
       .from('invoices')
-      .select('doc_id, status, amount')
+      .select('id, doc_id, status, amount, client_id, published, visibility_status')
       .eq('doc_id', invoiceId)
       .maybeSingle()
 
-    if (invoiceRow?.status === 'paid') {
+    if (!invoiceRow || !await canReadDocument(request, invoiceRow, 'Invoice')) {
+      return NextResponse.json({ error: 'Invoice unavailable' }, { status: 403 })
+    }
+
+    if (invoiceRow.status.toLowerCase() === 'paid') {
       return NextResponse.json({ error: 'This invoice has already been paid' }, { status: 400 })
     }
 
-    const numericAmount = Number(amount ?? invoiceRow?.amount ?? 0)
+    const numericAmount = Number(invoiceRow.amount)
     const amountPaise = Math.round(numericAmount * 100)
     if (!Number.isFinite(amountPaise) || amountPaise < 100) {
       return NextResponse.json({ error: 'Invalid invoice amount for online payment' }, { status: 400 })
     }
 
-    const activeCurrency = String(currency || configuredCurrency || 'INR').trim().toUpperCase() || 'INR'
+    const activeCurrency = String(configuredCurrency || 'INR').trim().toUpperCase() || 'INR'
 
     const razorpay = new Razorpay({
       key_id: cleanKeyId,
