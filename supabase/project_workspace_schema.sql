@@ -92,9 +92,9 @@ ALTER TABLE public.project_reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.project_activity_timeline ENABLE ROW LEVEL SECURITY;
 
 -- Define Policies: Allow all access for authenticated and anonymous users for easy setup
-CREATE POLICY "Public Full Access Project Requirements" ON public.project_requirements FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Public Full Access Project Requirement Submissions" ON public.project_requirement_submissions FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Public Full Access Project Files" ON public.project_files FOR ALL USING (true) WITH CHECK (true);
+-- Staff policies are installed by portal_workspace_actions_cutover.sql.
+-- Staff policies are installed by portal_workspace_actions_cutover.sql.
+-- Staff policies are installed by portal_workspace_actions_cutover.sql.
 CREATE POLICY "Public Full Access Project Links" ON public.project_links FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Public Full Access Project Reports" ON public.project_reports FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Public Full Access Project Activity Timeline" ON public.project_activity_timeline FOR ALL USING (true) WITH CHECK (true);

@@ -26,9 +26,8 @@ CREATE TABLE IF NOT EXISTS public.support_messages (
 -- 3. Enable Row Level Security (RLS)
 ALTER TABLE public.support_messages ENABLE ROW LEVEL SECURITY;
 
--- 4. Create RLS Policies
+-- 4. Remove legacy public access; apply portal_support_meetings_cutover.sql for staff access.
 DROP POLICY IF EXISTS "Public Full Access Support Messages" ON public.support_messages;
-CREATE POLICY "Public Full Access Support Messages" ON public.support_messages FOR ALL USING (true) WITH CHECK (true);
 
 -- 5. Enable Realtime Publications
 ALTER TABLE public.support_messages REPLICA IDENTITY FULL;

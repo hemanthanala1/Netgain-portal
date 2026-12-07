@@ -1,3 +1,4 @@
+import { validCronAuthorization } from '@/lib/meeting-webhook-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/crypto-helper'
@@ -162,6 +163,9 @@ async function dispatchMessage(supabaseClient: any, meeting: any, channel: 'emai
 }
 
 export async function POST(request: NextRequest) {
+  if (!validCronAuthorization(request.headers.get('authorization'), process.env.CRON_SECRET)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
   try {
     if (!supabase) {
       return NextResponse.json({ error: 'Supabase database client not configured' }, { status: 500 })

@@ -1,3 +1,4 @@
+import { validCalSignature } from '@/lib/meeting-webhook-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
@@ -10,8 +11,11 @@ const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, s
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
-    console.log('[CAL.COM WEBHOOK RECEIVED]', JSON.stringify(body, null, 2))
+    const rawBody = await request.text()
+    if (!validCalSignature(rawBody, request.headers.get('x-cal-signature-256'), process.env.CAL_WEBHOOK_SECRET)) {
+      return NextResponse.json({ error: 'Invalid webhook signature' }, { status: 401 })
+    }
+    const body = JSON.parse(rawBody)
 
     if (!supabase) {
       return NextResponse.json({ error: 'Database not initialized' }, { status: 500 })

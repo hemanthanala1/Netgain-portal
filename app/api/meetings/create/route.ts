@@ -1,3 +1,4 @@
+import { authenticateStaffRequest } from '@/lib/ads/server-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt } from '@/lib/crypto-helper'
@@ -11,6 +12,8 @@ if (supabaseUrl && !supabaseUrl.startsWith('http://') && !supabaseUrl.startsWith
 const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, supabaseServiceKey) : null
 
 export async function POST(request: NextRequest) {
+  const staffAccess = await authenticateStaffRequest(request, 'meetings:create')
+  if (!staffAccess.user) return staffAccess.errorResponse!
   try {
     const authHeader = request.headers.get('authorization')
     const token = authHeader?.replace('Bearer ', '')

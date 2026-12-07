@@ -56,7 +56,7 @@ ALTER TABLE public.project_approvals ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Public Full Access Project Risks" ON public.project_risks FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Public Full Access Project Dependencies" ON public.project_dependencies FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Public Full Access Project Notes" ON public.project_notes FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Public Full Access Project Approvals" ON public.project_approvals FOR ALL USING (true) WITH CHECK (true);
+-- Staff policies are installed by portal_workspace_actions_cutover.sql.
 
 -- ── ENABLE REALTIME REPLICATION ──────────────────────────────────────────
 

@@ -52,7 +52,7 @@ import { GlobalSearch } from '@/components/ui/global-search'
 import { UniversalTimeline } from '@/components/ui/version-timeline'
 import { downloadAuthorizedFile, extractGoogleDriveFileId, fetchSharedSettings } from '@/lib/download-helper'
 import { formatters } from '@/lib/ads/aggregator'
-import { getCachedData, setCachedData } from '@/lib/data-cache'
+import { invalidateCacheByPrefix } from '@/lib/data-cache'
 import { usePushNotifications } from '@/hooks/use-push-notifications'
 import {
   ERP_TIMEZONE,
@@ -259,11 +259,8 @@ function ClientDashboardContent() {
   const fetchTicketMessages = async (ticketId: string) => {
     setLoadingMessages(true)
     try {
-      const { data, error } = await supabase
-        .from('support_messages')
-        .select('*')
-        .eq('ticket_id', ticketId)
-        .order('created_at', { ascending: true })
+      const response = await fetch(`/api/client/notifications?ticketId=${encodeURIComponent(ticketId)}`, { cache: 'no-store' })
+      const { data, error } = await response.json()
       if (!error && data) {
         setChatMessages(data)
       }
@@ -278,26 +275,8 @@ function ClientDashboardContent() {
     if (selectedTicket?.id) {
       fetchTicketMessages(selectedTicket.id)
 
-      const channel = supabase
-        .channel(`ticket-messages-${selectedTicket.id}`)
-        .on(
-          'postgres_changes',
-          { event: 'INSERT', schema: 'public', table: 'support_messages', filter: `ticket_id=eq.${selectedTicket.id}` },
-          (payload: any) => {
-            setChatMessages(prev => {
-              if (prev.some(m => m.id === payload.new.id)) return prev
-              return [...prev, payload.new]
-            })
-            if (payload.new?.sender_role !== 'client') {
-              toast({ title: '💬 New Support Reply', description: payload.new?.message?.slice(0, 80) })
-            }
-          }
-        )
-        .subscribe()
-
-      return () => {
-        supabase.removeChannel(channel)
-      }
+      const timer = window.setInterval(() => fetchTicketMessages(selectedTicket.id), 15000)
+      return () => window.clearInterval(timer)
     }
   }, [selectedTicket?.id])
 
@@ -821,11 +800,11 @@ function ClientDashboardContent() {
         Promise.resolve(core.invoices),
         Promise.resolve(core.marketing_reports),
         Promise.resolve(core.projects),
-        supabase.from('client_notifications').select('*').or(`client_id.eq."${session.company}",client_id.eq."${session.email}"`).order('created_at', { ascending: false }),
+        fetch('/api/client/notifications', { cache: 'no-store' }).then(response => response.json()).catch(() => ({ data: [] })),
         Promise.resolve(core.tokens),
         fetchSharedSettings(true),
         session.clientId ? supabase.from('crm_clients').select('website, address, gst').eq('id', session.clientId).maybeSingle() : Promise.resolve({ data: null }),
-        supabase.from('meetings').select('*').or(`client_email.eq."${clientEmail}",client_name.eq."${session.company}"`).order('meeting_date', { ascending: false }),
+        fetch('/api/client/meetings', { cache: 'no-store' }).then(response => response.json()).catch(() => ({ data: [] })),
         supabase.from('team_members').select('id, name, email, profile_id'),
         fetch('/api/ads/client/reports', {
           headers: session.token ? { Authorization: `Bearer ${session.token}` } : {},
@@ -925,18 +904,14 @@ function ClientDashboardContent() {
       let announcementsList: any[] = []
 
       if (matchedProjects.length > 0) {
-        const projIds = matchedProjects.map(p => p.id)
-        const [reqs, pFiles, pLinks, pReps, pTime, pApprovals, milRes, taskRes, annRes] = await Promise.all([
-          supabase.from('project_requirements').select('*').in('project_id', projIds).order('created_at', { ascending: false }),
-          supabase.from('project_files').select('*').in('project_id', projIds).eq('visibility', 'Published to Client').order('uploaded_at', { ascending: false }),
-          supabase.from('project_links').select('*').in('project_id', projIds).eq('visibility', 'Published to Client').order('published_at', { ascending: false }),
-          supabase.from('project_reports').select('*').in('project_id', projIds).eq('visibility', 'Published to Client').order('uploaded_at', { ascending: false }),
-          supabase.from('project_activity_timeline').select('*').in('project_id', projIds).order('created_at', { ascending: false }),
-          supabase.from('project_approvals').select('*').in('project_id', projIds).order('requested_at', { ascending: false }),
-          supabase.from('project_milestones').select('*').in('project_id', projIds).order('order_index'),
-          supabase.from('project_tasks').select('*').in('project_id', projIds).order('created_at'),
-          supabase.from('project_announcements').select('*').in('project_id', projIds).eq('visibility', 'Published to Client').order('created_at', { ascending: false })
-        ])
+        const response = await fetch('/api/client/workspace', { credentials: 'include', cache: 'no-store' })
+        const workspace = response.ok ? await response.json() : {}
+        const empty = { data: [] }
+        const [reqs, pFiles, pLinks, pReps, pTime, pApprovals, milRes, taskRes, annRes] = [
+          'project_requirements', 'project_files', 'project_links', 'project_reports',
+          'project_activity_timeline', 'project_approvals', 'project_milestones', 'project_tasks', 'project_announcements'
+        ].map(table => workspace[table] || empty)
+        subsList = workspace.project_requirement_submissions?.data || []
 
         reqList = reqs.data || []
         pFilesList = pFiles.data || []
@@ -955,15 +930,7 @@ function ClientDashboardContent() {
         tasksList = taskRes.data || []
         announcementsList = annRes.data || []
 
-        if (reqList.length > 0) {
-          const reqIds = reqList.map((r: any) => r.id)
-          const { data: subs } = await supabase
-            .from('project_requirement_submissions')
-            .select('*')
-            .in('requirement_id', reqIds)
-            .order('submitted_at', { ascending: false })
-          subsList = subs || []
-        }
+
       }
 
       const returnData = {
@@ -987,9 +954,6 @@ function ClientDashboardContent() {
         adsReportsList: adsJson?.reports || []
       }
 
-      // Publication can change independently of the portal cache. Never restore
-      // previously published performance report cards from local storage.
-      setCachedData(`client_portal_${session.email}`, { ...returnData, adsReportsList: [] })
       return returnData
     } catch (err) {
       console.error(err)
@@ -997,9 +961,13 @@ function ClientDashboardContent() {
     }
   }
 
-  const { data: swrData, mutate: refreshClientData } = useSWR(session ? ['client_data', session.email] : null, fetchClientDataSWR, {
-    fallbackData: session ? getCachedData<any>(`client_portal_${session.email}`) ?? undefined : undefined,
-    revalidateOnFocus: false,
+  useEffect(() => {
+    // Remove legacy persistent snapshots that can outlive publication or account access.
+    invalidateCacheByPrefix('client_portal_')
+  }, [])
+
+  const { data: swrData, mutate: refreshClientData } = useSWR(session ? ['client_data', session.clientId, session.email] : null, fetchClientDataSWR, {
+    revalidateOnFocus: true,
     dedupingInterval: 30000,
   })
 
@@ -1050,13 +1018,7 @@ function ClientDashboardContent() {
       } else {
         if (res.status === 404) {
           setAdsReports((current: any[]) => current.filter((report) => report.id !== reportId))
-          if (session?.email) {
-            const cached = getCachedData<any>(`client_portal_${session.email}`)
-            if (cached) setCachedData(`client_portal_${session.email}`, {
-              ...cached,
-              adsReportsList: (cached.adsReportsList || []).filter((report: any) => report.id !== reportId)
-            })
-          }
+
         }
         toast({ title: 'Unable to Load Report', description: data.error || 'Could not load report dashboard.', variant: 'destructive' })
       }
@@ -1367,6 +1329,7 @@ function ClientDashboardContent() {
     try {
       const targetProjId = newTicketProjectId === 'none' ? null : newTicketProjectId
       const uploadedAttachments: any[] = []
+      if (newTicketFiles.length && !targetProjId) throw new Error('Select a project to attach files.')
       if (newTicketFiles.length > 0) {
         for (const file of newTicketFiles) {
           const formData = new FormData()
@@ -1377,62 +1340,21 @@ function ClientDashboardContent() {
 
           const res = await fetch('/api/project-files/upload', { method: 'POST', body: formData })
           const data = await res.json()
-          if (res.ok && data.url) {
+          if (!res.ok || !data.url) throw new Error(data.error || 'Attachment upload failed. Select a project for attachments.')
+          if (data.url) {
             uploadedAttachments.push({ name: file.name, url: data.url, provider: 'internal' })
-
-            if (targetProjId) {
-              await supabase.from('project_files').insert({
-                project_id: targetProjId,
-                name: data.fileName || file.name,
-                file_path: data.url,
-                category: 'Other Documents',
-                version: 1,
-                visibility: 'Published to Client',
-                uploaded_by: session?.name || 'Client'
-              })
-            }
           }
         }
       }
 
-      const { data: newTicket, error } = await supabase
-        .from('client_notifications')
-        .insert({
-          client_id: session?.company || session?.email,
-          title: newTicketSubject.trim(),
-          message: newTicketDescription.trim(),
-          type: 'support',
-          is_read: false,
-          status: 'open',
-          priority: newTicketPriority,
-          project_id: targetProjId,
-          request_type: newTicketType,
-          attachments: uploadedAttachments,
-          timeline: [
-            { event: 'Ticket created', date: new Date().toISOString(), by: session?.name || 'You', notes: `Created under project: ${projects.find(p => p.id === targetProjId)?.title || 'General'}` }
-          ]
-        })
-        .select()
-        .single()
-
-      if (error) throw error
-
-      toast({ title: 'Support Ticket Raised', description: 'Our support team has been notified.' })
-
-      fetch('/api/push/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          targetType: 'all_admins',
-          payload: {
-            title: `🎫 New ${newTicketType} Request`,
-            body: `${session?.name || 'A client'} raised support ticket: "${newTicketSubject}"`,
-            url: '/support',
-            type: 'support',
-            tag: 'support-ticket'
-          }
-        })
-      }).catch(console.warn)
+      const response = await fetch('/api/client/support', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'create', title: newTicketSubject.trim(), message: newTicketDescription.trim(),
+          priority: newTicketPriority, projectId: targetProjId, requestType: newTicketType, attachments: uploadedAttachments })
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Unable to create ticket')
+      toast({ title: 'Support Ticket Raised', description: 'Your request is available to our support team.' })
 
       setIsSubmitModalOpen(false)
       setNewTicketSubject('')
@@ -1453,6 +1375,7 @@ function ClientDashboardContent() {
     setSendingMessage(true)
     try {
       const uploadedAttachments: any[] = []
+      if (chatFiles.length && !selectedTicket?.project_id) throw new Error('Attachments require a request linked to a project.')
       if (chatFiles.length > 0) {
         for (const file of chatFiles) {
           const formData = new FormData()
@@ -1463,69 +1386,23 @@ function ClientDashboardContent() {
 
           const res = await fetch('/api/project-files/upload', { method: 'POST', body: formData })
           const data = await res.json()
-          if (res.ok && data.url) {
+          if (!res.ok || !data.url) throw new Error(data.error || 'Attachment upload failed. Select a project for attachments.')
+          if (data.url) {
             uploadedAttachments.push({ name: file.name, url: data.url, provider: 'internal' })
           }
         }
       }
 
-      const { error: msgErr } = await supabase
-        .from('support_messages')
-        .insert({
-          ticket_id: selectedTicket.id,
-          sender_id: session?.id || session?.email,
-          sender_name: session?.name || 'Client',
-          sender_role: 'client',
-          message: chatInput.trim(),
-          attachments: uploadedAttachments
-        })
-
-      if (msgErr) throw msgErr
-
-      const updatedTimeline = [
-        ...(selectedTicket.timeline || []),
-        { event: 'Your reply', date: new Date().toISOString(), by: session?.name || 'You', notes: chatInput.slice(0, 50) }
-      ]
-
-      await supabase
-        .from('client_notifications')
-        .update({
-          reply: chatInput.trim(),
-          status: 'waiting_for_team',
-          updated_at: new Date().toISOString(),
-          is_read: false,
-          timeline: updatedTimeline
-        })
-        .eq('id', selectedTicket.id)
-
+      const response = await fetch('/api/client/support', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reply', ticketId: selectedTicket.id, message: chatInput.trim(), attachments: uploadedAttachments })
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Unable to send reply')
       setChatInput('')
       setChatFiles([])
-
-      setSelectedTicket((prev: any) => {
-        if (!prev) return null;
-        return {
-          ...prev,
-          reply: chatInput.trim(),
-          status: 'waiting_for_team',
-          timeline: updatedTimeline
-        };
-      })
-
-      fetch('/api/push/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          targetType: 'all_admins',
-          payload: {
-            title: `💬 Reply on: ${selectedTicket.title}`,
-            body: `${session?.name || 'Client'}: ${chatInput.slice(0, 80)}`,
-            url: '/support',
-            type: 'support',
-            tag: `ticket-reply-${selectedTicket.id}`
-          }
-        })
-      }).catch(console.warn)
-
+      setSelectedTicket((prev: any) => prev ? { ...prev, reply: chatInput.trim(), status: 'waiting_for_team' } : null)
+      await fetchTicketMessages(selectedTicket.id)
       await fetchClientData(true)
     } catch (err: any) {
       toast({ title: 'Reply Failed', description: err.message, variant: 'destructive' })
@@ -1543,21 +1420,13 @@ function ClientDashboardContent() {
     })
     if (!confirmed) return
     try {
-      const updatedTimeline = [
-        ...(selectedTicket.timeline || []),
-        { event: 'Request closed', date: new Date().toISOString(), by: session?.name || 'You', notes: 'Closed by you' }
-      ]
-
-      await supabase
-        .from('client_notifications')
-        .update({
-          status: 'closed',
-          updated_at: new Date().toISOString(),
-          timeline: updatedTimeline
-        })
-        .eq('id', selectedTicket.id)
-
-      setSelectedTicket((prev: any) => prev ? { ...prev, status: 'closed', timeline: updatedTimeline } : null)
+      const response = await fetch('/api/client/support', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'close', ticketId: selectedTicket.id })
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Unable to close ticket')
+      setSelectedTicket((prev: any) => prev ? { ...prev, status: 'closed' } : null)
       toast({ title: 'Request Closed', description: 'Your request has been successfully closed.' })
       await fetchClientData(true)
     } catch (err: any) {
@@ -1833,20 +1702,6 @@ function ClientDashboardContent() {
     }
   }
 
-  const logWorkspaceActivityClient = async (projectId: string, action: string, notes: string = '') => {
-    if (!isSupabaseConfigured()) return
-    try {
-      await supabase.from('project_activity_timeline').insert({
-        project_id: projectId,
-        user_name: session?.name || 'Client',
-        action,
-        notes
-      })
-    } catch (e) {
-      console.error(e)
-    }
-  }
-
   const notifyAdmin = async (_projectId: string, title: string, message: string, type: 'info' | 'success' | 'warning' = 'info', url: string = '/projects') => {
     try {
       await fetch('/api/push/send', {
@@ -1870,7 +1725,7 @@ function ClientDashboardContent() {
   const markClientNotificationRead = async (notifId: string) => {
     setNotifications(prev => prev.map(n => n.id === notifId ? { ...n, is_read: true } : n))
     if (isSupabaseConfigured()) {
-      await supabase.from('client_notifications').update({ is_read: true }).eq('id', notifId)
+      await fetch('/api/client/notifications', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [notifId] }) })
     }
   }
 
@@ -1879,8 +1734,20 @@ function ClientDashboardContent() {
     if (unreadIds.length === 0) return
     setNotifications(prev => prev.map(n => ({ ...n, is_read: true })))
     if (isSupabaseConfigured()) {
-      await supabase.from('client_notifications').update({ is_read: true }).in('id', unreadIds)
+      await fetch('/api/client/notifications', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: unreadIds }) })
     }
+  }
+
+  const handleWorkspaceApproval = async (id: string, action: 'approve' | 'reject') => {
+    try {
+      const response = await fetch('/api/client/workspace/actions', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, action })
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Unable to save decision')
+      toast({ title: action === 'approve' ? 'Approval Granted' : 'Approval Declined' })
+      await fetchClientData(true)
+    } catch (error: any) { toast({ title: 'Action failed', description: error.message, variant: 'destructive' }) }
   }
 
   const handleSubmitRequirement = async () => {
@@ -1893,7 +1760,7 @@ function ClientDashboardContent() {
         for (const file of clientUploadFiles) {
           const formData = new FormData()
           formData.append('file', file)
-          formData.append('projectId', selectedProjectId || '')
+          formData.append('projectId', activeSubmittingReq.project_id)
           formData.append('category', 'Requirements')
           formData.append('uploadedBy', session?.name || 'Client')
 
@@ -1905,34 +1772,19 @@ function ClientDashboardContent() {
           if (!res.ok || data.error) throw new Error(data.error || 'File upload failed')
           uploadedUrls.push(data.url)
 
-          await supabase.from('project_files').insert({
-            project_id: selectedProjectId || '',
-            name: data.fileName || file.name,
-            file_path: data.url,
-            category: 'Other Documents',
-            version: 1,
-            visibility: 'Published to Client',
-            uploaded_by: session?.name || 'Client'
-          })
+
         }
       }
 
       const parsedLinks = clientLinksInput.split('\n').map(l => l.trim()).filter(l => l.length > 0)
 
-      const { error: subError } = await supabase.from('project_requirement_submissions').insert({
-        requirement_id: activeSubmittingReq.id,
-        text_response: clientTextResponse,
-        links: parsedLinks,
-        file_paths: uploadedUrls,
-        notes: clientSubmissionNotes,
-        submitted_by: session?.name || 'Client'
+      const response = await fetch('/api/client/workspace/actions', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'submit', id: activeSubmittingReq.id, text: clientTextResponse,
+          notes: clientSubmissionNotes, links: parsedLinks, files: uploadedUrls })
       })
-
-      if (subError) throw subError
-
-      await supabase.from('project_requirements').update({
-        status: 'submitted'
-      }).eq('id', activeSubmittingReq.id)
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Submission failed')
 
       toast({ title: 'Requirement Submitted Successfully', description: activeSubmittingReq.title })
 
@@ -1944,26 +1796,6 @@ function ClientDashboardContent() {
 
       fetchClientData(true)
 
-      if (selectedProjectId) {
-        const proj = projects.find(p => p.id === selectedProjectId)
-        await logWorkspaceActivityClient(selectedProjectId, 'Requirement Submitted', `Submitted: ${activeSubmittingReq.title}`)
-
-        // 🔔 In-app realtime + Push notification to all admins
-        fetch('/api/push/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            targetType: 'all_admins',
-            payload: {
-              title: `📋 Requirement Submitted`,
-              body: `${session?.name || session?.company || 'Client'} submitted "${activeSubmittingReq.title}" for ${proj?.title || 'a project'}`,
-              url: '/projects',
-              type: 'requirement',
-              tag: `req-${activeSubmittingReq.id}`,
-            }
-          })
-        }).catch(console.warn)
-      }
     } catch (e: any) {
       toast({ title: 'Submission Failed', description: e.message, variant: 'destructive' })
     } finally {
@@ -1988,41 +1820,12 @@ function ClientDashboardContent() {
       const data = await res.json()
       if (!res.ok || data.error) throw new Error(data.error || 'Upload failed')
 
-      const { error: fileInsertErr } = await supabase.from('project_files').insert({
-        project_id: selectedProjectId,
-        name: data.fileName || clientGeneralFile.name,
-        file_path: data.url,
-        category: clientFileCategory,
-        version: 1,
-        visibility: 'Published to Client',
-        uploaded_by: session?.name || 'Client'
-      })
-      if (fileInsertErr) throw fileInsertErr
-
       toast({ title: 'Asset uploaded successfully', description: clientGeneralFile.name })
       setClientGeneralFile(null)
       setClientFileNotes('')
 
       fetchClientData(true)
 
-      const proj = projects.find(p => p.id === selectedProjectId)
-      await logWorkspaceActivityClient(selectedProjectId, 'Client File Uploaded', `Uploaded asset: ${clientGeneralFile.name} (${clientFileCategory})`)
-
-      // 🔔 In-app realtime + Push notification to all admins
-      fetch('/api/push/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          targetType: 'all_admins',
-          payload: {
-            title: `📁 File Uploaded by Client`,
-            body: `${session?.name || session?.company || 'Client'} uploaded "${clientGeneralFile.name}" (${clientFileCategory}) to ${proj?.title || 'a project'}`,
-            url: '/projects',
-            type: 'file',
-            tag: `file-upload-${Date.now()}`,
-          }
-        })
-      }).catch(console.warn)
     } catch (e: any) {
       toast({ title: 'Upload Failed', description: e.message, variant: 'destructive' })
     } finally {
@@ -4281,13 +4084,7 @@ function ClientDashboardContent() {
                                   size="sm"
                                   variant="outline"
                                   className="h-8 text-xs border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/10"
-                                  onClick={async () => {
-                                    await supabase.from('project_approvals').update({ status: 'Approved', approved_at: new Date().toISOString(), approved_by: session?.name || 'Client' }).eq('id', approval.id)
-                                    await logWorkspaceActivityClient(selectedProjectId, 'Client Approval Granted', `Client approved: ${approval.title}`)
-                                    await notifyAdmin(selectedProjectId, 'Approval Granted by Client', `${session?.name || session?.company || 'Client'} approved "${approval.title}"`)
-                                    toast({ title: 'Approval Granted' })
-                                    fetchClientData(true)
-                                  }}
+                                  onClick={() => handleWorkspaceApproval(approval.id, 'approve')}
                                 >
                                   Approve
                                 </Button>
@@ -4295,13 +4092,7 @@ function ClientDashboardContent() {
                                   size="sm"
                                   variant="outline"
                                   className="h-8 text-xs border-red-500/20 text-red-400 hover:bg-red-500/10"
-                                  onClick={async () => {
-                                    await supabase.from('project_approvals').update({ status: 'Rejected', approved_at: new Date().toISOString(), approved_by: session?.name || 'Client' }).eq('id', approval.id)
-                                    await logWorkspaceActivityClient(selectedProjectId, 'Client Approval Declined', `Client declined: ${approval.title}`)
-                                    await notifyAdmin(selectedProjectId, 'Approval Declined by Client', `${session?.name || session?.company || 'Client'} declined "${approval.title}"`)
-                                    toast({ title: 'Approval Declined' })
-                                    fetchClientData(true)
-                                  }}
+                                  onClick={() => handleWorkspaceApproval(approval.id, 'reject')}
                                 >
                                   Decline
                                 </Button>

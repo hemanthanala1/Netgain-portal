@@ -3,6 +3,8 @@ import { formatPaymentTimestamp } from '@/lib/date-format'
 import { createClient } from '@supabase/supabase-js'
 import Razorpay from 'razorpay'
 import crypto from 'crypto'
+import { canReadDocument } from '@/lib/document-access'
+import { paymentMatchesInvoice } from '@/lib/payment-validation'
 import { decrypt } from '@/lib/crypto-helper'
 import { isMaskedValue, loadLatestCompanySettings } from '@/lib/settings-security'
 
@@ -67,27 +69,25 @@ export async function POST(request: NextRequest) {
     // Fetch the current invoice history first
     const { data: invoiceRow } = await supabase
       .from('invoices')
-      .select('status, payment_id, history, client, email, amount')
+      .select('id, doc_id, status, payment_id, history, client, email, amount, client_id, published, visibility_status')
       .eq('doc_id', invoiceId)
       .maybeSingle()
 
-    if (invoiceRow?.status === 'paid' && invoiceRow?.payment_id === razorpay_payment_id) {
-      return NextResponse.json({ success: true })
+    if (!invoiceRow || !await canReadDocument(request, invoiceRow, 'Invoice')) {
+      return NextResponse.json({ error: 'Invoice unavailable' }, { status: 403 })
     }
-
-    let paymentTimestamp = new Date().toISOString()
-    try {
-      const razorpay = new Razorpay({
-        key_id: String(razorpayKeyId || '').trim(),
-        key_secret: decryptedSecret
-      })
-      const payment = await razorpay.payments.fetch(razorpay_payment_id)
-      if (payment.created_at) {
-        paymentTimestamp = new Date(Number(payment.created_at) * 1000).toISOString()
-      }
-    } catch (paymentFetchError) {
-      console.warn('[RAZORPAY VERIFY] Could not fetch provider payment timestamp; using verified callback time.', paymentFetchError)
+    const razorpay = new Razorpay({ key_id: String(razorpayKeyId || '').trim(), key_secret: decryptedSecret })
+    const [payment, order] = await Promise.all([
+      razorpay.payments.fetch(razorpay_payment_id), razorpay.orders.fetch(razorpay_order_id)
+    ])
+    const currency = String(settings.payment.currency || 'INR').trim().toUpperCase()
+    if (!paymentMatchesInvoice(payment, order, invoiceRow, currency)) {
+      return NextResponse.json({ error: 'Captured payment does not match this invoice' }, { status: 409 })
     }
+    if (invoiceRow.status?.toLowerCase() === 'paid') {
+      return NextResponse.json(invoiceRow.payment_id === payment.id ? { success: true } : { error: 'Invoice already settled by another payment' }, { status: invoiceRow.payment_id === payment.id ? 200 : 409 })
+    }
+    const paymentTimestamp = new Date(Number(payment.created_at) * 1000).toISOString()
 
     const paidLabel = formatPaymentTimestamp(paymentTimestamp)
     const existingHistory = Array.isArray(invoiceRow?.history) ? invoiceRow.history : []
@@ -101,7 +101,7 @@ export async function POST(request: NextRequest) {
     ]
 
     // Update the invoice in Supabase
-    const { error: updateError } = await supabase
+    const { data: updated, error: updateError } = await supabase
       .from('invoices')
       .update({
         status: 'paid',
@@ -114,11 +114,17 @@ export async function POST(request: NextRequest) {
         payment_method: 'Razorpay Online',
         payment_date: paymentTimestamp
       })
-      .eq('doc_id', invoiceId)
+      .eq('doc_id', invoiceId).or('status.is.null,status.neq.paid').select('id')
 
     if (updateError) {
       console.error('Error updating invoice:', updateError)
       return NextResponse.json({ error: 'Failed to update invoice status' }, { status: 500 })
+    }
+
+    if (!updated?.length) {
+      const { data: settled, error } = await supabase.from('invoices').select('payment_id').eq('doc_id', invoiceId).maybeSingle()
+      if (error || settled?.payment_id !== payment.id) return NextResponse.json({ error: 'Payment reconciliation required' }, { status: 409 })
+      return NextResponse.json({ success: true })
     }
 
     // Log Activity & Realtime Notifications

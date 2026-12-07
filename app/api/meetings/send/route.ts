@@ -1,3 +1,4 @@
+import { authenticateStaffRequest } from '@/lib/ads/server-guard'
 import { NextRequest, NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 import { createClient } from '@supabase/supabase-js'
@@ -13,6 +14,8 @@ if (supabaseUrl && !supabaseUrl.startsWith('http://') && !supabaseUrl.startsWith
 const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, supabaseServiceKey) : null
 
 export async function POST(request: NextRequest) {
+  const staffAccess = await authenticateStaffRequest(request, 'communications:create')
+  if (!staffAccess.user) return staffAccess.errorResponse!
   try {
     const authHeader = request.headers.get('authorization')
     const token = authHeader?.replace('Bearer ', '')
@@ -24,31 +27,6 @@ export async function POST(request: NextRequest) {
     const { data: { user }, error: authError } = await supabase.auth.getUser(token)
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .maybeSingle()
-    const { data: teamProfile } = await supabase
-      .from('team_members')
-      .select('role, permissions')
-      .eq('email', user.email || '')
-      .maybeSingle()
-    const requesterRole = profile?.role || teamProfile?.role || 'Employee'
-    if (requesterRole !== 'Founder') {
-      const { data: customRole } = await supabase
-        .from('custom_roles')
-        .select('permissions')
-        .eq('name', requesterRole)
-        .maybeSingle()
-      const permissions = Array.isArray(teamProfile?.permissions)
-        ? teamProfile.permissions
-        : customRole?.permissions || []
-      if (!permissions.includes('all') && !permissions.includes('communication') && !permissions.includes('communications')) {
-        return NextResponse.json({ error: 'Forbidden: Admin communication access required' }, { status: 403 })
-      }
     }
 
     const body = await request.json()

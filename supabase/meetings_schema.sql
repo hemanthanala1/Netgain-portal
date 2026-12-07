@@ -37,12 +37,10 @@ CREATE TABLE IF NOT EXISTS public.communication_logs (
 ALTER TABLE public.meetings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.communication_logs ENABLE ROW LEVEL SECURITY;
 
--- 4. Enable Public Full Access Policies
+-- 4. Remove legacy public access; apply portal_support_meetings_cutover.sql for staff access.
 DROP POLICY IF EXISTS "Public Full Access Meetings" ON public.meetings;
-CREATE POLICY "Public Full Access Meetings" ON public.meetings FOR ALL USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Public Full Access Communication Logs" ON public.communication_logs;
-CREATE POLICY "Public Full Access Communication Logs" ON public.communication_logs FOR ALL USING (true) WITH CHECK (true);
 
 -- 5. Enable Realtime
 DO $$

@@ -1,0 +1,12 @@
+const fs=require('fs'),ts=require('typescript'),vm=require('vm'),assert=require('node:assert/strict');
+const mod={exports:{}};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/payment-validation.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{exports:mod.exports});
+const valid=mod.exports.paymentMatchesInvoice;
+const invoice={doc_id:'INV-A',amount:24999};
+const order={id:'order-a',amount:2499900,currency:'INR',notes:{invoice_id:'INV-A'}};
+const payment={id:'pay-a',order_id:'order-a',amount:2499900,currency:'INR',status:'captured'};
+assert.ok(valid(payment,order,invoice,'INR'));
+for(const patch of [{status:'authorized'},{amount:100},{currency:'USD'},{order_id:'order-b'},{id:''}]) assert.equal(valid({...payment,...patch},order,invoice,'INR'),false);
+assert.equal(valid(payment,{...order,notes:{invoice_id:'INV-B'}},invoice,'INR'),false);
+assert.equal(valid(payment,order,{...invoice,amount:0},'INR'),false);
+console.log('Payment matching checks passed: captured status, amount, currency, order, invoice and payment identity.');

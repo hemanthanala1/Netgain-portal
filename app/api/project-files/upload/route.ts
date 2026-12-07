@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { authorizeProjectFile } from '@/lib/project-file-access'
-import { supabaseAdmin } from '@/lib/ads/server-guard'
+import { authenticateClientRequest, authenticateStaffRequest, supabaseAdmin } from '@/lib/ads/server-guard'
 
 const MAX_SIZE = 20 * 1024 * 1024
 const TYPES: Record<string, string[]> = {
@@ -30,6 +30,20 @@ export async function POST(request: NextRequest) {
     const key = `${projectId}/${randomUUID()}.${extension}`
     const { error } = await supabaseAdmin.storage.from('project-files-private').upload(key, await file.arrayBuffer(), { contentType: file.type, upsert: false })
     if (error) throw error
+    const url = `/api/project-files/download?path=${encodeURIComponent(key)}`
+    const staff = await authenticateStaffRequest(request, 'projects:update')
+    if (!staff.user) {
+      const { session } = await authenticateClientRequest(request)
+      if (!session) throw new Error('Client session expired')
+      const record = await supabaseAdmin.from('project_files').insert({
+        project_id: projectId, name: file.name, file_path: url, category: String(form.get('category') || 'Other Documents').slice(0, 100), version: 1,
+        visibility: 'Published to Client', uploaded_by: session.name || session.email
+      })
+      if (record.error) {
+        await supabaseAdmin.storage.from('project-files-private').remove([key])
+        throw record.error
+      }
+    }
     return NextResponse.json({ success: true, url: `/api/project-files/download?path=${encodeURIComponent(key)}`, storageType: 'supabase', fileName: file.name })
   } catch (error) {
     console.error('[Project upload]', error)

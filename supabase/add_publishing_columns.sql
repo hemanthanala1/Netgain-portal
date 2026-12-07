@@ -83,7 +83,8 @@ CREATE TABLE IF NOT EXISTS public.client_notifications (
 
 ALTER TABLE public.client_notifications ADD COLUMN IF NOT EXISTS type TEXT DEFAULT 'support';
 ALTER TABLE public.client_notifications ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Public Full Access Notifications" ON public.client_notifications FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Public Full Access Notifications" ON public.client_notifications;
+-- Apply portal_support_meetings_cutover.sql for permission-scoped staff access.
 
 -- Reload schema cache
 NOTIFY pgrst, 'reload schema';

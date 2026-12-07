@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
+import Razorpay from 'razorpay'
+import { paymentMatchesInvoice } from '@/lib/payment-validation'
 import { decrypt } from '@/lib/crypto-helper'
 import { isMaskedValue, loadLatestCompanySettings } from '@/lib/settings-security'
 import { formatPaymentTimestamp } from '@/lib/date-format'
@@ -62,7 +64,11 @@ export async function POST(request: NextRequest) {
     // Handle payment.captured
     if (event.event === 'payment.captured') {
       const payment = event.payload.payment.entity
-      const invoiceId = payment.description || payment.notes?.invoice_id
+      const secret = settings.payment.razorpaySecretKey
+      if (!secret || isMaskedValue(secret)) throw new Error('Payment verification credentials unavailable')
+      const gateway = new Razorpay({ key_id: settings.payment.razorpayKeyId, key_secret: decrypt(secret) })
+      const order = await gateway.orders.fetch(payment.order_id)
+      const invoiceId = order.notes?.invoice_id
 
       if (invoiceId) {
         const paymentTimestamp = payment.created_at
@@ -70,11 +76,17 @@ export async function POST(request: NextRequest) {
           : new Date().toISOString()
         const { data: invoiceRow, error: invoiceReadError } = await supabase
           .from('invoices')
-          .select('history')
+          .select('doc_id, amount, history, status, payment_id')
           .eq('doc_id', invoiceId)
           .maybeSingle()
         if (invoiceReadError) throw invoiceReadError
 
+        if (!invoiceRow || !paymentMatchesInvoice(payment, order, invoiceRow, String(settings.payment.currency || 'INR').trim().toUpperCase())) {
+          return NextResponse.json({ error: 'Payment does not match invoice' }, { status: 409 })
+        }
+        if (invoiceRow.status?.toLowerCase() === 'paid') {
+          return NextResponse.json(invoiceRow.payment_id === payment.id ? { success: true } : { error: 'Invoice already settled' }, { status: invoiceRow.payment_id === payment.id ? 200 : 409 })
+        }
         const history = Array.isArray(invoiceRow?.history) ? invoiceRow.history : []
         const paidLabel = formatPaymentTimestamp(paymentTimestamp)
         const paymentHistory = [
@@ -85,7 +97,7 @@ export async function POST(request: NextRequest) {
             canDownload: true
           }
         ]
-        const { error: updateError } = await supabase
+        const { data: updated, error: updateError } = await supabase
           .from('invoices')
           .update({
             status: 'paid',
@@ -97,11 +109,11 @@ export async function POST(request: NextRequest) {
             payment_date: paymentTimestamp,
             history: paymentHistory
           })
-          .eq('doc_id', invoiceId)
+          .eq('doc_id', invoiceId).or('status.is.null,status.neq.paid').select('id')
 
-        if (!updateError) {
-          // Check if it was updated by verifying if row was modified? Supabase REST doesn't tell us easily if no rows were matched unless we select it. 
-          // So just insert an activity log to be safe. We could fetch the invoice first to ensure we don't log duplicates, but it's okay for now.
+        if (updateError) throw updateError
+        if (updated?.length) {
+          // Only the request that changed the invoice emits the activity.
           await supabase.from('system_activities').insert({
             user_name: 'Webhook / Razorpay',
             action: `Webhook processed: Payment captured for ${invoiceId}`,

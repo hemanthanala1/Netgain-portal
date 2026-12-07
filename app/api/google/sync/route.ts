@@ -1,3 +1,4 @@
+import { authenticateStaffRequest } from '@/lib/ads/server-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt } from '@/lib/crypto-helper'
@@ -71,6 +72,8 @@ const MOCK_EVENTS = [
 ]
 
 export async function POST(request: NextRequest) {
+  const staffAccess = await authenticateStaffRequest(request, 'meetings:update')
+  if (!staffAccess.user) return staffAccess.errorResponse!
   try {
     const authHeader = request.headers.get('authorization')
     const token = authHeader?.replace('Bearer ', '')
