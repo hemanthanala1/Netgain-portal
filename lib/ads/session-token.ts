@@ -14,18 +14,14 @@ import type { VerifiedClientSession } from './types'
 const DEFAULT_SESSION_TTL = 7 * 24 * 3600 * 1000 // 7 days in milliseconds
 
 /**
- * Derives the session signing secret.
- * Prioritizes CLIENT_SESSION_SECRET. If missing, derives an isolated signing key
- * using HMAC-SHA256 with a domain-specific salt so it is never identical to the encryption key.
+ * Requires an explicitly configured session signing secret.
  */
 function getSigningSecret(): Buffer {
   if (process.env.CLIENT_SESSION_SECRET) {
     return crypto.createHash('sha256').update(process.env.CLIENT_SESSION_SECRET).digest()
   }
 
-  // Cryptographic isolation: derive distinct signing key using domain-separated salt
-  const baseSecret = process.env.ENCRYPTION_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || 'netgain-default-fallback-secret'
-  return crypto.createHmac('sha256', baseSecret).update('netgain:client-session-signing:domain-separation:v1').digest()
+  throw new Error('CLIENT_SESSION_SECRET must be configured before client login is enabled.')
 }
 
 function base64UrlEncode(str: string): string {
@@ -49,6 +45,7 @@ function base64UrlDecode(str: string): string {
  */
 export function signClientSession(
   payload: {
+    authUserId: string
     clientAccountId: string
     clientId: string
     email: string
@@ -84,6 +81,7 @@ export function verifyClientSession(token?: string | null): VerifiedClientSessio
   if (parts.length !== 2) return null
 
   const [encodedPayload, providedSignature] = parts
+  if (!/^[a-f0-9]{64}$/.test(providedSignature) || !/^[A-Za-z0-9_-]+$/.test(encodedPayload)) return null
 
   try {
     // 1. Recompute HMAC signature
@@ -109,7 +107,7 @@ export function verifyClientSession(token?: string | null): VerifiedClientSessio
     const session = JSON.parse(jsonStr) as VerifiedClientSession
 
     // 4. Validate expiration
-    if (!session.exp || session.exp < Date.now()) {
+    if (!Number.isFinite(session.exp) || session.exp <= Date.now() || !Number.isFinite(session.issuedAt)) {
       return null
     }
 

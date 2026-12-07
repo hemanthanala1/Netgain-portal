@@ -23,8 +23,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'A valid document category is required.' }, { status: 400 })
     }
 
-    const storedMatch = loadStoredTemplates().find(item => item.id === templateId && item.category === category && !item.archivedAt)
-    const template = storedMatch || getTemplateById(templateId, category)
+    const storedMatch = (await loadStoredTemplates()).find(item => item.id === templateId && item.category === category && !item.archivedAt)
+    const template = storedMatch || await getTemplateById(templateId, category)
     if (template.category !== category) return NextResponse.json({ error: 'The selected template belongs to a different document category.' }, { status: 400 })
     if (!template.htmlContent) return NextResponse.json({ error: 'The selected template does not contain an uploaded HTML design.' }, { status: 404 })
 

@@ -68,6 +68,7 @@ export function normalizePaymentObject(payment: Record<string, any> | undefined)
 }
 
 export function readLocalSettingsJson(): Record<string, any> | null {
+  if (process.env.NODE_ENV === 'production') return null
   try {
     if (fs.existsSync(SETTINGS_PATH)) {
       return JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf-8'))

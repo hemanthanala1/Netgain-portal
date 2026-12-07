@@ -1,97 +1,38 @@
+import { randomUUID } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
-import fs from 'fs'
-import path from 'path'
+import { authorizeProjectFile } from '@/lib/project-file-access'
+import { supabaseAdmin } from '@/lib/ads/server-guard'
 
+const MAX_SIZE = 20 * 1024 * 1024
+const TYPES: Record<string, string[]> = {
+  pdf: ['application/pdf'], png: ['image/png'], jpg: ['image/jpeg'], jpeg: ['image/jpeg'],
+  webp: ['image/webp'], txt: ['text/plain'], csv: ['text/csv', 'application/vnd.ms-excel'],
+  docx: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  xlsx: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+  pptx: ['application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+  zip: ['application/zip', 'application/x-zip-compressed'], mp4: ['video/mp4'],
+}
 export async function POST(request: NextRequest) {
+  if (Number(request.headers.get('content-length')) > MAX_SIZE + 65536) return NextResponse.json({ error: 'File exceeds 20 MB' }, { status: 413 })
   try {
-    const formData = await request.formData()
-    const file = formData.get('file') as File | null
-    const projectId = formData.get('projectId') as string | null
-    const category = formData.get('category') as string | null
-    const uploadedBy = formData.get('uploadedBy') as string | null
-    const version = formData.get('version') as string | null
-
-    if (!file) {
-      return NextResponse.json({ error: 'No file provided' }, { status: 400 })
-    }
-    if (!projectId) {
-      return NextResponse.json({ error: 'Project ID is required' }, { status: 400 })
-    }
-
-    const fileExt = file.name.split('.').pop() || 'bin'
-    const cleanFileName = file.name.replace(/[^a-zA-Z0-9.-]/g, '_')
-    const fileName = `${projectId}-${Date.now()}-${cleanFileName}`
-
-    // 1. Read file to buffer
-    const bytes = await file.arrayBuffer()
-    const buffer = Buffer.from(bytes)
-
-    // 2. Try Supabase Storage
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-    const parsedUrl = supabaseUrl?.includes('//') ? supabaseUrl : `https://${supabaseUrl}.supabase.co`
-
-    if (parsedUrl && serviceRoleKey && serviceRoleKey !== 'your_supabase_service_role_key') {
-      try {
-        const supabaseAdmin = createClient(parsedUrl, serviceRoleKey, {
-          auth: { autoRefreshToken: false, persistSession: false }
-        })
-
-        // Ensure bucket exists
-        try {
-          await supabaseAdmin.storage.createBucket('project-files', { public: true })
-        } catch (e) {
-          // Already exists or creation error, ignore
-        }
-
-        const { error: uploadError } = await supabaseAdmin.storage
-          .from('project-files')
-          .upload(fileName, buffer, {
-            contentType: file.type || 'application/octet-stream',
-            cacheControl: '3600',
-            upsert: true
-          })
-
-        if (!uploadError) {
-          const { data: { publicUrl } } = supabaseAdmin.storage
-            .from('project-files')
-            .getPublicUrl(fileName)
-
-          return NextResponse.json({ 
-            success: true, 
-            url: publicUrl, 
-            storageType: 'supabase',
-            fileName: file.name 
-          })
-        } else {
-          console.warn('[API Project File Upload] Supabase upload error, falling back to local:', uploadError.message)
-        }
-      } catch (err: any) {
-        console.warn('[API Project File Upload] Supabase upload exception, falling back to local:', err?.message)
-      }
-    }
-
-    // 3. Fallback: Save to Local public/uploads/project-files/
-    console.log('[API Project File Upload] Executing local filesystem upload fallback...')
-    const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'project-files')
-    if (!fs.existsSync(uploadDir)) {
-      fs.mkdirSync(uploadDir, { recursive: true })
-    }
-
-    const localPath = path.join(uploadDir, fileName)
-    fs.writeFileSync(localPath, buffer)
-
-    const publicUrl = `/uploads/project-files/${fileName}`
-    return NextResponse.json({ 
-      success: true, 
-      url: publicUrl, 
-      storageType: 'local',
-      fileName: file.name 
-    })
-
-  } catch (err: any) {
-    console.error('[API Project File Upload] Exception:', err)
-    return NextResponse.json({ error: err?.message || 'An unexpected error occurred' }, { status: 500 })
+    const form = await request.formData()
+    const projectId = String(form.get('projectId') || '')
+    const denied = await authorizeProjectFile(request, projectId, true)
+    if (denied) return denied
+    const file = form.get('file')
+    if (!(file instanceof File) || !file.size || file.size > MAX_SIZE) return NextResponse.json({ error: 'Choose a file up to 20 MB' }, { status: 400 })
+    const extension = file.name.split('.').pop()?.toLowerCase() || ''
+    if (!TYPES[extension]?.includes(file.type)) return NextResponse.json({ error: 'Unsupported file type' }, { status: 400 })
+    if (!supabaseAdmin) return NextResponse.json({ error: 'Storage unavailable' }, { status: 503 })
+    // A dedicated private bucket avoids silently changing existing public links.
+    const { data: bucket, error: bucketError } = await supabaseAdmin.storage.getBucket('project-files-private')
+    if (bucketError || !bucket || bucket.public) return NextResponse.json({ error: 'Private project storage must be configured' }, { status: 503 })
+    const key = `${projectId}/${randomUUID()}.${extension}`
+    const { error } = await supabaseAdmin.storage.from('project-files-private').upload(key, await file.arrayBuffer(), { contentType: file.type, upsert: false })
+    if (error) throw error
+    return NextResponse.json({ success: true, url: `/api/project-files/download?path=${encodeURIComponent(key)}`, storageType: 'supabase', fileName: file.name })
+  } catch (error) {
+    console.error('[Project upload]', error)
+    return NextResponse.json({ error: 'Could not upload file' }, { status: 500 })
   }
 }

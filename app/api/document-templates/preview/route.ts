@@ -26,8 +26,8 @@ export async function POST(request: NextRequest) {
     const category: DocumentCategory = body.category || 'Quotation'
     const templateId: string = body.templateId || ''
 
-    const storedMatch = loadStoredTemplates().find(item => item.id === templateId && item.category === category && !item.archivedAt)
-    const template = storedMatch || getTemplateById(templateId, category)
+    const storedMatch = (await loadStoredTemplates()).find(item => item.id === templateId && item.category === category && !item.archivedAt)
+    const template = storedMatch || await getTemplateById(templateId, category)
     if (template.category !== category) return NextResponse.json({ error: 'The selected template belongs to a different document category.' }, { status: 400 })
     const settings = loadCompanySettings()
 

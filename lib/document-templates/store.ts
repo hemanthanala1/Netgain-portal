@@ -1,3 +1,4 @@
+import { supabaseAdmin } from '@/lib/ads/server-guard'
 /**
  * Netgain Studio ERP — Document Template Persistent Store & Registry
  * Manages system templates, user-uploaded templates, default selections, and deletion safeguards.
@@ -12,38 +13,36 @@ export { SYSTEM_TEMPLATES }
 
 const TEMPLATES_FILE = path.join(process.cwd(), '.nbos-templates.json')
 
-export function loadStoredTemplates(): DocumentTemplate[] {
-  try {
-    if (fs.existsSync(TEMPLATES_FILE)) {
-      const content = fs.readFileSync(TEMPLATES_FILE, 'utf-8')
-      const parsed = JSON.parse(content)
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed
-      }
-    }
-  } catch (err) {
-    console.warn('[Template Store] Could not read templates file, falling back to defaults:', err)
+export async function loadStoredTemplates(): Promise<DocumentTemplate[]> {
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin.from('document_template_registry').select('templates').eq('id', 'default').maybeSingle()
+    if (error) throw new Error('Template storage unavailable. Apply the durable storage migration.')
+    if (data) return data.templates as DocumentTemplate[]
+  } else if (process.env.NODE_ENV === 'production') {
+    throw new Error('Durable template storage is required in production')
   }
-
-  // Initialize file with defaults if missing
-  saveStoredTemplates(SYSTEM_TEMPLATES)
+  // Read legacy files only for explicit migration or local development.
+  if (process.env.NODE_ENV !== 'production' && fs.existsSync(TEMPLATES_FILE)) {
+    return JSON.parse(fs.readFileSync(TEMPLATES_FILE, 'utf8'))
+  }
   return [...SYSTEM_TEMPLATES]
 }
 
-export function saveStoredTemplates(templates: DocumentTemplate[]): void {
-  try {
-    fs.writeFileSync(TEMPLATES_FILE, JSON.stringify(templates, null, 2), 'utf-8')
-  } catch (err) {
-    console.error('[Template Store] Error writing templates file:', err)
-    throw new Error('Could not save document templates. Check that the application data directory is writable.')
+export async function saveStoredTemplates(templates: DocumentTemplate[]): Promise<void> {
+  if (supabaseAdmin) {
+    const { error } = await supabaseAdmin.from('document_template_registry').upsert({ id: 'default', templates, updated_at: new Date().toISOString() })
+    if (error) throw new Error('Could not save document templates')
+    return
   }
+  if (process.env.NODE_ENV === 'production') throw new Error('Durable template storage is required in production')
+  fs.writeFileSync(TEMPLATES_FILE, JSON.stringify(templates, null, 2), 'utf8')
 }
 
 /**
  * Returns all active templates, optionally filtered by category
  */
-export function getAllTemplates(category?: DocumentCategory, includeArchived = false): DocumentTemplate[] {
-  const all = loadStoredTemplates()
+export async function getAllTemplates(category?: DocumentCategory, includeArchived = false): Promise<DocumentTemplate[]> {
+  const all = await loadStoredTemplates()
   return all.filter((t) => {
     if (!includeArchived && t.archivedAt) return false
     if (category && t.category !== category) return false
@@ -54,8 +53,8 @@ export function getAllTemplates(category?: DocumentCategory, includeArchived = f
 /**
  * Resolves a template by ID, with robust fallback to category defaults or system defaults
  */
-export function getTemplateById(id: string, category?: DocumentCategory): DocumentTemplate {
-  const all = loadStoredTemplates().filter(t => !t.archivedAt)
+export async function getTemplateById(id: string, category?: DocumentCategory): Promise<DocumentTemplate> {
+  const all = (await loadStoredTemplates()).filter(t => !t.archivedAt)
 
   // 1. Direct match with an active template (unless generic 'default')
   if (id && id !== 'default' && id !== 'modern') {
@@ -96,8 +95,8 @@ export function getTemplateById(id: string, category?: DocumentCategory): Docume
 /**
  * Sets a specific template as default for its category and unsets previous defaults
  */
-export function setDefaultTemplate(templateId: string): DocumentTemplate {
-  const all = loadStoredTemplates()
+export async function setDefaultTemplate(templateId: string): Promise<DocumentTemplate> {
+  const all = await loadStoredTemplates()
   const target = all.find((t) => t.id === templateId)
   if (!target) throw new Error('Template not found')
 
@@ -112,15 +111,15 @@ export function setDefaultTemplate(templateId: string): DocumentTemplate {
     return t
   })
 
-  saveStoredTemplates(updated)
+  await saveStoredTemplates(updated)
   return updated.find((t) => t.id === templateId)!
 }
 
 /**
  * Toggles active/inactive state of a template
  */
-export function toggleTemplateActive(templateId: string, isActive: boolean): DocumentTemplate {
-  const all = loadStoredTemplates()
+export async function toggleTemplateActive(templateId: string, isActive: boolean): Promise<DocumentTemplate> {
+  const all = await loadStoredTemplates()
   const target = all.find((t) => t.id === templateId)
   if (!target) throw new Error('Template not found')
 
@@ -139,15 +138,15 @@ export function toggleTemplateActive(templateId: string, isActive: boolean): Doc
     return t
   })
 
-  saveStoredTemplates(updated)
+  await saveStoredTemplates(updated)
   return updated.find((t) => t.id === templateId)!
 }
 
 /**
  * Duplicates an existing template
  */
-export function duplicateTemplate(templateId: string, newName?: string): DocumentTemplate {
-  const all = loadStoredTemplates()
+export async function duplicateTemplate(templateId: string, newName?: string): Promise<DocumentTemplate> {
+  const all = await loadStoredTemplates()
   const source = all.find((t) => t.id === templateId)
   if (!source) throw new Error('Source template not found')
 
@@ -166,15 +165,15 @@ export function duplicateTemplate(templateId: string, newName?: string): Documen
   }
 
   all.push(copy)
-  saveStoredTemplates(all)
+  await saveStoredTemplates(all)
   return copy
 }
 
 /**
  * Removes a custom template with strict safety checks (soft deletion)
  */
-export function removeTemplate(templateId: string): { success: boolean; message: string } {
-  const all = loadStoredTemplates()
+export async function removeTemplate(templateId: string): Promise<{ success: boolean; message: string }> {
+  const all = await loadStoredTemplates()
   const target = all.find((t) => t.id === templateId)
   if (!target) throw new Error('Template not found')
 
@@ -198,6 +197,6 @@ export function removeTemplate(templateId: string): { success: boolean; message:
     return t
   })
 
-  saveStoredTemplates(updated)
+  await saveStoredTemplates(updated)
   return { success: true, message: `Template "${target.name}" has been safely removed.` }
 }

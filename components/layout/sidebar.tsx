@@ -43,11 +43,7 @@ const navGroups = [
     items: [
       { href: '/crm', icon: Users, label: 'CRM & Clients', permission: 'crm' },
       { href: '/services', icon: Layers, label: 'Services Library', permission: 'services' },
-      { href: '/documents/quotations', icon: FileText, label: 'Quotations', permission: 'documents' },
-      { href: '/documents/invoices', icon: Receipt, label: 'Invoices', permission: 'documents' },
-      { href: '/documents/sow', icon: ClipboardList, label: 'Scope of Work', permission: 'documents' },
-      { href: '/documents/agreements', icon: HandshakeIcon, label: 'Agreements', permission: 'documents' },
-      { href: '/documents/vault', icon: FolderOpen, label: 'Documents Vault', permission: 'documents' },
+      { href: '/documents', icon: FileText, label: 'Documents', permission: 'documents' },
       { href: '/finance', icon: DollarSign, label: 'Finance', permission: 'finance' },
     ],
   },

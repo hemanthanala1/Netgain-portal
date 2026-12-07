@@ -305,7 +305,7 @@ export async function POST(request: NextRequest) {
           storage: storage || {},
           updatedAt: savedAt 
         }
-        fs.writeFileSync(SETTINGS_PATH, JSON.stringify(mirror, null, 2), 'utf-8')
+        if (process.env.NODE_ENV !== 'production') fs.writeFileSync(SETTINGS_PATH, JSON.stringify(mirror, null, 2), 'utf-8')
       } catch (mirrorErr) {
         console.warn('Could not mirror settings to local file:', mirrorErr)
       }
@@ -328,6 +328,7 @@ export async function POST(request: NextRequest) {
       })
     }
 
+    if (process.env.NODE_ENV === 'production') return NextResponse.json({ error: 'Durable settings storage is required' }, { status: 503 })
     // Fallback: save to local JSON file
     let existing: any = {}
     if (fs.existsSync(SETTINGS_PATH)) {

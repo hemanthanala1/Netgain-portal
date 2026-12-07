@@ -54,7 +54,7 @@ export async function generatePdfBuffer(payload: PdfPayload, supabase: SupabaseC
   const category = (payload.docType === 'Quotation' || payload.docType === 'Invoice' || payload.docType === 'SOW' || payload.docType === 'Agreement')
     ? payload.docType
     : undefined
-  const resolvedTemplate = getTemplateById(payload.templateId || '', category)
+  const resolvedTemplate = await getTemplateById(payload.templateId || '', category)
 
   const rawCompany = saved?.company || {}
   const sigDisabledForDoc =

@@ -38,11 +38,10 @@ export const supabaseAdmin = isLiveSupabaseAvailable
 export async function authenticateClientRequest(
   request: NextRequest
 ): Promise<{ session: VerifiedClientSession | null; errorResponse: NextResponse | null }> {
-  // 1. Extract token from HTTP-only cookie, Authorization header, or URL searchParams
+  // 1. Extract token from HTTP-only cookie or Authorization header
   const cookieToken = request.cookies.get('nbos_client_token')?.value
   const headerToken = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '')
-  const queryToken = request.nextUrl.searchParams.get('token') || undefined
-  const token = cookieToken || headerToken || queryToken
+  const token = cookieToken || headerToken
 
   if (!token) {
     return {
@@ -66,6 +65,12 @@ export async function authenticateClientRequest(
     }
   }
 
+  if (!supabaseAdmin) return { session: null, errorResponse: NextResponse.json({ error: 'Authentication unavailable' }, { status: 503 }) }
+  const { data: account, error } = await supabaseAdmin.from('client_accounts')
+    .select('id, client_id, email, status, auth_user_id').eq('id', session.clientAccountId).maybeSingle()
+  if (error || !account || account.status !== 'active' || !session.authUserId || account.auth_user_id !== session.authUserId || account.client_id !== session.clientId || account.email !== session.email) {
+    return { session: null, errorResponse: NextResponse.json({ error: 'Client account is inactive or session is no longer valid' }, { status: 401 }) }
+  }
   return { session, errorResponse: null }
 }
 
@@ -76,22 +81,9 @@ export async function authenticateStaffRequest(
   request: NextRequest,
   requiredPermission: string = 'ads'
 ): Promise<{ user: AuthenticatedStaff | null; errorResponse: NextResponse | null }> {
-  // If Supabase is not configured or in local development mode without DB credentials,
-  // allow dev admin access so local development and manual verification function seamlessly.
   if (!supabaseAdmin) {
-    return {
-      user: {
-        id: 'dev-admin-id',
-        email: 'admin@netgain.test',
-        role: 'Admin',
-        permissions: ['all', 'ads', 'projects', 'ads:create', 'ads:delete', 'ads:publish']
-      },
-      errorResponse: null
-    }
+    return { user: null, errorResponse: NextResponse.json({ error: 'Authentication unavailable' }, { status: 503 }) }
   }
-
-  // 1. Check for Netgain ERP staff session cookie (set on admin/staff login)
-  const nbosSession = request.cookies.get('nbos-session')?.value
 
   // 2. Extract Supabase Auth JWT token
   const allCookies = request.cookies.getAll()
@@ -139,9 +131,12 @@ export async function authenticateStaffRequest(
 
         const { data: teamData } = await supabaseAdmin
           .from('team_members')
-          .select('role, permissions')
+          .select('role, permissions, status')
           .eq('email', authUser.email || '')
           .maybeSingle()
+        if ((!profile && !teamData) || (teamData && teamData.status !== 'active')) {
+          return { user: null, errorResponse: NextResponse.json({ error: 'Staff access denied' }, { status: 403 }) }
+        }
         if (teamData?.role && !profile?.role) {
           role = teamData.role
         }
@@ -179,20 +174,6 @@ export async function authenticateStaffRequest(
       }
     } catch (e) {
       console.warn('[Server Guard] Supabase token check exception:', e)
-    }
-  }
-
-  // 4. Netgain ERP staff session cookie fallback:
-  // Netgain middleware already guards routes with `nbos-session` cookie ('active' or 'demo').
-  if (nbosSession === 'active' || nbosSession === 'demo') {
-    return {
-      user: {
-        id: 'nbos-admin-session',
-        email: 'admin@netgainstudio.com',
-        role: 'Admin',
-        permissions: ['all', 'ads', 'projects', 'ads:create', 'ads:delete', 'ads:publish']
-      },
-      errorResponse: null
     }
   }
 

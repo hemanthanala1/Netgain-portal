@@ -1,3 +1,4 @@
+import { authenticateStaffRequest } from '@/lib/ads/server-guard'
 import { NextRequest, NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 
@@ -18,7 +19,7 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
-    const template = getTemplateById(params.id)
+    const template = await getTemplateById(params.id)
     return NextResponse.json(template)
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Template not found' }, { status: 404 })
@@ -29,30 +30,32 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  const auth = await authenticateStaffRequest(request, 'settings:update')
+  if (!auth.user) return auth.errorResponse!
   try {
     const body = await request.json()
     const { action } = body
 
     if (action === 'set-default') {
-      const updated = setDefaultTemplate(params.id)
+      const updated = await setDefaultTemplate(params.id)
       await invalidateServerCachePrefix('doc_templates_')
       return NextResponse.json({ success: true, template: updated })
     }
 
     if (action === 'toggle-active') {
-      const updated = toggleTemplateActive(params.id, Boolean(body.isActive))
+      const updated = await toggleTemplateActive(params.id, Boolean(body.isActive))
       await invalidateServerCachePrefix('doc_templates_')
       return NextResponse.json({ success: true, template: updated })
     }
 
     if (action === 'duplicate') {
-      const copy = duplicateTemplate(params.id, body.name)
+      const copy = await duplicateTemplate(params.id, body.name)
       await invalidateServerCachePrefix('doc_templates_')
       return NextResponse.json({ success: true, template: copy })
     }
 
     // Direct edit of custom template details
-    const all = loadStoredTemplates()
+    const all = await loadStoredTemplates()
     const target = all.find(t => t.id === params.id)
     if (!target) {
       return NextResponse.json({ error: 'Template not found' }, { status: 404 })
@@ -83,7 +86,7 @@ export async function PUT(
       return t
     })
 
-    saveStoredTemplates(updatedList)
+    await saveStoredTemplates(updatedList)
     await invalidateServerCachePrefix('doc_templates_')
     return NextResponse.json({
       success: true,
@@ -99,8 +102,10 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  const auth = await authenticateStaffRequest(request, 'settings:update')
+  if (!auth.user) return auth.errorResponse!
   try {
-    const result = removeTemplate(params.id)
+    const result = await removeTemplate(params.id)
     await invalidateServerCachePrefix('doc_templates_')
     return NextResponse.json(result)
   } catch (err: any) {

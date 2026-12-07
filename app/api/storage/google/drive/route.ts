@@ -1,3 +1,4 @@
+import { authenticateClientRequest, authenticateStaffRequest } from '@/lib/ads/server-guard'
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
@@ -13,38 +14,25 @@ const supabaseAdmin = createClient(
 
 // Helper to authenticate user
 async function authenticate(request: NextRequest) {
-  const token = request.headers.get('Authorization')?.replace('Bearer ', '') || 
-                request.nextUrl.searchParams.get('token') || 
-                request.cookies.get('sb-access-token')?.value || 
-                request.cookies.get('nbos-session')?.value || ''
-  if (!token) return null
+  const { user } = await authenticateStaffRequest(request, 'projects')
+  if (user) return { id: user.id, email: user.email, isClient: false }
+  const { session } = await authenticateClientRequest(request)
+  if (!session || request.method !== 'GET' || request.nextUrl.searchParams.get('action') !== 'download') return null
+  const projectId = request.nextUrl.searchParams.get('projectId')
+  const fileId = request.nextUrl.searchParams.get('fileId')
+  if (!projectId || !fileId) return null
+  const { data: project } = await supabaseAdmin.from('projects').select('id').eq('id', projectId).eq('client_id', session.clientId).maybeSingle()
+  if (!project) return null
+  const results = await Promise.all(['project_files', 'project_reports'].map(table => supabaseAdmin.from(table).select('file_path').eq('project_id', projectId).eq('visibility', 'Published to Client')))
+  const published = results.some(result => result.data?.some(row => {
+    try {
+      const url = new URL(row.file_path)
+      if (!['drive.google.com', 'docs.google.com'].includes(url.hostname)) return false
+      return (url.pathname.match(/\/d\/([^/]+)/)?.[1] || url.searchParams.get('id')) === fileId
+    } catch { return false }
+  }))
+  return published ? { id: session.clientAccountId, email: session.email, isClient: true } : null
 
-  if (token.startsWith('client:')) {
-    const clientAccountId = token.replace('client:', '')
-    const { data: account } = await supabaseAdmin
-      .from('client_accounts')
-      .select('id, email')
-      .eq('id', clientAccountId)
-      .maybeSingle()
-    if (account) {
-      return { id: account.id, email: account.email, isClient: true }
-    }
-    return { id: clientAccountId, email: 'client@netgainstudio.com', isClient: true }
-  }
-
-  if (token === 'demo' || token === 'active') {
-    return { id: 'session-user', email: 'user@netgainstudio.com', isClient: false }
-  }
-
-  try {
-    const { data: { user } } = await supabaseAdmin.auth.getUser(token)
-    if (user) return { ...user, isClient: false }
-  } catch (e) {
-    console.error('Error verifying token with Supabase:', e)
-  }
-
-  // Fallback for unauthenticated requests with token
-  return { id: 'admin-system-user', email: 'admin@netgainstudio.com', isClient: false }
 }
 
 /**

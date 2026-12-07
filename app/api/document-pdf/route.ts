@@ -5,6 +5,7 @@ export const fetchCache = 'force-no-store'
 import { createClient } from '@supabase/supabase-js'
 import { buildPdfPayload } from '@/lib/pdf-payload-builder'
 import { generatePdfBuffer } from '@/lib/pdf-generator-server'
+import { canReadDocument, resolveDocumentToken } from '@/lib/document-access'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -43,13 +44,9 @@ export async function GET(request: NextRequest) {
 
     // 1. If token is provided, resolve document ID and Type
     if (token) {
-      const { data: tokenRecord, error: tokenError } = await supabase
-        .from('document_tokens')
-        .select('*')
-        .eq('token', token)
-        .maybeSingle()
+      const tokenRecord = await resolveDocumentToken(token)
 
-      if (tokenError || !tokenRecord) {
+      if (!tokenRecord) {
         return NextResponse.json({ error: 'Invalid or expired secure token' }, { status: 404 })
       }
 
@@ -85,6 +82,10 @@ export async function GET(request: NextRequest) {
 
     if (docError || !docRecord) {
       return NextResponse.json({ error: 'Document not found' }, { status: 404 })
+    }
+
+    if (!await canReadDocument(request, docRecord, type, token)) {
+      return NextResponse.json({ error: 'Document unavailable' }, { status: 403 })
     }
 
     // 3. Compile the PDF payload

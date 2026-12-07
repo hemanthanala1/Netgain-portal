@@ -9,10 +9,13 @@ export function middleware(request: NextRequest) {
 
   // 1. Allow public static assets and public landing pages
   if (PUBLIC_EXACT.includes(pathname) || PUBLIC_PREFIXES.some(p => pathname.startsWith(p))) {
-    // If an authenticated client accesses /login, redirect to client dashboard
-    const clientToken = request.cookies.get('nbos_client_token')?.value
-    if (pathname === '/login' && clientToken) {
-      return NextResponse.redirect(new URL('/client/dashboard', request.url))
+    // Explicitly opening staff login switches out of the client portal.
+    // The HttpOnly client cookie must be cleared server-side so it cannot
+    // redirect the newly authenticated staff user back to the client portal.
+    if (pathname === '/login') {
+      const response = NextResponse.next()
+      response.cookies.set('nbos_client_token', '', { path: '/', maxAge: 0, httpOnly: true, sameSite: 'lax', secure: request.nextUrl.protocol === 'https:' })
+      return response
     }
     return NextResponse.next()
   }

@@ -259,6 +259,7 @@ export interface TargetRange {
  * Decoded & Verified Client Session Payload
  */
 export interface VerifiedClientSession {
+  authUserId: string
   clientAccountId: string
   clientId: string
   email: string

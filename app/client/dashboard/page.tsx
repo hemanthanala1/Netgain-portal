@@ -173,7 +173,13 @@ function ClientDashboardContent() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [realtimeConnected, setRealtimeConnected] = useState(false)
-  const [activeTab, setActiveTab] = useState<string>('dashboard')
+  const [activeTab, setActiveTabState] = useState<string>('dashboard')
+  function setActiveTab(tab: string) {
+    setActiveTabState(tab)
+    const url = new URL(window.location.href)
+    url.searchParams.set('tab', tab)
+    window.history.pushState(null, '', url)
+  }
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
@@ -300,6 +306,11 @@ function ClientDashboardContent() {
   const [loadingConn, setLoadingConn] = useState(true)
   const [actioningConn, setActioningConn] = useState(false)
   const searchParams = useSearchParams()
+  useEffect(() => {
+    const tab = searchParams.get('tab')
+    const allowed = ['dashboard', 'projects', 'documents', 'invoices', 'support', 'workspace-reqs', 'workspace-tasks', 'workspace-files', 'workspace-reports', 'workspace-approvals', 'meetings', 'notifications', 'profile', 'quotations', 'sow', 'agreements', 'marketing']
+    setActiveTabState(tab && allowed.includes(tab) ? tab : 'dashboard')
+  }, [searchParams])
 
   const fetchConnection = async () => {
     if (!session?.id) return
@@ -750,19 +761,13 @@ function ClientDashboardContent() {
 
   // ─── 1. Read session from localStorage (client-side only) ───
   useEffect(() => {
-    const cached = localStorage.getItem('netgain_client_session')
-    if (!cached) {
-      router.push('/client/login')
-      return
-    }
-    try {
-      const sess = JSON.parse(cached)
-      setSession(sess)
-    } catch {
-      localStorage.removeItem('netgain_client_session')
-      router.push('/client/login')
-    }
-    setSessionReady(true)
+    let active = true
+    fetch('/api/client/session', { credentials: 'include', cache: 'no-store' })
+      .then(async response => { if (!response.ok) throw new Error('Session expired'); return response.json() })
+      .then(({ session }) => { if (active) { setSession(session); setSessionReady(true) } })
+      .catch(() => { localStorage.removeItem('netgain_client_session'); if (active) router.replace('/client/login') })
+    return () => { active = false }
+
   }, [])
 
   // Show push permission banner 2 seconds after login if not yet granted
@@ -798,26 +803,26 @@ function ClientDashboardContent() {
     try {
       const clientEmail = (session.email || '').toLowerCase().trim()
       const clientCompany = (session.company || '').toLowerCase().trim()
+      const coreResponse = await fetch('/api/client/documents', { credentials: 'include', cache: 'no-store' })
+      if (!coreResponse.ok) throw new Error('Your session has expired. Please sign in again.')
+      const core: Record<string, { data: any[]; error?: string }> = await coreResponse.json()
 
-      const matchDoc = (doc: any) => {
-        const dClient = (doc.client || '').toLowerCase().trim()
-        const dEmail = (doc.email || doc.client_email || '').toLowerCase().trim()
-        return dClient === clientCompany || dClient === (session.name || '').toLowerCase().trim() || dEmail === clientEmail
-      }
+
+      const matchDoc = (doc: any) => doc.client_id === session.clientId
 
       // Batch 1: Core client data, notifications, settings, meetings, team members, and published ads reports in parallel
       const [
         quosRes, sowsRes, agrsRes, invsRes, mrRes, projRes,
         notifRes, tokensRes, compSettings, clientRes, meetsRes, teamRes, adsJson
       ] = await Promise.all([
-        supabase.from('quotations').select('*'),
-        supabase.from('sows').select('*'),
-        supabase.from('agreements').select('*'),
-        supabase.from('invoices').select('*'),
-        supabase.from('marketing_reports').select('*'),
-        supabase.from('projects').select('id, doc_id, title, client, status, stack, created_at, history'),
+        Promise.resolve(core.quotations),
+        Promise.resolve(core.sows),
+        Promise.resolve(core.agreements),
+        Promise.resolve(core.invoices),
+        Promise.resolve(core.marketing_reports),
+        Promise.resolve(core.projects),
         supabase.from('client_notifications').select('*').or(`client_id.eq."${session.company}",client_id.eq."${session.email}"`).order('created_at', { ascending: false }),
-        supabase.from('document_tokens').select('document_type, document_id, token').eq('status', 'active'),
+        Promise.resolve(core.tokens),
         fetchSharedSettings(true),
         session.clientId ? supabase.from('crm_clients').select('website, address, gst').eq('id', session.clientId).maybeSingle() : Promise.resolve({ data: null }),
         supabase.from('meetings').select('*').or(`client_email.eq."${clientEmail}",client_name.eq."${session.company}"`).order('meeting_date', { ascending: false }),
@@ -1205,44 +1210,12 @@ function ClientDashboardContent() {
   }, [session])
 
   const trackActivity = async (doc: ClientDoc, action: 'view' | 'download' | 'sign' | 'approve') => {
-    let ip = typeof window !== 'undefined' ? (sessionStorage.getItem('nbos_client_ip') || '') : ''
-    if (!ip) {
-      try {
-        const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), 1200)
-        const res = await fetch('https://api.ipify.org?format=json', { signal: controller.signal })
-        clearTimeout(timer)
-        const data = await res.json()
-        ip = data.ip || 'Unknown IP'
-        if (ip !== 'Unknown IP' && typeof window !== 'undefined') {
-          sessionStorage.setItem('nbos_client_ip', ip)
-        }
-      } catch {
-        ip = 'Unknown IP'
-      }
-    }
-    const tableMap: Record<string, string> = { Quotation: 'quotations', Invoice: 'invoices', SOW: 'sows', Agreement: 'agreements', Marketing: 'marketing_reports' }
-    const tableName = tableMap[doc.type]
-    if (!tableName) return
-    const nowStr = new Date().toISOString()
-    const updates: any = { ip_address: ip, browser: navigator.userAgent.slice(0, 150), device: window.innerWidth < 768 ? 'Mobile' : 'Desktop' }
-    if (action === 'view') { updates.viewed_at = nowStr; if (doc.status === 'published') updates.status = 'viewed' }
-    else if (action === 'download') updates.downloaded_at = nowStr
-    else if (action === 'sign') { updates.signed_at = nowStr; updates.status = 'signed' }
-    else if (action === 'approve') { updates.signed_at = nowStr; updates.status = 'approved' }
+    if (action !== 'view' && action !== 'download') return
     try {
-      await Promise.all([
-        supabase.from(tableName).update(updates).eq('id', doc.id),
-        supabase.from('document_timeline').insert({
-          document_type: doc.type,
-          document_id: doc.id,
-          event: action === 'view' ? 'viewed' : action === 'download' ? 'downloaded' : action === 'sign' ? 'signed' : 'approved',
-          user_name: session?.name || 'Client',
-          notes: `${doc.type} ${doc.docId} was ${action === 'view' ? 'viewed' : action === 'download' ? 'downloaded' : action === 'sign' ? 'signed' : 'approved'} by client (${updates.device}, IP: ${ip})`
-        })
-      ])
-
-      refreshClientData()
+      await fetch('/api/document-actions', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'log_timeline', id: doc.id, type: doc.type, event: action === 'view' ? 'viewed' : 'downloaded' })
+      })
     } catch (err) { console.error(err) }
   }
 
@@ -1373,8 +1346,8 @@ function ClientDashboardContent() {
     const tableMap: Record<string, string> = { Quotation: 'quotations', Invoice: 'invoices', SOW: 'sows', Agreement: 'agreements', Marketing: 'marketing_reports' }
     const tableName = tableMap[docSnap.type]
     try {
-      const { error } = await supabase.from(tableName).update({ status: 'rejected' }).eq('id', docSnap.id)
-      if (error) throw error
+      const response = await fetch('/api/document-actions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'reject', id: docSnap.id, type: docSnap.type }) })
+      if (!response.ok) throw new Error((await response.json()).error || 'Unable to decline document')
       toast({ title: 'Document Declined' })
       notifyAdmin('', `❌ ${docSnap.type} Declined`, `${session?.name || session?.company || 'Client'} declined ${docSnap.title} (${docSnap.docId}).`, 'warning')
       fetchClientData(true, true)
@@ -1769,122 +1742,19 @@ function ClientDashboardContent() {
 
     setSubmittingAction(true)
     try {
-      // 1. Reuse cached IP or fetch with tight 800ms timeout so signing never stalls
-      let ip = typeof window !== 'undefined' ? (sessionStorage.getItem('nbos_client_ip') || '') : ''
-      if (!ip) {
-        try {
-          const controller = new AbortController()
-          const timer = setTimeout(() => controller.abort(), 800)
-          const ipRes = await fetch('https://api.ipify.org?format=json', { signal: controller.signal })
-          clearTimeout(timer)
-          const ipData = await ipRes.json()
-          ip = ipData.ip || '127.0.0.1'
-          if (ip !== '127.0.0.1' && typeof window !== 'undefined') {
-            sessionStorage.setItem('nbos_client_ip', ip)
-          }
-        } catch {
-          ip = '127.0.0.1'
-        }
-      }
-
-      // 2. Browser/OS fingerprinting
-      const ua = navigator.userAgent
-      let browser = 'Unknown Browser'
-      let os = 'Unknown OS'
-      if (ua.includes('Firefox')) browser = 'Firefox'
-      else if (ua.includes('Chrome') && !ua.includes('Chromium')) browser = 'Chrome'
-      else if (ua.includes('Safari') && !ua.includes('Chrome')) browser = 'Safari'
-      else if (ua.includes('Edge')) browser = 'Edge'
-
-      if (ua.includes('Windows')) os = 'Windows'
-      else if (ua.includes('iPhone') || ua.includes('iPad')) os = 'iOS'
-      else if (ua.includes('Macintosh') || ua.includes('Mac OS')) os = 'macOS'
-      else if (ua.includes('Linux')) os = 'Linux'
-      else if (ua.includes('Android')) os = 'Android'
-
-      const device = window.innerWidth < 768 ? 'Mobile' : 'Desktop'
-
-      // 3. Generate verification ID & document hash
-      const randomBytes = Math.random().toString(36).substring(2, 10).toUpperCase()
-      const verificationId = `CERT-${randomBytes.slice(0, 4)}-${randomBytes.slice(4, 8)}`
-
-      let documentHash = ''
-      try {
-        const docString = JSON.stringify(docSnap.raw)
-        const msgBuffer = new TextEncoder().encode(docString)
-        const hashBuffer = await window.crypto.subtle.digest('SHA-256', msgBuffer)
-        const hashArray = Array.from(new Uint8Array(hashBuffer))
-        documentHash = hashArray.map(b => b.toString(16).padStart(2, '0')).join('')
-      } catch {
-        documentHash = 'hash-fallback-' + Math.random().toString(36).substring(2, 12)
-      }
-
-      const docType = docSnap.type
-      const currentVersion = docSnap.published_version || 1
-      const tableMap: Record<string, string> = { Quotation: 'quotations', Invoice: 'invoices', SOW: 'sows', Agreement: 'agreements', Marketing: 'marketing_reports' }
-      const tableName = tableMap[docSnap.type]
-      const updatedHistory = [
-        ...(docSnap.raw.history || []),
-        { date: new Date().toISOString().split('T')[0], action: `Client signed via Netgain E-Sign (${verificationId})` },
-        { date: new Date().toISOString().split('T')[0], action: 'Status changed to signed' }
-      ]
-
-      const signedAt = new Date().toISOString()
-      const updateData: any = {
-        status: 'signed',
-        is_locked: true,
-        signed_at: signedAt,
-        ip_address: ip,
-        browser: browser,
-        device: device,
-        history: updatedHistory
-      }
-
-      let finalDocRecord = { ...docSnap.raw, ...updateData, signed_by: signerName }
-
-      // 4. Insert signature FIRST so Realtime PDF refresh immediately sees the signature record
-      const sigResult = await supabase
-        .from('document_signatures')
-        .insert({
-          document_type: docType,
-          document_id: String(docSnap.id),
-          client_name: signerName,
-          company: session?.company || null,
-          email: session?.email || 'client@netgainstudio.com',
-          phone: session?.phone || null,
-          signature_type: sigType === 'draw' ? 'drawn' : 'typed',
-          signature_image: sigType === 'draw' ? savedDrawData : null,
-          signature_text: sigType === 'type' ? signerName : null,
-          signature_font: sigType === 'type' ? selectedFont : 'DancingScript',
-          browser,
-          operating_system: os,
-          device_type: device,
-          ip_address: ip,
-          document_version: currentVersion,
-          created_by: docSnap.raw.published_by || 'Founder',
-          document_hash: documentHash,
-          agreement_accepted: signingAgreed,
-          verification_id: verificationId
-        })
-
-      if (sigResult.error) throw sigResult.error
-
-      const docResult = await supabase
-        .from(tableName)
-        .update({
-          ...updateData,
-          signed_by: signerName
-        })
-        .eq('id', docSnap.id)
-
-      if (docResult.error) {
-        const { error: fallbackErr } = await supabase
-          .from(tableName)
-          .update(updateData)
-          .eq('id', docSnap.id)
-        if (fallbackErr) throw fallbackErr
-        finalDocRecord = { ...docSnap.raw, ...updateData }
-      }
+      const response = await fetch('/api/sign-document', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: docSnap.id, type: docSnap.type, clientName: signerName,
+          company: session?.company, email: session?.email, phone: session?.phone,
+          signatureType: sigType === 'draw' ? 'drawn' : 'typed',
+          signatureImage: sigType === 'draw' ? savedDrawData : null,
+          signatureText: sigType === 'type' ? signerName : null,
+          signatureFont: selectedFont, agreementAccepted: signingAgreed })
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Unable to sign document')
+      const { signedAt, verificationId } = result
+      const finalDocRecord = { ...docSnap.raw, status: 'signed', signed_at: signedAt, is_locked: true, signed_by: signerName }
 
       // 5. Immediately update UI & refresh signed PDF in viewer (keep selectedDoc open!)
       const signedDocState: ClientDoc = {
@@ -1906,45 +1776,7 @@ function ClientDashboardContent() {
       setSavedDrawData(null)
       setTypeSaved(false)
 
-      // 6. Non-blocking audit logs, version snapshot, token invalidation, notifications, and background SWR sync
-      void Promise.allSettled([
-        supabase
-          .from('document_versions')
-          .upsert({
-            document_type: docType,
-            document_id: docSnap.id,
-            version: currentVersion,
-            document_data: finalDocRecord,
-            created_by: signerName || 'Client'
-          }, { onConflict: 'document_type,document_id,version' }),
-        supabase.from('document_timeline').insert([
-          {
-            document_type: docType,
-            document_id: docSnap.id,
-            event: 'viewed',
-            user_name: signerName,
-            notes: `Client viewed the document from IP: ${ip} (${browser} on ${os})`
-          },
-          {
-            document_type: docType,
-            document_id: docSnap.id,
-            event: 'signed',
-            user_name: signerName,
-            notes: `Client e-signed using ${sigType === 'draw' ? 'Drawn Signature' : 'Typed Signature'} (${browser} on ${os})`
-          },
-          {
-            document_type: docType,
-            document_id: docSnap.id,
-            event: 'completed',
-            user_name: 'System',
-            notes: `Document workflow completed. Verification ID: ${verificationId}`
-          }
-        ]),
-        ...(docSnap.token ? [supabase.from('document_tokens').update({ status: 'used' }).eq('token', docSnap.token)] : []),
-      ]).then(() => {
-        notifyAdmin('', `✍️ ${docSnap.type} Signed`, `${signerName} signed ${docSnap.title} (${docSnap.docId}). Verification: ${verificationId}`, 'success')
-        fetchClientData(true, true)
-      })
+      fetchClientData(true, true)
     } catch (err: any) {
       console.error(err)
       toast({ title: 'Signing Failed', description: err.message, variant: 'destructive' })
@@ -1980,27 +1812,11 @@ function ClientDashboardContent() {
       setPdfRevision(r => r + 1)
 
       try {
-        const docType = docSnap.type === 'SOW' ? 'SOW' : docSnap.type === 'Agreement' ? 'Agreement' : 'Quotation'
-        await Promise.all([
-          supabase.from(tableName).update({
-            status: 'needs revision',
-            history: updatedHistory
-          }).eq('id', docSnap.id),
-          supabase.from('client_notifications').insert({
-            client_id: session?.company || session?.email,
-            title: `Revision Requested for ${docSnap.title}`,
-            message: noteText,
-            type: 'support',
-            is_read: false
-          }),
-          supabase.from('document_timeline').insert({
-            document_type: docType,
-            document_id: docSnap.id,
-            event: 'needs_revision',
-            user_name: session?.name || 'Client',
-            notes: noteText
-          })
-        ])
+        const response = await fetch('/api/document-actions', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'request_revision', id: docSnap.id, type: docSnap.type, notes: noteText })
+        })
+        if (!response.ok) throw new Error((await response.json()).error || 'Unable to request revision')
 
         toast({ title: 'Revision Requested', description: 'Your request has been sent to our team.' })
         notifyAdmin('', `✏️ Revision Requested: ${docSnap.title}`, `${session?.name || session?.company || 'Client'} requested changes: "${noteText}"`, 'warning')
@@ -2220,26 +2036,18 @@ function ClientDashboardContent() {
 
   // Sidebar link details
   const navigationItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
     { id: 'projects', label: 'Projects', icon: Briefcase, badge: projects.length },
-    { id: 'workspace-reqs', label: 'Requirements', icon: FileSignature, badge: workspaceRequirements.filter(r => r.status === 'pending' || r.status === 'needs revision').length },
-    { id: 'workspace-tasks', label: 'Tasks & Progress', icon: CheckCircle2 },
-    { id: 'workspace-files', label: 'Files & Documents', icon: FolderOpen },
-    {
-      id: 'workspace-reports',
-      label: 'Reports',
-      icon: TrendingUp,
-      badge: ((workspaceReports?.filter(rep => rep.visibility === 'Published to Client')?.length || 0) + (adsReports?.length || 0)) || undefined
-    },
-    { id: 'workspace-approvals', label: 'Approvals', icon: UserCheck, badge: workspaceApprovals.filter(a => a.status === 'Pending').length > 0 ? workspaceApprovals.filter(a => a.status === 'Pending').length : undefined },
-    { id: 'quotations', label: 'Quotations', icon: FileText, badge: docs.filter(d => d.type === 'Quotation').length },
-    { id: 'sow', label: 'Scope of Work', icon: Briefcase, badge: docs.filter(d => d.type === 'SOW').length },
-    { id: 'agreements', label: 'Agreements', icon: UserCheck, badge: docs.filter(d => d.type === 'Agreement').length },
-    { id: 'invoices', label: 'Invoices', icon: Coins, badge: docs.filter(d => d.type === 'Invoice').length },
+    { id: 'documents', label: 'Documents', icon: FileText, badge: docs.filter(d => d.type !== 'Invoice').length },
+    { id: 'invoices', label: 'Billing', icon: Coins, badge: docs.filter(d => d.type === 'Invoice').length },
+    { id: 'support', label: 'Support', icon: HelpCircle },
+    { id: 'workspace-reqs', label: 'Requirements', icon: FileSignature },
+    { id: 'workspace-approvals', label: 'Client approvals', icon: UserCheck },
+    { id: 'workspace-files', label: 'Project files', icon: FolderOpen },
+    ...((adsReports.length || workspaceReports.some(r => r.visibility === 'Published to Client')) ? [{ id: 'workspace-reports', label: 'Reports', icon: TrendingUp }] : []),
     { id: 'meetings', label: 'Meetings', icon: Calendar },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: notifications.filter(n => !n.is_read).length },
-    { id: 'support', label: 'Support Center', icon: HelpCircle },
-    { id: 'profile', label: 'Company Profile', icon: User }
+    { id: 'profile', label: 'Company profile', icon: User },
   ]
 
   const tabDocs = useMemo(() => {
@@ -2249,7 +2057,7 @@ function ClientDashboardContent() {
       if (activeTab === 'agreements') return d.type === 'Agreement'
       if (activeTab === 'invoices') return d.type === 'Invoice'
       if (activeTab === 'marketing') return d.type === 'Marketing'
-      if (activeTab === 'documents') return true
+      if (activeTab === 'documents') return d.type !== 'Invoice'
       return false
     })
   }, [docs, activeTab])
@@ -2333,7 +2141,7 @@ function ClientDashboardContent() {
 
           {/* Rail 1: Narrow Primary Utility Bar (Desktop & Tablet md+) */}
           <TooltipProvider delayDuration={150}>
-            <div className="hidden md:flex w-[52px] h-full flex-col items-center justify-between py-3 bg-[hsl(var(--sidebar-rail))] border-r border-[hsl(var(--sidebar-border))] shrink-0 select-none">
+            <div className="hidden w-[52px] h-full flex-col items-center justify-between py-3 bg-[hsl(var(--sidebar-rail))] border-r border-[hsl(var(--sidebar-border))] shrink-0 select-none">
               <div className="flex flex-col items-center gap-2.5">
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -2525,7 +2333,7 @@ function ClientDashboardContent() {
             <ScrollArea className="flex-1">
               <nav className="py-2 px-2.5 space-y-3">
                 <div className="space-y-0.5">
-                  {navigationItems.slice(0, 4).map(item => {
+                  {navigationItems.slice(0, 5).map(item => {
                     const Icon = item.icon
                     const active = activeTab === item.id
                     return (
@@ -2557,7 +2365,7 @@ function ClientDashboardContent() {
                   <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.07em] text-muted-foreground/80">
                     Workspace
                   </p>
-                  {navigationItems.slice(4, 11).map(item => {
+                  {navigationItems.slice(5, 10).map(item => {
                     const Icon = item.icon
                     const active = activeTab === item.id
                     return (
@@ -2589,7 +2397,7 @@ function ClientDashboardContent() {
                   <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.07em] text-muted-foreground/80">
                     Account
                   </p>
-                  {navigationItems.slice(11).map(item => {
+                  {navigationItems.slice(10).map(item => {
                     const Icon = item.icon
                     const active = activeTab === item.id
                     return (
@@ -3593,7 +3401,7 @@ function ClientDashboardContent() {
             {['quotations', 'sow', 'agreements', 'invoices', 'marketing', 'documents'].includes(activeTab) && !selectedDoc && (
               <div className="p-4 sm:p-6 space-y-4">
                 <div>
-                  <h1 className="text-xl font-bold capitalize text-foreground">{activeTab === 'documents' ? 'Document Vault' : activeTab}</h1>
+                  <h1 className="text-xl font-bold capitalize text-foreground">{activeTab === 'documents' ? 'Documents' : activeTab === 'invoices' ? 'Billing' : activeTab}</h1>
                   <p className="text-xs text-muted-foreground mt-1">Search and manage all shared {activeTab} files.</p>
                 </div>
 

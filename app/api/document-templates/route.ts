@@ -1,3 +1,4 @@
+import { authenticateStaffRequest } from '@/lib/ads/server-guard'
 import { NextRequest, NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 
@@ -19,8 +20,8 @@ export async function GET(request: NextRequest) {
     const category = categoryParam && VALID_CATEGORIES.includes(categoryParam) ? categoryParam : undefined
 
     const payload = await getOrSetServerCache(`doc_templates_${category || 'all'}`, 30, async () => {
-      const templates = getAllTemplates(category)
-      const all = loadStoredTemplates().filter(t => !t.archivedAt && t.isActive)
+      const templates = await getAllTemplates(category)
+      const all = (await loadStoredTemplates()).filter(t => !t.archivedAt && t.isActive)
       const defaults: Record<string, string> = {
         Quotation: all.find(t => t.category === 'Quotation' && t.isDefault)?.id || 'quotation-classic-blue',
         Invoice: all.find(t => t.category === 'Invoice' && t.isDefault)?.id || 'invoice-upi-payment',
@@ -46,6 +47,8 @@ export async function GET(request: NextRequest) {
  * Upload / create a new custom template
  */
 export async function POST(request: NextRequest) {
+  const auth = await authenticateStaffRequest(request, 'settings:update')
+  if (!auth.user) return auth.errorResponse!
   try {
     const body = await request.json()
     const { name, category, description, htmlContent, isDefault, isActive = true } = body
@@ -66,7 +69,7 @@ export async function POST(request: NextRequest) {
     }
 
     const sanitizedHtml = htmlContent ? sanitizeTemplateHtml(htmlContent) : undefined
-    const all = loadStoredTemplates()
+    const all = await loadStoredTemplates()
 
     const newId = `tpl_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`
     const now = new Date().toISOString()
@@ -95,7 +98,7 @@ export async function POST(request: NextRequest) {
     }
 
     all.push(newTemplate)
-    saveStoredTemplates(all)
+    await saveStoredTemplates(all)
     await invalidateServerCachePrefix('doc_templates_')
 
     return NextResponse.json({

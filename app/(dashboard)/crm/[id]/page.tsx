@@ -52,6 +52,7 @@ function ClientDetailPage({ id }: { id: string }) {
   const [showCreatePortal, setShowCreatePortal] = useState(false)
   const [showResetPassword, setShowResetPassword] = useState(false)
   const [portalPassword, setPortalPassword] = useState('')
+  const [invitationLink, setInvitationLink] = useState('')
   const [portalAction, setPortalAction] = useState(false)
 
   const [notes, setNotes] = useState<any[]>([])
@@ -118,57 +119,26 @@ function ClientDetailPage({ id }: { id: string }) {
     }
   }
 
-  async function handleCreatePortalAccount() {
-    if (!client) return
-    const pwd = portalPassword.trim() || 'Welcome123!'
+  async function createSetupLink(accountId?: string) {
     setPortalAction(true)
     try {
-      const accountId = `pa_${Date.now()}`
-      const { error } = await supabase.from('client_accounts').insert([{
-        id: accountId,
-        client_id: id,
-        email: client.email,
-        password: pwd,
-        status: 'active'
-      }])
-      if (error) {
-        toast({ title: 'Error creating portal account', description: error.message, variant: 'destructive' })
-      } else {
-        toast({ title: 'Portal Account Created ✓', description: `Client can now log in at /client/login with their email and the password you set.` })
-        setShowCreatePortal(false)
-        setPortalPassword('')
-        await fetchPortalAccount(id)
-      }
+      const response = await fetch('/api/client/invitations', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(accountId ? { accountId } : { clientId: id })
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Unable to create setup link')
+      setInvitationLink(result.link)
+      setShowCreatePortal(false)
+      setShowResetPassword(false)
+      await fetchPortalAccount(id)
+      toast({ title: 'Password setup link ready', description: 'Copy the link and share it privately with this client.' })
     } catch (err: any) {
-      toast({ title: 'Error', description: err.message, variant: 'destructive' })
-    } finally {
-      setPortalAction(false)
-    }
+      toast({ title: 'Unable to create link', description: err.message, variant: 'destructive' })
+    } finally { setPortalAction(false) }
   }
-
-  async function handleResetPassword() {
-    if (!portalAccount) return
-    const pwd = portalPassword.trim() || 'Welcome123!'
-    setPortalAction(true)
-    try {
-      const { error } = await supabase
-        .from('client_accounts')
-        .update({ password: pwd })
-        .eq('id', portalAccount.id)
-      if (error) {
-        toast({ title: 'Error resetting password', description: error.message, variant: 'destructive' })
-      } else {
-        toast({ title: 'Password Reset ✓', description: 'New password has been saved.' })
-        setShowResetPassword(false)
-        setPortalPassword('')
-        await fetchPortalAccount(id)
-      }
-    } catch (err: any) {
-      toast({ title: 'Error', description: err.message, variant: 'destructive' })
-    } finally {
-      setPortalAction(false)
-    }
-  }
+  async function handleCreatePortalAccount() { await createSetupLink() }
+  async function handleResetPassword() { if (portalAccount) await createSetupLink(portalAccount.id) }
 
   async function handleToggleStatus() {
     if (!portalAccount) return
@@ -1590,6 +1560,13 @@ function ClientDetailPage({ id }: { id: string }) {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={Boolean(invitationLink)} onOpenChange={open => { if (!open) setInvitationLink('') }}>
+        <DialogContent className="max-w-md"><DialogHeader><DialogTitle>Client password setup link</DialogTitle></DialogHeader>
+          <p className="text-sm">Share this private link only with {portalAccount?.email || client.email}. It lets them choose their portal password.</p>
+          <Input aria-label="Password setup link" readOnly value={invitationLink} />
+          <Button onClick={async () => { try { await navigator.clipboard.writeText(invitationLink); toast({ title: 'Link copied' }) } catch { toast({ title: 'Select and copy the link above' }) } }}>Copy link</Button>
+        </DialogContent>
+      </Dialog>
       {/* Create Portal Account Dialog */}
       <Dialog open={showCreatePortal} onOpenChange={setShowCreatePortal}>
         <DialogContent className="max-w-md">
@@ -1601,20 +1578,10 @@ function ClientDetailPage({ id }: { id: string }) {
               <p className="text-muted-foreground">Login Email (auto-filled from CRM)</p>
               <p className="font-mono font-semibold">{client.email}</p>
             </div>
-            <div className="space-y-1">
-              <Label>Portal Password</Label>
-              <Input
-                type="password"
-                autoComplete="new-password"
-                placeholder="Leave blank for default: Welcome123!"
-                value={portalPassword}
-                onChange={e => setPortalPassword(e.target.value)}
-              />
-              <p className="text-xs text-muted-foreground">If left blank, password will be set to <code className="bg-muted px-1 rounded">Welcome123!</code></p>
-            </div>
+            <p className="text-sm text-muted-foreground">Generate a private setup link. The client chooses their own password; no email is sent automatically.</p>
             <div className="bg-blue-500/10 border border-blue-500/20 rounded-lg p-3 text-xs text-blue-400">
               <p className="font-semibold mb-1">What happens next:</p>
-              <p>The client will be able to log in at <strong>/client/login</strong> using their email and this password. They'll see all their documents, pending signatures, and completed files.</p>
+              <p>The client will be able to log in at <strong>/client/login</strong> after opening their setup link and choosing a password. They'll see all their documents, pending signatures, and completed files.</p>
             </div>
           </div>
           <DialogFooter>
@@ -1637,17 +1604,7 @@ function ClientDetailPage({ id }: { id: string }) {
               <p className="text-muted-foreground">Account</p>
               <p className="font-mono font-semibold">{portalAccount?.email}</p>
             </div>
-            <div className="space-y-1">
-              <Label>New Password</Label>
-              <Input
-                type="password"
-                autoComplete="new-password"
-                placeholder="Leave blank for default: Welcome123!"
-                value={portalPassword}
-                onChange={e => setPortalPassword(e.target.value)}
-              />
-              <p className="text-xs text-muted-foreground">If left blank, password will be reset to <code className="bg-muted px-1 rounded">Welcome123!</code></p>
-            </div>
+            <p className="text-sm text-muted-foreground">Generate a private setup link. The client chooses their own password; no email is sent automatically.</p>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowResetPassword(false)} disabled={portalAction}>Cancel</Button>

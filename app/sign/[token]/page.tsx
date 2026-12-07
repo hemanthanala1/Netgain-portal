@@ -12,7 +12,6 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Loader2, FileText, CheckCircle2, ChevronRight, Download, PenTool, Type, HelpCircle, Shield, AlertTriangle, User, Building2, Mail, Phone, Calendar, Clock, Globe, ShieldCheck } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
-import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 
 export default function ClientSigningPortal({ params }: { params: { token: string } }) {
   const token = params.token
@@ -63,93 +62,29 @@ export default function ClientSigningPortal({ params }: { params: { token: strin
   ]
 
   const loadDocumentData = async () => {
-    if (!isSupabaseConfigured()) {
-      setLoading(false)
-      return
-    }
-
     try {
-      // 1. Fetch token details
-      const { data: tokenRecord, error: tokenError } = await supabase
-        .from('document_tokens')
-        .select('*')
-        .eq('token', token)
-        .maybeSingle()
-
-      if (tokenError || !tokenRecord) {
-        setLoading(false)
+      const response = await fetch(`/api/sign-document/details?token=${encodeURIComponent(token)}`, { cache: 'no-store' })
+      const result = await response.json()
+      if (!response.ok) {
+        setDocToken({ error: result.error || 'Document unavailable' })
         return
       }
-
-      if (tokenRecord.status === 'cancelled') {
-        setDocToken({ error: 'This signing link has been cancelled by Netgain.' })
-        setLoading(false)
-        return
-      }
-
-      if (tokenRecord.expires_at && new Date(tokenRecord.expires_at) < new Date()) {
-        setDocToken({ error: 'This signing link has expired.' })
-        setLoading(false)
-        return
-      }
-
+      const { link: tokenRecord, document: docRecord, signature: sigRecord } = result
       setDocToken(tokenRecord)
-
-      // 2. Fetch primary document data
-      const TABLE_MAP: Record<string, string> = {
-        Quotation: 'quotations',
-        Invoice: 'invoices',
-        SOW: 'sows',
-        Agreement: 'agreements',
-        PRD: 'prds',
-        Marketing: 'marketing_reports',
-        Proposal: 'proposals',
-        Contract: 'contracts'
+      setDocument(docRecord)
+      setClientName(docRecord.contact || '')
+      setCompany(docRecord.client || '')
+      setEmail(docRecord.email || '')
+      setPhone(docRecord.phone || '')
+      setTypeText(docRecord.contact || '')
+      const viewedSessionKey = `viewed_doc_${tokenRecord.document_id}`
+      if (!sessionStorage.getItem(viewedSessionKey)) {
+        const viewed = await fetch('/api/document-actions', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'log_timeline', token, id: tokenRecord.document_id, type: tokenRecord.document_type })
+        })
+        if (viewed.ok) sessionStorage.setItem(viewedSessionKey, 'true')
       }
-
-      const table = TABLE_MAP[tokenRecord.document_type]
-      if (table) {
-        const { data: docRecord } = await supabase
-          .from(table)
-          .select('*')
-          .eq('id', tokenRecord.document_id)
-          .maybeSingle()
-
-        if (docRecord) {
-          setDocument(docRecord)
-          setClientName(docRecord.contact || '')
-          setCompany(docRecord.client || '')
-          setEmail(docRecord.email || '')
-          setPhone(docRecord.phone || '')
-          setTypeText(docRecord.contact || '')
-
-          // Log viewed event once in the timeline
-          const viewedSessionKey = `viewed_doc_${tokenRecord.document_id}`
-          if (!sessionStorage.getItem(viewedSessionKey)) {
-            sessionStorage.setItem(viewedSessionKey, 'true')
-            await fetch('/api/document-actions', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                action: 'log_timeline', // Handled via log timeline helper
-                id: tokenRecord.document_id,
-                type: tokenRecord.document_type,
-                userId: docRecord.contact || 'Client',
-                notes: 'Client opened and viewed the document signing page.'
-              })
-            }).catch(console.error)
-          }
-        }
-      }
-
-      // 3. Fetch signature if already signed
-      const { data: sigRecord } = await supabase
-        .from('document_signatures')
-        .select('*')
-        .eq('document_type', tokenRecord.document_type)
-        .eq('document_id', tokenRecord.document_id)
-        .maybeSingle()
-
       if (sigRecord) {
         setSignatureInfo(sigRecord)
         setSignedRecord({
@@ -347,7 +282,7 @@ export default function ClientSigningPortal({ params }: { params: { token: strin
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'reject', // Transition to Needs Revision
+          action: 'reject', token,
           id: docToken.document_id,
           type: docToken.document_type,
           notes: rejectNotes,

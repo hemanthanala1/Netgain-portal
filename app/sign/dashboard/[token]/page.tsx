@@ -9,7 +9,6 @@ import {
   Calendar, Building2, User, Mail, ShieldAlert, Loader2, RefreshCw
 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
-import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 
 interface ClientDoc {
   id: string
@@ -32,195 +31,18 @@ export default function ClientDashboard({ params }: { params: { token: string } 
   const { toast } = useToast()
 
   const loadDashboardData = async () => {
-    if (!isSupabaseConfigured()) {
-      setLoading(false)
-      return
-    }
-
     try {
-      // 1. Fetch current token and document info to identify client email/company
-      const { data: activeToken, error: tokenError } = await supabase
-        .from('document_tokens')
-        .select('*')
-        .eq('token', currentToken)
-        .maybeSingle()
-
-      if (tokenError || !activeToken) {
-        setLoading(false)
-        return
-      }
-
-      const TABLE_MAP: Record<string, string> = {
-        Quotation: 'quotations',
-        Invoice: 'invoices',
-        SOW: 'sows',
-        Agreement: 'agreements',
-        PRD: 'prds',
-        Marketing: 'marketing_reports',
-        Proposal: 'proposals',
-        Contract: 'contracts'
-      }
-
-      const currentTable = TABLE_MAP[activeToken.document_type]
-      if (!currentTable) {
-        setLoading(false)
-        return
-      }
-
-      const { data: currentDoc } = await supabase
-        .from(currentTable)
-        .select('*')
-        .eq('id', activeToken.document_id)
-        .maybeSingle()
-
-      if (!currentDoc) {
-        setLoading(false)
-        return
-      }
-
-      const clientEmail = currentDoc.email
-      const clientCompany = currentDoc.client
-
-      setClientInfo({
-        name: currentDoc.contact || 'Client',
-        company: clientCompany,
-        email: clientEmail,
-        phone: currentDoc.phone || ''
-      })
-
-      // 2. Query ALL documents across tables matching email or company
-      const [quosRes, sowsRes, agrsRes, invsRes, propsRes, contsRes] = await Promise.all([
-        supabase.from('quotations').select('*').or(`client.eq."${clientCompany}",email.eq."${clientEmail}"`),
-        supabase.from('sows').select('*').or(`client.eq."${clientCompany}",phone.eq."${currentDoc.phone || 'null'}"`),
-        supabase.from('agreements').select('*').or(`client.eq."${clientCompany}",phone.eq."${currentDoc.phone || 'null'}"`),
-        supabase.from('invoices').select('*').or(`client.eq."${clientCompany}",email.eq."${clientEmail}"`),
-        supabase.from('proposals').select('*').or(`client.eq."${clientCompany}",email.eq."${clientEmail}"`),
-        supabase.from('contracts').select('*').or(`client.eq."${clientCompany}",email.eq."${clientEmail}"`)
-      ])
-
-      // 3. Query all tokens to attach to pending documents
-      const { data: tokens } = await supabase
-        .from('document_tokens')
-        .select('*')
-        .eq('status', 'active')
-
-      const tokenMap = new Map<string, string>()
-      if (tokens) {
-        tokens.forEach((t: any) => {
-          tokenMap.set(`${t.document_type}_${t.document_id}`, t.token)
-        })
-      }
-
-      const combinedDocs: ClientDoc[] = []
-
-      // Map Quotations
-      if (quosRes.data) {
-        quosRes.data.forEach(q => {
-          combinedDocs.push({
-            id: q.id,
-            docId: q.doc_id,
-            type: 'Quotation',
-            title: q.project_title || 'Service Quotation',
-            amount: Number(q.amount) || 0,
-            status: q.status || 'draft',
-            date: q.created || q.created_at?.slice(0, 10),
-            token: tokenMap.get(`Quotation_${q.id}`) || null,
-            raw: q
-          })
-        })
-      }
-
-      // Map SOWs
-      if (sowsRes.data) {
-        sowsRes.data.forEach(s => {
-          combinedDocs.push({
-            id: s.id,
-            docId: s.doc_id,
-            type: 'SOW',
-            title: s.project || 'Scope of Work',
-            amount: Number(s.value) || 0,
-            status: s.status || 'draft',
-            date: s.created || s.created_at?.slice(0, 10),
-            token: tokenMap.get(`SOW_${s.id}`) || null,
-            raw: s
-          })
-        })
-      }
-
-      // Map Agreements
-      if (agrsRes.data) {
-        agrsRes.data.forEach(a => {
-          combinedDocs.push({
-            id: a.id,
-            docId: a.doc_id,
-            type: 'Agreement',
-            title: a.type || 'Service Agreement',
-            amount: Number(a.value) || 0,
-            status: a.status || 'draft',
-            date: a.created || a.created_at?.slice(0, 10),
-            token: tokenMap.get(`Agreement_${a.id}`) || null,
-            raw: a
-          })
-        })
-      }
-
-      // Map Invoices
-      if (invsRes.data) {
-        invsRes.data.forEach(i => {
-          combinedDocs.push({
-            id: i.id,
-            docId: i.doc_id,
-            type: 'Invoice',
-            title: `Tax Invoice — ${i.doc_id}`,
-            amount: Number(i.amount) || 0,
-            status: i.status || 'draft',
-            date: i.created || i.created_at?.slice(0, 10),
-            token: tokenMap.get(`Invoice_${i.id}`) || null,
-            raw: i
-          })
-        })
-      }
-
-      // Map Proposals
-      if (propsRes.data) {
-        propsRes.data.forEach(p => {
-          combinedDocs.push({
-            id: p.id,
-            docId: p.doc_id,
-            type: 'Proposal',
-            title: p.project_title || 'Business Proposal',
-            amount: Number(p.value) || 0,
-            status: p.status || 'draft',
-            date: p.created || p.created_at?.slice(0, 10),
-            token: tokenMap.get(`Proposal_${p.id}`) || null,
-            raw: p
-          })
-        })
-      }
-
-      // Map Contracts
-      if (contsRes.data) {
-        contsRes.data.forEach(c => {
-          combinedDocs.push({
-            id: c.id,
-            docId: c.doc_id,
-            type: 'Contract',
-            title: c.type || 'Service Contract',
-            amount: Number(c.value) || 0,
-            status: c.status || 'draft',
-            date: c.created || c.created_at?.slice(0, 10),
-            token: tokenMap.get(`Contract_${c.id}`) || null,
-            raw: c
-          })
-        })
-      }
-
-      // Filter out internal drafts and sort by date descending
-      const clientRelevantDocs = combinedDocs
-        .filter(d => ['sent to client', 'viewed', 'signed', 'completed', 'needs revision'].includes(d.status.toLowerCase()))
-        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-
-      setDocs(clientRelevantDocs)
+      const response = await fetch(`/api/sign-document/details?token=${encodeURIComponent(currentToken)}`, { cache: 'no-store' })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Document unavailable')
+      const { link, document: doc } = result
+      setClientInfo({ name: doc.contact || 'Client', company: doc.client, email: doc.email, phone: doc.phone || '' })
+      setDocs([{
+        id: doc.id, docId: doc.doc_id, type: link.document_type,
+        title: doc.project_title || doc.project || doc.title || doc.type || link.document_type,
+        amount: Number(doc.amount || doc.value) || 0, status: doc.status,
+        date: doc.created || doc.created_at?.slice(0, 10), token: currentToken, raw: doc
+      }])
     } catch (e: any) {
       console.error(e)
       toast({ title: 'Error', description: 'Failed to load client dashboard data', variant: 'destructive' })
@@ -233,23 +55,11 @@ export default function ClientDashboard({ params }: { params: { token: string } 
     loadDashboardData()
   }, [currentToken])
 
-  // Real-time subscriptions — auto-refresh when docs change
   useEffect(() => {
-    if (!isSupabaseConfigured()) return
-
-    const tables = ['quotations', 'invoices', 'sows', 'agreements', 'document_tokens', 'proposals', 'contracts']
-    const channels = tables.map(table =>
-      supabase
-        .channel(`client_portal_dashboard_${table}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table }, () => {
-          loadDashboardData()
-        })
-        .subscribe()
-    )
-
-    return () => {
-      channels.forEach(ch => supabase.removeChannel(ch))
-    }
+    const refresh = () => { if (document.visibilityState === 'visible') void loadDashboardData() }
+    window.addEventListener('focus', refresh)
+    const timer = window.setInterval(refresh, 30000)
+    return () => { window.removeEventListener('focus', refresh); window.clearInterval(timer) }
   }, [currentToken])
 
   const getStatusBadge = (status: string) => {

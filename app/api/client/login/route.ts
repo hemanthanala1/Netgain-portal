@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import crypto from 'crypto'
+
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -24,8 +24,8 @@ export async function POST(request: NextRequest) {
     // 1. Fetch client account
     const { data: account, error: accError } = await supabase
       .from('client_accounts')
-      .select('id, client_id, email, password, status')
-      .eq('email', email)
+      .select('id, client_id, email, auth_user_id, status')
+      .eq('email', String(email).trim().toLowerCase())
       .maybeSingle()
 
     if (accError || !account) {
@@ -36,12 +36,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'This client account has been deactivated' }, { status: 403 })
     }
 
-    // 2. Verify password (supports plain text or sha256 hash comparison)
-    const hashedInput = crypto.createHash('sha256').update(password).digest('hex')
-    const passwordMatch = account.password === password || account.password === hashedInput
-
-    if (!passwordMatch) {
-      return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 })
+    // Managed Auth owns password verification, throttling, and reset flows.
+    const authClient = createClient(supabaseUrl!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false, autoRefreshToken: false } })
+    const { data: authData, error: authError } = await authClient.auth.signInWithPassword({ email: String(email).trim().toLowerCase(), password })
+    if (authError || !authData.user || !account.auth_user_id || account.auth_user_id !== authData.user.id) {
+      return NextResponse.json({ error: 'Invalid credentials or account invitation required. Contact your project team.' }, { status: 401 })
     }
 
     // 3. Fetch CRM client information to get client name and business
@@ -60,6 +59,7 @@ export async function POST(request: NextRequest) {
     try {
       const { signClientSession } = await import('@/lib/ads/session-token')
       sessionToken = signClientSession({
+        authUserId: account.auth_user_id,
         clientAccountId: account.id,
         clientId: account.client_id,
         email: account.email,
@@ -67,7 +67,8 @@ export async function POST(request: NextRequest) {
         company: client.business || client.name
       })
     } catch (tokenErr) {
-      console.warn('[CLIENT LOGIN] Could not sign ads session token:', tokenErr)
+      console.error('[CLIENT LOGIN] Session configuration unavailable')
+      return NextResponse.json({ error: 'Client login is temporarily unavailable' }, { status: 503 })
     }
 
     const response = NextResponse.json({
@@ -82,7 +83,7 @@ export async function POST(request: NextRequest) {
         website: client.website || '',
         address: client.address || '',
         gst: client.gst || '',
-        token: sessionToken
+        token: undefined
       }
     })
 

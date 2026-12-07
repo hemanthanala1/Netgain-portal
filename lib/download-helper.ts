@@ -31,7 +31,7 @@ export async function resolvePortalAuth(): Promise<{
       const raw = localStorage.getItem('netgain_client_session')
       if (raw) {
         const parsed = JSON.parse(raw)
-        const token = parsed?.token || (parsed?.id ? `client:${parsed.id}` : '')
+        const token = parsed?.token || ''
         if (token) {
           return {
             token,
@@ -84,21 +84,11 @@ export async function downloadAuthorizedFile(
   let targetUrl = url
   if (driveFileId) {
     let driveToken = token
-    if (isClient && typeof window !== 'undefined') {
-      try {
-        const raw = localStorage.getItem('netgain_client_session')
-        const parsed = raw ? JSON.parse(raw) : null
-        if (parsed?.id) driveToken = `client:${parsed.id}`
-      } catch {
-        // Ignore
-      }
-    }
     const params = new URLSearchParams({
       action: 'download',
       fileId: driveFileId
     })
     if (projectId) params.set('projectId', projectId)
-    if (driveToken) params.set('token', driveToken)
     targetUrl = `/api/storage/google/drive?${params.toString()}`
   }
 

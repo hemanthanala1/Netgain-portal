@@ -4,6 +4,8 @@ export const revalidate = 0
 export const fetchCache = 'force-no-store'
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
+import { authenticateClientRequest } from '@/lib/ads/server-guard'
+import { isClientVisibleDocument, resolveDocumentToken } from '@/lib/document-access'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -75,28 +77,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Supabase is not configured' }, { status: 500 })
     }
 
-    if (!token || !clientName || !email || !signatureType || !agreementAccepted) {
+    if (!clientName || !email || !['drawn', 'typed'].includes(signatureType) || agreementAccepted !== true) {
       return NextResponse.json({ error: 'Missing required signature parameters' }, { status: 400 })
     }
 
-    // 1. Resolve token
-    const { data: tokenRecord, error: tokenError } = await supabase
-      .from('document_tokens')
-      .select('*')
-      .eq('token', token)
-      .maybeSingle()
-
-    if (tokenError || !tokenRecord) {
-      return NextResponse.json({ error: 'Invalid or expired secure token' }, { status: 404 })
-    }
-
-    if (tokenRecord.status !== 'active') {
-      return NextResponse.json({ error: 'This signing link is no longer active' }, { status: 400 })
-    }
-
-    if (tokenRecord.expires_at && new Date(tokenRecord.expires_at) < new Date()) {
-      return NextResponse.json({ error: 'This signing link has expired' }, { status: 410 })
-    }
+    const client = token ? null : await authenticateClientRequest(request)
+    const tokenRecord = token ? await resolveDocumentToken(token, true) : client?.session ? {
+      document_id: body.id, document_type: body.type, created_by: client.session.email
+    } : null
+    if (!tokenRecord) return NextResponse.json({ error: 'Invalid session or signing link' }, { status: 401 })
 
     const { document_id: docId, document_type: docType } = tokenRecord
     const tableName = TABLE_MAP[docType]
@@ -114,6 +103,10 @@ export async function POST(request: NextRequest) {
 
     if (docError || !docRecord) {
       return NextResponse.json({ error: 'Document not found' }, { status: 404 })
+    }
+
+    if (!isClientVisibleDocument(docRecord) || (!token && docRecord.client_id !== client?.session?.clientId)) {
+      return NextResponse.json({ error: 'Document is no longer available for signing' }, { status: 403 })
     }
 
     if (docRecord.is_locked) {
@@ -156,7 +149,7 @@ export async function POST(request: NextRequest) {
           device_type: device,
           ip_address: ip,
           document_version: currentVersion,
-          created_by: tokenRecord.created_by,
+          created_by: ('created_by' in tokenRecord ? tokenRecord.created_by : 'Client'),
           document_hash: documentHash,
           agreement_accepted: agreementAccepted,
           verification_id: verificationId
@@ -186,7 +179,7 @@ export async function POST(request: NextRequest) {
           device_type: device,
           ip_address: ip,
           document_version: currentVersion,
-          created_by: tokenRecord.created_by,
+          created_by: ('created_by' in tokenRecord ? tokenRecord.created_by : 'Client'),
           document_hash: documentHash,
           agreement_accepted: agreementAccepted,
           verification_id: verificationId
@@ -276,7 +269,7 @@ export async function POST(request: NextRequest) {
         document_id: docId,
         version: currentVersion,
         document_data: finalDocRecord,
-        created_by: clientName || tokenRecord.created_by || 'Client'
+        created_by: clientName || ('created_by' in tokenRecord ? tokenRecord.created_by : 'Client') || 'Client'
       }, { onConflict: 'document_type,document_id,version' })
 
     if (verError) {

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
+import { authenticateClientRequest, authenticateStaffRequest } from '@/lib/ads/server-guard'
+import { isClientVisibleDocument, resolveDocumentToken } from '@/lib/document-access'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -49,8 +51,25 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Document not found' }, { status: 404 })
     }
 
+    const readOnly = ['get_versions', 'get_timeline'].includes(action)
+    const staff = await authenticateStaffRequest(request, readOnly ? 'documents:read' : 'documents:update')
+    let username = staff.user?.email || ''
+    if (!staff.user) {
+      if (!['log_timeline', 'reject', 'request_revision'].includes(action) || !isClientVisibleDocument(docRecord)) {
+        return NextResponse.json({ error: 'Document action not permitted' }, { status: 403 })
+      }
+      const link = await resolveDocumentToken(body.token, action !== 'log_timeline')
+      const client = await authenticateClientRequest(request)
+      const ownDocument = client.session && client.session.clientId === docRecord.client_id
+      const ownLink = link && link.document_id === id && link.document_type === type
+      if (!ownDocument && !ownLink) return NextResponse.json({ error: 'Document unavailable' }, { status: 403 })
+      if (action !== 'log_timeline' && docRecord.is_locked) return NextResponse.json({ error: 'Signed documents cannot be revised' }, { status: 409 })
+      if (action === 'log_timeline' && body.event && !['viewed', 'downloaded'].includes(body.event)) {
+        return NextResponse.json({ error: 'Invalid client event' }, { status: 400 })
+      }
+      username = client.session?.email || docRecord.email || docRecord.contact || 'Client via signing link'
+    }
     const currentVersion = docRecord.version || 1
-    const username = approver || userId || 'System'
 
     // 2. Perform the requested action
     switch (action) {
@@ -170,6 +189,7 @@ export async function POST(request: NextRequest) {
       }
 
       case 'send_for_signature': {
+        if (!isClientVisibleDocument(docRecord)) return NextResponse.json({ error: 'Publish the document before creating a signing link' }, { status: 409 })
         // Generate secure 48-char hex token
         const token = crypto.randomBytes(24).toString('hex')
         const expiresAt = new Date()
