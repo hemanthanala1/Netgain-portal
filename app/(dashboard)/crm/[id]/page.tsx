@@ -1,4 +1,5 @@
 'use client'
+import { useParams } from 'next/navigation'
 import { useState, useEffect, Suspense } from 'react'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { useToast } from '@/hooks/use-toast'
@@ -1618,7 +1619,8 @@ function ClientDetailPage({ id }: { id: string }) {
   )
 }
 
-export default function ClientDetailPageWrapper({ params }: { params: { id: string } }) {
+export default function ClientDetailPageWrapper() {
+  const params = useParams<{ id: string }>()
   return (
     <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>}>
       <ClientDetailPage id={params.id} />

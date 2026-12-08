@@ -1,4 +1,5 @@
 'use client'
+import { useParams } from 'next/navigation'
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
@@ -48,7 +49,8 @@ interface CommLog {
   timestamp: string
 }
 
-export default function MeetingDetailsPage({ params }: { params: { id: string } }) {
+export default function MeetingDetailsPage() {
+  const params = useParams<{ id: string }>()
   const { id } = params
   const router = useRouter()
   const { toast } = useToast()

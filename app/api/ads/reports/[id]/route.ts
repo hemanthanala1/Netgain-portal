@@ -10,8 +10,9 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   try {
     const { user, errorResponse } = await authenticateStaffRequest(request, 'ads')
     if (errorResponse) return errorResponse
@@ -48,8 +49,9 @@ export async function GET(
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   try {
     const { user, errorResponse } = await authenticateStaffRequest(request, 'ads')
     if (errorResponse) return errorResponse
@@ -109,8 +111,9 @@ export async function PATCH(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   try {
     const { user, errorResponse } = await authenticateStaffRequest(request, 'ads')
     if (errorResponse) return errorResponse

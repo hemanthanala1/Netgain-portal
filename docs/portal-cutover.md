@@ -139,3 +139,16 @@ User confirmed the atomic signing/support-reply migration and deployment. The ne
 Run `supabase/portal_support_conversions.sql` before deploying this code. Run `supabase/portal_support_conversions_test.sql` in SQL Editor afterward; it rolls back its fixtures and checks permissions, cross-client rejection, retry deduplication, milestone preservation, and audit counts. Local route checks: `node scripts/check-support-conversions.cjs`.
 
 The transaction locks the ticket and project, rejects ambiguous legacy client labels or a different client, updates the project and both audit trails, and records one conversion per ticket/project/kind. Repeating that conversion returns the existing result, even with an edited title; edit the created project item to change it. Existing conversions made before this migration are not backfilled into the deduplication ledger. SQL and concurrent database execution still require Supabase validation; local checks mock the RPC.
+
+
+## Dependency upgrade — 8 December 2026
+
+The owner confirmed the support conversion migration and deployment. This batch upgrades Next.js to 16.5.1, React/React DOM to 19.3.1, SheetJS to the official 0.20.3 tarball, and compatible UI/transitive packages. Next.js 15.5.29 was evaluated first but its transitive PostCSS advisory led to choosing 16.5.1. Package-lock.json pins the resolved artifacts; npm audit reports zero known vulnerabilities at verification time (not a guarantee of absence of vulnerabilities).
+
+Dynamic API route parameters are awaited, and client detail/signing pages use useParams. Webpack remains explicit in dev/build scripts to retain PDF-related aliases. ESLint now uses its CLI and flat configuration; the stricter rules expose an existing cleanup backlog (110 errors and 16 warnings on the first run), not a passing lint gate. The existing middleware convention still works but has a deprecation warning; migration to proxy is deferred to an authentication-focused change.
+
+Deployment: no new SQL migration. Use Node.js 22.14+ (Node 24 LTS recommended), deploy package.json and package-lock.json together using npm ci, and run npm run build. All 13 scripts/check-*.cjs checks passed, including new real XLSX/XLS/XLSM import fixtures. Authenticated browser smoke checks and PDF visual checks remain outstanding.
+
+References: https://nextjs.org/support-policy ; https://nextjs.org/docs/app/guides/upgrading/version-16 ; https://docs.sheetjs.com/docs/getting-started/installation/nodejs/
+
+Final local validation: production build completed successfully on Next.js 16.5.1, including TypeScript and generation of 75 static pages. Manifest and lockfile dependency specifications match. The SheetJS regression script passed for all three workbook formats. No deployment was performed by the assistant. Browser smoke testing remains required after deployment.

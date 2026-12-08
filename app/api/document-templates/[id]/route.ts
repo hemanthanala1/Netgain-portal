@@ -16,8 +16,9 @@ import { sanitizeTemplateHtml } from '@/lib/document-templates/html'
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   try {
     const template = await getTemplateById(params.id)
     return NextResponse.json(template)
@@ -28,8 +29,9 @@ export async function GET(
 
 export async function PUT(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   const auth = await authenticateStaffRequest(request, 'settings:update')
   if (!auth.user) return auth.errorResponse!
   try {
@@ -100,8 +102,9 @@ export async function PUT(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise
   const auth = await authenticateStaffRequest(request, 'settings:update')
   if (!auth.user) return auth.errorResponse!
   try {

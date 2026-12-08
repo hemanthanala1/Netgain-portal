@@ -1,4 +1,5 @@
 'use client'
+import { useParams } from 'next/navigation'
 import { useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
@@ -13,7 +14,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Loader2, FileText, CheckCircle2, ChevronRight, Download, PenTool, Type, HelpCircle, Shield, AlertTriangle, User, Building2, Mail, Phone, Calendar, Clock, Globe, ShieldCheck } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 
-export default function ClientSigningPortal({ params }: { params: { token: string } }) {
+export default function ClientSigningPortal() {
+  const params = useParams<{ token: string }>()
   const token = params.token
   const router = useRouter()
   const [loading, setLoading] = useState(true)

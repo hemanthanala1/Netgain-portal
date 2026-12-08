@@ -1,4 +1,5 @@
 'use client'
+import { useParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -22,7 +23,8 @@ interface ClientDoc {
   raw: any
 }
 
-export default function ClientDashboard({ params }: { params: { token: string } }) {
+export default function ClientDashboard() {
+  const params = useParams<{ token: string }>()
   const currentToken = params.token
   const [loading, setLoading] = useState(true)
   const [clientInfo, setClientInfo] = useState<any>(null)

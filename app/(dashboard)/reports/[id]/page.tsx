@@ -1,4 +1,5 @@
 'use client'
+import { useParams } from 'next/navigation'
 
 import { useState, useEffect, Suspense } from 'react'
 import Link from 'next/link'
@@ -248,7 +249,8 @@ function PerformanceReportDetailContent({ id }: { id: string }) {
   )
 }
 
-export default function PerformanceReportDetailPage({ params }: { params: { id: string } }) {
+export default function PerformanceReportDetailPage() {
+  const params = useParams<{ id: string }>()
   return (
     <Suspense
       fallback={
