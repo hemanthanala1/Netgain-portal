@@ -1,4 +1,5 @@
 'use client'
+import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
 import React, { useEffect, useRef, useState, useCallback } from 'react'
 import { Loader2, FileText, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -32,7 +33,7 @@ export function LivePreviewPanel({ payload, debounceMs = 1400, visible = true }:
       const uploadedTemplateUrl = await renderUploadedTemplate(category, p as any, false)
       let url = uploadedTemplateUrl
       if (!url) {
-        const res = await fetch('/api/generate-pdf', {
+        const res = await fetchStaffPdf('/api/generate-pdf', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(p),

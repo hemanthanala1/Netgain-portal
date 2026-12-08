@@ -1,4 +1,5 @@
 'use client'
+import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
 import { useState, useEffect, useMemo, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { DataTable } from '@/components/ui/data-table'
@@ -667,7 +668,7 @@ function VaultListContent() {
   }, [])
 
   const generateAndSavePdf = async (payload: any, filenamePrefix: string, isPreview: boolean = false) => {
-    const res = await fetch('/api/generate-pdf', {
+    const res = await fetchStaffPdf('/api/generate-pdf', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)

@@ -1,3 +1,4 @@
+import { authenticateStaffRequest } from '@/lib/ads/server-guard'
 import { NextRequest, NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -20,6 +21,8 @@ const supabase = supabaseUrl && supabaseServiceKey
   : null
 
 export async function POST(request: NextRequest) {
+  const auth = await authenticateStaffRequest(request, 'documents:read')
+  if (!auth.user) return auth.errorResponse!
   try {
     const payload: PdfPayload = await request.json()
 

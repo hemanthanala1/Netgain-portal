@@ -1,4 +1,5 @@
 import type { DocumentCategory } from './types'
+import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
 
 export type DocumentPayload = {
   docType: string
@@ -20,7 +21,7 @@ export async function renderUploadedTemplate(
   if (print && !printWindow) throw new Error('Allow pop-ups for this site to print the uploaded HTML template.')
 
   try {
-    const response = await fetch('/api/document-templates/render-document', {
+    const response = await fetchStaffPdf('/api/document-templates/render-document', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ category, templateId, document }),

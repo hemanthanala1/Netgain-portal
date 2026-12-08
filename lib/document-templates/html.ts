@@ -28,6 +28,7 @@ export function interpolateTemplateHtml(templateHtml: string, data: DocumentRend
   ).join('')
 
   const values: Record<string, unknown> = {
+    ...(data.fields || {}),
     category: data.category,
     docNumber: data.docNumber,
     issueDate: data.issueDate,
@@ -77,7 +78,6 @@ export function interpolateTemplateHtml(templateHtml: string, data: DocumentRend
     advanceAmount: data.advanceAmount,
     amountInWords: data.amountInWords,
     items: itemRows,
-    ...(data.fields || {}),
   }
 
   let rendered = safeHtml.replace(/{{#items}}([\s\S]*?){{\/items}}/g, (_match, rowTemplate: string) =>
@@ -89,10 +89,24 @@ export function interpolateTemplateHtml(templateHtml: string, data: DocumentRend
 
   rendered = rendered.replace(/{{\s*([a-zA-Z][\w.]*)\s*}}/g, (_token, key: string) => {
     if (key === 'items') return itemRows
+    if (key === 'qrCode') {
+      const image = data.payment?.qrCodeDataUrl || ''
+      return /^data:image\/png;base64,[a-zA-Z0-9+/=]+$/.test(image) ? `<img alt="Payment QR code" width="140" height="140" src="${image}">` : ''
+    }
     const value = values[key]
     if (key === 'terms' || key === 'notes' || key === 'scope' || key === 'responsibilities' || key === 'paymentTerms') return lineBreaks(value)
     return escapeHtml(value)
   })
+
+  if (data.clientSignature) {
+    const sig = data.clientSignature
+    const image = sig.signatureImage || ''
+    const mark = /^data:image\/(?:png|jpeg);base64,[a-zA-Z0-9+/=]+$/.test(image)
+      ? `<img alt="Client signature" src="${image}" style="max-width:180px;max-height:65px">`
+      : `<p>${escapeHtml(sig.signatureText || sig.name)}</p>`
+    const certificate = `<section class="portal-signature" style="margin-top:24px;padding-top:12px;border-top:1px solid #ccc;break-inside:avoid"><strong>Client signature</strong>${mark}<p>${escapeHtml(sig.name)}<br>Signed: ${escapeHtml(sig.signedAt)}<br>Verification ID: ${escapeHtml(sig.verificationId)}</p></section>`
+    rendered = /<\/body>/i.test(rendered) ? rendered.replace(/<\/body>/i, certificate + '</body>') : rendered + certificate
+  }
 
   const htmlDocument = /<html[\s>]/i.test(rendered)
     ? rendered

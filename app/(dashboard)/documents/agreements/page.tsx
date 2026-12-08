@@ -1,4 +1,5 @@
 'use client'
+import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
 import { useState, useEffect, useMemo, useRef, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { DataTable } from '@/components/ui/data-table'
@@ -774,7 +775,7 @@ function AgreementsPageContent() {
     }
     const customResult = await renderUploadedTemplate('Agreement', payload, !isPreview)
     if (customResult) return customResult
-    const res = await fetch('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+    const res = await fetchStaffPdf('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
     if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
     const blob = await res.blob()
     const url = URL.createObjectURL(blob)
@@ -1307,7 +1308,7 @@ function AgreementsPageContent() {
                   try {
                     const customUrl = await renderUploadedTemplate('Agreement', previewPayload, false)
                     if (customUrl) { setPreviewBlobUrl(customUrl); return }
-                    const res = await fetch('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(previewPayload) })
+                    const res = await fetchStaffPdf('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(previewPayload) })
                     if (res.ok) {
                       const blob = await res.blob()
                       setPreviewBlobUrl(URL.createObjectURL(blob))

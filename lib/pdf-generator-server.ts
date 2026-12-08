@@ -1,3 +1,6 @@
+import { renderHtmlPdf } from './document-templates/pdf'
+import { interpolateTemplateHtml } from './document-templates/html'
+import { convertPdfPayloadToRenderData } from './document-templates/renderer'
 import { renderToBuffer } from '@react-pdf/renderer'
 import React from 'react'
 import { NbosDocument, PdfPayload } from './pdf-template'
@@ -181,7 +184,9 @@ export async function generatePdfBuffer(payload: PdfPayload, supabase: SupabaseC
   }
 
   // Render PDF buffer (pure JS, no Python)
-  const buffer = await renderToBuffer(React.createElement(NbosDocument, { payload: enriched as PdfPayload }) as any)
+  const buffer = resolvedTemplate.htmlContent
+    ? await renderHtmlPdf(interpolateTemplateHtml(resolvedTemplate.htmlContent, await convertPdfPayloadToRenderData(enriched as PdfPayload)))
+    : await renderToBuffer(React.createElement(NbosDocument, { payload: enriched as PdfPayload }) as any)
 
   const docType = payload.docType || 'Document'
   const clientSlug = (payload.clientName || 'client').replace(/\s+/g, '_')

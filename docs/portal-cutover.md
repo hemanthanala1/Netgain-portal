@@ -152,3 +152,29 @@ Deployment: no new SQL migration. Use Node.js 22.14+ (Node 24 LTS recommended), 
 References: https://nextjs.org/support-policy ; https://nextjs.org/docs/app/guides/upgrading/version-16 ; https://docs.sheetjs.com/docs/getting-started/installation/nodejs/
 
 Final local validation: production build completed successfully on Next.js 16.5.1, including TypeScript and generation of 75 static pages. Manifest and lockfile dependency specifications match. The SheetJS regression script passed for all three workbook formats. No deployment was performed by the assistant. Browser smoke testing remains required after deployment.
+
+## Deployment warning follow-up — 8 December 2026
+
+Pinned engines.node to 24.x in the manifest and root lockfile metadata so Vercel cannot select Node 26 from an open-ended range. Renamed middleware.ts/export middleware to proxy.ts/export proxy, preserving routing and cookie behavior. Added a version-specific allowScripts entry for unrs-resolver@1.12.2 after inspecting its native-binding preparation postinstall script and napi-postinstall helper; no blanket script approval is enabled.
+
+The deployment's cache-dir warning has no corresponding repository configuration. If NPM_CONFIG_CACHE_DIR/npm_config_cache_dir is configured in Vercel, replace it with the supported NPM_CONFIG_CACHE/npm_config_cache setting; otherwise it may be supplied by the hosting build environment. No environment variables were changed here.
+
+Recharts 2 deprecation remains pending its v3 chart migration. ESLint 9 deprecation remains pending compatible React lint plugins: the installed eslint-plugin-react declares support through ESLint 9, not 10. These warnings are not suppressed. Proxy routing regression checks pass; authorization still resides in server endpoints and database policies, not cookie presence in the proxy.
+
+## Standard PDF layout validation — 8 December 2026
+
+Rendered and visually inspected all eight pages across synthetic SOW (3), Agreement (3), Quotation (1), and Invoice (1) fixtures. Fixed orphaned Markdown headings, table-header separation, table cell spacing, missing continuation-page top padding, and payment-summary splitting. Bundled regular/bold Noto Sans under its SIL Open Font License so body text supports the rupee glyph. Kept monetary labels formatted as INR. Font tracing explicitly includes the assets in API deployments, verified in the generated PDF route trace.
+
+Validation: `node scripts/check-pdf-layout.cjs` generates samples under output/pdf; Poppler renders inspected visually. Production build including TypeScript passed. The invoice QR was visually inspected, but scanner decoding and a real payment were not tested. Fixtures use dummy recipient/payment details and are not client documents. Existing published PDFs are not rewritten; regenerate to apply layout changes.
+
+Pending, distinct from this completed standard-layout batch: custom HTML PDF fidelity (the download generator currently selects the standard React-PDF layout rather than rendering htmlContent), real signed-document samples, legacy corporate/minimal/elegant theme visual checks, and live template persistence across redeploys. Do not mark the entire PDF workstream complete.
+
+## Custom HTML PDF downloads — 8 December 2026
+
+Completed the custom HTML download implementation listed above: the server now renders stored HTML templates with Chromium instead of replacing them with the standard layout. It preserves saved document numbers, dates, client address, custom fields and totals, adds a client signature certificate, and supports the `{{qrCode}}` payment image placeholder. Canonical document values cannot be overwritten by custom fields. The ad-hoc PDF and HTML preview endpoints now require staff document-read permission; staff callers pass their session token. Existing authorized client document download routes remain in use.
+
+The renderer disables JavaScript and blocks external/file requests. Custom templates must embed images and CSS; external image/stylesheet dependencies produce an explicit error. Windows development uses installed Chrome/Edge (or PDF_CHROME_EXECUTABLE_PATH); production bundles @sparticuz/chromium. Deploy package.json and package-lock.json with the code using Node 24. No SQL migration is needed.
+
+Validation: production build and TypeScript passed, as did all 15 non-renderer regression scripts. A synthetic signed custom invoice was rendered, its single page visually inspected, and its QR decoded from the PDF raster with matching payee, amount, currency and document reference. The custom-render test also confirms external image requests are rejected. All three PDF-serving function traces contain Chromium and bundled fonts (approximately 164 MiB of traced files each). Run `node scripts/check-custom-pdf.cjs` with Chrome and Poppler installed to reproduce; samples use dummy details. Live serverless execution has not been tested.
+
+Still pending PDF validation: actual signed-document examples, legacy corporate/minimal/elegant themes, custom templates with their real content, and template persistence/download smoke checks after deployment. QR decoding is now checked locally; no payment was initiated. Existing PDFs require regeneration to receive these changes.

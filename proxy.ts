@@ -4,7 +4,7 @@ import type { NextRequest } from 'next/server'
 const PUBLIC_EXACT = ['/', '/logo.png', '/favicon.ico', '/privacy', '/terms']
 const PUBLIC_PREFIXES = ['/login', '/client', '/sign']
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
 
   // 1. Allow public static assets and public landing pages

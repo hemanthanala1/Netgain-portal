@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { authenticateStaffRequest } from '@/lib/ads/server-guard'
 import { getTemplateById, loadStoredTemplates } from '@/lib/document-templates/store'
 import { interpolateTemplateHtml } from '@/lib/document-templates/html'
 import type { DocumentCategory, DocumentRenderData } from '@/lib/document-templates/types'
@@ -14,6 +15,8 @@ function readSettings() {
 }
 
 export async function POST(request: NextRequest) {
+  const auth = await authenticateStaffRequest(request, 'documents:read')
+  if (!auth.user) return auth.errorResponse!
   try {
     const body = await request.json()
     const payload = body.document || {}

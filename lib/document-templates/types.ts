@@ -103,6 +103,7 @@ export interface DocumentRenderData {
   clientSignature?: {
     name: string
     signedAt: string
+    signatureText?: string
     signatureImage?: string
     verificationId?: string
   }

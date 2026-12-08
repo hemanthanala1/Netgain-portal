@@ -1,8 +1,15 @@
 import React from 'react'
+import path from 'path'
 import {
   Document, Page, Text, View, StyleSheet, Font, Image,
 } from '@react-pdf/renderer'
 import { resolveGstRate } from './gst-utils'
+
+// Bundle document fonts so PDF text (including INR's rupee glyph) is portable.
+Font.register({ family: 'NotoSans', fonts: [
+  { src: path.join(process.cwd(), 'public/fonts/NotoSans-Regular.ttf'), fontWeight: 'normal' },
+  { src: path.join(process.cwd(), 'public/fonts/NotoSans-Bold.ttf'), fontWeight: 'bold' },
+] })
 
 // Register cursive fonts for client e-signatures
 Font.register({
@@ -113,7 +120,8 @@ const MarkdownRenderer = ({ content, style }: { content?: string | string[], sty
         // Skip raw markdown table separator rows (e.g. |---|---|)
         if (/^\|[\s\-:|]+\|$/.test(trimmed)) return null;
 
-        let textStyle = { ...style, marginBottom: 3 };
+        let textStyle = { ...style, fontFamily: 'NotoSans', marginBottom: 3 };
+        const isHeading = /^#{1,3}\s/.test(trimmed);
         let textLine = line;
 
         if (trimmed.startsWith('### ')) {
@@ -142,10 +150,11 @@ const MarkdownRenderer = ({ content, style }: { content?: string | string[], sty
 
         if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
           const cells = trimmed.slice(1, -1).split('|').map(c => c.trim());
+          const isTableHeader = /^\|[\s\-:|]+\|$/.test((lines[i + 1] || '').trim());
           return (
-            <View key={i} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3, borderBottomWidth: 0.5, borderBottomColor: '#E5EAF0' }}>
+            <View key={i} wrap={false} minPresenceAhead={isTableHeader ? 40 : 0} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3, borderBottomWidth: 0.5, borderBottomColor: '#E5EAF0' }}>
               {cells.map((cell, cIdx) => (
-                <Text key={cIdx} style={{ ...textStyle, flex: 1, marginBottom: 0 }}>{cell}</Text>
+                <Text key={cIdx} style={{ ...textStyle, flex: 1, paddingRight: 6, fontWeight: isTableHeader ? 'bold' : 'normal', marginBottom: 0 }}>{cell}</Text>
               ))}
             </View>
           );
@@ -160,7 +169,7 @@ const MarkdownRenderer = ({ content, style }: { content?: string | string[], sty
         const parts = textLine.split(/(\*\*.*?\*\*)/g);
 
         return (
-          <Text key={i} style={[textStyle, isList ? { paddingLeft: 10 } : {}]}>
+          <Text key={i} minPresenceAhead={isHeading ? 45 : 0} orphans={2} widows={2} style={[textStyle, isList ? { paddingLeft: 10 } : {}]}>
             {parts.map((part, j) => {
               if (part.startsWith('**') && part.endsWith('**')) {
                 return <Text key={j} style={{ fontWeight: 'bold', color: '#111827' }}>{part.slice(2, -2)}</Text>
@@ -249,9 +258,10 @@ const NETGAIN_PAGE_GUTTER = 30
 const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.create({
   page: {
     backgroundColor: '#FFFFFF',
-    fontFamily: 'Helvetica',
+    fontFamily: 'NotoSans',
     fontSize: 8,
     color: '#1F2937',
+    paddingTop: 24,
     paddingBottom: 42
   },
   docTop: {
@@ -877,7 +887,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
         ) : null}
 
         {/* Bottom Grid */}
-        <View style={st.bottomGrid}>
+        <View style={st.bottomGrid} wrap={false}>
           {/* Left Column: Terms, Bank Wire, Notes */}
           <View style={st.bottomLeft}>
             {/* Payment terms */}
@@ -1094,7 +1104,7 @@ const fallbackTheme = {
 }
 
 const modernStyles = (primary: string, secondary: string, accent: string) => StyleSheet.create({
-  page: { backgroundColor: '#FFFFFF', paddingTop: 40, paddingLeft: 40, paddingRight: 40, paddingBottom: 100, fontFamily: 'Helvetica', color: '#1E293B' },
+  page: { backgroundColor: '#FFFFFF', paddingTop: 40, paddingLeft: 40, paddingRight: 40, paddingBottom: 100, fontFamily: 'NotoSans', color: '#1E293B' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 40 },
   logo: { height: 40, maxWidth: 120, objectFit: 'contain' },
   companyInfo: { alignItems: 'flex-end', fontSize: 9, color: secondary, lineHeight: 1.4 },
@@ -1265,7 +1275,7 @@ function ModernTemplate({ payload }: { payload: PdfPayload }) {
             <View style={st.infoCard}>
               <Text style={st.sectionTitle}>Payment Schedule</Text>
               {payload.paymentScheduleObj.points.map((pt, i) => (
-                <View key={i} style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
+                <View key={i} wrap={false} style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
                   <Text style={st.infoText}>{pt.label}</Text>
                   <Text style={st.infoTextBold}>{formatCurrency(((payload.fullProjectTotal || payload.grandTotal || 0) * pt.pct) / 100)}</Text>
                 </View>
@@ -1337,7 +1347,7 @@ function ModernTemplate({ payload }: { payload: PdfPayload }) {
 // TEMPLATE 2: CORPORATE EXECUTIVE (Deloitte / EY style)
 // -----------------------------------------------------------------------------
 const corpStyles = (primary: string, secondary: string, accent: string) => StyleSheet.create({
-  page: { backgroundColor: '#FFFFFF', paddingTop: 40, paddingLeft: 40, paddingRight: 40, paddingBottom: 100, fontFamily: 'Helvetica', color: '#333333' },
+  page: { backgroundColor: '#FFFFFF', paddingTop: 40, paddingLeft: 40, paddingRight: 40, paddingBottom: 100, fontFamily: 'NotoSans', color: '#333333' },
   headerStrip: { height: 12, backgroundColor: primary, position: 'absolute', top: 0, left: 0, right: 0 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 20, borderBottomWidth: 2, borderBottomColor: primary, paddingBottom: 20, marginBottom: 30 },
   logo: { height: 45, maxWidth: 120, objectFit: 'contain' },
@@ -1498,7 +1508,7 @@ function CorporateTemplate({ payload }: { payload: PdfPayload }) {
 // TEMPLATE 3: MINIMAL CLEAN (Apple / Notion style)
 // -----------------------------------------------------------------------------
 const minStyles = StyleSheet.create({
-  page: { backgroundColor: '#FFFFFF', paddingTop: 50, paddingLeft: 50, paddingRight: 50, paddingBottom: 110, fontFamily: 'Helvetica', color: '#111827' },
+  page: { backgroundColor: '#FFFFFF', paddingTop: 50, paddingLeft: 50, paddingRight: 50, paddingBottom: 110, fontFamily: 'NotoSans', color: '#111827' },
   header: { marginBottom: 50 },
   logo: { width: 60, maxHeight: 30, objectFit: 'contain', marginBottom: 20 },
   docTitle: { fontSize: 24, fontWeight: 'bold', marginBottom: 10 },

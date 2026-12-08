@@ -153,11 +153,11 @@ export async function convertPdfPayloadToRenderData(payload: PdfPayload): Promis
   const gstRate = resolveConfiguredGstRate(docs, 18)
   const taxableAmount = Math.max(0, subtotal - discountAmount)
   const gstAmount = Math.round((taxableAmount * gstRate / 100) * 100) / 100
-  const totalAmount = Number(payload.grandTotal) || (taxableAmount + gstAmount)
+  const totalAmount = payload.grandTotal != null ? Number(payload.grandTotal) : (taxableAmount + gstAmount)
 
-  const docNumber = payload.clientName
+  const docNumber = payload.docNumber || (payload.clientName
     ? `${category.substring(0, 3).toUpperCase()}-${new Date().getFullYear()}-${payload.clientName.replace(/\s+/g, '-').toUpperCase().substring(0, 8)}`
-    : `${category.substring(0, 3).toUpperCase()}-${Date.now().toString().slice(-6)}`
+    : `${category.substring(0, 3).toUpperCase()}-${Date.now().toString().slice(-6)}`)
 
   // Generate UPI QR if Invoice and UPI is configured
   let qrCodeDataUrl = ''
@@ -183,8 +183,8 @@ export async function convertPdfPayloadToRenderData(payload: PdfPayload): Promis
   return {
     category,
     docNumber,
-    issueDate: todayStr,
-    dueDate: dueDateStr,
+    issueDate: payload.date || todayStr,
+    dueDate: payload.validUntil || dueDateStr,
     currency: 'INR',
     projectTitle: payload.projectTitle || `${category} — ${payload.clientName}`,
     business: {
@@ -201,8 +201,8 @@ export async function convertPdfPayloadToRenderData(payload: PdfPayload): Promis
     client: {
       name: payload.clientName || 'Client Name',
       company: payload.companyName,
-      address: payload.clientInfo?.business || 'Client Address',
-      email: undefined,
+      address: payload.clientInfo?.address || '',
+      email: payload.clientInfo?.email,
       phone: payload.clientInfo?.mobile,
       gst: payload.clientInfo?.gst
     },
@@ -230,7 +230,7 @@ export async function convertPdfPayloadToRenderData(payload: PdfPayload): Promis
       accountNumber: bank.accountNumber,
       ifsc: bank.ifsc,
       bankName: bank.bank,
-      qrCodeDataUrl,
+      qrCodeDataUrl: bank.qrCodeDataUrl || qrCodeDataUrl,
       paidAt: payload.paidAt,
       isPaid: Boolean(payload.paidAt)
     },
@@ -240,11 +240,13 @@ export async function convertPdfPayloadToRenderData(payload: PdfPayload): Promis
     terms: docs.customTerms || docs.extraTerms || 'Validity: 15 days from issue date. Work outside the agreed scope will be quoted separately.',
     notes: docs.invoiceNotes,
     signatory: founder.name ? `${founder.name} (${founder.designation || 'Authorised Signatory'})` : 'For Netgain Studio',
+    fields: payload.templateFields,
     clientSignature: payload.signatureDetails ? {
       name: payload.signatureDetails.clientName,
       signedAt: payload.signatureDetails.signedAt,
       signatureImage: payload.signatureDetails.signatureImage,
-      verificationId: payload.signatureDetails.verificationId
+      verificationId: payload.signatureDetails.verificationId,
+      signatureText: payload.signatureDetails.signatureText
     } : undefined
   }
 }
