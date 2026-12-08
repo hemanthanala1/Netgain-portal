@@ -14,15 +14,15 @@ Font.register({ family: 'NotoSans', fonts: [
 // Register cursive fonts for client e-signatures
 Font.register({
   family: 'DancingScript',
-  src: 'https://fonts.gstatic.com/s/dancingscript/v29/If2cXTr6YS-zF4S-kcSWSVi_sxjsohD9F50Ruu7BMSo3Sup5hNP6pg.ttf'
+  src: path.join(process.cwd(), 'public/fonts/DancingScript.ttf')
 })
 Font.register({
   family: 'AlexBrush',
-  src: 'https://fonts.gstatic.com/s/alexbrush/v23/SZc83FzrJKuqFbwMKk6EhUXz6BlNiCY.ttf'
+  src: path.join(process.cwd(), 'public/fonts/AlexBrush.ttf')
 })
 Font.register({
   family: 'Sacramento',
-  src: 'https://fonts.gstatic.com/s/sacramento/v17/buEzpo6gcdjy0EiZMBUG4C0f-A.ttf'
+  src: path.join(process.cwd(), 'public/fonts/Sacramento.ttf')
 })
 
 function getSignatureFontFamily(font?: string): 'AlexBrush' | 'Sacramento' | 'DancingScript' {
@@ -182,7 +182,7 @@ const MarkdownRenderer = ({ content, style }: { content?: string | string[], sty
     </View>
   )
 }
-const getDocDate = () => new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+const getDocDate = (date?: string) => date || new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
 
 // PAID Stamp Overlay — rendered over invoice pages when paid
 function PaidStamp({ paidAt }: { paidAt: string }) {
@@ -1178,7 +1178,7 @@ function ModernTemplate({ payload }: { payload: PdfPayload }) {
         {/* Title */}
         <View style={st.titleBlock}>
           <Text style={st.docTitle}>{payload.projectTitle || payload.docType}</Text>
-          <Text style={st.docMeta}>Date: {getDocDate()} - Document Reference: {payload.clientName.replace(/\s+/g, '-').toUpperCase()}-{new Date().getFullYear()}</Text>
+          <Text style={st.docMeta}>Date: {getDocDate(payload.date)} - Document Reference: {payload.clientName.replace(/\s+/g, '-').toUpperCase()}-{new Date().getFullYear()}</Text>
         </View>
 
         {/* Info Grid */}
@@ -1408,7 +1408,7 @@ function CorporateTemplate({ payload }: { payload: PdfPayload }) {
             <Text style={st.boxTitle}>Client Information</Text>
             <Text style={st.textBold}>{payload.clientName}</Text>
             <Text style={st.text}>{payload.companyName}</Text>
-            <Text style={st.text}>Date: {getDocDate()}</Text>
+            <Text style={st.text}>Date: {getDocDate(payload.date)}</Text>
           </View>
           <View style={st.box}>
             <Text style={st.boxTitle}>Corporate Details</Text>
@@ -1561,7 +1561,7 @@ function MinimalTemplate({ payload }: { payload: PdfPayload }) {
           </View>
           <View style={minStyles.metaBlock}>
             <Text style={minStyles.label}>Date</Text>
-            <Text style={minStyles.value}>{getDocDate()}</Text>
+            <Text style={minStyles.value}>{getDocDate(payload.date)}</Text>
           </View>
         </View>
 
@@ -1705,7 +1705,7 @@ function LuxuryTemplate({ payload }: { payload: PdfPayload }) {
            </View>
            <View style={{ alignItems: 'flex-end' }}>
              <Text style={st.titleText}>Date</Text>
-             <Text style={st.valText}>{getDocDate()}</Text>
+             <Text style={st.valText}>{getDocDate(payload.date)}</Text>
              <Text style={st.titleText}>Amount</Text>
              <Text style={st.valText}>{formatCurrency(payload.grandTotal)}</Text>
            </View>

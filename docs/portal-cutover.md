@@ -178,3 +178,11 @@ The renderer disables JavaScript and blocks external/file requests. Custom templ
 Validation: production build and TypeScript passed, as did all 15 non-renderer regression scripts. A synthetic signed custom invoice was rendered, its single page visually inspected, and its QR decoded from the PDF raster with matching payee, amount, currency and document reference. The custom-render test also confirms external image requests are rejected. All three PDF-serving function traces contain Chromium and bundled fonts (approximately 164 MiB of traced files each). Run `node scripts/check-custom-pdf.cjs` with Chrome and Poppler installed to reproduce; samples use dummy details. Live serverless execution has not been tested.
 
 Still pending PDF validation: actual signed-document examples, legacy corporate/minimal/elegant themes, custom templates with their real content, and template persistence/download smoke checks after deployment. QR decoding is now checked locally; no payment was initiated. Existing PDFs require regeneration to receive these changes.
+
+## Signature font reliability and legacy dates — 8 December 2026
+
+The owner confirmed deployment of the custom HTML PDF batch above. In this follow-up, bundled the existing Dancing Script, Alex Brush and Sacramento signature fonts with their SIL Open Font Licenses. Typed signatures no longer require a Google Fonts request during PDF generation. Legacy theme date labels now use the saved document date rather than the date of regeneration.
+
+Ran `node scripts/check-pdf-layout.cjs --signed-themes` without network access. Standard, corporate, minimal and elegant signed Agreement fixtures render with all three signature fonts; seven pages were visually inspected. Text assertions verify a historical saved date, signer name and verification ID in every theme. TypeScript passed. The three legacy examples keep each signature block intact on a second page; this check does not establish pagination for every possible content length. The existing API font-tracing wildcard includes the new TTF files.
+
+Deployment: code and public/fonts assets only, no SQL. These checks use synthetic signatures, not real signed records. Real signed-document downloads, long-content legacy variations, real custom templates and post-deployment persistence checks remain live validation work.
