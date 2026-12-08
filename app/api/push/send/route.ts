@@ -104,16 +104,17 @@ export async function POST(req: NextRequest) {
     }
 
     // Build the query to find matching push subscriptions
-    let query = supabaseAdmin.from('push_subscriptions').select('id, subscription, user_type, user_id')
+    let query = supabaseAdmin.from('portal_push_subscriptions').select('id, subscription, user_type, user_id')
 
     if (targetType === 'all_admins') {
       query = query.eq('user_type', 'admin')
     } else if (targetType === 'admin' && targetId) {
       query = query.eq('user_type', 'admin').eq('user_id', targetId)
-    } else if (targetType === 'client' && targetId) {
-      query = query.eq('user_type', 'client').eq('user_id', targetId)
-    } else if (targetType === 'company' && targetId) {
-      query = query.eq('user_type', 'client').eq('client_company', targetId)
+    } else if ((targetType === 'client' || targetType === 'company') && targetId) {
+      const { data: client, error } = await supabaseAdmin.from('crm_clients').select('id')
+        .eq(targetType === 'company' ? 'business' : 'email', targetId).maybeSingle()
+      if (error || !client) return NextResponse.json({ error: 'Client target is missing or ambiguous' }, { status: 400 })
+      query = query.eq('user_type', 'client').eq('client_id', client.id)
     } else {
       return NextResponse.json({ error: 'Invalid targetType or missing targetId' }, { status: 400 })
     }
@@ -131,8 +132,8 @@ export async function POST(req: NextRequest) {
 
     // Build the push notification JSON payload
     const pushData = JSON.stringify({
-      title: payload.title,
-      body: payload.body,
+      title: 'Netgain Studio update',
+      body: 'Open your portal to view the latest update.',
       url: payload.url || '/',
       type: payload.type || 'info',
       tag: payload.tag || `netgain-${Date.now()}`,
@@ -172,7 +173,7 @@ export async function POST(req: NextRequest) {
     if (staleEndpoints.length > 0) {
       for (const endpoint of staleEndpoints) {
         await supabaseAdmin
-          .from('push_subscriptions')
+          .from('portal_push_subscriptions')
           .delete()
           .contains('subscription', { endpoint })
       }

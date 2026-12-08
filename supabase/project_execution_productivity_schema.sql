@@ -107,22 +107,22 @@ ALTER TABLE public.project_announcements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.project_notifications ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Public Full Access Project Milestones" ON public.project_milestones;
-CREATE POLICY "Public Full Access Project Milestones" ON public.project_milestones FOR ALL USING (true) WITH CHECK (true);
+-- Permission-scoped access is installed by the portal security cutover migrations.
 
 DROP POLICY IF EXISTS "Public Full Access Project Tasks" ON public.project_tasks;
-CREATE POLICY "Public Full Access Project Tasks" ON public.project_tasks FOR ALL USING (true) WITH CHECK (true);
+-- Permission-scoped access is installed by the portal security cutover migrations.
 
 DROP POLICY IF EXISTS "Public Full Access Project Work Logs" ON public.project_work_logs;
-CREATE POLICY "Public Full Access Project Work Logs" ON public.project_work_logs FOR ALL USING (true) WITH CHECK (true);
+-- Permission-scoped access is installed by the portal security cutover migrations.
 
 DROP POLICY IF EXISTS "Public Full Access Project Activity Timeline" ON public.project_activity_timeline;
-CREATE POLICY "Public Full Access Project Activity Timeline" ON public.project_activity_timeline FOR ALL USING (true) WITH CHECK (true);
+-- Permission-scoped access is installed by the portal security cutover migrations.
 
 DROP POLICY IF EXISTS "Public Full Access Project Announcements" ON public.project_announcements;
-CREATE POLICY "Public Full Access Project Announcements" ON public.project_announcements FOR ALL USING (true) WITH CHECK (true);
+-- Permission-scoped access is installed by the portal security cutover migrations.
 
 DROP POLICY IF EXISTS "Public Full Access Project Notifications" ON public.project_notifications;
-CREATE POLICY "Public Full Access Project Notifications" ON public.project_notifications FOR ALL USING (true) WITH CHECK (true);
+-- Permission-scoped access is installed by the portal security cutover migrations.
 
 -- ── ENABLE REALTIME REPLICATION ──────────────────────────────────────────
 DO $$

@@ -87,3 +87,55 @@ The owner confirms the webhook secret, code deployment and support/meeting SQL r
 - Removed persistent client portal snapshots and their fallback restoration. Legacy snapshots are cleared on mount; focus triggers revalidation. This does not claim immediate remote revocation of already-rendered data.
 - NEW rollout, distinct from completed support/meetings work: run `supabase/portal_workspace_actions_cutover.sql`, then deploy this batch and run `supabase/portal_workspace_actions_verify.sql`. The migration preserves records, protects requirements/submissions/approvals/files, and installs the transactional submission function. Between migration and deployment, old client mutations will be blocked, so perform these steps together.
 - Verify one text/link/file requirement, a revision, duplicate approval clicks, a general upload, and foreign-client rejection. Local mocked route checks cover these authorization/validation conditions; live database transaction and browser testing remain outstanding.
+
+
+## Remaining client reads — implemented locally
+The owner confirms the workspace-actions migration and deployment are complete.
+
+This next batch removes all direct Supabase queries and raw realtime subscriptions from the client dashboard. Company details come from the authenticated session endpoint. Support lists resolve only assigned manager names on the server and omit staff IDs/emails from the response. Document history comes from the authorized published document list, matches both document ID and type, and includes only sent/viewed/downloaded/signed/completed events without internal notes or staff names. Token matching also uses ID and type, preventing collisions across document tables.
+
+Visible portals refresh through server endpoints every 30 seconds and on focus. A failed session check clears the session and redirects to login; an open document closes when no longer present in the published list. The connection label reflects a successful portal refresh rather than a raw database subscription.
+
+Deploy this batch, then run `supabase/portal_client_reads_cutover.sql` and `supabase/portal_client_reads_verify.sql`. This new migration protects 15 remaining project and document metadata tables (including internal notes, work logs, timelines and signatures) with staff-only operation permissions. It removes public table/column grants, preserves records, and aborts atomically if a required table is missing. It does not repeat the identity, support/meeting or workspace-action migrations. Original schema installers no longer recreate the permissive policies for these tables.
+
+Local verification: `scripts/check-client-read-boundaries.cjs` checks authenticated ownership filters, document ID/type collisions, private field exclusion, assigned-manager-only output, rejected sessions, and absence of direct dashboard database access. Workspace and notification regression checks also pass. SQL execution, limited-staff workflow checks and two-client browser tests remain pending; this chat has no connected SQL runner.
+
+
+## Workflow notifications — 8 December 2026
+Implemented locally; migration and deployment not yet confirmed for this batch.
+
+- Database triggers commit in-app notifications and per-device push jobs in the same transaction as requirement submissions, project approval decisions, new support tickets, support replies, and document status transitions (signing, approvals/revisions and paid invoices). Both the payment verification endpoint and webhook use the same invoice transition trigger.
+- Unchanged status updates emit nothing. Event keys and per-device unique constraints prevent duplicate queue inserts. Worker claims use row locks, leases and a maximum of eight attempts. Transient failures retry with exponential delays; expired devices are removed. A worker crash after the push provider accepts a message can still cause a retry; stable notification tags reduce duplicate display. Delivery is at-least-once, not exactly-once.
+- Failed in-app persistence aborts the underlying transaction instead of silently losing its notification. SQL errors must be resolved before retrying that action.
+- Registration and unregistration derive ownership from verified sessions. Staff registration sends its managed-auth bearer token. The new service-only subscription table supports multiple devices and excludes unverified legacy registrations. Existing permitted browsers re-register on portal load; do not manually copy old subscription rows.
+- Push messages contain a generic portal-update message; details remain in the authenticated in-app inbox. Registration accepts known HTTPS push providers only. Web Push remains optional: denying browser permission does not prevent in-app notifications.
+- Removed redundant browser document/support alerts and best-effort signature/payment notification inserts. Manual staff push sending remains separate from the durable workflow queue.
+
+Rollout:
+1. Run `supabase/portal_workflow_notifications.sql`, then deploy this code as one coordinated rollout. Old signature/payment code can briefly duplicate notifications if used between these steps.
+2. Run `supabase/portal_workflow_notifications_verify.sql` and `supabase/portal_workflow_notifications_test.sql`. The latter uses temporary fixture tables and rolls back every notification/queue entry. Neither sends push messages.
+3. Keep existing VAPID keys if configured: `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_EMAIL` (a mailto address). If absent, configure a matching Web Push key pair; never regenerate a working pair just for this change.
+4. Configure the hosting scheduler to POST `https://erp.netgainstudio.com/api/push/dispatch` every minute with header `Authorization: Bearer <CRON_SECRET>`. Reuse the existing server CRON_SECRET; do not put it in a URL or client-side variable. The dispatcher claims up to 20 jobs per call. If VAPID is absent, it returns 503 without consuming queued jobs.
+5. Open staff/client portals to refresh subscriptions, submit one requirement, make one approval decision, send a support reply, and complete a provider test payment/signature. Check the in-app inbox immediately and browser push after the next dispatch. The verification query reports pending and exhausted jobs; investigate failures before resetting attempts on exhausted jobs.
+
+Local tests: `scripts/check-workflow-notifications.cjs` covers forged registration identity, owned deletion, push-host validation, worker auth, successful acknowledgement, transient retry, and expired-device cleanup. Existing support, workspace-action, meeting-entry and payment-matching tests pass; TypeScript passes. Real SQL trigger execution and live push-provider testing remain unverified in this chat.
+
+
+## Atomic signing and support follow-up — 8 December 2026
+The owner confirms the workflow notification rollout is done. Do not repeat that migration.
+
+This batch replaces multi-request signing writes with a service-only database transaction. It locks the document, checks ownership/token validity and current publication, rejects a changed document snapshot, and writes the signature, signed status, timeline, version snapshot and token usage together. Existing workflow notification triggers run inside the same transaction. A matching retry returns the stored verification certificate; a different signing attempt against an already signed version is rejected. Existing duplicate signatures are reported for review, never silently deleted.
+
+Client and staff support replies now use a transaction that locks the ticket and saves the message, status and audit entry together. Reply IDs are retained across failed requests, including uploaded attachment references. Matching retries do not create another message/notification or reopen a ticket closed afterward. Client closing also appends its audit entry atomically. A support audit merge trigger preserves concurrent timeline additions from existing staff metadata editors. Staff task/project conversion actions are separate workflows and have not been made transactional in this batch.
+
+Rollout: run `supabase/portal_atomic_workflows.sql`, deploy the code, then run `supabase/portal_atomic_workflows_verify.sql` and `supabase/portal_atomic_workflows_test.sql`. The test creates isolated fixture records and rolls back all changes/notifications. Review any duplicate signature rows returned by verification. Test a signed document, repeated signing request, reply retry, and reply/close race using separate browser sessions.
+
+Local mocked route checks cover stable signing retry keys, authoritative certificate results, foreign ownership, input validation, transaction conflict handling, and server-derived support identity. They do not execute PostgreSQL transactions or establish live concurrency correctness; the provided SQL regression test and live race tests remain pending.
+
+## Support conversion transactions (December 8, 2026)
+
+User confirmed the atomic signing/support-reply migration and deployment. The next batch moves support-to-milestone and support-to-requirement conversions to a staff-only API requiring both support:update and projects:update (or module/all permission).
+
+Run `supabase/portal_support_conversions.sql` before deploying this code. Run `supabase/portal_support_conversions_test.sql` in SQL Editor afterward; it rolls back its fixtures and checks permissions, cross-client rejection, retry deduplication, milestone preservation, and audit counts. Local route checks: `node scripts/check-support-conversions.cjs`.
+
+The transaction locks the ticket and project, rejects ambiguous legacy client labels or a different client, updates the project and both audit trails, and records one conversion per ticket/project/kind. Repeating that conversion returns the existing result, even with an edited title; edit the created project item to change it. Existing conversions made before this migration are not backfilled into the deduplication ledger. SQL and concurrent database execution still require Supabase validation; local checks mock the RPC.

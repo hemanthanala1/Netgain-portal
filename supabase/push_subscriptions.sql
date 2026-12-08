@@ -43,23 +43,13 @@ FOR EACH ROW EXECUTE FUNCTION public.push_subscriptions_set_updated_at();
 ALTER TABLE public.push_subscriptions ENABLE ROW LEVEL SECURITY;
 
 -- Admin users can manage their own subscriptions (matched by auth.uid())
-CREATE POLICY "push_subs_admin_own" ON public.push_subscriptions
-  FOR ALL
-  TO authenticated
-  USING (user_type = 'admin' AND user_id = auth.uid()::text)
-  WITH CHECK (user_type = 'admin' AND user_id = auth.uid()::text);
+-- Apply portal_workflow_notifications.sql for permission-scoped access.
 
 -- Allow anon (client portal uses no auth) to insert their own subscriptions
 -- We scope this narrowly — clients can only insert/delete, not read others
-CREATE POLICY "push_subs_client_insert" ON public.push_subscriptions
-  FOR INSERT
-  TO anon, authenticated
-  WITH CHECK (user_type = 'client');
+-- Apply portal_workflow_notifications.sql for permission-scoped access.
 
-CREATE POLICY "push_subs_client_delete" ON public.push_subscriptions
-  FOR DELETE
-  TO anon, authenticated
-  USING (user_type = 'client');
+-- Apply portal_workflow_notifications.sql for permission-scoped access.
 
 -- Service role bypass — server-side push sender reads all rows
 -- (No policy needed; service_role bypasses RLS by default)

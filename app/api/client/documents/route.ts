@@ -13,7 +13,10 @@ export async function GET(request: NextRequest) {
     if (table !== 'projects') query = query.eq('published', true).or('visibility_status.is.null,visibility_status.neq.hidden')
     const { data, error } = await query
     result[table] = { data: error ? [] : (data || []).map(row => {
-      if (table !== 'projects') allowedDocuments.set(row.id, ({ quotations: 'Quotation', sows: 'SOW', agreements: 'Agreement', invoices: 'Invoice', marketing_reports: 'Marketing' } as Record<string, string>)[table])
+      if (table !== 'projects') {
+        const type = ({ quotations: 'Quotation', sows: 'SOW', agreements: 'Agreement', invoices: 'Invoice', marketing_reports: 'Marketing' } as Record<string, string>)[table]
+        allowedDocuments.set(`${type}:${row.id}`, row.id)
+      }
       const safe = Object.fromEntries(Object.entries(row).filter(([key]) => PUBLIC_FIELDS.has(key)))
       if (table === 'projects') {
         try {
@@ -26,11 +29,20 @@ export async function GET(request: NextRequest) {
     }), error: error ? 'This section is temporarily unavailable' : null }
   }))
   // Never expose signing capabilities belonging to another client or an expired link.
-  const ids = Array.from(allowedDocuments.keys())
+  const ids = Array.from(new Set(allowedDocuments.values()))
   result.tokens = { data: [] }
   if (ids.length) {
     const { data } = await supabaseAdmin!.from('document_tokens').select('document_id,document_type,token,expires_at').in('document_id', ids).eq('status', 'active')
-    result.tokens.data = (data || []).filter(row => allowedDocuments.get(row.document_id) === row.document_type && (!row.expires_at || new Date(row.expires_at).getTime() > Date.now()))
+    result.tokens.data = (data || []).filter(row => allowedDocuments.has(`${row.document_type}:${row.document_id}`) && (!row.expires_at || new Date(row.expires_at).getTime() > Date.now()))
+  }
+  result.timeline = { data: [] }
+  if (ids.length) {
+    // Internal review notes and staff identities are never part of client history.
+    const { data, error } = await supabaseAdmin!.from('document_timeline')
+      .select('document_id,document_type,event,created_at').in('document_id', ids)
+      .in('event', ['sent', 'viewed', 'downloaded', 'signed', 'completed']).order('created_at', { ascending: true })
+    result.timeline = { data: error ? [] : (data || []).filter(row => allowedDocuments.has(`${row.document_type}:${row.document_id}`)),
+      ...(error ? { error: 'Document history temporarily unavailable' } : {}) }
   }
   return NextResponse.json(result, { headers: { 'Cache-Control': 'private, no-store' } })
 }

@@ -14,7 +14,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useToast } from '@/hooks/use-toast'
-import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { isSupabaseConfigured } from '@/lib/supabase'
 import { formatCurrency, formatDate, cn, getInitials } from '@/lib/utils'
 import { DataTable } from '@/components/ui/data-table'
 import { TableSkeleton } from '@/components/ui/skeletons'
@@ -156,7 +156,7 @@ interface ClientNotification {
   type?: string
   status?: string
   priority?: string
-  assigned_to?: string
+  assigned_name?: string
   reply?: string
   updated_at?: string
   project_id?: string
@@ -232,10 +232,10 @@ function ClientDashboardContent() {
   const [showPushBanner, setShowPushBanner] = useState(false)
 
   // ─── Support Center State Variables ───
-  const [teamMembers, setTeamMembers] = useState<any[]>([])
   const [selectedTicket, setSelectedTicket] = useState<any | null>(null)
   const [chatMessages, setChatMessages] = useState<any[]>([])
   const [loadingMessages, setLoadingMessages] = useState(false)
+  const replyAttempt = useRef<{ fingerprint: string; id: string; attachments: any[] } | null>(null)
   const [chatInput, setChatInput] = useState('')
   const [chatFiles, setChatFiles] = useState<File[]>([])
   const [sendingMessage, setSendingMessage] = useState(false)
@@ -249,12 +249,6 @@ function ClientDashboardContent() {
   const [newTicketSubject, setNewTicketSubject] = useState('')
   const [newTicketDescription, setNewTicketDescription] = useState('')
   const [newTicketFiles, setNewTicketFiles] = useState<File[]>([])
-
-  const getAssignedManagerName = (assignedToId: string) => {
-    if (!assignedToId) return 'Unassigned'
-    const member = teamMembers.find(m => m.profile_id === assignedToId || m.id === assignedToId || m.email?.toLowerCase() === assignedToId.toLowerCase())
-    return member ? member.name : 'Netgain Support Manager'
-  }
 
   const fetchTicketMessages = async (ticketId: string) => {
     setLoadingMessages(true)
@@ -783,7 +777,16 @@ function ClientDashboardContent() {
       const clientEmail = (session.email || '').toLowerCase().trim()
       const clientCompany = (session.company || '').toLowerCase().trim()
       const coreResponse = await fetch('/api/client/documents', { credentials: 'include', cache: 'no-store' })
-      if (!coreResponse.ok) throw new Error('Your session has expired. Please sign in again.')
+      if (coreResponse.status === 401 || coreResponse.status === 403) {
+        setSession(null)
+        setDocs([])
+        setProjects([])
+        setSelectedDoc(null)
+        setSelectedTicket(null)
+        setNotifications([])
+        router.replace('/client/login')
+      }
+      if (!coreResponse.ok) throw new Error('Unable to refresh portal data.')
       const core: Record<string, { data: any[]; error?: string }> = await coreResponse.json()
 
 
@@ -792,7 +795,7 @@ function ClientDashboardContent() {
       // Batch 1: Core client data, notifications, settings, meetings, team members, and published ads reports in parallel
       const [
         quosRes, sowsRes, agrsRes, invsRes, mrRes, projRes,
-        notifRes, tokensRes, compSettings, clientRes, meetsRes, teamRes, adsJson
+        notifRes, tokensRes, compSettings, clientRes, meetsRes, adsJson
       ] = await Promise.all([
         Promise.resolve(core.quotations),
         Promise.resolve(core.sows),
@@ -803,9 +806,8 @@ function ClientDashboardContent() {
         fetch('/api/client/notifications', { cache: 'no-store' }).then(response => response.json()).catch(() => ({ data: [] })),
         Promise.resolve(core.tokens),
         fetchSharedSettings(true),
-        session.clientId ? supabase.from('crm_clients').select('website, address, gst').eq('id', session.clientId).maybeSingle() : Promise.resolve({ data: null }),
+        fetch('/api/client/session', { cache: 'no-store' }).then(async response => { const result = await response.json(); return { data: response.ok ? result.session : null } }),
         fetch('/api/client/meetings', { cache: 'no-store' }).then(response => response.json()).catch(() => ({ data: [] })),
-        supabase.from('team_members').select('id, name, email, profile_id'),
         fetch('/api/ads/client/reports', {
           headers: session.token ? { Authorization: `Bearer ${session.token}` } : {},
           credentials: 'include',
@@ -844,21 +846,9 @@ function ClientDashboardContent() {
           })
         })
 
-      if (combined.length > 0) {
-        const { data: timelineRows, error: timelineError } = await supabase
-          .from('document_timeline')
-          .select('document_id, document_type, event, user_name, created_at, notes')
-          .in('document_id', combined.map(doc => doc.id))
-          .order('created_at', { ascending: true })
-        if (timelineError) {
-          console.warn('[CLIENT DOCUMENT TIMELINE] Could not load timeline events:', timelineError.message)
-        } else {
-          for (const doc of combined) {
-            doc.raw.documentTimeline = (timelineRows || []).filter((entry: any) =>
-              entry.document_id === doc.id && entry.document_type?.toLowerCase() === doc.type.toLowerCase()
-            )
-          }
-        }
+      for (const doc of combined) {
+        doc.raw.documentTimeline = (core.timeline?.data || []).filter((entry: any) =>
+          entry.document_id === doc.id && entry.document_type === doc.type)
       }
 
       const matchedProjects: Project[] = (projRes.data || []).filter(matchDoc).map((p: any) => {
@@ -950,12 +940,13 @@ function ClientDashboardContent() {
         tasksList,
         announcementsList,
         notifications: notifRes.data || [],
-        teamMembersList: teamRes?.data || [],
         adsReportsList: adsJson?.reports || []
       }
 
+      setRealtimeConnected(true)
       return returnData
     } catch (err) {
+      setRealtimeConnected(false)
       console.error(err)
       return null
     }
@@ -989,7 +980,6 @@ function ClientDashboardContent() {
       setWorkspaceTasks(swrData.tasksList || [])
       setWorkspaceAnnouncements(swrData.announcementsList || [])
       setNotifications(swrData.notifications)
-      if (swrData.teamMembersList) setTeamMembers(swrData.teamMembersList)
       const latestAdsReports = Array.isArray(swrData.adsReportsList) ? swrData.adsReportsList : []
       setAdsReports(latestAdsReports)
       setSelectedAdsReport((curr: any) => {
@@ -1039,137 +1029,21 @@ function ClientDashboardContent() {
   useEffect(() => {
     if (selectedDoc) {
       const updated = docs.find(d => d.id === selectedDoc.id && d.type === selectedDoc.type)
+      if (!updated) { setSelectedDoc(null); return }
       if (updated && JSON.stringify(updated) !== JSON.stringify(selectedDoc)) {
         setSelectedDoc(updated)
       }
     }
   }, [docs, selectedDoc])
 
-  // ─── REAL-TIME SUBSCRIPTIONS ───
+  // Refresh through authenticated endpoints; never subscribe to raw table payloads.
   useEffect(() => {
-    if (!session || !isSupabaseConfigured()) return
-
-    const clientCompany = (session.company || '').toLowerCase().trim()
-    const clientEmail = (session.email || '').toLowerCase().trim()
-    const clientName = (session.name || '').toLowerCase().trim()
-    const matchesClient = (rawClientId?: string | null) => {
-      const normalized = (rawClientId || '').toLowerCase().trim()
-      if (!normalized || normalized === 'admin') return false
-      return (
-        (!!clientCompany && normalized === clientCompany) ||
-        (!!clientEmail && normalized === clientEmail) ||
-        (!!clientName && normalized === clientName)
-      )
-    }
-
-    let refreshTimer: ReturnType<typeof setTimeout> | null = null
-    const scheduleRefresh = (bumpPdf = false) => {
-      if (bumpPdf) setPdfRevision(r => r + 1)
-      if (refreshTimer) clearTimeout(refreshTimer)
-      refreshTimer = setTimeout(() => {
-        fetchClientData(true, true)
-      }, 60)
-    }
-
-    const channelId = `client-portal-realtime-${(clientEmail || clientCompany || 'guest').replace(/[^a-z0-9_-]/g, '_')}`
-    const projectChannel = supabase
-      .channel(channelId)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, () => {
-        scheduleRefresh()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_milestones' }, () => {
-        scheduleRefresh()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_tasks' }, () => {
-        scheduleRefresh()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_announcements' }, () => {
-        scheduleRefresh()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_requirements' }, () => {
-        scheduleRefresh()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_requirement_submissions' }, () => {
-        scheduleRefresh()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_files' }, () => {
-        scheduleRefresh()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_links' }, () => {
-        scheduleRefresh()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_reports' }, () => {
-        scheduleRefresh()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_activity_timeline' }, () => {
-        scheduleRefresh()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_approvals' }, () => {
-        scheduleRefresh()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'ads_reports' }, () => {
-        scheduleRefresh()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'meetings' }, () => {
-        scheduleRefresh()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'quotations' }, () => {
-        scheduleRefresh(true)
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'sows' }, () => {
-        scheduleRefresh(true)
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'agreements' }, () => {
-        scheduleRefresh(true)
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => {
-        scheduleRefresh(true)
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'document_signatures' }, () => {
-        scheduleRefresh(true)
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'marketing_reports' }, () => {
-        scheduleRefresh(true)
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'company_settings' }, () => {
-        scheduleRefresh(true)
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'client_notifications' }, (payload) => {
-        if (payload.eventType === 'INSERT') {
-          const n = payload.new as ClientNotification
-          if (matchesClient(n.client_id)) {
-            setNotifications(prev => {
-              if (prev.some(item => item.id === n.id)) return prev
-              return [n, ...prev]
-            })
-            toast({ title: n.title, description: n.message?.slice(0, 80) })
-          }
-        } else if (payload.eventType === 'UPDATE') {
-          const n = payload.new as any
-          if (matchesClient(n.client_id)) {
-            setNotifications(prev => prev.map(item => (item.id === n.id ? { ...item, ...n } : item)))
-            setSelectedTicket((curr: any) => (curr && curr.id === n.id ? { ...curr, ...n } : curr))
-            const oldRec = payload.old as any
-            if (n.reply && oldRec?.reply !== n.reply) {
-              toast({ title: `💬 Team Replied: ${n.title}`, description: n.reply.slice(0, 80) })
-            }
-          }
-        } else if (payload.eventType === 'DELETE') {
-          const oldId = (payload.old as any)?.id
-          if (oldId) {
-            setNotifications(prev => prev.filter(item => item.id !== oldId))
-          }
-        }
-      })
-      .subscribe((status) => {
-        setRealtimeConnected(status === 'SUBSCRIBED')
-      })
-
-    return () => {
-      if (refreshTimer) clearTimeout(refreshTimer)
-      supabase.removeChannel(projectChannel)
-    }
-  }, [session])
+    if (!session) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') fetchClientData(true, true)
+    }, 30000)
+    return () => window.clearInterval(timer)
+  }, [session, refreshClientData])
 
   const trackActivity = async (doc: ClientDoc, action: 'view' | 'download' | 'sign' | 'approve') => {
     if (action !== 'view' && action !== 'download') return
@@ -1311,7 +1185,6 @@ function ClientDashboardContent() {
       const response = await fetch('/api/document-actions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'reject', id: docSnap.id, type: docSnap.type }) })
       if (!response.ok) throw new Error((await response.json()).error || 'Unable to decline document')
       toast({ title: 'Document Declined' })
-      notifyAdmin('', `❌ ${docSnap.type} Declined`, `${session?.name || session?.company || 'Client'} declined ${docSnap.title} (${docSnap.docId}).`, 'warning')
       fetchClientData(true, true)
     } catch (e: any) {
       setDocs(prevDocs)
@@ -1374,10 +1247,12 @@ function ClientDashboardContent() {
     if (!chatInput.trim() && chatFiles.length === 0) return
     setSendingMessage(true)
     try {
-      const uploadedAttachments: any[] = []
+      const fingerprint = JSON.stringify([selectedTicket.id, chatInput.trim(), chatFiles.map(file => [file.name, file.size, file.lastModified])])
+      if (replyAttempt.current?.fingerprint !== fingerprint) replyAttempt.current = { fingerprint, id: crypto.randomUUID(), attachments: [] }
+      const uploadedAttachments: any[] = replyAttempt.current.attachments
       if (chatFiles.length && !selectedTicket?.project_id) throw new Error('Attachments require a request linked to a project.')
-      if (chatFiles.length > 0) {
-        for (const file of chatFiles) {
+      if (chatFiles.length > uploadedAttachments.length) {
+        for (const file of chatFiles.slice(uploadedAttachments.length)) {
           const formData = new FormData()
           formData.append('file', file)
           formData.append('projectId', selectedTicket?.project_id || '')
@@ -1395,13 +1270,14 @@ function ClientDashboardContent() {
 
       const response = await fetch('/api/client/support', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'reply', ticketId: selectedTicket.id, message: chatInput.trim(), attachments: uploadedAttachments })
+        body: JSON.stringify({ action: 'reply', requestId: replyAttempt.current.id, ticketId: selectedTicket.id, message: chatInput.trim(), attachments: uploadedAttachments })
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'Unable to send reply')
+      replyAttempt.current = null
       setChatInput('')
       setChatFiles([])
-      setSelectedTicket((prev: any) => prev ? { ...prev, reply: chatInput.trim(), status: 'waiting_for_team' } : null)
+      setSelectedTicket((prev: any) => prev ? { ...prev, reply: chatInput.trim(), status: result.status } : null)
       await fetchTicketMessages(selectedTicket.id)
       await fetchClientData(true)
     } catch (err: any) {
@@ -1479,7 +1355,6 @@ function ClientDashboardContent() {
       try {
         await trackActivity(docSnap, 'approve')
         toast({ title: 'Document Approved', description: 'Thank you for your approval.' })
-        notifyAdmin('', `✅ ${docSnap.type} Approved`, `${session?.name || session?.company || 'Client'} approved ${docSnap.title} (${docSnap.docId}).`, 'success')
       } catch (err: any) {
         console.error(err)
         setDocs(prevDocs)
@@ -1688,7 +1563,6 @@ function ClientDashboardContent() {
         if (!response.ok) throw new Error((await response.json()).error || 'Unable to request revision')
 
         toast({ title: 'Revision Requested', description: 'Your request has been sent to our team.' })
-        notifyAdmin('', `✏️ Revision Requested: ${docSnap.title}`, `${session?.name || session?.company || 'Client'} requested changes: "${noteText}"`, 'warning')
         setShowRevisionModal(false)
         setRevisionNotes('')
         fetchClientData(true, true)
@@ -1699,26 +1573,6 @@ function ClientDashboardContent() {
       } finally {
         setSubmittingAction(false)
       }
-    }
-  }
-
-  const notifyAdmin = async (_projectId: string, title: string, message: string, type: 'info' | 'success' | 'warning' = 'info', url: string = '/projects') => {
-    try {
-      await fetch('/api/push/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          targetType: 'all_admins',
-          payload: {
-            title,
-            body: message,
-            url,
-            type
-          }
-        })
-      })
-    } catch (e) {
-      console.error(e)
     }
   }
 
@@ -2284,7 +2138,7 @@ function ClientDashboardContent() {
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className={cn('h-2 w-2 rounded-full shrink-0', realtimeConnected ? 'bg-[#9FE000]' : 'bg-muted-foreground')} />
                     <span className="text-[11px] font-semibold text-foreground truncate">
-                      {realtimeConnected ? 'Portal Live' : 'Offline Mode'}
+                      {realtimeConnected ? 'Portal Connected' : 'Connection unavailable'}
                     </span>
                   </div>
                   <Badge variant="secondary" className="h-4 px-1.5 text-[9.5px] font-semibold bg-background border border-border text-muted-foreground">
@@ -4355,7 +4209,7 @@ function ClientDashboardContent() {
 
                       return filtered.map(ticket => {
                         const project = projects.find(p => p.id === ticket.project_id);
-                        const managerName = getAssignedManagerName(ticket.assigned_to || '');
+                        const managerName = ticket.assigned_name || 'Unassigned';
                         const lastUpdated = formatDate(ticket.updated_at || ticket.created_at);
 
                         return (
@@ -4570,7 +4424,7 @@ function ClientDashboardContent() {
                       </DialogTitle>
                     </div>
                     <p className="text-xs text-muted-foreground flex items-center gap-2 sm:gap-3 flex-wrap">
-                      <span>Manager: <strong className="text-foreground/80">{getAssignedManagerName(selectedTicket?.assigned_to)}</strong></span>
+                      <span>Manager: <strong className="text-foreground/80">{selectedTicket?.assigned_name || 'Unassigned'}</strong></span>
                       <span>•</span>
                       <span>Project: <strong className="text-foreground/80">{projects.find(p => p.id === selectedTicket?.project_id)?.title || 'General'}</strong></span>
                     </p>

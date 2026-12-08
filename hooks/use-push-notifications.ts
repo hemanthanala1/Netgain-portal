@@ -1,5 +1,6 @@
 'use client'
 
+import { supabase } from '@/lib/supabase'
 import { useState, useEffect, useCallback, useRef } from 'react'
 
 // Convert a URL-safe base64 string to a Uint8Array (needed for VAPID public key)
@@ -67,9 +68,10 @@ export function usePushNotifications({
   // Save the push subscription to our database via API
   const saveSubscription = useCallback(async (subscription: PushSubscription): Promise<void> => {
     try {
+      const token = userType === 'admin' ? (await supabase.auth.getSession()).data.session?.access_token : null
       const res = await fetch('/api/push/register', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
           subscription: subscription.toJSON(),
           userType,
@@ -80,10 +82,10 @@ export function usePushNotifications({
       })
       if (!res.ok) {
         const err = await res.json()
-        console.warn('[PushNotifications] Failed to save subscription:', err)
+        throw new Error(err.error || 'Failed to save subscription')
       }
     } catch (err) {
-      console.warn('[PushNotifications] Error saving subscription:', err)
+      throw err
     }
   }, [userType, userId, clientCompany])
 
@@ -162,9 +164,10 @@ export function usePushNotifications({
         await subscription.unsubscribe()
 
         // Remove from DB
+        const token = userType === 'admin' ? (await supabase.auth.getSession()).data.session?.access_token : null
         await fetch('/api/push/unregister', {
           method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
           body: JSON.stringify({ endpoint, userType, userId }),
         })
       }
@@ -174,6 +177,8 @@ export function usePushNotifications({
       console.warn('[PushNotifications] Unsubscribe error:', err)
     }
   }, [isSupported, userType, userId])
+
+  useEffect(() => { registeredRef.current = false; setIsSubscribed(false) }, [userType, userId])
 
   // On mount: sync current permission state and auto-subscribe if already granted
   useEffect(() => {

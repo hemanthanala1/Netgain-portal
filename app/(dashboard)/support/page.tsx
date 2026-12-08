@@ -79,6 +79,7 @@ function SupportListContent() {
   // Selected ticket and drawer
   const [selectedTicket, setSelectedTicket] = useState<SupportTicket | null>(null)
   const [activeDrawerTab, setActiveDrawerTab] = useState<'conversation' | 'internal_notes' | 'attachments' | 'timeline'>('conversation')
+  const replyAttempt = useRef<{ fingerprint: string; id: string } | null>(null)
   const [reply, setReply] = useState('')
   const [requestClientReply, setRequestClientReply] = useState(false)
   const [internalNotesText, setInternalNotesText] = useState('')
@@ -340,37 +341,18 @@ function SupportListContent() {
     if (!selectedTicket || !reply.trim()) return
     setSubmitting(true)
     try {
-      const activeStaff = staff.find(s => s.id === currentUser?.id)
-      const senderName = activeStaff ? activeStaff.full_name : 'Netgain Support Team'
-
-      const { error: msgErr } = await supabase
-        .from('support_messages')
-        .insert({
-          ticket_id: selectedTicket.id,
-          sender_id: currentUser?.id || 'admin',
-          sender_name: senderName,
-          sender_role: 'team',
-          message: reply.trim()
-        })
-
-      if (msgErr) throw msgErr
-
-      const targetStatus = requestClientReply ? 'waiting_for_client' : 'in_progress'
-      const updatedTimeline = [
-        ...(selectedTicket.timeline || []),
-        { event: 'Team reply', date: new Date().toISOString(), by: senderName, notes: reply.slice(0, 60) }
-      ]
-
-      await supabase
-        .from('client_notifications')
-        .update({
-          reply: reply.trim(),
-          status: targetStatus,
-          is_read: true,
-          updated_at: new Date().toISOString(),
-          timeline: updatedTimeline
-        })
-        .eq('id', selectedTicket.id)
+      const fingerprint = JSON.stringify([selectedTicket.id, reply.trim(), requestClientReply])
+      if (replyAttempt.current?.fingerprint !== fingerprint) replyAttempt.current = { fingerprint, id: crypto.randomUUID() }
+      const token = (await supabase.auth.getSession()).data.session?.access_token
+      const response = await fetch('/api/support/reply', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token || ''}` },
+        body: JSON.stringify({ ticketId: selectedTicket.id, message: reply.trim(), requestClientReply, requestId: replyAttempt.current.id })
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Unable to save reply')
+      replyAttempt.current = null
+      const targetStatus = result.status
+      const updatedTimeline = result.timeline
 
       setReply('')
       setRequestClientReply(false)
@@ -384,25 +366,7 @@ function SupportListContent() {
       setSelectedTicket(updated)
       setTickets(prev => prev.map(t => t.id === selectedTicket.id ? updated : t))
 
-      // Push notify client (skip duplicating support ticket row in client_notifications)
-      fetch('/api/push/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          targetType: 'client',
-          targetId: selectedTicket.client_id,
-          skipInApp: true,
-          payload: {
-            title: `💬 Reply on support ticket: ${selectedTicket.title}`,
-            body: reply.slice(0, 80),
-            url: '/client/dashboard?tab=support',
-            type: 'support',
-            tag: `ticket-reply-${selectedTicket.id}`
-          }
-        })
-      }).catch(console.warn)
-
-      toast({ title: 'Reply sent and client notified' })
+      toast({ title: 'Reply saved and notification queued' })
     } catch (err: any) {
       toast({ title: 'Failed to send reply', description: err.message, variant: 'destructive' })
     } finally {
@@ -430,118 +394,29 @@ function SupportListContent() {
     }
   }
 
-  // Quick Action: Convert to Task (Milestone)
-  async function handleConvertTaskSubmit() {
+  async function convertTicket(kind: 'task' | 'requirement') {
     if (!selectedTicket || !quickTitle.trim() || !targetProjId) return
     setSubmitting(true)
     try {
-      const { data: projData, error: projErr } = await supabase
-        .from('projects')
-        .select('*')
-        .eq('id', targetProjId)
-        .single()
-      if (projErr) throw projErr
-
-      let stackData: any = { type: 'Web Development', budget: 0, spent: 0, timeline: '', progress: 0, milestones: [] }
-      if (projData.stack) {
-        try {
-          stackData = JSON.parse(projData.stack)
-        } catch (e) {
-          console.error(e)
-        }
-      }
-
-      if (!Array.isArray(stackData.milestones)) stackData.milestones = []
-      
-      const newMilestone = `${quickTitle.trim()} (Ticket #${selectedTicket.id.slice(0, 8)}) ⏳`
-      stackData.milestones.push(newMilestone)
-
-      const completedCount = stackData.milestones.filter((m: string) => m.endsWith(' ✅')).length
-      stackData.progress = Math.round((completedCount / stackData.milestones.length) * 100) || 0
-
-      const { error: updateErr } = await supabase
-        .from('projects')
-        .update({ stack: JSON.stringify(stackData) })
-        .eq('id', targetProjId)
-
-      if (updateErr) throw updateErr
-
-      const activeStaff = staff.find(s => s.id === currentUser?.id)
-      const byName = activeStaff ? activeStaff.full_name : 'Staff'
-
-      const updatedTimeline = [
-        ...(selectedTicket.timeline || []),
-        { event: 'Converted to project milestone task', date: new Date().toISOString(), by: byName, notes: `Milestone added in ${projData.title}` }
-      ]
-
-      await supabase
-        .from('client_notifications')
-        .update({ timeline: updatedTimeline, project_id: targetProjId })
-        .eq('id', selectedTicket.id)
-
-      await supabase.from('project_activity_timeline').insert({
-        project_id: targetProjId,
-        user_name: byName,
-        action: 'Support Ticket Converted to Milestone',
-        notes: quickTitle.trim()
+      const token = (await supabase.auth.getSession()).data.session?.access_token
+      const response = await fetch('/api/support/convert', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token || ''}` },
+        body: JSON.stringify({ ticketId: selectedTicket.id, projectId: targetProjId, kind, title: quickTitle.trim(), category: quickCategory })
       })
-
-      const enriched = enrichTicket({ ...selectedTicket, project_id: targetProjId, timeline: updatedTimeline })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Conversion failed')
+      const enriched = enrichTicket({ ...selectedTicket, project_id: result.projectId, timeline: result.timeline })
       setSelectedTicket(enriched)
       setTickets(prev => prev.map(t => t.id === selectedTicket.id ? enriched : t))
-
-      toast({ title: 'Converted successfully', description: `Task milestone added to project: ${projData.title}` })
-      setIsTaskModalOpen(false)
+      toast({ title: result.replayed ? 'Already converted' : 'Converted successfully', description: kind === 'task' ? 'Milestone saved in the project.' : 'Requirement saved in the project.' })
+      if (kind === 'task') setIsTaskModalOpen(false)
+      else setIsReqModalOpen(false)
     } catch (err: any) {
       toast({ title: 'Conversion failed', description: err.message, variant: 'destructive' })
-    } finally {
-      setSubmitting(false)
-    }
+    } finally { setSubmitting(false) }
   }
-
-  // Quick Action: Convert to Requirement
-  async function handleConvertRequirementSubmit() {
-    if (!selectedTicket || !quickTitle.trim() || !targetProjId) return
-    setSubmitting(true)
-    try {
-      const { error: reqErr } = await supabase
-        .from('project_requirements')
-        .insert({
-          project_id: targetProjId,
-          title: quickTitle.trim(),
-          description: selectedTicket.message,
-          category: quickCategory,
-          priority: selectedTicket.priority || 'medium',
-          status: 'pending'
-        })
-
-      if (reqErr) throw reqErr
-
-      const activeStaff = staff.find(s => s.id === currentUser?.id)
-      const byName = activeStaff ? activeStaff.full_name : 'Staff'
-
-      const updatedTimeline = [
-        ...(selectedTicket.timeline || []),
-        { event: 'Converted to Project Requirement', date: new Date().toISOString(), by: byName, notes: `Requirement: ${quickTitle.trim()}` }
-      ]
-
-      await supabase
-        .from('client_notifications')
-        .update({ timeline: updatedTimeline, project_id: targetProjId })
-        .eq('id', selectedTicket.id)
-
-      const enriched = enrichTicket({ ...selectedTicket, project_id: targetProjId, timeline: updatedTimeline })
-      setSelectedTicket(enriched)
-      setTickets(prev => prev.map(t => t.id === selectedTicket.id ? enriched : t))
-
-      toast({ title: 'Converted to Requirement', description: 'Listed under project requirements tab.' })
-      setIsReqModalOpen(false)
-    } catch (err: any) {
-      toast({ title: 'Failed to convert', description: err.message, variant: 'destructive' })
-    } finally {
-      setSubmitting(false)
-    }
-  }
+  const handleConvertTaskSubmit = () => convertTicket('task')
+  const handleConvertRequirementSubmit = () => convertTicket('requirement')
 
   // Fetch all unique clients for filter dropdown
   const clientsList = useMemo(() => {

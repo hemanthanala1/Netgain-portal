@@ -95,9 +95,9 @@ ALTER TABLE public.project_activity_timeline ENABLE ROW LEVEL SECURITY;
 -- Staff policies are installed by portal_workspace_actions_cutover.sql.
 -- Staff policies are installed by portal_workspace_actions_cutover.sql.
 -- Staff policies are installed by portal_workspace_actions_cutover.sql.
-CREATE POLICY "Public Full Access Project Links" ON public.project_links FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Public Full Access Project Reports" ON public.project_reports FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Public Full Access Project Activity Timeline" ON public.project_activity_timeline FOR ALL USING (true) WITH CHECK (true);
+-- Permission-scoped access is installed by the portal security cutover migrations.
+-- Permission-scoped access is installed by the portal security cutover migrations.
+-- Permission-scoped access is installed by the portal security cutover migrations.
 
 -- ── ENABLE REALTIME REPLICATION ──────────────────────────────────────────
 DO $$

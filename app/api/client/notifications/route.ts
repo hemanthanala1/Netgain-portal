@@ -21,7 +21,22 @@ export async function GET(request: NextRequest) {
       .select('id,client_id,title,message,type,is_read,status,priority,project_id,request_type,attachments,reply,assigned_to,created_at,updated_at')
       .in('client_id', keys).order('created_at', { ascending: false })
     if (error) throw error
-    return NextResponse.json({ data: data || [] }, { headers })
+    const assigned = Array.from(new Set((data || []).map(row => row.assigned_to).filter(Boolean)))
+    const managers = new Map<string, string>()
+    if (assigned.length) {
+      const rows = await Promise.all(['id', 'profile_id', 'email'].map(field =>
+        supabaseAdmin!.from('team_members').select(`${field},name`).in(field, field === 'profile_id' ? assigned.filter(value => /^[0-9a-f-]{36}$/i.test(value)) : assigned).eq('status', 'active')))
+      rows.forEach((result, index) => {
+        const field = ['id', 'profile_id', 'email'][index]
+        if (!result.error) for (const member of result.data || []) {
+          const row = member as unknown as Record<string, string>
+          if (row.name) managers.set(row[field], row.name)
+        }
+      })
+    }
+    return NextResponse.json({ data: (data || []).map(({ assigned_to, ...row }) => ({ ...row,
+      assigned_name: assigned_to ? managers.get(assigned_to) || 'Netgain Support Manager' : 'Unassigned'
+    })) }, { headers })
   } catch {
     return NextResponse.json({ error: 'Notifications temporarily unavailable', data: [] }, { status: 503, headers })
   }

@@ -154,11 +154,11 @@ DROP POLICY IF EXISTS "Public Full Access Doc Tokens" ON document_tokens;
 DROP POLICY IF EXISTS "Public Full Access Proposals" ON proposals;
 DROP POLICY IF EXISTS "Public Full Access Contracts" ON contracts;
 
-CREATE POLICY "Public Full Access Doc Approvals" ON document_approvals FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Public Full Access Doc Signatures" ON document_signatures FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Public Full Access Doc Timeline" ON document_timeline FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Public Full Access Doc Versions" ON document_versions FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Public Full Access Doc Tokens" ON document_tokens FOR ALL USING (true) WITH CHECK (true);
+-- Permission-scoped access is installed by the portal security cutover migrations.
+-- Permission-scoped access is installed by the portal security cutover migrations.
+-- Permission-scoped access is installed by the portal security cutover migrations.
+-- Permission-scoped access is installed by the portal security cutover migrations.
+-- Permission-scoped access is installed by the portal security cutover migrations.
 CREATE POLICY "Public Full Access Proposals" ON proposals FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Public Full Access Contracts" ON contracts FOR ALL USING (true) WITH CHECK (true);
 
@@ -174,4 +174,4 @@ CREATE TABLE IF NOT EXISTS client_accounts (
 
 ALTER TABLE client_accounts ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Public Full Access Client Accounts" ON client_accounts;
-CREATE POLICY "Public Full Access Client Accounts" ON client_accounts FOR ALL USING (true) WITH CHECK (true);
+-- Permission-scoped access is installed by the portal security cutover migrations.

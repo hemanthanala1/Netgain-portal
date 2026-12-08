@@ -48,19 +48,16 @@ export async function POST(request: NextRequest) {
         timeline: [{ event: 'Ticket created', date: new Date().toISOString(), by: session.name || session.email }]
       })
       if (error) throw error
-    } else if (body.action === 'reply') {
-      if (ticket.status === 'closed') return fail('This request is closed', 409)
-      const { error } = await supabaseAdmin!.from('support_messages').insert({
-        ticket_id: ticket.id, sender_id: session.clientAccountId, sender_name: session.name || session.email,
-        sender_role: 'client', message, attachments: safeAttachments
-      })
-      if (error) throw error
-      // The message is durable even if the secondary status refresh fails.
-      const result = await supabaseAdmin!.from('client_notifications').update({ reply: message, status: 'waiting_for_team', is_read: false, updated_at: new Date().toISOString() }).eq('id', ticket.id).neq('status', 'closed')
-      if (result.error) console.error('Support status refresh failed', result.error.code)
     } else {
-      const { error } = await supabaseAdmin!.from('client_notifications').update({ status: 'closed', updated_at: new Date().toISOString() }).eq('id', ticket.id)
+      if (body.action === 'reply' && (typeof body.requestId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.requestId))) return fail('Invalid reply identifier')
+      const { data, error } = await supabaseAdmin!.rpc('portal_support_action', {
+        p_ticket: ticket.id, p_keys: keys, p_actor_id: session.clientAccountId, p_actor_name: session.name || session.email,
+        p_role: 'client', p_message: message, p_attachments: safeAttachments, p_request: body.requestId || null,
+        p_action: body.action, p_wait: false
+      })
+      if (error?.code === 'P0001') return fail(error.message, 409)
       if (error) throw error
+      return NextResponse.json({ success: true, ...data }, { headers })
     }
     return NextResponse.json({ success: true }, { headers })
   } catch { return fail('Unable to save support request', 503) }
