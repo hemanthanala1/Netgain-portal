@@ -59,13 +59,6 @@ export interface ClientProject {
   sprintGoal?: string
 }
 
-export interface ClientPendingAction {
-  label: string
-  actionText: string
-  type: 'esign' | 'payment' | 'requirement' | 'approval'
-  onClick: () => void
-}
-
 export interface ClientPortalSession {
   id?: string
   clientId?: string

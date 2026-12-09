@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { GoogleDriveClient } from '@/lib/google-drive'
+import { authenticateClientRequest } from '@/lib/ads/server-guard'
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
@@ -12,25 +13,18 @@ const supabaseAdmin = createClient(
 
 // Helper to authenticate user from auth token in headers or search params
 async function authenticate(request: NextRequest) {
-  const token = request.headers.get('Authorization')?.replace('Bearer ', '') || 
-                request.nextUrl.searchParams.get('token') || ''
-  if (!token) return null
-
-  if (token.startsWith('client:')) {
-    const clientAccountId = token.replace('client:', '')
-    const { data: account } = await supabaseAdmin
-      .from('client_accounts')
-      .select('id, email')
-      .eq('id', clientAccountId)
-      .maybeSingle()
-    if (account) {
-      return { id: account.id, email: account.email }
-    }
-    return null
+  const token = request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ||
+    request.nextUrl.searchParams.get('token') || ''
+  if (token && !token.startsWith('client:')) {
+    const { data: { user } } = await supabaseAdmin.auth.getUser(token)
+    return user || null
   }
 
-  const { data: { user } } = await supabaseAdmin.auth.getUser(token)
-  return user
+  const { session } = await authenticateClientRequest(request)
+  if (session) {
+    return { id: session.clientAccountId, email: session.email }
+  }
+  return null
 }
 
 /**
@@ -57,31 +51,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ connected: false })
     }
 
-    // Try refreshing the storage usage live
-    let storageUsed = Number(conn.storage_used) || 0
-    let storageTotal = Number(conn.storage_total) || 0
-    let connectionStatus = conn.status
-
-    try {
-      const client = new GoogleDriveClient(user.id)
-      const usage = await client.getStorageUsage()
-      storageUsed = usage.used
-      storageTotal = usage.total
-      connectionStatus = 'connected'
-    } catch (err: any) {
-      console.warn('[Connection API] Failed to refresh storage quota live:', err.message)
-      // If refresh fails due to refresh token issue, status is marked error
-      if (err.message.includes('refresh') || err.message.includes('consent')) {
-        connectionStatus = 'error'
-      }
-    }
-
     return NextResponse.json({
       connected: true,
       email: conn.google_email,
-      status: connectionStatus,
-      storageUsed,
-      storageTotal,
+      status: conn.status,
+      storageUsed: Number(conn.storage_used) || 0,
+      storageTotal: Number(conn.storage_total) || 0,
       updatedAt: conn.updated_at
     })
   } catch (err: any) {

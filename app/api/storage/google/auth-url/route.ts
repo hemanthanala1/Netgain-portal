@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { authenticateClientRequest } from '@/lib/ads/server-guard'
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
@@ -10,21 +11,23 @@ const supabase = supabaseUrl && supabaseServiceKey
 
 export async function GET(request: NextRequest) {
   try {
-    const token = request.nextUrl.searchParams.get('token') || ''
-    const clientUserId = request.nextUrl.searchParams.get('clientUserId') || ''
-    
-    // Validate session token if provided
-    let userId = '00000000-0000-0000-0000-000000000000'
+    const token = request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') || ''
+    const returnTo = request.nextUrl.searchParams.get('returnTo') === 'settings' ? 'settings' : 'profile'
+
     let stateVal = ''
-    if (supabase && token) {
-      const { data: { user } } = await supabase.auth.getUser(token)
-      if (user) {
-        userId = user.id
-        stateVal = token || userId
+    if (token && !token.startsWith('client:')) {
+      if (!supabase) {
+        return NextResponse.json({ error: 'Authentication is unavailable.' }, { status: 503 })
       }
-    } else if (clientUserId) {
-      userId = clientUserId
-      stateVal = `client:${clientUserId}`
+      const { data: { user }, error } = await supabase.auth.getUser(token)
+      if (error || !user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      }
+      stateVal = returnTo === 'settings' ? `settings:${user.id}` : user.id
+    } else {
+      const { session, errorResponse } = await authenticateClientRequest(request)
+      if (!session) return errorResponse || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      stateVal = `client:${session.clientAccountId}`
     }
 
     const clientId = process.env.GOOGLE_CLIENT_ID
@@ -51,7 +54,7 @@ export async function GET(request: NextRequest) {
       scope: scope,
       access_type: 'offline',
       prompt: 'select_account consent',
-      state: stateVal || userId // pass token or userId as state to retrieve in callback
+      state: stateVal
     }).toString()
 
     return NextResponse.json({ url: authUrl })

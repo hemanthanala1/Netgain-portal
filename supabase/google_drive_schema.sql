@@ -8,10 +8,6 @@ ALTER TABLE public.google_connections DROP CONSTRAINT IF EXISTS google_connectio
 DROP POLICY IF EXISTS "Users manage own Google connection" ON public.google_connections;
 ALTER TABLE public.google_connections ALTER COLUMN user_id TYPE TEXT;
 
--- Ensure project_drive_mapping linked_by column type and constraints are updated if table exists
-ALTER TABLE public.project_drive_mapping DROP CONSTRAINT IF EXISTS project_drive_mapping_linked_by_fkey;
-ALTER TABLE public.project_drive_mapping ALTER COLUMN linked_by TYPE TEXT;
-
 -- 1. Google Connections Table (Encrypted Tokens)
 CREATE TABLE IF NOT EXISTS public.google_connections (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -36,9 +32,14 @@ CREATE TABLE IF NOT EXISTS public.project_drive_mapping (
     folder_id TEXT NOT NULL,
     folder_name TEXT,
     owner_email TEXT,
+    linked_by TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()),
     UNIQUE(project_id, folder_id)
 );
+
+ALTER TABLE public.project_drive_mapping ADD COLUMN IF NOT EXISTS linked_by TEXT;
+ALTER TABLE public.project_drive_mapping DROP CONSTRAINT IF EXISTS project_drive_mapping_linked_by_fkey;
+ALTER TABLE public.project_drive_mapping ALTER COLUMN linked_by TYPE TEXT;
 
 -- 3. Google Files Metadata cache (no file contents stored)
 CREATE TABLE IF NOT EXISTS public.google_files_metadata (

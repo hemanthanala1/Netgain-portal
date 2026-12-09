@@ -138,7 +138,6 @@ export default function Homepage() {
           document.cookie = `nbos-session=active; path=/`
           toast({ title: 'System Granted', description: 'Welcome to Netgain Operating Portal.' })
           router.replace('/dashboard')
-          router.refresh()
         }
       } catch (err: any) {
         toast({ title: 'Auth Error', description: err.message || 'An error occurred during sign in', variant: 'destructive' })

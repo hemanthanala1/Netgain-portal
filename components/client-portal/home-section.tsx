@@ -2,9 +2,9 @@
 
 import { useState } from 'react'
 import {
-  BarChart3, Briefcase, Calendar, CheckCircle2, ChevronRight, Clock,
-  Coins, FileSignature, FolderOpen, HelpCircle, History, LayoutDashboard,
-  Target, TrendingUp, UserCheck,
+  BarChart3, Briefcase, Calendar, ChevronRight, Clock,
+  Coins, FileSignature, FolderOpen, History, LayoutDashboard,
+  Target, TrendingUp,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { BreakdownTableCard } from '@/components/ui/breakdown-table-card'
@@ -21,15 +21,13 @@ import { getClientProjectValueSummary } from '@/lib/client-project-value'
 import { calculateProjectProgress } from '@/lib/project-execution-types'
 import { cn, formatCurrency, formatDate } from '@/lib/utils'
 import type {
-  ClientDoc, ClientNavigationTarget, ClientNotification, ClientPendingAction, ClientPortalSession, ClientProject,
+  ClientDoc, ClientNavigationTarget, ClientNotification, ClientPortalSession, ClientProject,
 } from './types'
 
 interface HomeSectionProps {
   session: ClientPortalSession | null
   docs: ClientDoc[]
   projects: ClientProject[]
-  pendingActions: ClientPendingAction[]
-  actionsIncomplete: boolean
   hasSectionErrors: boolean
   onRetrySections: () => void
   statsSummary: {
@@ -60,8 +58,6 @@ export function HomeSection({
   session,
   docs,
   projects,
-  pendingActions,
-  actionsIncomplete,
   hasSectionErrors,
   onRetrySections,
   statsSummary,
@@ -182,45 +178,6 @@ export function HomeSection({
           </div>
         }
       />
-
-      <Card className="bg-card border-border shadow-none rounded-xl flex-1 flex flex-col">
-        <CardHeader className="px-5 py-3.5 border-b border-border/70 flex flex-row items-center justify-between">
-          <CardTitle className="text-[14px] font-semibold text-foreground flex items-center gap-2">
-            <Clock className="h-4 w-4 text-orchid" />
-            Needs your attention
-          </CardTitle>
-          <Badge variant="secondary" className="text-[10px]">{pendingActions.length}</Badge>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div className="divide-y divide-border">
-            {pendingActions.map((act, i) => (
-              <div key={i} className="p-3.5 flex items-center justify-between hover:bg-muted/60 transition-colors group">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="p-2 rounded-lg bg-orchid-soft text-primary border border-border shrink-0">
-                    {act.type === 'esign' ? <FileSignature className="h-4 w-4" /> : act.type === 'payment' ? <Coins className="h-4 w-4" /> : act.type === 'approval' ? <UserCheck className="h-4 w-4" /> : <HelpCircle className="h-4 w-4" />}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-foreground truncate">{act.label}</p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug truncate">{act.actionText}</p>
-                  </div>
-                </div>
-                <Button size="sm" variant="outline" onClick={act.onClick} aria-label={`${act.label} · ${act.actionText}`} className="h-7 text-[11px] shrink-0 ml-2 shadow-none">Open</Button>
-              </div>
-            ))}
-            {actionsIncomplete && (
-              <div className="p-4 text-sm">
-                Some actions could not be refreshed. <Button variant="link" onClick={onRetrySections}>Retry</Button>
-              </div>
-            )}
-            {pendingActions.length === 0 && !actionsIncomplete && (
-              <div className="p-6 text-center text-muted-foreground text-xs flex items-center justify-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-lime-text" />
-                All caught up! No pending actions right now.
-              </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
 
       <UnderlineTabs
         activeTab={overviewSubTab}

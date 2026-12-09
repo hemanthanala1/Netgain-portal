@@ -333,6 +333,9 @@ function SettingsPageContent() {
 
   const [isGoogleConnected, setIsGoogleConnected] = useState(false)
   const [googleEmail, setGoogleEmail] = useState<string | null>(null)
+  const [driveConn, setDriveConn] = useState<{ connected: boolean; email?: string; storageUsed?: number; storageTotal?: number } | null>(null)
+  const [loadingDriveConn, setLoadingDriveConn] = useState(false)
+  const [actioningDriveConn, setActioningDriveConn] = useState(false)
   const [testingChannel, setTestingChannel] = useState<string | null>(null)
   const [disconnecting, setDisconnecting] = useState(false)
   const [waEdgeStatus, setWaEdgeStatus] = useState<WhatsAppIntegrationStatus | null>(null)
@@ -545,6 +548,74 @@ function SettingsPageContent() {
     }
   }
 
+  const fetchDriveConnection = async (overrideToken?: string) => {
+    setLoadingDriveConn(true)
+    try {
+      const token = overrideToken || (await supabase.auth.getSession()).data.session?.access_token
+      if (!token) {
+        setDriveConn({ connected: false })
+        return
+      }
+      const res = await fetch('/api/storage/google/connection', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && data.connected) {
+        setDriveConn(data)
+      } else {
+        setDriveConn({ connected: false })
+      }
+    } catch {
+      setDriveConn({ connected: false })
+    } finally {
+      setLoadingDriveConn(false)
+    }
+  }
+
+  const handleConnectGoogleDrive = async () => {
+    setActioningDriveConn(true)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const token = session?.access_token || ''
+      const res = await fetch('/api/storage/google/auth-url?returnTo=settings', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && data.url) {
+        window.location.assign(data.url)
+      } else {
+        toast({ title: 'Connection Failed', description: data.error || 'Failed to start Google Drive OAuth', variant: 'destructive' })
+      }
+    } catch (err: any) {
+      toast({ title: 'Connection Failed', description: err?.message || 'OAuth error', variant: 'destructive' })
+    } finally {
+      setActioningDriveConn(false)
+    }
+  }
+
+  const handleDisconnectGoogleDrive = async () => {
+    setActioningDriveConn(true)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const token = session?.access_token || ''
+      const res = await fetch('/api/storage/google/connection', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (res.ok) {
+        setDriveConn({ connected: false })
+        toast({ title: 'Google Drive Disconnected', description: 'Google Drive account unlinked from Storage Providers.' })
+      } else {
+        const data = await res.json().catch(() => ({}))
+        toast({ title: 'Disconnection Failed', description: data.error || 'Could not disconnect Google Drive', variant: 'destructive' })
+      }
+    } catch (err: any) {
+      toast({ title: 'Disconnection Failed', description: err?.message || 'Disconnect failed', variant: 'destructive' })
+    } finally {
+      setActioningDriveConn(false)
+    }
+  }
+
   // Load saved settings on mount (and retry once if auth session finishes hydrating slightly later)
   useEffect(() => {
     let active = true
@@ -552,11 +623,13 @@ function SettingsPageContent() {
       if (!active) return
       void loadSettings()
       void refreshWhatsAppEdgeStatus(true)
+      void fetchDriveConnection()
     })
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session?.access_token && !authedLoadDoneRef.current) {
         loadSettings(session.access_token)
         refreshWhatsAppEdgeStatus(true)
+        void fetchDriveConnection(session.access_token)
       }
     })
     return () => {
@@ -571,12 +644,14 @@ function SettingsPageContent() {
     const error = searchParams.get('error')
     const tab = searchParams.get('tab')
 
-    if (tab === 'comms' || connected === 'google' || error === 'google_oauth_not_configured') {
+    if (tab === 'comms' || tab === 'storage' || connected === 'google' || (tab === 'storage' && connected === 'true') || error) {
       let active = true
       queueMicrotask(() => {
         if (!active) return
         if (tab === 'comms') {
           setDefaultTab('comms')
+        } else if (tab === 'storage') {
+          setDefaultTab('storage')
         }
         if (connected === 'google') {
           invalidateCache('admin_settings_bundle')
@@ -584,6 +659,12 @@ function SettingsPageContent() {
           void loadSettings()
           toast({ title: '✅ Google Calendar Connected!', description: 'Your Google account has been successfully linked.' })
           window.history.replaceState({}, '', '/settings?tab=comms')
+        } else if (tab === 'storage' && connected === 'true') {
+          void fetchDriveConnection()
+          setStorage(s => ({ ...s, enableGoogleDrive: true }))
+          invalidateCache('admin_settings_bundle')
+          toast({ title: '✅ Google Drive Connected!', description: 'Project workspaces will now connect to Google Drive automatically.' })
+          window.history.replaceState({}, '', '/settings?tab=storage')
         }
         if (error === 'google_oauth_not_configured') {
           toast({
@@ -592,6 +673,13 @@ function SettingsPageContent() {
             variant: 'destructive'
           })
           window.history.replaceState({}, '', '/settings?tab=comms')
+        } else if (tab === 'storage' && error) {
+          toast({
+            title: 'Google Drive Connection Failed',
+            description: error,
+            variant: 'destructive'
+          })
+          window.history.replaceState({}, '', '/settings?tab=storage')
         }
       })
       return () => { active = false }
@@ -2357,6 +2445,57 @@ function SettingsPageContent() {
           <Card>
             <CardHeader><CardTitle className="text-sm flex items-center gap-2"><Cloud className="h-4 w-4 text-gold" />Storage Providers & Google Drive</CardTitle></CardHeader>
             <CardContent className="space-y-4">
+              <div className="rounded-xl border border-border/80 bg-muted/20 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="p-2 rounded-lg bg-gold/10 text-gold shrink-0 mt-0.5">
+                    <HardDrive className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-sm font-semibold">Google Drive Account</p>
+                      {loadingDriveConn ? (
+                        <Badge variant="outline" className="text-[10px]">Checking…</Badge>
+                      ) : driveConn?.connected ? (
+                        <Badge variant="outline" className="text-[10px] border-emerald-500/30 bg-emerald-500/10 text-emerald-500">Connected</Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-[10px] text-muted-foreground">Not connected</Badge>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {driveConn?.connected
+                        ? `Linked to ${driveConn.email || 'Google Drive'} — new and existing projects automatically provision their Drive workspace folder.`
+                        : 'Connect Google Drive once here to enable automatic project Drive workspaces and direct Drive uploads.'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {driveConn?.connected ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={actioningDriveConn}
+                      onClick={() => { void handleDisconnectGoogleDrive() }}
+                      className="text-xs h-8 text-red-400 border-red-500/20 hover:bg-red-500/10 gap-1.5"
+                    >
+                      {actioningDriveConn ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Unlink className="h-3.5 w-3.5" />}
+                      Disconnect
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="gold"
+                      size="sm"
+                      disabled={actioningDriveConn}
+                      onClick={() => { void handleConnectGoogleDrive() }}
+                      className="text-xs h-8 gap-1.5 font-medium"
+                    >
+                      {actioningDriveConn ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Link className="h-3.5 w-3.5" />}
+                      Connect Google Drive
+                    </Button>
+                  )}
+                </div>
+              </div>
               <FieldRow label="Enable Google Drive Integration" hint="Allow users and clients to connect and link Google Drive Folders">
                 <Select value={storage.enableGoogleDrive ? 'true' : 'false'} onValueChange={(v) => setStorage({ ...storage, enableGoogleDrive: v === 'true' })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>

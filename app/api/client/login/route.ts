@@ -22,11 +22,19 @@ export async function POST(request: NextRequest) {
     }
 
     // 1. Fetch client account
-    const { data: account, error: accError } = await supabase
-      .from('client_accounts')
-      .select('id, client_id, email, auth_user_id, status')
-      .eq('email', String(email).trim().toLowerCase())
-      .maybeSingle()
+    const normalizedEmail = String(email).trim().toLowerCase()
+    const [accountResult, authResult] = await Promise.all([
+      supabase
+        .from('client_accounts')
+        .select('id, client_id, email, auth_user_id, status')
+        .eq('email', normalizedEmail)
+        .maybeSingle(),
+      createClient(supabaseUrl!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+        auth: { persistSession: false, autoRefreshToken: false }
+      }).auth.signInWithPassword({ email: normalizedEmail, password })
+    ])
+    const { data: account, error: accError } = accountResult
+    const { data: authData, error: authError } = authResult
 
     if (accError || !account) {
       return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 })
@@ -37,8 +45,6 @@ export async function POST(request: NextRequest) {
     }
 
     // Managed Auth owns password verification, throttling, and reset flows.
-    const authClient = createClient(supabaseUrl!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false, autoRefreshToken: false } })
-    const { data: authData, error: authError } = await authClient.auth.signInWithPassword({ email: String(email).trim().toLowerCase(), password })
     if (authError || !authData.user || !account.auth_user_id || account.auth_user_id !== authData.user.id) {
       return NextResponse.json({ error: 'Invalid credentials or account invitation required. Contact your project team.' }, { status: 401 })
     }

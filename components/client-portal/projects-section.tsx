@@ -870,6 +870,8 @@ export function ProjectsWorkspaceSection({
             projectTitle={projects.find(p => p.id === selectedProjectId)?.title || 'Project'}
             clientName={session?.company || 'Client'}
             adminSettings={companySettings?.storage}
+            isClientPortal
+            clientSessionId={session?.id}
           />
         ) : (
           <div className="text-center py-8 text-muted-foreground">No active project workspace selected.</div>

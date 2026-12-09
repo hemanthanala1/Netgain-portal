@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { encrypt } from '@/lib/crypto-helper'
+import { authenticateClientRequest } from '@/lib/ads/server-guard'
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
@@ -20,9 +21,12 @@ export async function GET(request: NextRequest) {
     const errorParam = request.nextUrl.searchParams.get('error')
 
     const isClient = state.startsWith('client:')
+    const isSettingsReturn = state.startsWith('settings:')
     redirectTarget = isClient
       ? `${appUrl}/client/dashboard?tab=profile`
-      : `${appUrl}/profile?tab=connections`
+      : isSettingsReturn
+        ? `${appUrl}/settings?tab=storage`
+        : `${appUrl}/profile?tab=connections`
 
     if (errorParam) {
       console.error('[Google OAuth Callback] Error parameter:', errorParam)
@@ -37,15 +41,21 @@ export async function GET(request: NextRequest) {
     let userId = ''
     if (state) {
       if (isClient) {
-        userId = state.replace('client:', '')
+        const { session } = await authenticateClientRequest(request)
+        const stateUserId = state.slice('client:'.length)
+        if (session?.clientAccountId === stateUserId) {
+          userId = session.clientAccountId
+        }
       } else {
-        // First try to authenticate the user by token (if state was passed as token)
-        const { data: { user } } = await supabaseAdmin.auth.getUser(state)
-        if (user) {
-          userId = user.id
-        } else {
-          // Fallback: treat state as user_id directly
-          userId = state
+        // New OAuth states use the user ID (optionally prefixed with settings:); in-flight legacy states contain the access token.
+        const rawStaffState = isSettingsReturn ? state.slice('settings:'.length) : state
+        const accessToken = request.cookies.get('sb-access-token')?.value || ''
+        const stateToken = rawStaffState.includes('.') ? rawStaffState : accessToken
+        if (stateToken) {
+          const { data: { user } } = await supabaseAdmin.auth.getUser(stateToken)
+          if (user && (rawStaffState === user.id || rawStaffState === stateToken)) {
+            userId = user.id
+          }
         }
       }
     }
@@ -174,6 +184,30 @@ export async function GET(request: NextRequest) {
       })
     } catch (logErr) {
       // Non-blocking log error
+    }
+
+    // Ensure Storage integration setting reflects active Drive connection for staff
+    if (!isClient) {
+      try {
+        const { data: existingSettings } = await supabaseAdmin
+          .from('company_settings')
+          .select('id, storage')
+          .order('updated_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+        if (existingSettings?.id) {
+          const mergedStorage = {
+            ...(existingSettings.storage || {}),
+            enableGoogleDrive: true,
+          }
+          await supabaseAdmin
+            .from('company_settings')
+            .update({ storage: mergedStorage })
+            .eq('id', existingSettings.id)
+        }
+      } catch (storageSyncErr) {
+        console.warn('[Google OAuth Callback] Storage setting sync warning:', storageSyncErr)
+      }
     }
 
     return NextResponse.redirect(`${redirectTarget}&connected=true`)

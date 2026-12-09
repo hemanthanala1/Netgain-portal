@@ -25,7 +25,7 @@ import { NotificationsSection } from '@/components/client-portal/notifications-s
 import { ProjectsWorkspaceSection } from '@/components/client-portal/projects-section'
 import { SupportSection } from '@/components/client-portal/support-section'
 import type {
-  ClientDoc, ClientNavigationTarget, ClientNotification, ClientPendingAction,
+  ClientDoc, ClientNavigationTarget, ClientNotification,
   ClientPortalSession, ClientProject,
 } from '@/components/client-portal/types'
 import { usePushNotifications } from '@/hooks/use-push-notifications'
@@ -34,7 +34,7 @@ import { fetchPortalSection } from '@/lib/client-portal-fetch'
 import { invalidateCacheByPrefix } from '@/lib/data-cache'
 import { fetchSharedSettings } from '@/lib/download-helper'
 import { hydrateProjectBudgetFields } from '@/lib/project-budget'
-import { cn, formatCurrency, getInitials } from '@/lib/utils'
+import { cn, getInitials } from '@/lib/utils'
 
 const ALLOWED_TABS = [
   'dashboard', 'projects', 'documents', 'invoices', 'support',
@@ -162,6 +162,7 @@ function ClientDashboardContent() {
     if (!sessionId) return
     try {
       const res = await fetch('/api/storage/google/connection', {
+        credentials: 'include',
         headers: { Authorization: `Bearer client:${sessionId}` },
       })
       const data = await res.json()
@@ -171,10 +172,13 @@ function ClientDashboardContent() {
     }
   }, [sessionId])
 
+  const connectedParam = searchParams.get('connected')
+
   useEffect(() => {
     if (!sessionId) return
     let active = true
     fetch('/api/storage/google/connection', {
+      credentials: 'include',
       headers: { Authorization: `Bearer client:${sessionId}` },
     })
       .then(async res => ({ ok: res.ok, data: await res.json() }))
@@ -183,7 +187,7 @@ function ClientDashboardContent() {
       })
       .catch(e => console.error('Error fetching Google connection:', e))
     return () => { active = false }
-  }, [sessionId])
+  }, [sessionId, connectedParam])
 
   useEffect(() => {
     const connected = searchParams.get('connected')
@@ -205,7 +209,10 @@ function ClientDashboardContent() {
     if (!session?.id) return
     setActioningConn(true)
     try {
-      const res = await fetch(`/api/storage/google/auth-url?clientUserId=${session.id}`)
+      const res = await fetch('/api/storage/google/auth-url', {
+        credentials: 'include',
+        headers: { Authorization: `Bearer client:${session.id}` },
+      })
       const data = await res.json()
       if (res.ok && data.url) window.location.href = data.url
       else toast({ title: 'Connection Failed', description: data.error || 'Failed to get auth URL', variant: 'destructive' })
@@ -919,57 +926,6 @@ function ClientDashboardContent() {
     router.push('/client/login')
   }
 
-  // ── 5. Derived Dashboard Metrics & Action Queue ─────────────────────────
-  const pendingActions: ClientPendingAction[] = useMemo(() => {
-    const actions: ClientPendingAction[] = []
-
-    docs.filter(d => ['Quotation', 'Agreement', 'SOW'].includes(d.type) && !d.signed_at && ['sent', 'published', 'viewed', 'pending'].includes(d.status.toLowerCase())).forEach(d => {
-      actions.push({
-        label: d.type === 'Quotation' ? 'Review quotation' : `Sign ${d.type}`,
-        actionText: `${d.title} · ${d.docId}`,
-        type: 'esign',
-        onClick: () => openDoc(d),
-      })
-    })
-
-    docs.filter(d => d.type === 'Invoice' && d.amount > 0 && ['sent', 'published', 'viewed', 'pending', 'unpaid', 'overdue'].includes(d.status.toLowerCase())).forEach(d => {
-      actions.push({
-        label: 'Payment Pending: Tax Invoice',
-        actionText: `Invoice ${d.docId} for ${formatCurrency(d.amount)} is awaiting payment.`,
-        type: 'payment',
-        onClick: () => openDoc(d),
-      })
-    })
-
-    workspaceApprovals
-      .filter(a => a.status === 'Pending' && projects.some(p => p.id === a.project_id))
-      .forEach(a => {
-        actions.push({
-          label: 'Approval Requested',
-          actionText: a.title,
-          type: 'approval',
-          onClick: () => {
-            setSelectedProjectId(a.project_id)
-            setActiveTab('workspace-approvals', { project: a.project_id, approval: a.id })
-          },
-        })
-      })
-
-    workspaceRequirements.filter(r => r.status === 'pending' || r.status === 'open' || r.status === 'needs revision').forEach(r => {
-      actions.push({
-        label: 'Information Needed: Project Requirement',
-        actionText: `Please submit details/files for: "${r.title}".`,
-        type: 'requirement',
-        onClick: () => {
-          setSelectedProjectId(r.project_id)
-          setActiveTab('workspace-reqs', { project: r.project_id })
-        },
-      })
-    })
-
-    return actions
-  }, [docs, workspaceApprovals, workspaceRequirements, projects, openDoc])
-
   const navigationItems = [
     { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
     { id: 'projects', label: 'Projects', icon: Briefcase, badge: projects.length },
@@ -1001,13 +957,6 @@ function ClientDashboardContent() {
 
   const clientSupportTickets = useMemo(() => notifications.filter(n => n.type === 'support'), [notifications])
 
-  const actionsIncomplete = Boolean(
-    loadFailed ||
-    coreLoading ||
-    coreData?.coreDocsIncomplete ||
-    (projects.length > 0 && (workspaceLoading || workspaceError))
-  )
-
   const homeSectionHasErrors = Boolean(
     loadFailed ||
     coreData?.sectionErrors?.length ||
@@ -1024,7 +973,11 @@ function ClientDashboardContent() {
   const statsSummary = {
     pendingQuotations: docs.filter(d => d.type === 'Quotation' && !['completed', 'signed', 'rejected'].includes(d.status.toLowerCase())).length,
     pendingAgreements: docs.filter(d => d.type === 'Agreement' && !['completed', 'signed', 'rejected'].includes(d.status.toLowerCase())).length,
-    pendingSignatures: pendingActions.filter(action => action.type === 'esign').length,
+    pendingSignatures: docs.filter(d =>
+      ['Quotation', 'Agreement', 'SOW'].includes(d.type)
+      && !d.signed_at
+      && ['sent', 'published', 'viewed', 'pending'].includes(d.status.toLowerCase())
+    ).length,
     unpaidInvoices: docs.filter(d => d.type === 'Invoice' && d.status.toLowerCase() !== 'paid').length,
     activeProjects: projects.filter(p => p.status === 'active').length,
     latestNotifications: notifications.filter(n => !n.is_read).length,
@@ -1396,8 +1349,6 @@ function ClientDashboardContent() {
                 session={session}
                 docs={docs}
                 projects={projects}
-                pendingActions={pendingActions}
-                actionsIncomplete={actionsIncomplete}
                 hasSectionErrors={homeSectionHasErrors}
                 onRetrySections={() => void refreshAllSections(true)}
                 statsSummary={statsSummary}

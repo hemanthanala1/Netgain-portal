@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
+import NextLink from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -28,9 +29,11 @@ interface GoogleDriveExplorerProps {
   projectTitle: string
   clientName: string
   adminSettings: any
+  isClientPortal?: boolean
+  clientSessionId?: string
 }
 
-export function GoogleDriveExplorer({ projectId, projectTitle, clientName, adminSettings }: GoogleDriveExplorerProps) {
+export function GoogleDriveExplorer({ projectId, projectTitle, clientName, adminSettings, isClientPortal, clientSessionId }: GoogleDriveExplorerProps) {
   const { toast } = useToast()
   const { confirm: confirmDialog, ConfirmDialog } = useConfirmDialog()
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list')
@@ -38,7 +41,17 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   const [actioning, setActioning] = useState(false)
   
   // Storage & Navigation State
-  const [workspace, setWorkspace] = useState<{ linked: boolean; folders?: any[]; folderId?: string; folderName?: string; verified?: boolean; error?: string } | null>(null)
+  const [workspace, setWorkspace] = useState<{
+    linked: boolean
+    folders?: any[]
+    folderId?: string
+    folderName?: string
+    verified?: boolean
+    error?: string
+    googleConnected?: boolean
+    googleEmail?: string | null
+    connectionOwnedByUser?: boolean
+  } | null>(null)
   const [currentFolderId, setCurrentFolderId] = useState<string>('root')
   const [breadcrumbs, setBreadcrumbs] = useState<Array<{ id: string; name: string }>>([])
   
@@ -64,6 +77,8 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   const [shareOpen, setShareOpen] = useState(false)
   const [shareEmail, setShareEmail] = useState('')
   const [shareRole, setShareRole] = useState<'Owner' | 'Editor' | 'Commenter' | 'Viewer'>('Viewer')
+  const [sharePermissions, setSharePermissions] = useState<Array<{ id: string; role: string; type: string; emailAddress?: string; displayName?: string }>>([])
+  const [loadingPermissions, setLoadingPermissions] = useState(false)
   
   const [moveOpen, setMoveOpen] = useState(false)
   const [moveDestinations, setMoveDestinations] = useState<FileItem[]>([])
@@ -94,10 +109,12 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   const extractedFolderId = parseFolderIdFromInput(linkFolderUrlInput)
   const extractedRelinkId = parseFolderIdFromInput(linkFolderUrlInput)
 
+  const isInClientPortal = Boolean(isClientPortal) || (typeof window !== 'undefined' && window.location.pathname.startsWith('/client'))
+
   const [uploadDestination, setUploadDestination] = useState<'internal' | 'google-drive'>('internal')
   const [uploadCategory, setUploadCategory] = useState<string>('Other Documents')
   const [uploadVisibility, setUploadVisibility] = useState<'Internal Only' | 'Published to Client' | 'Hidden'>('Published to Client')
-  const [isClientSession, setIsClientSession] = useState(false)
+  const [isClientSession, setIsClientSession] = useState(isInClientPortal)
   const [syncing, setSyncing] = useState(false)
   const [uploadModalOpen, setUploadModalOpen] = useState(false)
   const [selectedUploadFile, setSelectedUploadFile] = useState<File | null>(null)
@@ -107,18 +124,32 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   const [dashboardInfo, setDashboardInfo] = useState<any>(null)
   const [loadingDashboard, setLoadingDashboard] = useState(false)
 
-  // Session/token resolver for Admin (auth.users) vs Client (localStorage)
+  // Session/token resolver for Admin (auth.users) vs Client Portal (nbos_client_token cookie / client session)
   const resolveSessionAndToken = async () => {
     let token = ''
-    let isClient = false
-    let userName = 'Team Member'
+    let isClient = isInClientPortal
+    let userName = isClient ? 'Client' : 'Team Member'
+
+    if (isInClientPortal) {
+      let cachedSess: any = null
+      const cached = typeof window !== 'undefined' ? localStorage.getItem('netgain_client_session') : null
+      if (cached) {
+        try {
+          cachedSess = JSON.parse(cached)
+        } catch {}
+      }
+      const effectiveClientId = clientSessionId || cachedSess?.id || 'portal'
+      token = `client:${effectiveClientId}`
+      userName = cachedSess?.name || cachedSess?.email || 'Client'
+      return { token, isClient: true, userName }
+    }
 
     if (isSupabaseConfigured()) {
       const { data: { session } } = await supabase.auth.getSession()
       if (session?.access_token) {
         token = session.access_token
         userName = session.user?.email || 'Team Member'
-        return { token, isClient, userName }
+        return { token, isClient: false, userName }
       }
     }
 
@@ -166,36 +197,53 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
     try {
       const { token, isClient } = await resolveSessionAndToken()
       setIsClientSession(isClient)
-      const res = await fetch(`/api/storage/google/drive?action=workspace-status&projectId=${projectId}&token=${token}`)
-      const data = await res.json()
+      const res = await fetch(`/api/storage/google/drive?action=workspace-status&projectId=${projectId}`, {
+        credentials: 'include',
+        headers: { Authorization: `Bearer ${token}` }
+      })
+      const data = await res.json().catch(() => ({}))
       if (res.ok && data.linked) {
         setWorkspace(data)
-        if (data.verified && data.folderId && (!data.folders || data.folders.length <= 1)) {
-          setCurrentFolderId(data.folderId)
-        } else {
-          setCurrentFolderId('root')
-        }
+        return data
       } else {
-        setWorkspace({ linked: false })
+        const emptyState = {
+          linked: false,
+          folders: [],
+          verified: false,
+          googleConnected: Boolean(data?.googleConnected),
+          googleEmail: data?.googleEmail || null,
+          connectionOwnedByUser: Boolean(data?.connectionOwnedByUser),
+        }
+        setWorkspace(emptyState)
+        setDashboardInfo(null)
+        setDriveFiles([])
+        setCurrentFolderId('root')
         setLoading(false)
+        return emptyState
       }
     } catch (e) {
       console.error('Error fetching workspace status:', e)
-      setWorkspace({ linked: false })
+      setWorkspace({ linked: false, folders: [], verified: false })
+      setDashboardInfo(null)
+      setDriveFiles([])
       setLoading(false)
+      return null
     }
   }
 
   // 3. Fetch Files (Internal from Supabase + Drive from API)
-  const fetchFiles = async () => {
+  const fetchFiles = async (includeInternalFiles = false) => {
     setLoading(true)
     try {
       const { token, isClient } = await resolveSessionAndToken()
       setIsClientSession(isClient)
 
-      const internalPromise = fetchInternalFiles()
+      const internalPromise = includeInternalFiles ? fetchInternalFiles() : Promise.resolve()
       const drivePromise = (workspace?.linked && workspace?.verified)
-        ? fetch(`/api/storage/google/drive?action=list&folderId=${currentFolderId}&projectId=${projectId}&token=${token}`)
+        ? fetch(`/api/storage/google/drive?action=list&folderId=${currentFolderId}&projectId=${projectId}`, {
+            credentials: 'include',
+            headers: { Authorization: `Bearer ${token}` }
+          })
             .then(async (res) => {
               const data = await res.json().catch(() => ({}))
               if (res.ok && data.files) {
@@ -216,14 +264,21 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   }
 
   // Fetch Dashboard details
-  const fetchDashboardInfo = async () => {
-    if (!workspace?.linked || !workspace.verified || !workspace.folderId) return
+  const fetchDashboardInfo = async (targetWorkspace = workspace) => {
+    if (!targetWorkspace?.linked || !targetWorkspace.verified || !targetWorkspace.folderId) return
     setLoadingDashboard(true)
     try {
       const { token } = await resolveSessionAndToken()
-      const res = await fetch(`/api/storage/google/drive?action=dashboard&projectId=${projectId}&folderId=${workspace.folderId}&token=${token}`)
+      const res = await fetch(`/api/storage/google/drive?action=dashboard&projectId=${projectId}&folderId=${targetWorkspace.folderId}`, {
+        credentials: 'include',
+        headers: { Authorization: `Bearer ${token}` }
+      })
       const data = await res.json()
       if (res.ok) {
+        if (data.folderDeleted) {
+          void fetchWorkspaceStatus()
+          return
+        }
         setDashboardInfo(data)
       }
     } catch (e) {
@@ -238,6 +293,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
     queueMicrotask(() => {
       if (!active) return
       setBreadcrumbs([])
+      setCurrentFolderId('root')
       void fetchInternalFiles()
       void fetchWorkspaceStatus()
     })
@@ -252,7 +308,6 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
       queueMicrotask(() => {
         if (!active) return
         void fetchFiles()
-        void fetchDashboardInfo()
       })
       return () => {
         active = false
@@ -260,13 +315,24 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
     }
   }, [workspace, currentFolderId])
 
+  useEffect(() => {
+    if (!workspace) return
+    let active = true
+    queueMicrotask(() => {
+      if (active) void fetchDashboardInfo()
+    })
+    return () => {
+      active = false
+    }
+  }, [workspace])
+
   // Real-time subscription for internal project files & Drive mappings
   useEffect(() => {
     if (!projectId || !isSupabaseConfigured()) return
     const channel = supabase
       .channel(`drive-explorer-realtime-${projectId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_files', filter: `project_id=eq.${projectId}` }, () => {
-        fetchFiles()
+        fetchInternalFiles()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_drive_mapping', filter: `project_id=eq.${projectId}` }, () => {
         fetchWorkspaceStatus()
@@ -278,21 +344,26 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
     }
   }, [projectId])
 
-  // Setup Default Upload Destination from Admin Settings
+  // Setup Default Upload Destination from Admin Settings & Workspace Connection
   useEffect(() => {
-    if (adminSettings?.defaultLocation) {
+    const canAutoProvisionDrive = Boolean(workspace?.googleConnected && (!isClientSession || workspace?.connectionOwnedByUser))
+    const canUseDrive = Boolean((workspace?.linked && workspace.verified) || canAutoProvisionDrive)
+    const desired = adminSettings?.defaultLocation === 'google-drive' && canUseDrive ? 'google-drive' : null
+    if (desired || adminSettings?.defaultLocation === 'internal') {
       let active = true
       queueMicrotask(() => {
-        if (active) setUploadDestination(adminSettings.defaultLocation)
+        if (!active) return
+        if (desired) setUploadDestination('google-drive')
+        else if (adminSettings?.defaultLocation === 'internal') setUploadDestination('internal')
       })
       return () => {
         active = false
       }
     }
-  }, [adminSettings])
+  }, [adminSettings, workspace?.linked, workspace?.verified, workspace?.googleConnected, workspace?.connectionOwnedByUser, isClientSession])
 
   // Handle Workspace Folder Creation (and Structure Template)
-  const handleCreateWorkspace = async () => {
+  const handleCreateWorkspace = async (selectDriveAfterCreate = false) => {
     setActioning(true)
     try {
       const { token } = await resolveSessionAndToken()
@@ -314,6 +385,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
       if (res.ok && data.success) {
         toast({ title: 'Workspace created!', description: `Created Google Drive workspace folder for project: ${projectTitle}` })
         await fetchWorkspaceStatus()
+        if (selectDriveAfterCreate) setUploadDestination('google-drive')
       } else {
         toast({ title: 'Workspace Creation Failed', description: data.error || 'OAuth connection may be invalid.', variant: 'destructive' })
       }
@@ -558,6 +630,46 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
     }
   }
 
+  const fetchItemPermissions = async (fileId: string) => {
+    setLoadingPermissions(true)
+    try {
+      const { token } = await resolveSessionAndToken()
+      const res = await fetch(`/api/storage/google/drive?action=permissions&fileId=${encodeURIComponent(fileId)}&projectId=${projectId}`, {
+        credentials: 'include',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && Array.isArray(data.permissions)) {
+        setSharePermissions(data.permissions)
+      } else {
+        setSharePermissions([])
+      }
+    } catch {
+      setSharePermissions([])
+    } finally {
+      setLoadingPermissions(false)
+    }
+  }
+
+  const openShareModal = (item: Pick<FileItem, 'id' | 'name'>) => {
+    setActiveItem({
+      id: item.id,
+      name: item.name,
+      mimeType: 'application/vnd.google-apps.folder',
+      size: 0,
+      createdAt: '',
+      modifiedAt: '',
+      provider: 'google-drive',
+      isFolder: true,
+      owner: '',
+    })
+    setShareEmail('')
+    setShareRole('Viewer')
+    setSharePermissions([])
+    setShareOpen(true)
+    void fetchItemPermissions(item.id)
+  }
+
   const handleShare = async () => {
     if (!shareEmail.trim() || !activeItem) return
     setActioning(true)
@@ -566,6 +678,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
       
       const res = await fetch('/api/storage/google/drive', {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`
@@ -573,7 +686,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
         body: JSON.stringify({
           action: 'share',
           fileId: activeItem.id,
-          email: shareEmail,
+          email: shareEmail.trim(),
           role: shareRole,
           projectId
         })
@@ -581,10 +694,9 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
 
       const data = await res.json()
       if (res.ok && data.success) {
-        toast({ title: 'Shared successfully', description: `Shared with ${shareEmail} as ${shareRole}` })
-        setShareOpen(false)
-        setActiveItem(null)
+        toast({ title: 'Access assigned!', description: `Shared "${activeItem.name}" with ${shareEmail.trim()} as ${shareRole}` })
         setShareEmail('')
+        await fetchItemPermissions(activeItem.id)
       } else {
         toast({ title: 'Sharing Failed', description: data.error || 'Connection error', variant: 'destructive' })
       }
@@ -595,13 +707,46 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
     }
   }
 
+  const handleRemovePermission = async (permissionId: string) => {
+    if (!activeItem) return
+    setActioning(true)
+    try {
+      const { token } = await resolveSessionAndToken()
+      const res = await fetch('/api/storage/google/drive', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'remove-permission',
+          fileId: activeItem.id,
+          permissionId,
+          projectId,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && data.success) {
+        toast({ title: 'Access removed', description: 'Removed collaborator permission.' })
+        await fetchItemPermissions(activeItem.id)
+      } else {
+        toast({ title: 'Failed to remove access', description: data.error || 'Connection error', variant: 'destructive' })
+      }
+    } catch (e: any) {
+      toast({ title: 'Failed to remove access', description: e.message, variant: 'destructive' })
+    } finally {
+      setActioning(false)
+    }
+  }
+
   // Sync live files & quota from Drive
   const handleSyncFromDrive = async () => {
     setSyncing(true)
     try {
-      await fetchWorkspaceStatus()
+      const latest = await fetchWorkspaceStatus()
       await fetchFiles()
-      await fetchDashboardInfo()
+      await fetchDashboardInfo(latest || workspace)
       toast({ title: 'Synced with Google Drive', description: 'Updated workspace files and storage usage.' })
     } catch (e: any) {
       toast({ title: 'Sync Failed', description: e.message, variant: 'destructive' })
@@ -639,6 +784,9 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
           toast({ title: 'Uploaded to Google Drive!', description: selectedUploadFile.name })
           setUploadModalOpen(false)
           setSelectedUploadFile(null)
+          if (!workspace?.linked) {
+            await fetchWorkspaceStatus()
+          }
           await fetchFiles()
           fetchDashboardInfo()
         } else {
@@ -685,7 +833,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
         toast({ title: 'Uploaded to Netgain Storage!', description: selectedUploadFile.name })
         setUploadModalOpen(false)
         setSelectedUploadFile(null)
-        await fetchFiles()
+        await fetchFiles(true)
       }
     } catch (err: any) {
       toast({ title: 'Upload Failed', description: err.message, variant: 'destructive' })
@@ -789,11 +937,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   // Navigate folder helper
   const navigateToFolder = (folderId: string, folderName: string) => {
     if (folderId === 'root') {
-      const topFolderId =
-        workspace?.linked && workspace?.verified && workspace?.folderId && (!workspace.folders || workspace.folders.length <= 1)
-          ? workspace.folderId
-          : 'root'
-      setCurrentFolderId(topFolderId)
+      setCurrentFolderId('root')
       setBreadcrumbs([])
     } else {
       setCurrentFolderId(folderId)
@@ -806,6 +950,8 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
       }
     }
   }
+
+  const canManageSharing = !isClientSession || Boolean(workspace?.connectionOwnedByUser)
 
   // Filter & Merge Files list
   const mergedFiles = useMemo(() => {
@@ -875,18 +1021,33 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
           <div className="flex items-start gap-4">
             <div className="h-10 w-10 rounded-lg bg-gold/15 flex items-center justify-center text-gold shrink-0 mt-0.5"><Cloud className="h-5 w-5 animate-pulse" /></div>
             <div className="space-y-1">
-              <h3 className="font-semibold text-foreground text-sm flex items-center gap-1.5">Link Google Drive Workspace</h3>
+              <h3 className="font-semibold text-foreground text-sm flex items-center gap-1.5">
+                {workspace?.googleConnected ? 'Google Drive Workspace Ready' : 'Connect Google Drive in Settings'}
+              </h3>
               <p className="text-xs text-muted-foreground max-w-xl">
-                Keep project assets organized and collaborate with the Netgain team by linking a dedicated Google Drive folder workspace. Subfolders (Branding, Deliverables, Assets, etc.) are generated automatically.
+                {workspace?.googleConnected
+                  ? `Connected as ${workspace.googleEmail || 'Google Drive'}. Create or link a folder below if automatic provisioning did not complete yet.`
+                  : 'Connect your Google Drive account once in Settings → Storage Providers and project Drive folders will be created automatically.'}
               </p>
             </div>
           </div>
           <div className="flex gap-2 w-full sm:w-auto shrink-0">
-            <Button variant="outline" size="sm" onClick={() => setLinkOpen(true)} className="text-xs w-full sm:w-auto border-gold/30 hover:bg-gold/10">Link Existing Folder</Button>
-            <Button variant="gold" size="sm" onClick={handleCreateWorkspace} disabled={actioning} className="text-xs w-full sm:w-auto font-bold gap-1">
-              {actioning ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-              Create Workspace
-            </Button>
+            {!workspace?.googleConnected ? (
+              <Button variant="gold" size="sm" asChild className="text-xs w-full sm:w-auto font-bold gap-1">
+                <NextLink href="/settings?tab=storage">
+                  <Settings className="h-3.5 w-3.5" />
+                  Connect in Settings
+                </NextLink>
+              </Button>
+            ) : (
+              <>
+                <Button variant="outline" size="sm" onClick={() => setLinkOpen(true)} className="text-xs w-full sm:w-auto border-gold/30 hover:bg-gold/10">Link Existing Folder</Button>
+                <Button variant="gold" size="sm" onClick={() => { void handleCreateWorkspace() }} disabled={actioning} className="text-xs w-full sm:w-auto font-bold gap-1">
+                  {actioning ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+                  Create Workspace
+                </Button>
+              </>
+            )}
           </div>
         </Card>
       ) : !isClientSession && workspace?.linked && !workspace.verified ? (
@@ -910,53 +1071,69 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
       ) : null}
 
       {/* ── GOOGLE DRIVE DASHBOARD WIDGET ── */}
-      {workspace?.linked && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <Card className="bg-card/40 border-border p-4 space-y-1 flex flex-col justify-between">
-            <div>
-              <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Workspace Files</p>
-              <p className="text-2xl font-bold text-gold mt-0.5">{dashboardInfo?.fileCount ?? driveFiles.length}</p>
-            </div>
-            <p className="text-[10px] text-muted-foreground">{dashboardInfo?.folderCount ?? (workspace.folders?.length || 1)} directories</p>
-          </Card>
-          <Card className="bg-card/40 border-border p-4 space-y-1 flex flex-col justify-between">
-            <div>
-              <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Drive Workspace Size</p>
-              <p className="text-2xl font-bold text-foreground mt-0.5">
-                {dashboardInfo?.totalSize != null ? `${(dashboardInfo.totalSize / (1024 * 1024)).toFixed(2)} MB` : '0.00 MB'}
-              </p>
-            </div>
-            <p className="text-[10px] text-muted-foreground">Combined folder assets</p>
-          </Card>
-          <Card className="bg-card/40 border-border p-4 space-y-1 flex flex-col justify-between">
-            <div>
-              <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Storage Usage</p>
-              <p className="text-2xl font-bold text-foreground mt-0.5">
-                {dashboardInfo?.storageQuotaUsed != null ? `${(dashboardInfo.storageQuotaUsed / (1024 * 1024 * 1024)).toFixed(2)} GB` : '—'}
-              </p>
-            </div>
-            <p className="text-[10px] text-muted-foreground">
-              {dashboardInfo?.storageQuotaLimit ? `Of ${(dashboardInfo.storageQuotaLimit / (1024 * 1024 * 1024)).toFixed(0)} GB Google limit` : 'Connected Google Drive'}
-            </p>
-          </Card>
-          <Card className="bg-card/40 border-border p-4 space-y-1 flex flex-col justify-between">
-            <div>
-              <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Linked Drive Folders</p>
-              <p className="text-2xl font-bold text-emerald-400 mt-0.5">{workspace.folders?.length || 1} Active</p>
-            </div>
-            {!isClientSession && (
-              <div className="flex items-center justify-between pt-1">
-                <Button variant="link" size="sm" onClick={() => setLinkOpen(true)} className="text-[10px] text-gold hover:underline p-0 h-auto font-semibold">
-                  + Link Another Folder
-                </Button>
-                <Button variant="link" size="sm" onClick={() => handleUnlinkFolder()} className="text-[10px] text-red-400 hover:underline p-0 h-auto">
-                  Unlink All
-                </Button>
+      {(() => {
+        const activeLinkedFolders = (workspace?.folders || []).filter((f: any) => f.verified)
+        if (!workspace?.linked || !workspace.verified || activeLinkedFolders.length === 0) return null
+        return (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <Card className="bg-card/40 border-border p-4 space-y-1 flex flex-col justify-between">
+              <div>
+                <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Workspace Files</p>
+                <p className="text-2xl font-bold text-gold mt-0.5">{dashboardInfo?.fileCount ?? driveFiles.length}</p>
               </div>
-            )}
-          </Card>
-        </div>
-      )}
+              <p className="text-[10px] text-muted-foreground">{dashboardInfo?.folderCount ?? activeLinkedFolders.length} directories</p>
+            </Card>
+            <Card className="bg-card/40 border-border p-4 space-y-1 flex flex-col justify-between">
+              <div>
+                <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Drive Workspace Size</p>
+                <p className="text-2xl font-bold text-foreground mt-0.5">
+                  {dashboardInfo?.totalSize != null ? `${(dashboardInfo.totalSize / (1024 * 1024)).toFixed(2)} MB` : '0.00 MB'}
+                </p>
+              </div>
+              <p className="text-[10px] text-muted-foreground">Combined folder assets</p>
+            </Card>
+            <Card className="bg-card/40 border-border p-4 space-y-1 flex flex-col justify-between">
+              <div>
+                <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Storage Usage</p>
+                <p className="text-2xl font-bold text-foreground mt-0.5">
+                  {dashboardInfo?.storageQuotaUsed != null ? `${(dashboardInfo.storageQuotaUsed / (1024 * 1024 * 1024)).toFixed(2)} GB` : '—'}
+                </p>
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                {dashboardInfo?.storageQuotaLimit ? `Of ${(dashboardInfo.storageQuotaLimit / (1024 * 1024 * 1024)).toFixed(0)} GB Google limit` : 'Connected Google Drive'}
+              </p>
+            </Card>
+            <Card className="bg-card/40 border-border p-4 space-y-1 flex flex-col justify-between">
+              <div>
+                <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Linked Drive Folders</p>
+                <p className="text-2xl font-bold text-emerald-400 mt-0.5">{activeLinkedFolders.length} Active</p>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                {canManageSharing && activeLinkedFolders[0] && (
+                  <Button
+                    variant="link"
+                    size="sm"
+                    onClick={() => openShareModal({ id: activeLinkedFolders[0].folderId, name: activeLinkedFolders[0].folderName })}
+                    className="text-[10px] text-primary dark:text-orchid hover:underline p-0 h-auto font-semibold gap-1"
+                  >
+                    <Share2 className="h-3 w-3" /> Share Access
+                  </Button>
+                )}
+                {!isClientSession && (
+                  <>
+                    <Button variant="link" size="sm" onClick={() => setLinkOpen(true)} className="text-[10px] text-gold hover:underline p-0 h-auto font-semibold">
+                      + Link Folder
+                    </Button>
+                    <Button variant="link" size="sm" onClick={() => handleUnlinkFolder()} className="text-[10px] text-red-400 hover:underline p-0 h-auto">
+                      Unlink All
+                    </Button>
+                  </>
+                )}
+              </div>
+            </Card>
+          </div>
+        )
+      })()}
 
       {/* ── FILE EXPLORER SHELL ── */}
       <Card className="border-border bg-card">
@@ -1178,6 +1355,18 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                         <div className="flex items-center justify-end gap-1.5">
                           {file.provider === 'google-drive' ? (
                             <>
+                              {canManageSharing && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label="Share / Assign Access"
+                                  className="h-7 w-7 text-primary dark:text-orchid hover:bg-primary/10"
+                                  title="Share / Assign Access"
+                                  onClick={() => openShareModal(file)}
+                                >
+                                  <Share2 className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
                               {file.webViewLink && (
                                 <a href={file.webViewLink} target="_blank" rel="noopener noreferrer">
                                   <Button variant="ghost" size="icon" aria-label="Open in Google Drive" className="h-7 w-7 text-muted-foreground hover:bg-muted" title="Open in Google Drive">
@@ -1185,16 +1374,18 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                                   </Button>
                                 </a>
                               )}
-                              <Button 
-                                variant="ghost" 
-                                size="icon" 
-                                aria-label="Download" 
-                                className="h-7 w-7 text-primary dark:text-orchid hover:bg-primary/10" 
-                                title="Download"
-                                onClick={() => handleDownloadFile(file)}
-                              >
-                                <Download className="h-3.5 w-3.5" />
-                              </Button>
+                              {!file.isFolder && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label="Download"
+                                  className="h-7 w-7 text-primary dark:text-orchid hover:bg-primary/10"
+                                  title="Download"
+                                  onClick={() => handleDownloadFile(file)}
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
 
                               {/* Drive contextual menu (Admin only) */}
                               {!isClientSession && (
@@ -1208,7 +1399,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                                     )}
                                     <DropdownMenuItem onClick={() => { setActiveItem(file); setRenameName(file.name); setRenameOpen(true); }} className="gap-1.5"><Edit2 className="h-3.5 w-3.5" /> Rename</DropdownMenuItem>
                                     <DropdownMenuItem onClick={() => { setActiveItem(file); setSelectedMoveDest('root'); setMoveOpen(true); }} className="gap-1.5"><Move className="h-3.5 w-3.5" /> Move</DropdownMenuItem>
-                                    <DropdownMenuItem onClick={() => { setActiveItem(file); setShareEmail(''); setShareOpen(true); }} className="gap-1.5"><Share2 className="h-3.5 w-3.5" /> Share/Permissions</DropdownMenuItem>
+                                    <DropdownMenuItem onClick={() => openShareModal(file)} className="gap-1.5"><Share2 className="h-3.5 w-3.5" /> Share/Permissions</DropdownMenuItem>
                                     <DropdownMenuSeparator />
                                     <DropdownMenuItem onClick={() => handleDelete(file)} className="text-red-600 dark:text-red-400 focus:text-red-600 dark:focus:text-red-400 gap-1.5"><Trash2 className="h-3.5 w-3.5" /> Delete</DropdownMenuItem>
                                   </DropdownMenuContent>
@@ -1284,11 +1475,21 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                           )}
                           <DropdownMenuItem onClick={() => { setActiveItem(file); setRenameName(file.name); setRenameOpen(true); }} className="gap-1.5"><Edit2 className="h-3.5 w-3.5" /> Rename</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => { setActiveItem(file); setSelectedMoveDest('root'); setMoveOpen(true); }} className="gap-1.5"><Move className="h-3.5 w-3.5" /> Move</DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => { setActiveItem(file); setShareEmail(''); setShareOpen(true); }} className="gap-1.5"><Share2 className="h-3.5 w-3.5" /> Share</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => openShareModal(file)} className="gap-1.5"><Share2 className="h-3.5 w-3.5" /> Share</DropdownMenuItem>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem onClick={() => handleDelete(file)} className="text-red-600 dark:text-red-400 focus:text-red-600 dark:focus:text-red-400 gap-1.5"><Trash2 className="h-3.5 w-3.5" /> Delete</DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
+                    ) : canManageSharing && file.provider === 'google-drive' ? (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-primary dark:text-orchid"
+                        title="Share / Assign Access"
+                        onClick={() => openShareModal(file)}
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                      </Button>
                     ) : !file.isFolder ? (
                       <Button
                         variant="ghost"
@@ -1395,32 +1596,80 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
       </Dialog>
 
       {/* Share Modal */}
-      <Dialog open={shareOpen} onOpenChange={setShareOpen}>
-        <DialogContent className="max-w-sm">
+      <Dialog open={shareOpen} onOpenChange={(o) => { setShareOpen(o); if (!o) { setActiveItem(null); setShareEmail(''); setSharePermissions([]) } }}>
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-sm">Google Drive Sharing & Permissions</DialogTitle>
-            <DialogDescription className="text-xs">Invite collaborators or adjust access rights for this file/folder.</DialogDescription>
+            <DialogTitle className="text-sm flex items-center gap-2">
+              <Share2 className="h-4 w-4 text-primary dark:text-orchid" />
+              Share &amp; Assign Access{activeItem?.name ? `: ${activeItem.name}` : ''}
+            </DialogTitle>
+            <DialogDescription className="text-xs">Invite collaborators by email or manage existing Google Drive access permissions.</DialogDescription>
           </DialogHeader>
-          <div className="space-y-3 py-2 text-xs">
-            <div className="space-y-1">
-              <Label>Collaborator Email Address *</Label>
-              <Input placeholder="collaborator@company.com" value={shareEmail} onChange={e => setShareEmail(e.target.value)} type="email" />
+          <div className="space-y-4 py-2 text-xs">
+            <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
+              <div className="space-y-1">
+                <Label>Collaborator Email Address *</Label>
+                <Input placeholder="collaborator@company.com" value={shareEmail} onChange={e => setShareEmail(e.target.value)} type="email" />
+              </div>
+              <div className="space-y-1">
+                <Label>Access Role</Label>
+                <Select value={shareRole} onValueChange={(v: any) => setShareRole(v)}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Viewer">Viewer (Read-only)</SelectItem>
+                    <SelectItem value="Commenter">Commenter</SelectItem>
+                    <SelectItem value="Editor">Editor (Write access)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button variant="gold" size="sm" onClick={handleShare} disabled={actioning || !shareEmail.trim()} className="w-full font-semibold">
+                {actioning ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}
+                Assign Access
+              </Button>
             </div>
-            <div className="space-y-1">
-              <Label>Access Role</Label>
-              <Select value={shareRole} onValueChange={(v: any) => setShareRole(v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Viewer">Viewer (Read-only)</SelectItem>
-                  <SelectItem value="Commenter">Commenter</SelectItem>
-                  <SelectItem value="Editor">Editor (Write access)</SelectItem>
-                </SelectContent>
-              </Select>
+
+            <div className="space-y-1.5">
+              <Label className="text-[11px] uppercase tracking-wider text-muted-foreground">People With Access</Label>
+              {loadingPermissions ? (
+                <div className="flex items-center gap-2 py-3 text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading permissions...
+                </div>
+              ) : sharePermissions.length === 0 ? (
+                <p className="text-[11px] text-muted-foreground italic py-1">No collaborator permissions found yet.</p>
+              ) : (
+                <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                  {sharePermissions.map((perm) => (
+                    <div key={perm.id} className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-background px-2.5 py-1.5">
+                      <div className="min-w-0">
+                        <p className="font-medium text-foreground truncate">{perm.displayName || perm.emailAddress || perm.type}</p>
+                        {perm.emailAddress && (
+                          <p className="text-[10px] text-muted-foreground truncate">{perm.emailAddress}</p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Badge variant="outline" className="text-[10px] capitalize">{perm.role}</Badge>
+                        {perm.role !== 'owner' && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6 text-red-500 hover:bg-red-500/10"
+                            title="Remove access"
+                            disabled={actioning}
+                            onClick={() => handleRemovePermission(perm.id)}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
           <DialogFooter className="gap-2">
-            <Button variant="outline" size="sm" onClick={() => { setShareOpen(false); setActiveItem(null); }}>Cancel</Button>
-            <Button variant="gold" size="sm" onClick={handleShare} disabled={actioning || !shareEmail.trim()}>Add Member</Button>
+            <Button variant="outline" size="sm" onClick={() => { setShareOpen(false); setActiveItem(null); setSharePermissions([]) }}>Done</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1468,12 +1717,53 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                 <SelectTrigger className="h-9 text-xs bg-background border-input"><SelectValue /></SelectTrigger>
                 <SelectContent className="bg-popover border-border text-xs">
                   <SelectItem value="internal">Netgain Internal Storage</SelectItem>
-                  <SelectItem value="google-drive" disabled={!workspace?.linked || !workspace.verified}>
-                    Google Drive Workspace {!workspace?.linked || !workspace.verified ? '(Unlinked)' : ''}
+                  <SelectItem
+                    value="google-drive"
+                    disabled={!(workspace?.linked && workspace.verified) && !(workspace?.googleConnected && (!isClientSession || workspace?.connectionOwnedByUser))}
+                  >
+                    Google Drive Workspace
+                    {workspace?.linked && workspace.verified
+                      ? ''
+                      : workspace?.googleConnected && (!isClientSession || workspace?.connectionOwnedByUser)
+                        ? ' (Auto-creates folder)'
+                        : ' (Not connected)'}
                   </SelectItem>
                 </SelectContent>
               </Select>
             </div>
+
+            {workspace && !workspace.linked && !workspace.googleConnected && (
+              <div className="rounded-lg border border-border bg-muted/30 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <p className="text-[11px] text-muted-foreground">
+                  {isClientSession
+                    ? 'Google Drive is not connected yet. Connect your Google Drive account in Company Profile to enable Drive uploads.'
+                    : 'No Google Drive account is connected yet. Connect Google Drive in Settings → Storage Providers to upload directly to Drive.'}
+                </p>
+                {!isClientSession ? (
+                  <Button type="button" variant="outline" size="sm" asChild className="shrink-0 text-[11px]">
+                    <NextLink href="/settings?tab=storage">
+                      <Settings className="h-3 w-3 mr-1" />
+                      Open Storage Settings
+                    </NextLink>
+                  </Button>
+                ) : (
+                  <Button type="button" variant="outline" size="sm" asChild className="shrink-0 text-[11px]">
+                    <NextLink href="/client/dashboard?tab=profile">
+                      <Cloud className="h-3 w-3 mr-1" />
+                      Open Company Profile
+                    </NextLink>
+                  </Button>
+                )}
+              </div>
+            )}
+
+            {workspace && !workspace.linked && workspace.googleConnected && isClientSession && !workspace.connectionOwnedByUser && (
+              <div className="rounded-lg border border-border bg-muted/30 p-3">
+                <p className="text-[11px] text-muted-foreground">
+                  This project&apos;s Google Drive folder has not been provisioned yet. Ask your project team to open the Files tab or create the workspace folder.
+                </p>
+              </div>
+            )}
 
             {uploadDestination === 'internal' && (
               <div className="grid grid-cols-2 gap-3">
@@ -1509,15 +1799,17 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
               <div className="space-y-1.5 pt-1">
                 <div className="flex items-center justify-between">
                   <Label className="text-xs font-semibold text-foreground">Target Folder in Google Drive</Label>
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    onClick={() => { setUploadModalOpen(false); setCreateFolderOpen(true); }}
-                    className="h-auto p-0 text-[11px] font-semibold text-gold"
-                  >
-                    + Create New Folder
-                  </Button>
+                  {!isClientSession && (
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      onClick={() => { setUploadModalOpen(false); setCreateFolderOpen(true); }}
+                      className="h-auto p-0 text-[11px] font-semibold text-gold"
+                    >
+                      + Create New Folder
+                    </Button>
+                  )}
                 </div>
                 <Select value={uploadTargetFolderId} onValueChange={setUploadTargetFolderId}>
                   <SelectTrigger className="h-9 text-xs bg-background border-input"><SelectValue placeholder="Select target folder" /></SelectTrigger>

@@ -13,16 +13,42 @@ const supabaseAdmin = createClient(
 )
 
 // Helper to authenticate user
-async function authenticate(request: NextRequest) {
-  const { user } = await authenticateStaffRequest(request, 'projects')
-  if (user) return { id: user.id, email: user.email, isClient: false }
+async function authenticate(request: NextRequest, requestProjectId?: string | null, jsonAction?: string | null) {
+  const authorization = request.headers.get('authorization') || ''
+  if (!/^Bearer\s+client:/i.test(authorization)) {
+    const { user } = await authenticateStaffRequest(request, 'projects')
+    if (user) return { id: user.id, email: user.email, isClient: false }
+  }
   const { session } = await authenticateClientRequest(request)
-  if (!session || request.method !== 'GET' || request.nextUrl.searchParams.get('action') !== 'download') return null
-  const projectId = request.nextUrl.searchParams.get('projectId')
-  const fileId = request.nextUrl.searchParams.get('fileId')
-  if (!projectId || !fileId) return null
-  const { data: project } = await supabaseAdmin.from('projects').select('id').eq('id', projectId).eq('client_id', session.clientId).maybeSingle()
+  if (!session) return null
+
+  const action = request.nextUrl.searchParams.get('action') || 'list'
+  const isWorkspaceRead = request.method === 'GET'
+    && (action === 'workspace-status' || action === 'list' || action === 'download' || action === 'dashboard' || action === 'permissions')
+  const isFileUpload = request.method === 'POST'
+    && request.headers.get('content-type')?.includes('multipart/form-data')
+  const isClientShareAction = request.method === 'POST'
+    && (jsonAction === 'share' || jsonAction === 'remove-permission')
+  if (!isWorkspaceRead && !isFileUpload && !isClientShareAction) return null
+
+  const projectId = requestProjectId || request.nextUrl.searchParams.get('projectId')
+  if (!projectId) return null
+
+  const { data: project, error: projectError } = await supabaseAdmin
+    .from('projects')
+    .select('id')
+    .eq('id', projectId)
+    .eq('client_id', session.clientId)
+    .maybeSingle()
+  if (projectError) throw new Error(`Failed to verify client project: ${projectError.message}`)
   if (!project) return null
+
+  if (action !== 'download') {
+    return { id: session.clientAccountId, email: session.email, isClient: true, clientId: session.clientId }
+  }
+
+  const fileId = request.nextUrl.searchParams.get('fileId')
+  if (!fileId) return null
   const results = await Promise.all(['project_files', 'project_reports'].map(table => supabaseAdmin.from(table).select('file_path').eq('project_id', projectId).eq('visibility', 'Published to Client')))
   const published = results.some(result => result.data?.some(row => {
     try {
@@ -31,8 +57,52 @@ async function authenticate(request: NextRequest) {
       return (url.pathname.match(/\/d\/([^/]+)/)?.[1] || url.searchParams.get('id')) === fileId
     } catch { return false }
   }))
-  return published ? { id: session.clientAccountId, email: session.email, isClient: true } : null
+  return published ? { id: session.clientAccountId, email: session.email, isClient: true, clientId: session.clientId } : null
+}
 
+async function isProjectWorkspaceItem(
+  client: GoogleDriveClient,
+  projectId: string,
+  itemId: string,
+  foldersOnly: boolean = false
+): Promise<boolean> {
+  const { data: mappings, error } = await supabaseAdmin
+    .from('project_drive_mapping')
+    .select('folder_id')
+    .eq('project_id', projectId)
+  if (error) throw new Error(`Failed to load project Drive folders: ${error.message}`)
+
+  const workspaceFolders = new Set((mappings || []).map(mapping => mapping.folder_id))
+  if (workspaceFolders.has(itemId)) return true
+  if (workspaceFolders.size === 0) return false
+
+  const accessToken = await client.getValidAccessToken()
+  const pending: Array<{ id: string; isStart: boolean }> = [{ id: itemId, isStart: true }]
+  const visited = new Set<string>()
+  while (pending.length > 0 && visited.size < 25) {
+    const current = pending.shift()!
+    if (visited.has(current.id)) continue
+    visited.add(current.id)
+
+    const response = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(current.id)}?fields=id,mimeType,parents,trashed`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    )
+    if (!response.ok) return false
+
+    const metadata = await response.json()
+    if (metadata.trashed) return false
+    if ((foldersOnly || !current.isStart) && metadata.mimeType !== 'application/vnd.google-apps.folder') return false
+    const parents = Array.isArray(metadata.parents) ? metadata.parents : []
+    if (parents.some((parentId: string) => workspaceFolders.has(parentId))) return true
+    pending.push(...parents.map((id: string) => ({ id, isStart: false })))
+  }
+
+  return false
+}
+
+async function isProjectWorkspaceFolder(client: GoogleDriveClient, projectId: string, folderId: string): Promise<boolean> {
+  return isProjectWorkspaceItem(client, projectId, folderId, true)
 }
 
 /**
@@ -57,7 +127,7 @@ async function resolveConnectionUserId(projectId: string | null, requestUserId: 
     }
   }
 
-  // 2. Check if requestUserId itself has an active connection
+  // 2. Check if requestUserId itself has an active connection (staff or client Company Profile connection)
   const { data: userConn } = await supabaseAdmin
     .from('google_connections')
     .select('user_id')
@@ -65,16 +135,270 @@ async function resolveConnectionUserId(projectId: string | null, requestUserId: 
     .maybeSingle()
   if (userConn?.user_id) return userConn.user_id
 
-  // 3. Fallback: Find ANY active connected Google account in system (connected by admin)
-  const { data: anyConn } = await supabaseAdmin
+  // 3. Fallback: Find an active staff/company Google account connected in Settings (never another client's connection)
+  const { data: allConns } = await supabaseAdmin
     .from('google_connections')
-    .select('user_id')
-    .limit(1)
-    .maybeSingle()
+    .select('user_id, updated_at')
+    .order('updated_at', { ascending: false })
 
-  if (anyConn?.user_id) return anyConn.user_id
+  if (allConns && allConns.length > 0) {
+    const connUserIds = allConns.map(c => c.user_id).filter(Boolean)
+    const { data: staffProfiles } = await supabaseAdmin
+      .from('profiles')
+      .select('id, role')
+      .in('id', connUserIds)
+
+    if (staffProfiles && staffProfiles.length > 0) {
+      const founderOrAdmin = staffProfiles.find(p => p.role === 'Founder' || p.role === 'Admin')
+      if (founderOrAdmin?.id) return founderOrAdmin.id
+      return staffProfiles[0].id
+    }
+  }
 
   return requestUserId
+}
+
+interface VerifiedMappingFolder {
+  id: string
+  folderId: string
+  folderName: string
+  ownerEmail: string | null
+  createdAt: string
+  verified: boolean
+  error?: string
+}
+
+async function pruneStaleDriveMappings(projectId: string, removedMappings: any[], actor?: { id: string; email?: string | null }) {
+  if (removedMappings.length === 0) return
+  const removedIds = removedMappings.map(m => m.id).filter(Boolean)
+  const removedFolderIds = removedMappings.map(m => m.folder_id).filter(Boolean)
+
+  if (removedIds.length > 0) {
+    await supabaseAdmin
+      .from('project_drive_mapping')
+      .delete()
+      .eq('project_id', projectId)
+      .in('id', removedIds)
+  }
+
+  if (removedFolderIds.length > 0) {
+    await supabaseAdmin
+      .from('google_files_metadata')
+      .delete()
+      .eq('project_id', projectId)
+      .in('file_id', removedFolderIds)
+
+    await supabaseAdmin
+      .from('google_files_metadata')
+      .delete()
+      .eq('project_id', projectId)
+      .in('parent_id', removedFolderIds)
+  }
+
+  const folderNames = removedMappings.map(m => m.folder_name || m.folder_id).join(', ')
+  await logGoogleActivity(
+    actor?.id || 'system',
+    actor?.email || 'System',
+    projectId,
+    'workspace_unlinked',
+    folderNames,
+    removedFolderIds[0] || '',
+    `Removed stale link for deleted/trashed Drive folder: ${folderNames}`
+  )
+}
+
+async function verifyAndPruneProjectDriveMappings(
+  projectId: string,
+  mappings: any[],
+  accessToken: string,
+  actor?: { id: string; email?: string | null }
+): Promise<{ activeFolders: VerifiedMappingFolder[]; removedCount: number }> {
+  const removedMappings: any[] = []
+  const activeFolders: VerifiedMappingFolder[] = []
+
+  const results = await Promise.all(
+    mappings.map(async (mapping) => {
+      let verified = false
+      let removed = false
+      let folderName = mapping.folder_name || 'Google Drive Workspace'
+      let errorMsg = ''
+
+      if (accessToken) {
+        try {
+          const metaRes = await fetch(
+            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(mapping.folder_id)}?fields=id,name,mimeType,trashed`,
+            { headers: { Authorization: `Bearer ${accessToken}` } }
+          )
+          if (metaRes.ok) {
+            const meta = await metaRes.json()
+            if (meta.trashed === true) {
+              removed = true
+              errorMsg = 'Folder was moved to Google Drive Trash.'
+            } else if (meta.mimeType && meta.mimeType !== 'application/vnd.google-apps.folder') {
+              removed = true
+              errorMsg = 'Linked Drive item is no longer a folder.'
+            } else {
+              verified = true
+              if (meta.name) folderName = meta.name
+            }
+          } else if (metaRes.status === 404) {
+            removed = true
+            errorMsg = 'Folder no longer exists on Google Drive.'
+          } else {
+            const errJson = await metaRes.json().catch(() => ({}))
+            errorMsg = errJson?.error?.message || `HTTP ${metaRes.status}`
+          }
+        } catch (e: any) {
+          errorMsg = e.message || 'Verification error'
+        }
+      } else {
+        errorMsg = 'Google account not connected.'
+      }
+
+      return { mapping, verified, removed, folderName, errorMsg }
+    })
+  )
+
+  for (const item of results) {
+    if (item.removed) {
+      removedMappings.push(item.mapping)
+    } else {
+      activeFolders.push({
+        id: item.mapping.id,
+        folderId: item.mapping.folder_id,
+        folderName: item.folderName,
+        ownerEmail: item.mapping.owner_email,
+        createdAt: item.mapping.created_at,
+        verified: item.verified,
+        error: item.verified ? undefined : item.errorMsg,
+      })
+    }
+  }
+
+  if (removedMappings.length > 0) {
+    await pruneStaleDriveMappings(projectId, removedMappings, actor)
+  }
+
+  return { activeFolders, removedCount: removedMappings.length }
+}
+
+async function hasRecentWorkspaceUnlink(projectId: string): Promise<boolean> {
+  try {
+    const { data: logs } = await supabaseAdmin
+      .from('google_activity_logs')
+      .select('action')
+      .eq('project_id', projectId)
+      .in('action', ['workspace_linked', 'workspace_created', 'workspace_unlinked'])
+      .order('created_at', { ascending: false })
+      .limit(1)
+    return Boolean(logs && logs.length > 0 && logs[0].action === 'workspace_unlinked')
+  } catch {
+    return false
+  }
+}
+
+async function createAndLinkProjectWorkspace({
+  client,
+  connectionUserId,
+  user,
+  projectId,
+  folderName,
+  includeTemplateSubfolders = true,
+}: {
+  client: GoogleDriveClient
+  connectionUserId: string
+  user: { id: string; email?: string | null }
+  projectId: string
+  folderName: string
+  includeTemplateSubfolders?: boolean
+}) {
+  const { data: existingRows } = await supabaseAdmin
+    .from('project_drive_mapping')
+    .select('*')
+    .eq('project_id', projectId)
+    .limit(1)
+
+  if (existingRows && existingRows.length > 0) {
+    return { folderId: existingRows[0].folder_id, alreadyExisted: true }
+  }
+
+  console.log(`[Google Drive Workspace] Creating root folder for project: ${folderName}...`)
+  const rootFolder = await client.createFolder(folderName, 'root')
+
+  const mappingRecord = {
+    project_id: projectId,
+    folder_id: rootFolder.id,
+    folder_name: rootFolder.name,
+    owner_email: user.email || 'unknown',
+    linked_by: connectionUserId
+  }
+  const { error: mappingError } = await supabaseAdmin
+    .from('project_drive_mapping')
+    .insert(mappingRecord)
+
+  if (mappingError) {
+    if (mappingError.message.includes('project_drive_mapping_project_id_key') || mappingError.code === '23505') {
+      try {
+        await client.trashFile(rootFolder.id)
+      } catch {}
+      const { data: raceRow } = await supabaseAdmin
+        .from('project_drive_mapping')
+        .select('folder_id')
+        .eq('project_id', projectId)
+        .limit(1)
+        .maybeSingle()
+      if (raceRow?.folder_id) {
+        return { folderId: raceRow.folder_id, alreadyExisted: true }
+      }
+    }
+    try {
+      await client.trashFile(rootFolder.id)
+    } catch (cleanupError) {
+      console.error('[Google Drive Workspace] Failed to remove unlinked folder:', cleanupError)
+    }
+    throw new Error(`Google Drive folder was created, but the project link could not be saved: ${mappingError.message}`)
+  }
+
+  if (includeTemplateSubfolders) {
+    const foldersToCreate = [
+      'Requirements', 'Branding', 'Design',
+      'Development', 'Testing', 'Assets',
+      'Deliverables', 'Documents', 'Archive'
+    ]
+
+    console.log(`[Google Drive Workspace] Generating folder structure templates under ${rootFolder.id}...`)
+    await Promise.all(
+      foldersToCreate.map(async (name) => {
+        try {
+          const sub = await client.createFolder(name, rootFolder.id)
+          await supabaseAdmin.from('google_files_metadata').upsert({
+            file_id: sub.id,
+            project_id: projectId,
+            name: sub.name,
+            mime_type: sub.mimeType,
+            parent_id: rootFolder.id,
+            is_folder: true,
+            provider_status: 'active',
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'file_id' })
+        } catch (e) {
+          console.error(`[Google Drive Workspace] Error creating template folder ${name}:`, e)
+        }
+      })
+    )
+  }
+
+  await logGoogleActivity(
+    user.id,
+    user.email || 'User',
+    projectId,
+    'workspace_created',
+    rootFolder.name,
+    rootFolder.id,
+    `Created Google Drive root workspace folder: ${rootFolder.name}`
+  )
+
+  return { folderId: rootFolder.id, alreadyExisted: false }
 }
 
 // Helper to log google activity
@@ -126,8 +450,12 @@ export async function GET(request: NextRequest) {
       const search = searchParams.get('search') || ''
       const projectId = searchParams.get('projectId') || ''
 
+      if (user.isClient && folderId !== 'root' && !(await isProjectWorkspaceFolder(client, projectId, folderId))) {
+        return NextResponse.json({ error: 'Folder is outside this project workspace.' }, { status: 403 })
+      }
+
       if (folderId === 'root' && projectId) {
-        // Return top-level linked Google Drive folders as folder FileItems
+        // Return active top-level linked Google Drive folders as folder FileItems
         const { data: mappings } = await supabaseAdmin
           .from('project_drive_mapping')
           .select('*')
@@ -135,37 +463,21 @@ export async function GET(request: NextRequest) {
 
         if (mappings && mappings.length > 0) {
           const accessToken = await client.getValidAccessToken().catch(() => '')
-          const folderItems = await Promise.all(
-            mappings.map(async (mapping) => {
-              let resolvedName = mapping.folder_name || 'Google Drive Workspace'
-              if (accessToken) {
-                try {
-                  const metaRes = await fetch(
-                    `https://www.googleapis.com/drive/v3/files/${mapping.folder_id}?fields=id,name`,
-                    { headers: { Authorization: `Bearer ${accessToken}` } }
-                  )
-                  if (metaRes.ok) {
-                    const meta = await metaRes.json()
-                    if (meta.name) resolvedName = meta.name
-                  }
-                } catch {}
-              }
-              return {
-                id: mapping.folder_id,
-                name: resolvedName,
-                mimeType: 'application/vnd.google-apps.folder',
-                size: 0,
-                webViewLink: `https://drive.google.com/drive/folders/${mapping.folder_id}`,
-                webContentLink: '',
-                isFolder: true,
-                provider: 'google-drive',
-                projectId: projectId,
-                ownerName: mapping.owner_email || 'Google Drive',
-                createdTime: mapping.created_at,
-                modifiedTime: mapping.created_at
-              }
-            })
-          )
+          const { activeFolders } = await verifyAndPruneProjectDriveMappings(projectId, mappings, accessToken, user)
+          const folderItems = activeFolders.map((folder) => ({
+            id: folder.folderId,
+            name: folder.folderName,
+            mimeType: 'application/vnd.google-apps.folder',
+            size: 0,
+            webViewLink: `https://drive.google.com/drive/folders/${folder.folderId}`,
+            webContentLink: '',
+            isFolder: true,
+            provider: 'google-drive',
+            projectId: projectId,
+            ownerName: folder.ownerEmail || 'Google Drive',
+            createdTime: folder.createdAt,
+            modifiedTime: folder.createdAt,
+          }))
           const mapped = folderItems.map(f => mapGoogleFileToItem(f as any, projectId))
           return NextResponse.json({ files: mapped })
         }
@@ -201,69 +513,116 @@ export async function GET(request: NextRequest) {
       const projectId = searchParams.get('projectId')
       if (!projectId) return NextResponse.json({ error: 'Project ID required' }, { status: 400 })
 
-      const { data: mappings, error } = await supabaseAdmin
+      const { data: connRow } = await supabaseAdmin
+        .from('google_connections')
+        .select('google_email')
+        .eq('user_id', connectionUserId)
+        .maybeSingle()
+
+      let { data: mappings, error } = await supabaseAdmin
         .from('project_drive_mapping')
         .select('*')
         .eq('project_id', projectId)
 
       if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-      if (!mappings || mappings.length === 0) return NextResponse.json({ linked: false, folders: [] })
+      let accessToken = await client.getValidAccessToken().catch(() => '')
+      const connectionOwnedByUser = connectionUserId === user.id
 
-      const accessToken = await client.getValidAccessToken().catch(() => '')
-
-      const verifiedFolders = await Promise.all(
-        mappings.map(async (mapping) => {
-          let verified = false
-          let folderName = mapping.folder_name || 'Google Drive Workspace'
-          let errorMsg = ''
-
-          if (accessToken) {
-            try {
-              const metaRes = await fetch(
-                `https://www.googleapis.com/drive/v3/files/${mapping.folder_id}?fields=id,name,mimeType`,
-                { headers: { Authorization: `Bearer ${accessToken}` } }
-              )
-              if (metaRes.ok) {
-                const meta = await metaRes.json()
-                verified = true
-                if (meta.name) folderName = meta.name
-              } else {
-                const errJson = await metaRes.json().catch(() => ({}))
-                errorMsg = errJson?.error?.message || `HTTP ${metaRes.status}`
-              }
-            } catch (e: any) {
-              errorMsg = e.message || 'Verification error'
-            }
-          } else {
-            errorMsg = 'Google account not connected.'
-          }
-
-          return {
-            id: mapping.id,
-            folderId: mapping.folder_id,
-            folderName: folderName,
-            ownerEmail: mapping.owner_email,
-            createdAt: mapping.created_at,
-            verified,
-            error: verified ? undefined : errorMsg
-          }
+      if (mappings && mappings.length > 0) {
+        const { activeFolders, removedCount } = await verifyAndPruneProjectDriveMappings(projectId, mappings, accessToken, user)
+        if (activeFolders.length === 0) {
+          return NextResponse.json({
+            linked: false,
+            folders: [],
+            verified: false,
+            googleConnected: Boolean(accessToken),
+            googleEmail: connRow?.google_email || null,
+            connectionOwnedByUser,
+            cleanedDeletedFolder: removedCount > 0,
+          })
+        }
+        return NextResponse.json({
+          linked: true,
+          folders: activeFolders,
+          folderId: activeFolders[0]?.folderId || 'root',
+          folderName: activeFolders[0]?.folderName || 'Google Drive Workspace',
+          verified: activeFolders.some(f => f.verified),
+          googleConnected: Boolean(accessToken),
+          googleEmail: connRow?.google_email || null,
+          connectionOwnedByUser,
         })
-      )
+      }
+
+      // Automatically provision project workspace once Google Drive is connected (Staff Settings or Client's own Company Profile connection)
+      const canAutoProvision = Boolean(accessToken) && (!user.isClient || connectionOwnedByUser)
+      if (canAutoProvision && !(await hasRecentWorkspaceUnlink(projectId))) {
+        try {
+          const [{ data: projRow }, { data: settingsRow }] = await Promise.all([
+            supabaseAdmin.from('projects').select('id, title').eq('id', projectId).maybeSingle(),
+            supabaseAdmin.from('company_settings').select('storage').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+          ])
+          if (projRow) {
+            const storageCfg = (settingsRow?.storage || {}) as Record<string, any>
+            const includeTemplateSubfolders = storageCfg.autoCreateFolder !== false
+            await createAndLinkProjectWorkspace({
+              client,
+              connectionUserId,
+              user,
+              projectId,
+              folderName: `${projRow.title || 'Project'} Workspace`,
+              includeTemplateSubfolders,
+            })
+            const refreshed = await supabaseAdmin
+              .from('project_drive_mapping')
+              .select('*')
+              .eq('project_id', projectId)
+            if (!refreshed.error && refreshed.data && refreshed.data.length > 0) {
+              const { activeFolders } = await verifyAndPruneProjectDriveMappings(projectId, refreshed.data, accessToken, user)
+              if (activeFolders.length > 0) {
+                return NextResponse.json({
+                  linked: true,
+                  folders: activeFolders,
+                  folderId: activeFolders[0]?.folderId || 'root',
+                  folderName: activeFolders[0]?.folderName || 'Google Drive Workspace',
+                  verified: activeFolders.some(f => f.verified),
+                  googleConnected: Boolean(accessToken),
+                  googleEmail: connRow?.google_email || null,
+                  connectionOwnedByUser,
+                })
+              }
+            }
+          }
+        } catch (autoErr) {
+          console.warn('[Google Drive Workspace] Auto-provision skipped:', autoErr)
+        }
+      }
 
       return NextResponse.json({
-        linked: true,
-        folders: verifiedFolders,
-        folderId: verifiedFolders[0]?.folderId || 'root',
-        folderName: verifiedFolders[0]?.folderName || 'Google Drive Workspace',
-        verified: verifiedFolders.some(f => f.verified)
+        linked: false,
+        folders: [],
+        verified: false,
+        googleConnected: Boolean(accessToken),
+        googleEmail: connRow?.google_email || null,
+        connectionOwnedByUser,
       })
     }
 
     // D. FILE PERMISSIONS
     if (action === 'permissions') {
       const fileId = searchParams.get('fileId')
+      const projectId = searchParams.get('projectId')
       if (!fileId) return NextResponse.json({ error: 'File ID required' }, { status: 400 })
+
+      if (user.isClient) {
+        if (!projectId) return NextResponse.json({ error: 'Project ID required' }, { status: 400 })
+        if (connectionUserId !== user.id) {
+          return NextResponse.json({ error: 'Forbidden: Only team administrators or the connected Drive owner can view access permissions.' }, { status: 403 })
+        }
+        if (!(await isProjectWorkspaceItem(client, projectId, fileId))) {
+          return NextResponse.json({ error: 'File or folder is outside this project workspace.' }, { status: 403 })
+        }
+      }
 
       const permissions = await client.getPermissions(fileId)
       return NextResponse.json({ permissions })
@@ -275,6 +634,49 @@ export async function GET(request: NextRequest) {
       const folderId = searchParams.get('folderId')
       if (!projectId || !folderId) {
         return NextResponse.json({ error: 'Project ID and Folder ID required' }, { status: 400 })
+      }
+
+      if (user.isClient && !(await isProjectWorkspaceFolder(client, projectId, folderId))) {
+        return NextResponse.json({ error: 'Folder is outside this project workspace.' }, { status: 403 })
+      }
+
+      const accessToken = await client.getValidAccessToken().catch(() => '')
+      let folderMissingOrTrashed = false
+      if (accessToken && folderId !== 'root') {
+        const checkRes = await fetch(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}?fields=id,trashed`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        ).catch(() => null)
+        if (checkRes) {
+          if (checkRes.status === 404) {
+            folderMissingOrTrashed = true
+          } else if (checkRes.ok) {
+            const meta = await checkRes.json().catch(() => ({}))
+            if (meta?.trashed === true) folderMissingOrTrashed = true
+          }
+        }
+      }
+
+      if (folderMissingOrTrashed) {
+        const { data: staleRows } = await supabaseAdmin
+          .from('project_drive_mapping')
+          .select('*')
+          .eq('project_id', projectId)
+          .eq('folder_id', folderId)
+        if (staleRows && staleRows.length > 0) {
+          await pruneStaleDriveMappings(projectId, staleRows, user)
+        }
+        const { used, total } = await client.getStorageUsage().catch(() => ({ used: 0, total: 0 }))
+        return NextResponse.json({
+          fileCount: 0,
+          folderCount: 0,
+          totalSize: 0,
+          storageQuotaUsed: used,
+          storageQuotaTotal: total,
+          largestFiles: [],
+          recentActivity: [],
+          folderDeleted: true,
+        })
       }
 
       // Fetch files under project drive folder
@@ -348,9 +750,6 @@ export async function GET(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   try {
-    const user = await authenticate(request)
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-
     // Check content-type to handle file uploads
     const contentType = request.headers.get('content-type') || ''
     
@@ -366,17 +765,54 @@ export async function POST(request: NextRequest) {
       projectId = body?.projectId || null
     }
 
+    const user = await authenticate(request, projectId, body?.action || null)
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
     const connectionUserId = await resolveConnectionUserId(projectId, user.id)
     const client = new GoogleDriveClient(connectionUserId)
 
     // A. MULTIPART FILE UPLOAD
     if (contentType.includes('multipart/form-data')) {
       const file = formData.get('file') as File | null
-      const folderId = (formData.get('folderId') as string) || 'root'
+      let folderId = (formData.get('folderId') as string) || 'root'
       const category = (formData.get('category') as string) || 'Other Documents'
       const visibility = (formData.get('visibility') as string) || 'Published to Client'
 
       if (!file) return NextResponse.json({ error: 'No file provided' }, { status: 400 })
+      if (user.isClient && folderId && folderId !== 'root' && !(await isProjectWorkspaceFolder(client, projectId || '', folderId))) {
+        return NextResponse.json({ error: 'Upload folder is outside this project workspace.' }, { status: 403 })
+      }
+
+      if (projectId && (!folderId || folderId === 'root')) {
+        const { data: existingMap } = await supabaseAdmin
+          .from('project_drive_mapping')
+          .select('folder_id')
+          .eq('project_id', projectId)
+          .limit(1)
+          .maybeSingle()
+        if (existingMap?.folder_id) {
+          folderId = existingMap.folder_id
+        } else if (!user.isClient || connectionUserId === user.id) {
+          const { data: projRow } = await supabaseAdmin
+            .from('projects')
+            .select('title')
+            .eq('id', projectId)
+            .maybeSingle()
+          const provisioned = await createAndLinkProjectWorkspace({
+            client,
+            connectionUserId,
+            user,
+            projectId,
+            folderName: `${projRow?.title || 'Project'} Workspace`,
+            includeTemplateSubfolders: true,
+          })
+          folderId = provisioned.folderId
+        } else {
+          return NextResponse.json({ error: 'Upload folder is outside this project workspace.' }, { status: 403 })
+        }
+      } else if (user.isClient && (!folderId || folderId === 'root')) {
+        return NextResponse.json({ error: 'Upload folder is outside this project workspace.' }, { status: 403 })
+      }
 
       const bytes = await file.arrayBuffer()
       const buffer = Buffer.from(bytes)
@@ -434,7 +870,6 @@ export async function POST(request: NextRequest) {
       'link-workspace',
       'unlink-workspace',
       'delete',
-      'share',
       'rename',
       'move',
       'copy',
@@ -617,9 +1052,22 @@ export async function POST(request: NextRequest) {
 
     // B6. SHARE FILE (PERMISSIONS SYNC)
     if (action === 'share') {
-      const { fileId, email, role, projectId } = body
+      const { fileId, email, role, projectId: bodyProjectId } = body
       if (!fileId || !email || !role) {
         return NextResponse.json({ error: 'File ID, email, and role required' }, { status: 400 })
+      }
+
+      if (user.isClient) {
+        if (!bodyProjectId) return NextResponse.json({ error: 'Project ID required' }, { status: 400 })
+        if (connectionUserId !== user.id) {
+          return NextResponse.json({ error: 'Forbidden: Only team administrators or the connected Drive owner can assign access.' }, { status: 403 })
+        }
+        if (role === 'Owner') {
+          return NextResponse.json({ error: 'Forbidden: Ownership transfer is restricted.' }, { status: 403 })
+        }
+        if (!(await isProjectWorkspaceItem(client, bodyProjectId, fileId))) {
+          return NextResponse.json({ error: 'File or folder is outside this project workspace.' }, { status: 403 })
+        }
       }
 
       const roleMap: Record<string, 'owner' | 'writer' | 'commenter' | 'reader'> = {
@@ -643,17 +1091,44 @@ export async function POST(request: NextRequest) {
       }, { onConflict: 'file_id, permission_id' })
 
       // Log activity
-      if (projectId) {
+      if (bodyProjectId) {
         await logGoogleActivity(
           user.id,
           user.email || 'User',
-          projectId,
+          bodyProjectId,
           'shared',
           '',
           fileId,
           `Shared resource with ${email} as ${role}`
         )
       }
+
+      return NextResponse.json({ success: true, permission })
+    }
+
+    // B6b. REMOVE SHARE PERMISSION
+    if (action === 'remove-permission') {
+      const { fileId, permissionId, projectId: bodyProjectId } = body
+      if (!fileId || !permissionId) {
+        return NextResponse.json({ error: 'File ID and Permission ID required' }, { status: 400 })
+      }
+
+      if (user.isClient) {
+        if (!bodyProjectId) return NextResponse.json({ error: 'Project ID required' }, { status: 400 })
+        if (connectionUserId !== user.id) {
+          return NextResponse.json({ error: 'Forbidden: Only team administrators or the connected Drive owner can revoke access.' }, { status: 403 })
+        }
+        if (!(await isProjectWorkspaceItem(client, bodyProjectId, fileId))) {
+          return NextResponse.json({ error: 'File or folder is outside this project workspace.' }, { status: 403 })
+        }
+      }
+
+      await client.removePermission(fileId, permissionId)
+      await supabaseAdmin
+        .from('google_permissions')
+        .delete()
+        .eq('file_id', fileId)
+        .eq('permission_id', permissionId)
 
       return NextResponse.json({ success: true })
     }
@@ -784,61 +1259,16 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Project ID and folder name required' }, { status: 400 })
       }
 
-      console.log(`[Google Drive Workspace] Creating root folder for project: ${folderName}...`)
-      const rootFolder = await client.createFolder(folderName, 'root')
-
-      // Save mapping in database
-      const mappingRecord = {
-        project_id: projectId,
-        folder_id: rootFolder.id,
-        folder_name: rootFolder.name,
-        owner_email: user.email || 'unknown',
-        linked_by: connectionUserId
-      }
-      await supabaseAdmin.from('project_drive_mapping').upsert(mappingRecord, { onConflict: 'project_id' })
-
-      // Automatically create structure template
-      const foldersToCreate = [
-        'Requirements', 'Branding', 'Design', 
-        'Development', 'Testing', 'Assets', 
-        'Deliverables', 'Documents', 'Archive'
-      ]
-
-      console.log(`[Google Drive Workspace] Generating folder structure templates under ${rootFolder.id}...`)
-      
-      // Create template subfolders in parallel for fast provisioning
-      await Promise.all(
-        foldersToCreate.map(async (name) => {
-          try {
-            const sub = await client.createFolder(name, rootFolder.id)
-            await supabaseAdmin.from('google_files_metadata').upsert({
-              file_id: sub.id,
-              project_id: projectId,
-              name: sub.name,
-              mime_type: sub.mimeType,
-              parent_id: rootFolder.id,
-              is_folder: true,
-              provider_status: 'active',
-              updated_at: new Date().toISOString()
-            }, { onConflict: 'file_id' })
-          } catch (e) {
-            console.error(`[Google Drive Workspace] Error creating template folder ${name}:`, e)
-          }
-        })
-      )
-
-      // Log activity
-      await logGoogleActivity(
-        user.id,
-        user.email || 'User',
+      const result = await createAndLinkProjectWorkspace({
+        client,
+        connectionUserId,
+        user,
         projectId,
-        'workspace_created',
-        rootFolder.name,
-        rootFolder.id,
-        `Created Google Drive root workspace folder: ${rootFolder.name} and templates`
-      )
+        folderName,
+        includeTemplateSubfolders: true,
+      })
 
-      return NextResponse.json({ success: true, folderId: rootFolder.id })
+      return NextResponse.json({ success: true, folderId: result.folderId })
     }
 
 

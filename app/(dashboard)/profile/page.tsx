@@ -76,7 +76,9 @@ function ProfileContent() {
     try {
       const { data: { session } } = await supabase.auth.getSession()
       const token = session?.access_token || ''
-      const res = await fetch(`/api/storage/google/auth-url?token=${token}`)
+      const res = await fetch('/api/storage/google/auth-url', {
+        headers: { Authorization: `Bearer ${token}` }
+      })
       const data = await res.json()
       if (res.ok && data.url) {
         window.location.href = data.url
