@@ -666,7 +666,7 @@ function SettingsPageContent() {
           toast({ title: '✅ Google Drive Connected!', description: 'Project workspaces will now connect to Google Drive automatically.' })
           window.history.replaceState({}, '', '/settings?tab=storage')
         }
-        if (error === 'google_oauth_not_configured') {
+        if (error === 'google_oauth_not_configured' && tab !== 'storage') {
           toast({
             title: '⚠️ Google OAuth Not Configured',
             description: 'Please add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to your environment variables.',
@@ -674,9 +674,19 @@ function SettingsPageContent() {
           })
           window.history.replaceState({}, '', '/settings?tab=comms')
         } else if (tab === 'storage' && error) {
+          const driveOAuthErrors: Record<string, string> = {
+            google_oauth_not_configured: 'Google Drive OAuth is not configured in the production environment. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, then redeploy.',
+            google_oauth_client_invalid: 'Google rejected the OAuth client credentials. Confirm the production client ID and secret belong to the same Web application client.',
+            google_redirect_uri_mismatch: 'Google rejected the callback URL. Confirm NEXT_PUBLIC_APP_URL matches this site and that its /api/storage/google/callback URL is an authorized redirect URI for the OAuth client.',
+            google_authorization_code_invalid: 'Google could not exchange the authorization code. It may have expired or already been used; start the connection again.',
+            token_exchange_failed: 'Google could not complete the token exchange. Check the server logs for the Google OAuth error code, then verify the production client secret and authorized callback URL.',
+            consent_required: 'Google did not return a refresh token. Remove this app from your Google Account connections and connect again to grant offline access.',
+            unauthorized: 'Your portal session could not be validated after Google returned. Sign in again, then retry the connection.',
+            database_save_failed: 'Google authorized the account, but the portal could not save the connection. Check the server database logs.',
+          }
           toast({
             title: 'Google Drive Connection Failed',
-            description: error,
+            description: driveOAuthErrors[error] || 'Google Drive connection failed. Check the server logs for the OAuth error details and try again.',
             variant: 'destructive'
           })
           window.history.replaceState({}, '', '/settings?tab=storage')

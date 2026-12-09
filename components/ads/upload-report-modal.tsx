@@ -316,7 +316,10 @@ export function UploadReportModal({
               onChange={(e) => handleFileChange(e.target.files?.[0] || null)}
               className="hidden"
             />
-            <div
+            <Button
+              type="button"
+              variant="outline"
+              aria-label={file ? `Replace ${file.name}` : 'Choose or drop an ads report file'}
               onClick={() => fileInputRef.current?.click()}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
@@ -324,7 +327,7 @@ export function UploadReportModal({
                 const dropped = e.dataTransfer.files?.[0]
                 if (dropped) handleFileChange(dropped)
               }}
-              className={`p-5 rounded-xl border-2 border-dashed transition-all cursor-pointer text-center ${
+              className={`h-auto w-full flex-col whitespace-normal p-5 rounded-xl border-2 border-dashed transition-all text-center [&_svg]:!size-8 ${
                 file
                   ? 'border-emerald-500/50 bg-emerald-500/5 text-foreground'
                   : 'border-border hover:border-primary/60 bg-muted/20 hover:bg-muted/40 text-muted-foreground'
@@ -332,21 +335,21 @@ export function UploadReportModal({
             >
               <FileSpreadsheet className={`h-8 w-8 mx-auto mb-2 ${file ? 'text-emerald-500' : 'text-muted-foreground'}`} />
               {file ? (
-                <div>
-                  <p className="text-xs font-bold text-foreground truncate max-w-sm mx-auto">{file.name}</p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                <span className="block">
+                  <span className="block text-xs font-bold text-foreground truncate max-w-sm mx-auto">{file.name}</span>
+                  <span className="block text-[11px] text-muted-foreground mt-0.5">
                     {(file.size / 1024).toFixed(1)} KB • Click or drop new file to replace
-                  </p>
-                </div>
+                  </span>
+                </span>
               ) : (
-                <div>
-                  <p className="text-xs font-semibold text-foreground">Click to browse or drop Ads Manager export here</p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                <span className="block">
+                  <span className="block text-xs font-semibold text-foreground">Click to browse or drop Ads Manager export here</span>
+                  <span className="block text-[11px] text-muted-foreground mt-0.5">
                     Supports CSV, TSV, and Excel spreadsheets (.xlsx, .xls)
-                  </p>
-                </div>
+                  </span>
+                </span>
               )}
-            </div>
+            </Button>
           </div>
 
           {/* Excel Worksheet Selector (when multiple sheets found) */}

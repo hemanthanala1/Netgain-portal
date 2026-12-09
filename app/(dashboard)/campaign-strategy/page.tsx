@@ -852,7 +852,10 @@ export default function CampaignStrategyPage() {
       {/* Project Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {filtered.map(p => (
-          <Card key={p.id} className="ai-card ai-card-glow hover:shadow-md transition-all cursor-pointer" onClick={() => openDetail(p)}>
+          <Card key={p.id} className="ai-card ai-card-glow relative hover:shadow-md transition-all">
+            <Button type="button" variant="ghost" aria-label={`Open campaign strategy ${p.title}`} onClick={() => openDetail(p)} className="absolute inset-0 z-10 h-full w-full rounded-xl p-0 opacity-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring">
+              <span className="sr-only">Open campaign strategy {p.title}</span>
+            </Button>
             <CardContent className="p-5">
               <div className="flex items-start justify-between gap-3 mb-3">
                 <div>
@@ -872,7 +875,7 @@ export default function CampaignStrategyPage() {
                 <div className="flex items-center gap-1 text-muted-foreground"><DollarSign className="h-3 w-3 text-gold" /><span className="font-semibold text-foreground">{formatCurrency(p.budget)}</span></div>
                 <div className="flex items-center gap-1 text-muted-foreground"><Calendar className="h-3 w-3" />{p.timeline || 'Not set'}</div>
               </div>
-              <div className="flex gap-2 justify-end border-t border-border pt-3" onClick={e => e.stopPropagation()}>
+              <div className="relative z-20 flex gap-2 justify-end border-t border-border pt-3">
                 <Button variant="ghost" size="icon" aria-label="View Details" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => openDetail(p)} title="View Details"><Eye className="h-3.5 w-3.5" /></Button>
                 <Button variant="ghost" size="icon" aria-label="Edit" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => { setForm(p.businessDetails || emptyForm); setEditId(p.id) }} title="Edit"><Edit className="h-3.5 w-3.5" /></Button>
                 <Button variant="ghost" size="icon" aria-label="Delete" className="h-7 w-7 text-red-400 hover:text-red-400" onClick={() => setDeleteId(p.id)} title="Delete"><Trash2 className="h-3.5 w-3.5" /></Button>

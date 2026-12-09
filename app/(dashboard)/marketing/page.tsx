@@ -356,7 +356,10 @@ export default function MarketingIntelligencePage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filtered.map(r => (
-          <Card key={r.id} className="ai-card ai-card-glow cursor-pointer" onClick={() => openDetail(r)}>
+          <Card key={r.id} className="ai-card ai-card-glow relative">
+            <Button type="button" variant="ghost" aria-label={`Open marketing report ${r.docId}`} onClick={() => openDetail(r)} className="absolute inset-0 z-10 h-full w-full rounded-xl p-0 opacity-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring">
+              <span className="sr-only">Open marketing report {r.docId}</span>
+            </Button>
             <CardContent className="p-5">
               <div className="flex items-start justify-between">
                 <div>
@@ -381,7 +384,7 @@ export default function MarketingIntelligencePage() {
                 </div>
                 <div className="flex flex-col gap-2 items-end">
                   <ApprovalBadge status={r.approvalStatus || 'draft'} />
-                  <div className="flex gap-1" onClick={e => e.stopPropagation()}>
+                  <div className="relative z-20 flex gap-1">
                     <Button variant="ghost" size="icon" aria-label="View" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => openDetail(r)}><Eye className="h-3.5 w-3.5" /></Button>
                     <Button variant="ghost" size="icon" aria-label="Publish to Client Portal" className={`h-7 w-7 ${r.published ? 'text-purple-400 hover:text-purple-300' : 'text-muted-foreground hover:text-gold'}`} title="Publish to Client Portal" onClick={() => setPublishDoc(r)}>
                       <Globe className="h-3.5 w-3.5" />

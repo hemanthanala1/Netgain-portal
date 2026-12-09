@@ -645,12 +645,14 @@ function SupportListContent() {
               return (
                 <Card 
                   key={ticket.id}
-                  onClick={() => setSelectedTicket(ticket)}
                   className={cn(
-                    'bg-card border-border/50 hover:border-border hover:shadow-md transition-all cursor-pointer group select-none relative overflow-hidden',
+                    'bg-card border-border/50 hover:border-border hover:shadow-md transition-all group select-none relative overflow-hidden',
                     !ticket.is_read && 'border-gold/30 shadow-[0_0_15px_rgba(212,175,55,0.06)]'
                   )}
                 >
+                  <Button type="button" variant="ghost" aria-label={`Open support ticket: ${ticket.title}`} onClick={() => setSelectedTicket(ticket)} className="absolute inset-0 z-10 h-full w-full rounded-xl p-0 opacity-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring">
+                    <span className="sr-only">Open support ticket: {ticket.title}</span>
+                  </Button>
                   <CardContent className="p-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 text-xs">
                     {/* Left Border Priority Color Strip */}
                     <div className={cn('absolute left-0 top-0 bottom-0 w-1', {

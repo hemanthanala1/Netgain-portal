@@ -802,32 +802,35 @@ export function DocumentTemplatesTab() {
               {/* File Dropzone */}
               <div>
                 <Label className="text-xs font-semibold">{editingTemplate ? 'Replace HTML File (optional)' : 'Template File (.html)'}</Label>
-                <div
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".html,.htm"
+                  className="hidden"
+                  onChange={handleFileUpload}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-label={uploadHtml ? 'Replace HTML template file' : 'Choose an HTML template file'}
                   onClick={() => fileInputRef.current?.click()}
-                  className="mt-1.5 border-2 border-dashed border-border hover:border-gold/60 rounded-xl p-5 text-center cursor-pointer transition-colors bg-muted/10 hover:bg-muted/20 flex flex-col items-center justify-center gap-2"
+                  className="mt-1.5 h-auto w-full flex-col gap-2 whitespace-normal rounded-xl border-2 border-dashed border-border bg-muted/10 p-5 text-center transition-colors hover:border-gold/60 hover:bg-muted/20 [&_svg]:!size-7"
                 >
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".html,.htm"
-                    className="hidden"
-                    onChange={handleFileUpload}
-                  />
                   <FileCode className="h-7 w-7 text-gold/80" />
-                  <div>
-                    <p className="text-xs font-semibold text-foreground">
+                  <span className="block">
+                    <span className="block text-xs font-semibold text-foreground">
                       {uploadHtml ? 'Click to replace the HTML file' : 'Click to choose an HTML template file'}
-                    </p>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">
+                    </span>
+                    <span className="mt-0.5 block text-[10px] text-muted-foreground">
                       Supports templates inspired by Netgain Document Builder
-                    </p>
-                  </div>
-                  {uploadHtml && (
-                    <Badge className="text-[10px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 gap-1">
-                      <CheckCircle2 className="h-3 w-3" /> HTML Content Loaded
-                    </Badge>
-                  )}
-                </div>
+                    </span>
+                  </span>
+                </Button>
+                {uploadHtml && (
+                  <Badge variant="success" className="mt-2 w-fit text-[10px]">
+                    <CheckCircle2 className="h-3 w-3" /> HTML Content Loaded
+                  </Badge>
+                )}
               </div>
 
               <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-1.5">

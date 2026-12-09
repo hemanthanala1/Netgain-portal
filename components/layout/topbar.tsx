@@ -416,9 +416,17 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
                           {list.map((n: any) => (
                             <div
                               key={n.id}
-                              className={cn('group flex items-start gap-3 px-4 py-2.5 hover:bg-muted/50 transition-colors cursor-pointer', !n.read && 'bg-primary/5')}
-                              onClick={() => { markRead(n.id); router.push(getLinkForNotification(n)) }}
+                              className={cn('group relative flex items-start gap-3 px-4 py-2.5 transition-colors hover:bg-muted/50', !n.read && 'bg-primary/5')}
                             >
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                aria-label={`Open notification: ${n.title}`}
+                                onClick={() => { markRead(n.id); router.push(getLinkForNotification(n)) }}
+                                className="absolute inset-0 z-10 h-full w-full rounded-none p-0 opacity-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <span className="sr-only">Open notification: {n.title}</span>
+                              </Button>
                               <div className="mt-0.5 shrink-0 bg-background p-1.5 rounded-md border border-border">
                                 {notifIcon[n.type] || notifIcon.info}
                               </div>
@@ -433,7 +441,7 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
                                     size="icon"
                                     onClick={e => { e.stopPropagation(); dismiss(n.id) }}
                                     aria-label="Dismiss notification"
-                                    className="h-5 w-5 text-muted-foreground/0 group-hover:text-muted-foreground hover:!text-foreground shrink-0"
+                                    className="relative z-20 h-5 w-5 text-muted-foreground/0 group-hover:text-muted-foreground focus-visible:text-muted-foreground hover:!text-foreground shrink-0"
                                   >
                                     <X className="h-3.5 w-3.5" />
                                   </Button>

@@ -198,24 +198,26 @@ export function TemplateSelector({ value, onChange, onPreview, disabled, categor
           return (
             <Card
               key={t.id}
-              role="button"
-              tabIndex={disabled ? -1 : 0}
-              onClick={() => !disabled && onChange(t.id)}
-              onKeyDown={(e) => {
-                if (!disabled && (e.key === 'Enter' || e.key === ' ')) {
-                  e.preventDefault()
-                  onChange(t.id)
-                }
-              }}
               className={[
                 'relative flex flex-col gap-0 rounded-xl border text-left transition-all duration-200 overflow-hidden shadow-none',
-                'hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                'hover:shadow-md',
                 isSelected
                   ? 'border-[#D4AF37] shadow-[0_0_0_2px_rgba(212,175,55,0.25)] ring-1 ring-[#D4AF37]/30'
                   : 'border-border hover:border-border/80',
                 disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
               ].join(' ')}
             >
+              <Button
+                type="button"
+                variant="ghost"
+                aria-label={`Select ${t.name}`}
+                aria-pressed={isSelected}
+                disabled={disabled}
+                onClick={() => onChange(t.id)}
+                className="absolute inset-0 z-10 h-full w-full rounded-xl p-0 opacity-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              >
+                <span className="sr-only">Select {t.name}</span>
+              </Button>
               {/* Mini document preview thumbnail */}
               <div
                 className="w-full h-16 relative flex-shrink-0"
@@ -268,7 +270,7 @@ export function TemplateSelector({ value, onChange, onPreview, disabled, categor
                     type="button"
                     variant="ghost"
                     size="sm"
-                    className="h-6 text-[10px] px-2 mt-1 gap-1 text-muted-foreground hover:text-foreground w-fit"
+                    className="relative z-20 h-6 text-[10px] px-2 mt-1 gap-1 text-muted-foreground hover:text-foreground w-fit"
                     onClick={(e) => { e.stopPropagation(); onPreview(t.id) }}
                     disabled={disabled}
                   >

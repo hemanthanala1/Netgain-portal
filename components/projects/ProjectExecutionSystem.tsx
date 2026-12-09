@@ -149,29 +149,26 @@ export function EmployeeDashboardView({
 
       {/* Tabs Row */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-2">
-        <div className="flex flex-wrap gap-1.5 bg-muted/60 p-1 rounded-xl border border-border text-xs">
-          {([
-            { id: 'my', label: `My Tasks (${myTasks.length})` },
-            { id: 'today', label: `Today's Focus (${todayTasks.length})` },
-            { id: 'upcoming', label: `Upcoming (${upcomingTasks.length})` },
-            { id: 'completed', label: `Completed (${completedTasks.length})` },
-            { id: 'history', label: `My Work Logs (${myLogs.length})` },
-          ] as const).map(tab => (
-            <Button
-              key={tab.id}
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setActiveTab(tab.id)}
-              className={`h-7 px-3 text-xs font-medium rounded-lg transition-all ${
-                activeTab === tab.id
-                  ? 'bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 hover:text-primary-foreground'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'
-              }`}
-            >
-              {tab.label}
-            </Button>
-          ))}
+        <div role="group" aria-label="Task list filter" className="flex h-auto flex-wrap gap-1.5 rounded-xl border border-border bg-muted/60 p-1 text-xs">
+            {([
+              { id: 'my', label: `My Tasks (${myTasks.length})` },
+              { id: 'today', label: `Today's Focus (${todayTasks.length})` },
+              { id: 'upcoming', label: `Upcoming (${upcomingTasks.length})` },
+              { id: 'completed', label: `Completed (${completedTasks.length})` },
+              { id: 'history', label: `My Work Logs (${myLogs.length})` },
+            ] as const).map(tab => (
+              <Button
+                key={tab.id}
+                type="button"
+                size="sm"
+                variant="ghost"
+                aria-pressed={activeTab === tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`h-7 rounded-lg px-3 text-xs ${activeTab === tab.id ? 'bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 hover:text-primary-foreground' : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'}`}
+              >
+                {tab.label}
+              </Button>
+            ))}
         </div>
       </div>
 

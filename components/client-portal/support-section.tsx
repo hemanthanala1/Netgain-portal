@@ -333,12 +333,14 @@ export function SupportSection({
                     return (
                       <Card
                         key={ticket.id}
-                        onClick={() => setSelectedTicket(ticket)}
                         className={cn(
-                          'bg-card border-border/50 hover:border-border/80 transition-all cursor-pointer p-5 relative overflow-hidden select-none hover:shadow-md group',
+                          'bg-card border-border/50 hover:border-border/80 transition-all p-5 relative overflow-hidden select-none hover:shadow-md group',
                           !ticket.is_read && 'border-gold/30 shadow-[0_0_15px_rgba(212,175,55,0.05)]'
                         )}
                       >
+                        <Button type="button" variant="ghost" aria-label={`Open support request: ${ticket.title}`} onClick={() => setSelectedTicket(ticket)} className="absolute inset-0 z-10 h-full w-full rounded-xl p-0 opacity-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring">
+                          <span className="sr-only">Open support request: {ticket.title}</span>
+                        </Button>
                         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                           <div className="space-y-1.5 flex-1 min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">

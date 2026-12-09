@@ -334,8 +334,7 @@ export default function ServicesPage() {
   }
 
   // ── PDF Upload & Extract ─────────────────────────────────────────────────────────────────
-  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0]
+  function handleFileSelect(f: File | null) {
     if (!f) return
     if (f.type !== 'application/pdf' && !f.name.endsWith('.pdf')) {
       toast({ title: 'Please upload a PDF file', variant: 'destructive' }); return
@@ -930,32 +929,39 @@ export default function ServicesPage() {
 
           <div className="space-y-4 py-2">
             {/* Drop zone */}
-            <div
-              className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-colors ${uploadFile ? 'border-gold/50 bg-gold/5' : 'border-border hover:border-gold/30 hover:bg-muted/30'}`}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,application/pdf"
+              className="hidden"
+              onChange={e => handleFileSelect(e.target.files?.[0] || null)}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              aria-label={uploadFile ? `Replace ${uploadFile.name}` : 'Choose a pricing PDF'}
               onClick={() => fileInputRef.current?.click()}
+              onDragOver={e => e.preventDefault()}
+              onDrop={e => {
+                e.preventDefault()
+                handleFileSelect(e.dataTransfer.files?.[0] || null)
+              }}
+              className={`h-auto w-full flex-col whitespace-normal rounded-xl border-2 border-dashed p-8 text-center transition-colors [&_svg]:!size-8 ${uploadFile ? 'border-gold/50 bg-gold/5' : 'border-border hover:border-gold/30 hover:bg-muted/30'}`}
             >
               {uploadFile ? (
                 <>
-                  <FileText className="h-8 w-8 mx-auto text-gold mb-2" />
-                  <p className="text-sm font-semibold text-gold">{uploadFile.name}</p>
-                  <p className="text-xs text-muted-foreground mt-1">{(uploadFile.size / 1024).toFixed(0)} KB — Click to change</p>
+                  <FileText className="mx-auto mb-2 h-8 w-8 text-gold" />
+                  <span className="block text-sm font-semibold text-gold">{uploadFile.name}</span>
+                  <span className="mt-1 block text-xs text-muted-foreground">{(uploadFile.size / 1024).toFixed(0)} KB — Click to change</span>
                 </>
               ) : (
                 <>
-                  <Upload className="h-8 w-8 mx-auto text-muted-foreground mb-3" />
-                  <p className="text-sm font-semibold">Drop your pricing PDF here</p>
-                  <p className="text-xs text-muted-foreground mt-1">or click to browse — PDF up to 10MB</p>
-                  <Button variant="outline" size="sm" className="mt-4 pointer-events-none">Browse File</Button>
+                  <Upload className="mx-auto mb-3 h-8 w-8 text-muted-foreground" />
+                  <span className="block text-sm font-semibold">Drop your pricing PDF here</span>
+                  <span className="mt-1 block text-xs text-muted-foreground">or click to browse — PDF up to 10MB</span>
                 </>
               )}
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".pdf,application/pdf"
-                className="hidden"
-                onChange={handleFileSelect}
-              />
-            </div>
+            </Button>
 
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
               <p className="text-xs text-muted-foreground">

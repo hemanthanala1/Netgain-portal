@@ -70,11 +70,9 @@ interface UnderlineTabsProps {
 export function UnderlineTabs({ tabs, activeTab, onChange, className }: UnderlineTabsProps) {
   return (
     <div
-      role="tablist"
-      className={cn(
-        'flex items-center gap-5 border-b border-border overflow-x-auto no-scrollbar',
-        className
-      )}
+      role="group"
+      aria-label="View selection"
+      className={cn('flex items-center gap-5 border-b border-border overflow-x-auto no-scrollbar', className)}
     >
       {tabs.map((tab) => {
         const isActive = tab.id === activeTab
@@ -82,35 +80,23 @@ export function UnderlineTabs({ tabs, activeTab, onChange, className }: Underlin
           <Button
             key={tab.id}
             type="button"
-            role="tab"
-            aria-selected={isActive}
             variant="ghost"
+            aria-pressed={isActive}
             onClick={() => onChange(tab.id)}
             className={cn(
-              'relative h-10 px-0.5 rounded-none bg-transparent hover:bg-transparent text-[13px] font-medium whitespace-nowrap shrink-0 flex items-center gap-2 transition-colors',
-              isActive
-                ? 'text-foreground font-semibold'
-                : 'text-muted-foreground hover:text-foreground'
+              'relative h-10 shrink-0 gap-2 rounded-none bg-transparent px-0.5 text-[13px] font-medium whitespace-nowrap transition-colors hover:bg-transparent',
+              isActive ? 'text-foreground font-semibold' : 'text-muted-foreground hover:text-foreground'
             )}
           >
-            {tab.icon && (
-              <span className={cn('shrink-0', isActive ? 'text-foreground' : 'text-muted-foreground')}>
-                {tab.icon}
-              </span>
-            )}
+            {tab.icon && <span className={cn('shrink-0', isActive ? 'text-foreground' : 'text-muted-foreground')}>{tab.icon}</span>}
             <span>{tab.label}</span>
             {tab.locked && <Lock className="h-3 w-3 text-muted-foreground/70" />}
             {tab.count !== undefined && (
-              <Badge
-                variant="secondary"
-                className="h-4 min-w-[18px] px-1.5 rounded-md text-[10px] font-semibold bg-muted text-muted-foreground border-0"
-              >
+              <Badge variant="secondary" className="h-4 min-w-[18px] rounded-md border-0 bg-muted px-1.5 text-[10px] font-semibold text-muted-foreground">
                 {tab.count}
               </Badge>
             )}
-            {isActive && (
-              <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-primary rounded-full" />
-            )}
+            {isActive && <span aria-hidden="true" className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-primary" />}
           </Button>
         )
       })}

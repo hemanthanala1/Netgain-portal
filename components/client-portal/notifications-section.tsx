@@ -47,9 +47,13 @@ export function NotificationsSection({ notifications, docs, onMarkRead, onMarkAl
             return (
             <div
               key={notif.id}
-              onClick={() => { if (!notif.is_read) onMarkRead(notif.id) }}
-              className={`p-4 flex gap-4 items-start hover:bg-accent/20 transition-colors cursor-pointer ${!notif.is_read ? 'bg-primary/5' : ''}`}
+              className={`relative p-4 flex gap-4 items-start transition-colors ${!notif.is_read ? 'bg-primary/5 hover:bg-accent/20' : ''}`}
             >
+              {!notif.is_read && (
+                <Button type="button" variant="ghost" aria-label={`Mark ${notif.title} as read`} onClick={() => onMarkRead(notif.id)} className="absolute inset-0 z-10 h-full w-full rounded-none p-0 opacity-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring">
+                  <span className="sr-only">Mark {notif.title} as read</span>
+                </Button>
+              )}
               <div className={`p-2 rounded-lg mt-0.5 shrink-0 border ${notif.is_read ? 'bg-muted/50 border-border text-muted-foreground' : 'bg-primary/10 border-primary/20 text-primary dark:text-orchid'}`}>
                 <Bell className="h-4 w-4" />
               </div>
@@ -59,7 +63,7 @@ export function NotificationsSection({ notifications, docs, onMarkRead, onMarkAl
                   {!notif.is_read && <span className="h-2 w-2 rounded-full bg-primary shrink-0" />}
                 </div>
                 <p className="text-xs text-muted-foreground mt-1 leading-relaxed whitespace-pre-line">{notif.message}</p>
-                {linkedDoc && <Button size="sm" variant="link" className="px-0" onClick={() => onOpenDocument(linkedDoc)}>Open document</Button>}
+                {linkedDoc && <Button size="sm" variant="link" className="relative z-20 px-0" onClick={() => { if (!notif.is_read) onMarkRead(notif.id); onOpenDocument(linkedDoc) }}>Open document</Button>}
                 <p className="text-[10px] text-muted-foreground mt-2 font-sans tabular-nums-lining">{formatDate(notif.created_at)}</p>
               </div>
             </div>

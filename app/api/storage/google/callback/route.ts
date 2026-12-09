@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { encrypt } from '@/lib/crypto-helper'
 import { authenticateClientRequest } from '@/lib/ads/server-guard'
+import { getGoogleDriveRedirectUri, getGoogleOAuthAppUrl, getGoogleTokenExchangeErrorCode } from '@/lib/google-oauth-config'
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
@@ -12,10 +13,12 @@ const supabaseAdmin = createClient(
 )
 
 export async function GET(request: NextRequest) {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
+  let appUrl = request.nextUrl.origin
   let redirectTarget = `${appUrl}/profile?tab=connections`
 
   try {
+    appUrl = getGoogleOAuthAppUrl(request.nextUrl.origin)
+    redirectTarget = `${appUrl}/profile?tab=connections`
     const code = request.nextUrl.searchParams.get('code') || ''
     const state = request.nextUrl.searchParams.get('state') || ''
     const errorParam = request.nextUrl.searchParams.get('error')
@@ -66,9 +69,14 @@ export async function GET(request: NextRequest) {
     }
 
     // 2. Exchange code for tokens
-    const clientId = process.env.GOOGLE_CLIENT_ID
-    const clientSecret = process.env.GOOGLE_CLIENT_SECRET
-    const redirectUri = `${appUrl}/api/storage/google/callback`
+    const clientId = process.env.GOOGLE_CLIENT_ID?.trim()
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim()
+    const redirectUri = getGoogleDriveRedirectUri(appUrl)
+
+    if (!clientId || !clientSecret) {
+      console.error('[Google OAuth Callback] OAuth client ID or secret is not configured')
+      return NextResponse.redirect(`${redirectTarget}&error=google_oauth_not_configured`)
+    }
 
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
@@ -84,8 +92,14 @@ export async function GET(request: NextRequest) {
 
     const tokenData = await tokenRes.json()
     if (!tokenRes.ok || tokenData.error) {
-      console.error('[Google OAuth Token Exchange Error]', tokenData)
-      return NextResponse.redirect(`${redirectTarget}&error=token_exchange_failed`)
+      const errorCode = getGoogleTokenExchangeErrorCode(tokenData.error)
+      console.error('[Google OAuth Token Exchange Error]', {
+        status: tokenRes.status,
+        error: tokenData.error || 'unknown',
+        description: tokenData.error_description || 'No description provided',
+        redirectUri,
+      })
+      return NextResponse.redirect(`${redirectTarget}&error=${errorCode}`)
     }
 
     const accessToken = tokenData.access_token

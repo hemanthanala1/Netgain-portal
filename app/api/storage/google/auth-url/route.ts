@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { authenticateClientRequest } from '@/lib/ads/server-guard'
+import { getGoogleDriveRedirectUri, getGoogleOAuthAppUrl } from '@/lib/google-oauth-config'
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
@@ -30,16 +31,17 @@ export async function GET(request: NextRequest) {
       stateVal = `client:${session.clientAccountId}`
     }
 
-    const clientId = process.env.GOOGLE_CLIENT_ID
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
-    const redirectUri = `${appUrl}/api/storage/google/callback`
+    const clientId = process.env.GOOGLE_CLIENT_ID?.trim()
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim()
+    const appUrl = getGoogleOAuthAppUrl(request.nextUrl.origin)
+    const redirectUri = getGoogleDriveRedirectUri(appUrl)
 
-    if (!clientId) {
-      console.error('[Google Drive Auth] Client ID not configured')
-      return NextResponse.json({ error: 'Google Client Credentials not configured in ERP.' }, { status: 500 })
+    if (!clientId || !clientSecret) {
+      console.error('[Google Drive Auth] OAuth client ID or secret is not configured')
+      return NextResponse.json({ error: 'Google Drive OAuth is not configured. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to the production environment.' }, { status: 503 })
     }
 
-    // Google Drive scopes: full drive access, user profile, and user email
+    // The Drive workspace browser accesses arbitrary existing Drive folders, so it needs the restricted full-drive scope.
     const scope = [
       'https://www.googleapis.com/auth/drive',
       'https://www.googleapis.com/auth/userinfo.email',

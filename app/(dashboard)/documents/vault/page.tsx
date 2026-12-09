@@ -1436,13 +1436,23 @@ function VaultListContent() {
                       {Array.from(new Set([...(selectedDoc.tags || []), ...(customTags[selectedDoc.id] || [])])).map(tag => (
                         <Badge key={tag} variant="secondary" className="bg-card text-emerald-400 hover:bg-card border border-emerald-900/30 text-[9px] capitalize pr-1 flex items-center gap-1">
                           {tag}
-                          <X className="h-3 w-3 cursor-pointer hover:text-foreground" onClick={() => handleRemoveTag(selectedDoc.id, tag)} />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Remove ${tag} tag`}
+                            onClick={() => handleRemoveTag(selectedDoc.id, tag)}
+                            className="-mr-1 h-4 w-4 rounded-full p-0 text-muted-foreground hover:bg-transparent hover:text-foreground"
+                          >
+                            <X className="h-3 w-3" />
+                          </Button>
                         </Badge>
                       ))}
-                      <div className="flex items-center gap-1 ml-1 bg-card border border-border rounded-full px-2 py-0.5 focus-within:border-[#D4AF37]/50 transition-colors">
-                        <input
+                      <div className="ml-1 flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 transition-colors focus-within:border-[#D4AF37]/50">
+                        <Input
                           type="text"
                           placeholder="Add tag..."
+                          aria-label="New document tag"
                           value={newTag}
                           onChange={e => setNewTag(e.target.value)}
                           onKeyDown={e => {
@@ -1451,9 +1461,18 @@ function VaultListContent() {
                               handleAddTag(selectedDoc.id);
                             }
                           }}
-                          className="bg-transparent text-[10px] text-foreground w-16 outline-none placeholder:text-muted-foreground"
+                          className="h-6 w-20 border-0 bg-transparent px-0 text-[10px] shadow-none focus-visible:ring-0"
                         />
-                        <Plus className="h-3 w-3 text-muted-foreground cursor-pointer hover:text-[#D4AF37]" onClick={() => handleAddTag(selectedDoc.id)} />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Add tag"
+                          onClick={() => handleAddTag(selectedDoc.id)}
+                          className="h-5 w-5 rounded-full p-0 text-muted-foreground hover:bg-transparent hover:text-[#D4AF37]"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </Button>
                       </div>
                     </div>
                   </div>

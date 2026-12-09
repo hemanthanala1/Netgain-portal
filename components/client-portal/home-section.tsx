@@ -686,7 +686,10 @@ export function HomeSection({
                     const healthLabel = pct >= 80 ? 'On Track' : pct >= 50 ? 'In Progress' : 'Needs Attention'
 
                     return (
-                      <Card key={proj.id} className="bg-card border-border hover:border-primary/30 transition-all cursor-pointer shadow-none" onClick={() => { onNavigate('projects', { project: proj.id }) }}>
+                      <Card key={proj.id} className="relative bg-card border-border hover:border-primary/30 transition-all shadow-none">
+                        <Button type="button" variant="ghost" aria-label={`Open project ${proj.title}`} onClick={() => onNavigate('projects', { project: proj.id })} className="absolute inset-0 z-10 h-full w-full rounded-xl p-0 opacity-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring">
+                          <span className="sr-only">Open project {proj.title}</span>
+                        </Button>
                         <CardContent className="p-4 space-y-2">
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-xs font-semibold text-foreground truncate">{proj.title}</p>

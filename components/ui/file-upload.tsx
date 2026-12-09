@@ -62,9 +62,20 @@ export function FileUpload({
 
   return (
     <div className={cn('space-y-3', className)}>
-      <div
+      <input
+        ref={inputRef}
+        type="file"
+        accept={accept}
+        multiple={multiple}
+        className="hidden"
+        onChange={(e) => handleFiles(e.target.files)}
+      />
+      <Button
+        type="button"
+        variant="outline"
+        aria-label={`${label}. ${description}`}
         className={cn(
-          'relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 transition-all duration-200 cursor-pointer',
+          'relative flex h-auto w-full flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 whitespace-normal transition-all duration-200 [&_svg]:!size-5',
           isDragging
             ? 'border-gold bg-gold/5 scale-[1.01]'
             : 'border-border hover:border-gold/40 hover:bg-muted/30'
@@ -74,24 +85,16 @@ export function FileUpload({
         onDrop={handleDrop}
         onClick={() => inputRef.current?.click()}
       >
-        <input
-          ref={inputRef}
-          type="file"
-          accept={accept}
-          multiple={multiple}
-          className="hidden"
-          onChange={(e) => handleFiles(e.target.files)}
-        />
-        <div className={cn(
+        <span className={cn(
           'flex h-10 w-10 items-center justify-center rounded-full transition-colors',
           isDragging ? 'bg-gold/20' : 'bg-muted'
         )}>
           <Upload className={cn('h-5 w-5', isDragging ? 'text-gold' : 'text-muted-foreground')} />
-        </div>
-        <p className="mt-2 text-sm font-medium">{label}</p>
-        <p className="text-xs text-muted-foreground mt-0.5">{description}</p>
-        <p className="text-[10px] text-muted-foreground/60 mt-1">Max {maxSizeMB}MB per file</p>
-      </div>
+        </span>
+        <span className="mt-2 block text-sm font-medium">{label}</span>
+        <span className="mt-0.5 block text-xs text-muted-foreground">{description}</span>
+        <span className="mt-1 block text-[10px] text-muted-foreground/60">Max {maxSizeMB}MB per file</span>
+      </Button>
 
       {files.length > 0 && (
         <div className="space-y-2">
