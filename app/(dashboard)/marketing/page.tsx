@@ -1,5 +1,6 @@
 'use client'
 import { useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -63,6 +64,7 @@ export default function MarketingIntelligencePage() {
   const [generatedPrompt, setGeneratedPrompt] = useState('')
   const [activeTab, setActiveTab] = useState('overview')
   const [currentStep, setCurrentStep] = useState(0)
+  const router = useRouter()
   const { toast } = useToast()
   const [generating, setGenerating] = useState(false)
   const [uploadedDataFiles, setUploadedDataFiles] = useState<File[]>([])
@@ -78,10 +80,10 @@ export default function MarketingIntelligencePage() {
   const [form, setForm] = useState<MarketingIntelligenceForm>(emptyForm)
 
   useEffect(() => {
+    let active = true
     const cached = getCachedData<MarketingReport[]>('marketing_reports')
-    if (cached) { setReports(cached); setLoading(false) }
     async function load() {
-      if (!cached) setLoading(true)
+      if (!cached && active) setLoading(true)
       if (isSupabaseConfigured()) {
         try {
           const { data, error } = await supabase.from('marketing_reports').select('*').order('created_at', { ascending: false })
@@ -311,13 +313,18 @@ export default function MarketingIntelligencePage() {
     <div className="space-y-6">
       <PageHeader
         title="Marketing Intelligence Engine"
-        description="Analyze marketing data and generate AI-powered performance reports."
+        description="Internal campaign draft analysis. For client campaign uploads and Client Portal publication, use Performance Reports."
         breadcrumbs={[
           { label: 'AI Studio' },
           { label: 'Marketing Intelligence' }
         ]}
+        secondaryActions={
+          <Button variant="outline" size="sm" onClick={() => { router.push('/reports?tab=performance') }}>
+            Open Performance Reports Hub
+          </Button>
+        }
         primaryAction={{
-          label: 'New Report',
+          label: 'New Draft Strategy',
           onClick: () => { setForm(emptyForm); setGeneratedPrompt(''); setCurrentStep(1); setShowCreate(true) },
           icon: Plus,
           variant: 'gold'

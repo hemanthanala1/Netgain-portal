@@ -16,7 +16,8 @@ import { DeleteDialog } from '@/components/ui/dialog-variants'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Search, Plus, Users, TrendingUp, Phone, Mail, Building2, MoreHorizontal, Eye, Edit, Trash2, Filter, Loader2 } from 'lucide-react'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Search, Plus, Users, TrendingUp, Phone, Mail, Building2, MoreHorizontal, Eye, Edit, Trash2, Filter, Loader2, Settings } from 'lucide-react'
 import { formatCurrency, formatDate, getInitials, getLeadStatusColor } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import Link from 'next/link'
@@ -68,9 +69,14 @@ function CRMPageContent() {
   useEffect(() => {
     const autoOpen = searchParams.get('autoOpen')
     if (autoOpen === 'true') {
-      setShowAdd(true)
-      const newUrl = window.location.pathname
-      window.history.replaceState({}, '', newUrl)
+      let active = true
+      queueMicrotask(() => {
+        if (!active) return
+        setShowAdd(true)
+        const newUrl = window.location.pathname
+        window.history.replaceState({}, '', newUrl)
+      })
+      return () => { active = false }
     }
   }, [searchParams])
 
@@ -164,11 +170,15 @@ function CRMPageContent() {
   ], [portalAccounts, hasPermission])
 
   useEffect(() => {
+    let active = true
     const cached = getCachedData<any[]>('crm_clients')
-    if (cached) {
-      setClients(cached)
-      setLoading(false)
-    }
+    queueMicrotask(() => {
+      if (!active) return
+      if (cached) {
+        setClients(cached)
+        setLoading(false)
+      }
+    })
 
     async function fetchClients() {
       if (!isSupabaseConfigured()) {
@@ -494,11 +504,21 @@ function CRMPageContent() {
           variant: 'gold'
         } : undefined}
         secondaryActions={
-          <Link href="/crm/business-types">
-            <Button variant="outline" size="sm">
-              Manage Business Types
-            </Button>
-          </Link>
+          hasPermission('crm', 'update') ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className="gap-1.5">
+                  <Settings className="h-3.5 w-3.5" />
+                  CRM Settings
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuItem asChild className="text-xs cursor-pointer">
+                  <Link href="/crm/business-types">Manage Business Types</Link>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : undefined
         }
       />
 

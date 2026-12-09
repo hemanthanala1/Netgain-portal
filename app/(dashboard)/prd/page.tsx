@@ -66,10 +66,10 @@ export default function BlueprintEnginePage() {
   const [form, setForm] = useState<BlueprintForm>(emptyForm)
 
   useEffect(() => {
+    let active = true
     const cached = getCachedData<PRD[]>('prds')
-    if (cached) { setPrds(cached); setLoading(false) }
     async function load() {
-      if (!cached) setLoading(true)
+      if (!cached && active) setLoading(true)
       if (isSupabaseConfigured()) {
         try {
           const { data, error } = await supabase.from('prds').select('*').order('created_at', { ascending: false })

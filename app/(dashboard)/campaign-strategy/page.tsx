@@ -575,10 +575,10 @@ export default function CampaignStrategyPage() {
   const [form, setForm] = useState<CampaignStrategyForm>(emptyForm)
 
   useEffect(() => {
+    let active = true
     const cached = getCachedData<Project[]>('projects')
-    if (cached) { setProjects(cached); setLoading(false) }
     async function loadProjects() {
-      if (!cached) setLoading(true)
+      if (!cached && active) setLoading(true)
       if (isSupabaseConfigured()) {
         try {
           const { data, error } = await supabase.from('projects').select('*').order('created_at', { ascending: false })

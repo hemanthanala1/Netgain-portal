@@ -150,7 +150,13 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
       return () => clearTimeout(timer)
     }
     if (permission === 'granted' || permission === 'denied') {
-      setShowPushBanner(false)
+      let active = true
+      queueMicrotask(() => {
+        if (active) setShowPushBanner(false)
+      })
+      return () => {
+        active = false
+      }
     }
   }, [isSupported, permission, user?.id])
 
@@ -179,8 +185,13 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
 
   useEffect(() => {
     if (!isSupabaseConfigured()) {
-      setNotifs([])
-      return
+      let active = true
+      queueMicrotask(() => {
+        if (active) setNotifs([])
+      })
+      return () => {
+        active = false
+      }
     }
     const fetchNotifs = async () => {
       const { data } = await supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(30)

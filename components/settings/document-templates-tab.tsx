@@ -86,7 +86,13 @@ export function DocumentTemplatesTab() {
   }
 
   useEffect(() => {
-    loadTemplates()
+    let active = true
+    queueMicrotask(() => {
+      if (active) void loadTemplates()
+    })
+    return () => {
+      active = false
+    }
   }, [])
 
   // Filtered templates list

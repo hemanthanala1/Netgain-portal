@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Plus, Edit, Trash2, DollarSign, TrendingUp, TrendingDown, Wallet, Users, ArrowUpRight, ArrowDownRight, Loader2 } from 'lucide-react'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie } from 'recharts'
 const COLORS = ['#34d399', '#f87171', '#60a5fa', '#fbbf24', '#a78bfa', '#f472b6']
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { getCachedData, setCachedData } from '@/lib/data-cache'
@@ -20,6 +20,9 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { PageHeader } from '@/components/ui/page-header'
 
 export default function FinancePage() {
+  const [paymentReviews, setPaymentReviews] = useState<{payment_id: string; order_id: string; invoice_ref: string; amount_minor: number; currency: string; reason: string}[]>([])
+  const [reviewError, setReviewError] = useState(false)
+  const [reviewNotes, setReviewNotes] = useState<Record<string,string>>({})
   const [expenses, setExpenses] = useState<any[]>([])
   const [salaries, setSalaries] = useState<any[]>([])
   const [currentRevenue, setCurrentRevenue] = useState(0)
@@ -41,6 +44,18 @@ export default function FinancePage() {
 
   const { toast } = useToast()
 
+  async function resolvePayment(paymentId: string) {
+    const note = reviewNotes[paymentId]?.trim()
+    if (!note) return
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return toast({ title: 'Sign in to resolve this payment', variant: 'destructive' })
+    const { data, error } = await supabase.from('payment_reconciliation')
+      .update({ resolved_at: new Date().toISOString(), reviewed_by: user.id, resolution_note: note })
+      .eq('payment_id', paymentId).is('resolved_at', null).select('payment_id').maybeSingle()
+    if (error || !data) return toast({ title: 'Could not resolve payment', description: error?.message || 'Refresh to check its current status and your permissions.', variant: 'destructive' })
+    setPaymentReviews(rows => rows.filter(row => row.payment_id !== paymentId))
+  }
+
   useEffect(() => {
     async function loadFinanceData() {
       const cached = getCachedData<any>('finance')
@@ -59,12 +74,17 @@ export default function FinancePage() {
           const [
             { data: dbExpenses, error: expErr },
             { data: dbSalaries, error: salErr },
-            { data: paidInvoices, error: invErr }
+            { data: paidInvoices, error: invErr },
+            reviews
           ] = await Promise.all([
             supabase.from('expenses').select('*').order('date', { ascending: false }),
             supabase.from('salaries').select('*').order('date', { ascending: false }),
-            supabase.from('invoices').select('amount, created').eq('status', 'paid')
+            supabase.from('invoices').select('amount, created').eq('status', 'paid'),
+            supabase.from('payment_reconciliation').select('payment_id,order_id,invoice_ref,amount_minor,currency,reason')
+              .is('resolved_at', null).order('first_seen_at', { ascending: true })
           ])
+          setReviewError(Boolean(reviews.error))
+          setPaymentReviews(reviews.data || [])
 
           if (expErr) {
             toast({ title: 'Error loading expenses', description: expErr.message, variant: 'destructive' })
@@ -359,7 +379,7 @@ export default function FinancePage() {
                   <XAxis dataKey="name" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} />
                   <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} tickFormatter={(value) => `₹${value/1000}k`} />
                   <Tooltip
-                    formatter={(value: number) => formatCurrency(value)}
+                    formatter={(value) => formatCurrency(Number(value ?? 0))}
                     contentStyle={{ backgroundColor: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '8px', color: 'hsl(var(--popover-foreground))', fontSize: 12 }}
                   />
                   <Bar dataKey="revenue" name="Revenue" fill="#20A879" radius={[4, 4, 0, 0]} />
@@ -411,12 +431,18 @@ export default function FinancePage() {
               <div className="h-[250px] flex items-center justify-center">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
-                    <Pie data={categoryData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
-                      {categoryData.map((entry, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />)}
-                    </Pie>
+                    <Pie
+                      data={categoryData.map((entry, index) => ({ ...entry, fill: COLORS[index % COLORS.length] }))}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={60}
+                      outerRadius={80}
+                      paddingAngle={5}
+                      dataKey="value"
+                    />
                     <Tooltip
                       contentStyle={{ backgroundColor: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '8px', color: 'hsl(var(--popover-foreground))', fontSize: 12 }}
-                      formatter={(value: number) => formatCurrency(value)}
+                      formatter={(value) => formatCurrency(Number(value ?? 0))}
                     />
                   </PieChart>
                 </ResponsiveContainer>
@@ -443,7 +469,23 @@ export default function FinancePage() {
         <TabsList className="mb-4">
           <TabsTrigger value="expenses">Expenses</TabsTrigger>
           <TabsTrigger value="salaries">Payroll & Salaries</TabsTrigger>
+          <TabsTrigger value="payments">Payments to review</TabsTrigger>
         </TabsList>
+        <TabsContent value="payments">
+          <Card><CardHeader><CardTitle>Payments to review</CardTitle></CardHeader><CardContent>
+            {reviewError ? <p>Payment reviews could not be loaded. Refresh to retry.</p> :
+              paymentReviews.length === 0 ? <p>No captured payments awaiting review.</p> :
+              <ul className="divide-y">{paymentReviews.map(row => <li key={row.payment_id} className="py-3">
+                <strong>{row.invoice_ref} · {row.currency} {(row.amount_minor / 100).toFixed(2)}</strong>
+                <p>{row.reason === 'invoice_missing' ? 'Invoice could not be found' : row.reason === 'already_settled' ? 'Invoice already settled by another payment' : 'Amount or currency differs'}</p>
+                <p className="break-all text-sm text-muted-foreground">{row.payment_id} · {row.order_id}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Input aria-label="Resolution note" placeholder="Record how this payment was reconciled" value={reviewNotes[row.payment_id] || ''} onChange={e => setReviewNotes(notes => ({ ...notes, [row.payment_id]: e.target.value }))} />
+                  <Button variant="outline" disabled={!reviewNotes[row.payment_id]?.trim()} onClick={() => resolvePayment(row.payment_id)}>Mark reviewed</Button>
+                </div>
+              </li>)}</ul>}
+          </CardContent></Card>
+        </TabsContent>
         <TabsContent value="expenses">
           <Card>
             <CardContent className="p-0">

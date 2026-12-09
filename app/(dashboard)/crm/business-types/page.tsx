@@ -59,7 +59,11 @@ export default function BusinessTypesPage() {
   }
 
   useEffect(() => {
-    fetchBusinessTypes()
+    let active = true
+    queueMicrotask(() => {
+      if (active) void fetchBusinessTypes()
+    })
+    return () => { active = false }
   }, [])
 
   const handleCreate = async () => {

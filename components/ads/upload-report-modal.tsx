@@ -78,21 +78,28 @@ export function UploadReportModal({
 
   // Reset when dialog opens/closes
   useEffect(() => {
-    if (open) {
-      if (replaceReport) {
-        setClientId(replaceReport.clientId)
-        setReportName(`${replaceReport.name} (Updated)`)
-      } else if (defaultClientId) {
-        setClientId(defaultClientId)
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      if (open) {
+        if (replaceReport) {
+          setClientId(replaceReport.clientId)
+          setReportName(`${replaceReport.name} (Updated)`)
+        } else if (defaultClientId) {
+          setClientId(defaultClientId)
+        }
+      } else {
+        setFile(null)
+        setValidationError(null)
+        setPreviewData(null)
+        setAvailableSheets([])
+        setSelectedSheet('')
+        setSubmitting(false)
+        setValidating(false)
       }
-    } else {
-      setFile(null)
-      setValidationError(null)
-      setPreviewData(null)
-      setAvailableSheets([])
-      setSelectedSheet('')
-      setSubmitting(false)
-      setValidating(false)
+    })
+    return () => {
+      active = false
     }
   }, [open, replaceReport, defaultClientId])
 

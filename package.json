@@ -59,7 +59,7 @@
     "react-dom": "19.3.1",
     "react-grid-layout": "^2.2.3",
     "react-resizable": "^4.0.2",
-    "recharts": "^2.15.4",
+    "recharts": "^3.11.3",
     "sonner": "^2.0.8",
     "swr": "^2.4.2",
     "tailwind-merge": "^2.3.0",

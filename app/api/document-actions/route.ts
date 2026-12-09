@@ -55,7 +55,8 @@ export async function POST(request: NextRequest) {
     const staff = await authenticateStaffRequest(request, readOnly ? 'documents:read' : 'documents:update')
     let username = staff.user?.email || ''
     if (!staff.user) {
-      if (!['log_timeline', 'reject', 'request_revision'].includes(action) || !isClientVisibleDocument(docRecord)) {
+      const clientAllowed = ['log_timeline', 'reject', 'request_revision'].includes(action) || (action === 'approve' && type === 'Quotation')
+      if (!clientAllowed || !isClientVisibleDocument(docRecord)) {
         return NextResponse.json({ error: 'Document action not permitted' }, { status: 403 })
       }
       const link = await resolveDocumentToken(body.token, action !== 'log_timeline')
@@ -132,7 +133,7 @@ export async function POST(request: NextRequest) {
           document_id: id,
           event: 'approved',
           user_name: username,
-          notes: notes || 'Document approved internally.'
+          notes: notes || (staff.user ? 'Document approved internally.' : `Quotation approved by ${username}.`)
         })
 
         await supabase.from('document_approvals').insert({

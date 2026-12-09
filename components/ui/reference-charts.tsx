@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts'
+import { PieChart, Pie, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts'
 import {
   Tooltip,
   TooltipContent,
@@ -218,12 +218,16 @@ export function DonutDistributionCard({
   const chartSlices = React.useMemo(() => {
     const valid = slices.filter((s) => s.value > 0)
     if (valid.length === 0) {
-      return [{ name: 'No Data', value: 1, color: '#ECE8F0', displayValue: '0' }]
+      return [{ name: 'No Data', value: 1, color: '#ECE8F0', fill: '#ECE8F0', displayValue: '0' }]
     }
-    return valid.map((s, idx) => ({
-      ...s,
-      color: s.color || DEFAULT_DONUT_COLORS[idx % DEFAULT_DONUT_COLORS.length],
-    }))
+    return valid.map((s, idx) => {
+      const fillColor = s.color || DEFAULT_DONUT_COLORS[idx % DEFAULT_DONUT_COLORS.length]
+      return {
+        ...s,
+        color: fillColor,
+        fill: fillColor,
+      }
+    })
   }, [slices])
 
   return (
@@ -251,11 +255,7 @@ export function DonutDistributionCard({
                   outerRadius={66}
                   paddingAngle={chartSlices.length > 1 ? 2 : 0}
                   strokeWidth={0}
-                >
-                  {chartSlices.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
+                />
                 <RechartsTooltip
                   contentStyle={{
                     borderRadius: '8px',

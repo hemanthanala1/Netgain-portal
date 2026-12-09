@@ -35,7 +35,7 @@ export default function AIHubPage() {
     loadStats()
   }, [])
 
-  const quickActions = [
+  const libraryItems = [
     {
       title: 'Skills Library',
       description: 'Download official Claude Skills for AI document generation',
@@ -60,11 +60,15 @@ export default function AIHubPage() {
       color: 'text-cyan-400',
       bg: 'bg-cyan-500/10',
     },
+  ]
+
+  const quickActions = [
+    ...libraryItems,
     {
-      title: 'AI Providers',
-      description: 'View available AI integrations — coming soon',
+      title: 'AI Providers (Integrations)',
+      description: 'Configure AI provider connections inside Integrations & Settings',
       icon: Cpu,
-      href: '/ai-hub/providers',
+      href: '/settings?tab=ai',
       color: 'text-emerald-400',
       bg: 'bg-emerald-500/10',
     },
@@ -122,9 +126,9 @@ export default function AIHubPage() {
         <KPICard title="Pending Approvals" value={stats.pendingApprovals} status={stats.pendingApprovals > 0 ? 'Action Needed' : 'Clear'} />
       </div>
 
-      {/* Quick Actions */}
+      {/* Library & Integrations */}
       <div>
-        <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">Quick Actions</h2>
+        <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">Library & Integrations</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {quickActions.map(action => (
             <Link key={action.href} href={action.href}>

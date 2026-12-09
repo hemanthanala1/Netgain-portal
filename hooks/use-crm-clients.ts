@@ -90,10 +90,6 @@ export function useCRMClients() {
   useEffect(() => {
     let active = true
     const cached = getCachedData<CRMClient[]>('crm_clients_all')
-    if (cached) {
-      setClients(cached)
-      setLoading(false)
-    }
 
     async function fetchClients() {
       if (!isSupabaseConfigured()) {

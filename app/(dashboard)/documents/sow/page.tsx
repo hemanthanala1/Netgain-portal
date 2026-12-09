@@ -25,6 +25,35 @@ import { PublishDialog } from '@/components/ui/publish-dialog'
 import { useUser } from '@/components/user-provider'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { fetchFounderProfile } from '@/lib/founder-helper'
+
+function buildSowCacheBuster(status?: string, signedAt?: string | null) {
+  return `${status || ''}-${signedAt ? new Date(signedAt).getTime() : Date.now()}`
+}
+
+function nextSowId() {
+  return String(Date.now())
+}
+
+function hydrateCachedSows(
+  cached: { sows: SOW[]; sourceDocs: any[]; servicesMap: Record<string, any>; companyDocs?: any },
+  setSows: (v: SOW[]) => void,
+  setSourceDocs: (v: any[]) => void,
+  setServicesMap: (v: Record<string, any>) => void,
+  setCompanyDocs: (v: any) => void,
+  setLoading: (v: boolean) => void,
+  onCompanyDocs: (docs: any) => void
+) {
+  queueMicrotask(() => {
+    setSows(cached.sows)
+    setSourceDocs(cached.sourceDocs)
+    setServicesMap(cached.servicesMap)
+    if (cached.companyDocs) {
+      setCompanyDocs(cached.companyDocs)
+      onCompanyDocs(cached.companyDocs)
+    }
+    setLoading(false)
+  })
+}
 import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { ServiceAutocomplete } from '@/components/ui/service-autocomplete'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
@@ -113,7 +142,7 @@ function SOWPageContent() {
 
   useEffect(() => {
     if (companyDocs?.defaultTemplateIds?.SOW || companyDocs?.defaultTemplateId) {
-      setTemplateId(companyDocs.defaultTemplateIds?.SOW || companyDocs.defaultTemplateId)
+      const nextTpl = companyDocs.defaultTemplateIds?.SOW || companyDocs.defaultTemplateId; queueMicrotask(() => setTemplateId(nextTpl))
     }
   }, [companyDocs])
 
@@ -400,16 +429,7 @@ function SOWPageContent() {
 
   useEffect(() => {
     const cached = getCachedData<{ sows: SOW[], sourceDocs: any[], servicesMap: Record<string, any>, companyDocs?: any }>('sows')
-    if (cached) {
-      setSows(cached.sows)
-      setSourceDocs(cached.sourceDocs)
-      setServicesMap(cached.servicesMap)
-      if (cached.companyDocs) {
-        setCompanyDocs(cached.companyDocs)
-        setForm(prev => ({ ...prev, customTerms: compileDefaultSowTerms(cached.companyDocs) }))
-      }
-      setLoading(false)
-    }
+    if (cached) hydrateCachedSows(cached, setSows, setSourceDocs, setServicesMap, setCompanyDocs, setLoading, (docs) => setForm(prev => ({ ...prev, customTerms: compileDefaultSowTerms(docs) })))
 
     async function loadSOWs() {
       if (!cached) setLoading(true)
@@ -741,7 +761,7 @@ function SOWPageContent() {
       if (customResult) return customResult
     }
     if ((sow.status === 'signed' || sow.status === 'completed' || sow.signed_at) && !forceClientSide) {
-      const cacheBuster = `${sow.status || ''}-${sow.signed_at ? new Date(sow.signed_at).getTime() : Date.now()}`
+      const cacheBuster = buildSowCacheBuster(sow.status, sow.signed_at)
       const res = await fetch(`/api/document-pdf?id=${sow.id}&type=SOW&v=${cacheBuster}`, { cache: 'no-store' })
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
       const blob = await res.blob()
@@ -945,7 +965,7 @@ function SOWPageContent() {
     setGenerating(true)
     try {
       const docId = editItem ? editItem.docId : generateDocId('NG-SOW')
-      const targetId = editItem ? editItem.id : String(Date.now())
+      const targetId = editItem ? editItem.id : nextSowId()
       const targetCreated = form.issueDate || new Date().toISOString().slice(0, 10)
       const targetHistory = editItem 
         ? [...editItem.history, { date: new Date().toISOString().split('T')[0], action: 'Document updated' }] 
@@ -1025,38 +1045,14 @@ function SOWPageContent() {
           template_id: templateId
         }
 
-        const [{ error }] = editItem
-          ? await Promise.all([
-              supabase.from('sows').update(dbPayload).eq('id', targetId),
-              supabase.from('sow_items').delete().eq('sow_id', targetId)
-            ])
-          : [await supabase.from('sows').insert([dbPayload])]
-
+        const { error } = await supabase.rpc('save_sow_with_items', {
+          p_document: dbPayload,
+          p_items: form.items || [],
+          p_edit: Boolean(editItem),
+        })
         if (error) {
-          toast({ title: 'Error saving to database', description: error.message, variant: 'destructive' })
-          setGenerating(false)
+          toast({ title: 'Could not save Scope of Work', description: error.message, variant: 'destructive' })
           return
-        }
-
-        if (form.items && form.items.length > 0) {
-          void supabase.from('sow_items').insert(
-            form.items.map((item, idx) => ({
-              sow_id: targetId,
-              service_id: item.service_id || null,
-              service_name: item.service_name,
-              description: item.description,
-              quantity: item.quantity,
-              unit_price: item.unit_price,
-              discount: item.discount,
-              tax: item.tax,
-              total: item.total,
-              sort_order: idx
-            }))
-          ).then(({ error: itemsErr }) => {
-            if (itemsErr) {
-              toast({ title: 'Error saving SOW items', description: itemsErr.message, variant: 'destructive' })
-            }
-          })
         }
       }
 

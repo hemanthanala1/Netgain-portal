@@ -28,6 +28,18 @@ import { UniversalTimeline } from '@/components/ui/version-timeline'
 import { useUser } from '@/components/user-provider'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { fetchFounderProfile } from '@/lib/founder-helper'
+
+function offsetQuoteDateIso(days: number) {
+  return new Date(Date.now() + days * 864e5).toISOString().slice(0, 10)
+}
+
+function buildQuoteCacheBuster(status?: string, signedAt?: string | null) {
+  return `${status || ''}-${signedAt ? new Date(signedAt).getTime() : Date.now()}`
+}
+
+function nextQuoteId() {
+  return String(Date.now())
+}
 import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { LineItemsTable } from '@/components/ui/line-items-table'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
@@ -606,7 +618,12 @@ function QuotationsPageContent() {
 
   useEffect(() => {
     if (companyDocs?.defaultTemplateIds?.Quotation || companyDocs?.defaultTemplateId) {
-      setTemplateId(companyDocs.defaultTemplateIds?.Quotation || companyDocs.defaultTemplateId)
+      let active = true
+      const nextTpl = companyDocs.defaultTemplateIds?.Quotation || companyDocs.defaultTemplateId
+      queueMicrotask(() => {
+        if (active) setTemplateId(nextTpl)
+      })
+      return () => { active = false }
     }
   }, [companyDocs])
 
@@ -647,8 +664,10 @@ function QuotationsPageContent() {
   }, [searchParams])
 
   useEffect(() => {
+    let active = true
     const cached = getCachedData<{ quotes: Quote[], servicesData: any[], paymentSchedules: any[], companyDocs?: any }>('quotations')
-    if (cached) {
+    queueMicrotask(() => {
+      if (!active || !cached) return
       setQuotes(cached.quotes)
       setServicesData(cached.servicesData)
       if (cached.paymentSchedules) setPaymentSchedules(cached.paymentSchedules)
@@ -657,7 +676,7 @@ function QuotationsPageContent() {
         setForm(blankForm(cached.companyDocs))
       }
       setLoading(false)
-    }
+    })
 
     async function loadData() {
       if (!cached) setLoading(true)
@@ -1098,7 +1117,7 @@ function QuotationsPageContent() {
     }
     if ((data.status === 'signed' || data.status === 'approved' || data.status === 'completed' || (data as any).signed_at) && !forceClientSide) {
       const signedAt = (data as any).signed_at
-      const cacheBuster = `${data.status || ''}-${signedAt ? new Date(signedAt).getTime() : Date.now()}`
+      const cacheBuster = buildQuoteCacheBuster(data.status, signedAt)
       const res = await fetch(`/api/document-pdf?id=${data.id}&type=Quotation&v=${cacheBuster}`, { cache: 'no-store' })
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
       const blob = await res.blob()
@@ -1154,9 +1173,9 @@ function QuotationsPageContent() {
     try {
       const docId = generateDocId('NG-QUO')
       const createdDate = form.issueDate || new Date().toISOString().slice(0,10)
-      const validDate = form.validUntil || new Date(Date.now() + Number(form.validityDays || 14) * 864e5).toISOString().slice(0,10)
-      const newQ: Quote = { 
-        id: String(Date.now()), 
+      const validDate = form.validUntil || offsetQuoteDateIso(Number(form.validityDays || 14))
+      const newQ: Quote = {
+        id: nextQuoteId(),
         docId, 
         client: form.client, 
         contact: form.contact, 

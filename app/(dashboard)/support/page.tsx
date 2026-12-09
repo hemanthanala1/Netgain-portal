@@ -100,7 +100,13 @@ function SupportListContent() {
   const searchParams = useSearchParams()
   useEffect(() => {
     const q = searchParams.get('search') || searchParams.get('client')
-    if (q) setSearch(q)
+    if (q) {
+      let active = true
+      queueMicrotask(() => {
+        if (active) setSearch(q)
+      })
+      return () => { active = false }
+    }
   }, [searchParams])
 
   const [staff, setStaff] = useState<any[]>([])
@@ -183,10 +189,14 @@ function SupportListContent() {
   // Load conversational messages for selected ticket
   useEffect(() => {
     if (selectedTicket) {
-      fetchTicketMessages(selectedTicket.id)
-      setInternalNotesText(selectedTicket.internal_notes || '')
-      setTargetProjId(selectedTicket.project_id || '')
-      setQuickTitle(selectedTicket.title)
+      let active = true
+      queueMicrotask(() => {
+        if (!active) return
+        void fetchTicketMessages(selectedTicket.id)
+        setInternalNotesText(selectedTicket.internal_notes || '')
+        setTargetProjId(selectedTicket.project_id || '')
+        setQuickTitle(selectedTicket.title)
+      })
 
       const channel = supabase
         .channel(`admin-drawer-messages-${selectedTicket.id}`)

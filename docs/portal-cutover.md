@@ -1,37 +1,34 @@
 # Portal implementation and release status
 
-This branch is a staging implementation, not a completed production security cutover.
+## Current status — 9 December 2026
 
-## Implemented
+The owner reports completing the database/identity rollout and subsequent migration/deployment batches. Do not repeat these migrations solely because older entries below say pending. The dated entries below are a historical implementation log; this summary supersedes their pending lists. Live access controls have not been independently verified in this chat.
 
-- Managed-auth client password verification, server-authoritative session restoration, required signing secret, and account deactivation checks.
-- Removed fabricated staff/client credential bypasses in the shared guard and Drive endpoint.
-- Server-scoped published document reads; authorized document PDF, action, and signature routes. Signing links authorize one document only.
-- Private project upload/download endpoints with identity, project ownership, publication, size, and type checks.
-- Database-backed template registry and production settings writes without a filesystem fallback.
-- Consolidated admin Documents navigation; client Home, Projects, Documents, Billing, Support navigation and tab URLs.
+## Implemented in code
 
-## Database and identity rollout — not executed
+- Managed client authentication, staff permissions, scoped client APIs, private new uploads, signing authorization and account deactivation checks.
+- Support/meeting policies, signed Cal webhooks, workspace mutations, durable workflow notifications and transactional signing/support conversions.
+- Durable template storage, document categories/status filters, admin document navigation, SOW summary cards and transactional SOW saves.
+- PDF layout and custom HTML rendering, bundled signature fonts, saved legacy dates and locally decoded invoice QR fixtures.
+- Payment capture reconciliation and a Finance review queue, with duplicate/conflicting capture handling.
+- Client Home action queue, document/project URL navigation and explicit section failures with Retry.
+- Node 24 pinning, Next/React/spreadsheet upgrades and the middleware-to-proxy migration.
 
-1. User reports running `portal_security_audit.sql` and `portal_security_cutover.sql`. Output and live policies have not been independently verified.
-2. Review `supabase/portal_security_cutover.sql` against the deployed schema. It replaces policies and can disable existing anonymous workflows. Do not apply directly to production.
-3. Resolve ambiguous and missing client ownership manually. Add explicit ownership writes for newly created records before cutover.
-4. User reports completing template preservation. Migration command: `node --env-file=.env.local scripts/migrate-template-registry.cjs` to preserve existing local templates. The script refuses to overwrite an existing registry.
-5. Local session secret is configured and CRM invitation UI is implemented. Production must configure a dedicated `CLIENT_SESSION_SECRET`. Link each client account to managed Auth and generate invitation/reset links through the staff-only `/api/client/invitations` endpoint. Delivery is a separate staff action. Existing passwords no longer authenticate.
-6. Inventory and migrate old public upload links. Existing public objects are not made private by the new upload route.
+## Remaining implementation
 
-## Required follow-up before release
+- Continue extracting client workflows from the dashboard. Meetings and Notifications are now separate components; Home, Documents/Billing, Projects and Support remain in the page.
+- Finish CRM/project/admin simplification and shared workflow components from the briefing. Retiring modules requires staff usage and linked-record review; preserve existing routes and records until that review is done.
+- Finish maintenance: Recharts major-version migration and existing lint cleanup.
+- Inventory and migrate legacy public file links. New private-upload endpoints do not privatize old public objects.
 
-- DONE locally: CRM account creation/reset uses managed setup links; user confirmed the setup flow works.
-- Finish scoped server access for workspace records, notifications, meetings, support, and submissions; remove broad browser reads and stale client caches. Extend RLS to these tables and signing metadata.
-- Verify staff permissions and every client mutation against the final policies. The user ran the SQL; deployed grants and workflow compatibility remain independently unverified.
-- Run two-client staging tests: publish, view, sign, decline, revise, pay, upload, submit requirements, deactivate, and download. Verify the second client and anonymous requests cannot read records or files.
-- Validate signing concurrency and transactional signature persistence.
-- Implemented checkout ownership and authoritative amounts; callback/webhook match captured payments against provider order, invoice, amount and currency. Conditional updates suppress duplicate transition logs. Still pending: provider test-mode retry/race tests, durable notification delivery and reconciliation of mismatched payments.
-- Upgrade dependency versions after checking current advisories and test in staging.
-- Render and inspect all four PDF types, custom HTML templates, rupee glyphs, invoice QR, and persistence across redeploys.
-- Finish action-needed Home, section-level errors, project/document deep links, workflow extraction, and remaining CRM/project/admin simplifications.
-- Retire duplicate modules only after staff usage and linked-record review; no modules or records have been deleted.
+## Remaining live verification
+
+- Two-client and limited-staff isolation walkthrough: publish, view, sign, decline, revise, pay, upload, submit requirements, deactivate and download.
+- Provider test-mode callback/webhook retries and race handling, Finance review workflow, and notification delivery after deployment.
+- Real signed PDF/custom template downloads, long-content layouts, template persistence across redeploys and serverless Chromium execution.
+- Authenticated desktop/mobile navigation, section retry states and visual checks.
+
+Implementation and live verification are separate: completed code is not listed above as an unfinished implementation merely because its production smoke test remains outstanding.
 
 ## Local validation
 
@@ -186,3 +183,23 @@ The owner confirmed deployment of the custom HTML PDF batch above. In this follo
 Ran `node scripts/check-pdf-layout.cjs --signed-themes` without network access. Standard, corporate, minimal and elegant signed Agreement fixtures render with all three signature fonts; seven pages were visually inspected. Text assertions verify a historical saved date, signer name and verification ID in every theme. TypeScript passed. The three legacy examples keep each signature block intact on a second page; this check does not establish pagination for every possible content length. The existing API font-tracing wildcard includes the new TTF files.
 
 Deployment: code and public/fonts assets only, no SQL. These checks use synthetic signatures, not real signed records. Real signed-document downloads, long-content legacy variations, real custom templates and post-deployment persistence checks remain live validation work.
+## Razorpay reconciliation
+
+Run `supabase/payment_reconciliation.sql` before deploying the corresponding checkout, webhook and Finance changes. The server records captured payments against the locked invoice. Repeated delivery of the same settlement is acknowledged. A conflicting capture, missing referenced invoice, or amount/currency discrepancy is retained for review. Bookings outside this portal without an invoice reference are ignored by the webhook.
+
+In Finance → Payments to review, compare the payment ID and order ID with the gateway. After resolving the discrepancy, record what was done and select Mark reviewed. This closes the review and records the staff identity. Refunds and financial adjustments are separate actions. Provider test-mode callback and webhook delivery still need an end-to-end check after deployment.
+## Client Home and navigation — 9 December 2026
+
+Owner confirmed payment reconciliation deployment. Client Home now places Needs your attention above the dashboard tabs, excludes signed and revision-pending documents from signature requests, and excludes settled/cancelled invoices from payment prompts. Document and project selections are carried in tab URLs. Document notifications generated with a matching document reference offer an Open document action. Unavailable document links show an explicit message. Initial loading failures offer Retry, and incomplete action data suppresses the all-caught-up message.
+
+TypeScript, client access/workspace/notification checks, and the navigation-state regression checks passed. The navigation test exercises the page's URL writer and document-selection effect for restored URLs, close/back state, encoded IDs, duplicate history entries, unavailable documents and type mismatch. Authenticated browser behavior and visual layout still require verification. This batch needs code deployment only.
+
+## Client section loading failures — 9 December 2026
+
+Failed notifications, meetings, reports and workspace requests now produce an explicit unavailable message with Retry instead of appearing as empty collections. Failed document/project collections also block their affected sections. Home reports partial refresh failures, and incomplete action data suppresses the all-caught-up message. Successful empty responses remain valid empty states.
+
+Local request tests cover HTTP denial/server failures, network failure, invalid JSON, valid empty data and retry recovery. Client read-boundary and navigation regression checks pass. Authenticated browser and deployed behavior still need verification. Deploy code only; no SQL migration is required.
+
+## Client workflow extraction — 9 December 2026
+
+Meetings and Notifications now live in separate typed components under components/client-portal. The dashboard retains authenticated fetching, section-error gating, mutation callbacks and document navigation. Shared document/notification record contracts prevent the views from importing the dashboard. Existing booking identity prefill, upcoming-call links, unread state and unambiguous document links are preserved. No database changes are required.

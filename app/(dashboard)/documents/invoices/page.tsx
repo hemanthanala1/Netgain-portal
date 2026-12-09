@@ -28,6 +28,22 @@ import { DocumentPreviewModal } from '@/components/ui/document-preview-modal'
 import { useUser } from '@/components/user-provider'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { fetchFounderProfile } from '@/lib/founder-helper'
+
+function offsetInvoiceDateIso(days: number) {
+  return new Date(Date.now() + days * 864e5).toISOString().slice(0, 10)
+}
+
+function offsetInvoiceDateFormatted(days: number) {
+  return new Date(Date.now() + days * 864e5).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
+function buildInvoiceCacheBuster(status?: string, signedAt?: string | null) {
+  return `${status || ''}-${signedAt ? new Date(signedAt).getTime() : Date.now()}`
+}
+
+function nextInvoiceId() {
+  return String(Date.now())
+}
 import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { formatPaymentTimestamp } from '@/lib/date-format'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
@@ -377,7 +393,12 @@ function InvoicesPageContent() {
 
   useEffect(() => {
     if (companyDocs?.defaultTemplateIds?.Invoice || companyDocs?.defaultTemplateId) {
-      setTemplateId(companyDocs.defaultTemplateIds?.Invoice || companyDocs.defaultTemplateId)
+      let active = true
+      const nextTpl = companyDocs.defaultTemplateIds?.Invoice || companyDocs.defaultTemplateId
+      queueMicrotask(() => {
+        if (active) setTemplateId(nextTpl)
+      })
+      return () => { active = false }
     }
   }, [companyDocs])
   const [businessTypes, setBusinessTypes] = useState<string[]>([
@@ -476,8 +497,10 @@ function InvoicesPageContent() {
   }, [searchParams])
 
   useEffect(() => {
+    let active = true
     const cached = getCachedData<{ invoices: Invoice[], servicesData: any[], paymentSchedules?: any[], companyDocs?: any }>('invoices')
-    if (cached) {
+    queueMicrotask(() => {
+      if (!active || !cached) return
       setInvoices(cached.invoices)
       setServicesData(cached.servicesData)
       if (cached.paymentSchedules) setPaymentSchedules(cached.paymentSchedules)
@@ -489,7 +512,7 @@ function InvoicesPageContent() {
         }
       }
       setLoading(false)
-    }
+    })
 
     async function loadData() {
       if (!cached) setLoading(true)
@@ -766,7 +789,7 @@ function InvoicesPageContent() {
       paymentScheduleId: inv.paymentScheduleId || '',
       paymentSchedulePointIndex: pointIdx,
       issueDate: inv.created || new Date().toISOString().slice(0, 10),
-      due: inv.due ? inv.due.slice(0, 10) : new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10),
+      due: inv.due ? inv.due.slice(0, 10) : offsetInvoiceDateIso(10),
       invoiceTerms: inv.invoiceTerms !== undefined && inv.invoiceTerms !== null ? inv.invoiceTerms : (companyDocs?.invoiceTerms || ''),
       invoicePaymentInstructions: inv.invoicePaymentInstructions !== undefined && inv.invoicePaymentInstructions !== null ? inv.invoicePaymentInstructions : (companyDocs?.invoicePaymentInstructions || ''),
       invoiceFooter: inv.invoiceFooter !== undefined && inv.invoiceFooter !== null ? inv.invoiceFooter : (companyDocs?.invoiceFooter || ''),
@@ -956,13 +979,13 @@ function InvoicesPageContent() {
       : new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
     const dueFormatted = dueDate
       ? new Date(dueDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
-      : new Date(Date.now() + 10 * 864e5).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+      : offsetInvoiceDateFormatted(10)
 
     return {
       docType: 'Invoice',
       docNumber: docId,
       date: inv.created || new Date().toISOString().slice(0, 10),
-      validUntil: dueDate || new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10),
+      validUntil: dueDate || offsetInvoiceDateIso(10),
       status: inv.status,
       templateId: inv.template_id || templateId,
       clientName: inv.contact || inv.client,
@@ -1036,7 +1059,7 @@ function InvoicesPageContent() {
       if (customResult) return customResult
     }
     if ((inv.status === 'signed' || inv.status === 'completed' || inv.signed_at) && !forceClientSide) {
-      const cacheBuster = `${inv.status || ''}-${inv.signed_at ? new Date(inv.signed_at).getTime() : Date.now()}`
+      const cacheBuster = buildInvoiceCacheBuster(inv.status, inv.signed_at)
       const res = await fetch(`/api/document-pdf?id=${inv.id}&type=Invoice&v=${cacheBuster}`, { cache: 'no-store' })
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
       const blob = await res.blob()
@@ -1091,9 +1114,9 @@ function InvoicesPageContent() {
     setGenerating(true)
     try {
       const docId = generateDocId('NG-INV')
-      const targetId = String(Date.now())
+      const targetId = nextInvoiceId()
       const targetCreated = form.issueDate || new Date().toISOString().slice(0,10)
-      const targetDue = form.due || new Date(Date.now()+10*864e5).toISOString().slice(0,10)
+      const targetDue = form.due || offsetInvoiceDateIso(10)
       const targetHistory = [{ date: new Date().toISOString().split('T')[0], action: 'Document generated', canDownload: true }]
 
       const selectedSchedule = form.paymentScheduleId ? paymentSchedules.find(p => p.id === form.paymentScheduleId) : null
@@ -1226,7 +1249,7 @@ function InvoicesPageContent() {
     const selectedMilestone = (selectedSchedule && selectedMilestoneIndex >= 0) ? selectedSchedule.points[selectedMilestoneIndex] : null
     const finalAmount = selectedMilestone ? Math.round((grandTotal * (selectedMilestone.pct / 100)) * 100) / 100 : grandTotal
     const milestoneText = selectedMilestone ? `${selectedMilestone.label} (${selectedMilestone.pct}%)` : ''
-    const targetDue = form.due || new Date(Date.now()+10*864e5).toISOString().slice(0,10)
+    const targetDue = form.due || offsetInvoiceDateIso(10)
 
     const updated: Invoice = { 
       ...editInvoice, 

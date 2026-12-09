@@ -15,6 +15,10 @@ import { FormInput, FormTextarea, FormSelect } from '@/components/ui/form-inputs
 import { DeleteDialog } from '@/components/ui/dialog-variants'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Progress } from '@/components/ui/progress'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Slider } from '@/components/ui/slider'
@@ -31,7 +35,7 @@ import {
   Search, Plus, Zap, Calendar, DollarSign, Users, Download, Edit, Trash2,
   History, Loader2, Sparkles, Copy, ExternalLink, Upload, Eye, EyeOff, Lock,
   TrendingUp, Target, Globe, Phone, Mail, MapPin, Building2, FileText, X, Link2, Briefcase, Settings,
-  BarChart3, CheckCircle2, XCircle, FileSpreadsheet, ArrowLeft, RefreshCw, AlertCircle
+  BarChart3, CheckCircle2, XCircle, FileSpreadsheet, ArrowLeft, RefreshCw, AlertCircle, ChevronDown
 } from 'lucide-react'
 import { usePermissions } from '@/hooks/use-permissions'
 import { useCRMClients } from '@/hooks/use-crm-clients'
@@ -164,11 +168,19 @@ function CampaignStrategyPageContent() {
   // Sync currentEmployee with the logged-in user's name (or first team member fallback) once auth/team loads
   useEffect(() => {
     if (user?.name && !currentEmployee) {
-      setCurrentEmployee(user.name)
+      let active = true
+      queueMicrotask(() => {
+        if (active) setCurrentEmployee(user.name)
+      })
+      return () => { active = false }
     } else if (!currentEmployee && teamMembersList.length > 0) {
-      setCurrentEmployee(teamMembersList[0].name)
+      let active = true
+      queueMicrotask(() => {
+        if (active) setCurrentEmployee(teamMembersList[0].name)
+      })
+      return () => { active = false }
     }
-  }, [user?.name, teamMembersList])
+  }, [user?.name, teamMembersList, currentEmployee])
 
   const buildProjectStackJson = (proj: Project, overrides: Partial<Project> = {}) => {
     const merged = { ...proj, ...overrides }
@@ -1035,7 +1047,9 @@ function CampaignStrategyPageContent() {
   const [noteVisibility, setNoteVisibility] = useState('Internal Only')
 
   const detailProjectIdRef = useRef<string | null>(null)
-  detailProjectIdRef.current = detailProject?.id || null
+  useEffect(() => {
+    detailProjectIdRef.current = detailProject?.id || null
+  }, [detailProject?.id])
   const workspaceRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Requirements Request Form States
@@ -1139,21 +1153,28 @@ function CampaignStrategyPageContent() {
   // Keep Overview editor fields synchronized when detailProject updates externally (e.g. approvals, task changes, realtime)
   useEffect(() => {
     if (!detailProject || editingOverview) return
-    const bSummary = getProjectBudgetSummary(detailProject)
-    setEditedPm(detailProject.pm || '')
-    setEditedBudget(bSummary.totalBudget)
-    setEditedSpent(detailProject.spent || 0)
-    setEditedBudgetMode(bSummary.mode)
-    setEditedMonthlyBudgets(bSummary.entries)
-    setEditedMonthlyDraft(createDefaultMonthlyDraft())
-    setEditedTimeline(detailProject.timeline || '')
-    setEditedCurrentStage(detailProject.currentStage || '')
-    setEditedSprintGoal(detailProject.sprintGoal || '')
-    setEditedProgress(detailProject.progress || 0)
-    setEditedStatus(detailProject.status || 'planned')
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      const bSummary = getProjectBudgetSummary(detailProject)
+      setEditedPm(detailProject.pm || '')
+      setEditedBudget(bSummary.totalBudget)
+      setEditedSpent(detailProject.spent || 0)
+      setEditedBudgetMode(bSummary.mode)
+      setEditedMonthlyBudgets(bSummary.entries)
+      setEditedMonthlyDraft(createDefaultMonthlyDraft())
+      setEditedTimeline(detailProject.timeline || '')
+      setEditedCurrentStage(detailProject.currentStage || '')
+      setEditedSprintGoal(detailProject.sprintGoal || '')
+      setEditedProgress(detailProject.progress || 0)
+      setEditedStatus(detailProject.status || 'planned')
+    })
+    return () => { active = false }
   }, [detailProject, editingOverview])
 
   // ─── PROJECT WORKSPACE HANDLERS ───
+  const fetchPerfReportsRef = useRef<(opts?: { showErrorToast?: boolean; keepReport?: AdsReportRecord | null }) => Promise<void> | void>(() => {})
+
   const fetchProjectWorkspaceData = async (projectId: string, options: { silent?: boolean } = {}) => {
     if (!isSupabaseConfigured()) return
     if (!options.silent) setLoadingWorkspace(true)
@@ -1204,7 +1225,7 @@ function CampaignStrategyPageContent() {
       setWorkspaceNotes(notesRes.data || [])
 
       if (!options.silent) {
-        fetchPerfReports()
+        void fetchPerfReportsRef.current()
       }
 
       if (reqList.length > 0) {
@@ -1261,21 +1282,29 @@ function CampaignStrategyPageContent() {
 
   // ─── PERFORMANCE SHOWCASE REPORTS SYNC ───
   useEffect(() => {
-    fetchPerfReports()
-    if (!isSupabaseConfigured()) return
+    let active = true
+    queueMicrotask(() => {
+      if (active) void fetchPerfReportsRef.current()
+    })
+    if (!isSupabaseConfigured()) return () => { active = false }
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session?.access_token) {
-        fetchPerfReports()
+        void fetchPerfReportsRef.current()
       }
     })
     return () => {
+      active = false
       subscription?.unsubscribe()
     }
   }, [])
 
   useEffect(() => {
     if (activeTab === 'workspace-reports') {
-      fetchPerfReports()
+      let active = true
+      queueMicrotask(() => {
+        if (active) void fetchPerfReportsRef.current()
+      })
+      return () => { active = false }
     }
   }, [activeTab])
 
@@ -1301,7 +1330,7 @@ function CampaignStrategyPageContent() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_notes', filter: `project_id=eq.${pid}` }, () => scheduleWorkspaceRefresh(pid))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_approvals', filter: `project_id=eq.${pid}` }, () => scheduleWorkspaceRefresh(pid))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ads_reports' }, () => {
-        fetchPerfReports()
+        void fetchPerfReportsRef.current()
       })
       .subscribe()
 
@@ -1759,15 +1788,16 @@ function CampaignStrategyPageContent() {
   }
 
   // Matched CRM Client for Performance Reports in Project Workspace
+  const detailProjectClient = detailProject?.client
   const matchedClient = useMemo(() => {
-    if (!detailProject?.client) return null
-    const cName = detailProject.client.trim().toLowerCase()
+    if (!detailProjectClient) return null
+    const cName = detailProjectClient.trim().toLowerCase()
     return crmClients.find(c =>
-      c.id === detailProject.client ||
+      c.id === detailProjectClient ||
       (c.name && c.name.trim().toLowerCase() === cName) ||
       (c.business && c.business.trim().toLowerCase() === cName)
     ) || null
-  }, [detailProject?.client, crmClients])
+  }, [detailProjectClient, crmClients])
 
   // Filtered performance reports for the current workspace project's CRM client
   const clientMatchedReports = useMemo(() => {
@@ -1837,6 +1867,9 @@ function CampaignStrategyPageContent() {
       setLoadingPerfReports(false)
     }
   }
+  useEffect(() => {
+    fetchPerfReportsRef.current = fetchPerfReports
+  })
 
   const handleOpenPerfShowcase = async (report: AdsReportRecord) => {
     if (report?.parsed_data && Array.isArray((report.parsed_data as any).rows)) {
@@ -2143,6 +2176,7 @@ function CampaignStrategyPageContent() {
   const [form, setForm] = useState<CampaignStrategyForm>(emptyForm)
 
   useEffect(() => {
+    let active = true
     const cached = getCachedData<Project[]>('projects')
     const cachedMeta = getCachedData<{
       categories?: string[]
@@ -2150,13 +2184,16 @@ function CampaignStrategyPageContent() {
       adminStorageSettings?: any
       teamMembersList?: any[]
     }>('projects_meta')
-    if (cached) { setProjects(cached); setLoading(false) }
-    if (cachedMeta) {
-      if (cachedMeta.categories) setCategories(cachedMeta.categories)
-      if (cachedMeta.projectTypes) setProjectTypes(cachedMeta.projectTypes)
-      if (cachedMeta.adminStorageSettings) setAdminStorageSettings(cachedMeta.adminStorageSettings)
-      if (cachedMeta.teamMembersList) setTeamMembersList(cachedMeta.teamMembersList)
-    }
+    queueMicrotask(() => {
+      if (!active) return
+      if (cached) { setProjects(cached); setLoading(false) }
+      if (cachedMeta) {
+        if (cachedMeta.categories) setCategories(cachedMeta.categories)
+        if (cachedMeta.projectTypes) setProjectTypes(cachedMeta.projectTypes)
+        if (cachedMeta.adminStorageSettings) setAdminStorageSettings(cachedMeta.adminStorageSettings)
+        if (cachedMeta.teamMembersList) setTeamMembersList(cachedMeta.teamMembersList)
+      }
+    })
 
     async function loadProjects() {
       if (!cached) setLoading(true)
@@ -2854,26 +2891,8 @@ function CampaignStrategyPageContent() {
               ) : (
                 <>
                   <TabsTrigger value="overview" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Overview</TabsTrigger>
-                  <TabsTrigger value="workspace-tasks" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Milestones & Tasks</TabsTrigger>
-                  <TabsTrigger value="workspace-approvals" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs relative">
-                    Approvals Queue
-                    {executionWorkLogs.filter(w => w.status === 'Pending').length > 0 && (
-                      <span className="ml-1.5 px-1.5 py-0.2 rounded-full bg-orchid text-white font-bold text-[9px]">
-                        {executionWorkLogs.filter(w => w.status === 'Pending').length}
-                      </span>
-                    )}
-                  </TabsTrigger>
-                  <TabsTrigger value="workspace-analytics" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Analytics & Costing</TabsTrigger>
-                  <TabsTrigger value="workspace-productivity" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Employee Productivity</TabsTrigger>
-                  <TabsTrigger value="workspace-client-portal" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Client View Preview</TabsTrigger>
-                  <TabsTrigger value="workspace-timeline" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Activity Timeline</TabsTrigger>
-                  <TabsTrigger value="workspace-reqs" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Requirements</TabsTrigger>
-                  <TabsTrigger value="workspace-files" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Files & Docs</TabsTrigger>
-                  <TabsTrigger value="workspace-reports" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Reports</TabsTrigger>
-                  <TabsTrigger value="workspace-links" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Links</TabsTrigger>
-                  <TabsTrigger value="workspace-risks" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Risks</TabsTrigger>
-                  <TabsTrigger value="workspace-dependencies" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Dependencies</TabsTrigger>
-                  <TabsTrigger value="workspace-notes" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Internal Notes</TabsTrigger>
+                  <TabsTrigger value="workspace-tasks" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Delivery</TabsTrigger>
+                  <TabsTrigger value="workspace-files" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Files</TabsTrigger>
                   <TabsTrigger value="workspace-client-approvals" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs relative">
                     Client Approvals
                     {workspaceApprovals.filter(a => a.status === 'Pending').length > 0 && (
@@ -2882,7 +2901,61 @@ function CampaignStrategyPageContent() {
                       </span>
                     )}
                   </TabsTrigger>
-                  <TabsTrigger value="workspace-future" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Future Integrations</TabsTrigger>
+                  {(() => {
+                    const secondaryStaffTabs = [
+                      { value: 'workspace-reqs', label: 'Requirements' },
+                      { value: 'workspace-reports', label: 'Reports' },
+                      { value: 'workspace-links', label: 'Links' },
+                      { value: 'workspace-timeline', label: 'Activity Timeline' },
+                      { value: 'workspace-approvals', label: 'Work Log Queue' },
+                      { value: 'workspace-analytics', label: 'Detailed Budgets & Costing' },
+                      { value: 'workspace-productivity', label: 'Employee Productivity' },
+                      { value: 'workspace-client-portal', label: 'Client View Preview' },
+                      { value: 'workspace-risks', label: 'Risks' },
+                      { value: 'workspace-dependencies', label: 'Dependencies' },
+                      { value: 'workspace-notes', label: 'Internal Notes' },
+                      { value: 'workspace-future', label: 'Future Integrations' },
+                    ]
+                    const activeSecondary = secondaryStaffTabs.find(t => t.value === activeTab)
+                    return (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className={`h-8 text-xs px-3 rounded-lg gap-1.5 ${activeSecondary ? 'bg-card text-foreground font-semibold border border-border shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}
+                          >
+                            <span>{activeSecondary ? activeSecondary.label : 'Staff & Internal Views'}</span>
+                            {executionWorkLogs.filter(w => w.status === 'Pending').length > 0 && (
+                              <span className="px-1.5 py-0.2 rounded-full bg-orchid text-white font-bold text-[9px]">
+                                {executionWorkLogs.filter(w => w.status === 'Pending').length}
+                              </span>
+                            )}
+                            <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" className="w-56">
+                          <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">Workspace & Execution</DropdownMenuLabel>
+                          {secondaryStaffTabs.slice(0, 4).map(t => (
+                            <DropdownMenuItem key={t.value} className="text-xs cursor-pointer" onClick={() => setActiveTab(t.value)}>{t.label}</DropdownMenuItem>
+                          ))}
+                          <DropdownMenuSeparator />
+                          <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">Internal Staff Views</DropdownMenuLabel>
+                          {secondaryStaffTabs.slice(4).map(t => (
+                            <DropdownMenuItem key={t.value} className="text-xs cursor-pointer" onClick={() => setActiveTab(t.value)}>
+                              {t.label}
+                              {t.value === 'workspace-approvals' && executionWorkLogs.filter(w => w.status === 'Pending').length > 0 && (
+                                <span className="ml-auto px-1.5 rounded-full bg-orchid text-white font-bold text-[9px]">
+                                  {executionWorkLogs.filter(w => w.status === 'Pending').length}
+                                </span>
+                              )}
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )
+                  })()}
                 </>
               )}
             </TabsList>

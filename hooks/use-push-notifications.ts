@@ -178,18 +178,33 @@ export function usePushNotifications({
     }
   }, [isSupported, userType, userId])
 
-  useEffect(() => { registeredRef.current = false; setIsSubscribed(false) }, [userType, userId])
+  useEffect(() => {
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      registeredRef.current = false
+      setIsSubscribed(false)
+    })
+    return () => {
+      active = false
+    }
+  }, [userType, userId])
 
   // On mount: sync current permission state and auto-subscribe if already granted
   useEffect(() => {
     if (!isSupported || !enabled || !userId) return
-
+    let active = true
     const currentPermission = Notification.permission as PushNotificationPermission
-    setPermission(currentPermission)
-
-    if (currentPermission === 'granted') {
-      // Already have permission — silently subscribe/re-sync
-      subscribe()
+    queueMicrotask(() => {
+      if (!active) return
+      setPermission(currentPermission)
+      if (currentPermission === 'granted') {
+        // Already have permission — silently subscribe/re-sync
+        void subscribe()
+      }
+    })
+    return () => {
+      active = false
     }
   }, [isSupported, enabled, userId, subscribe])
 

@@ -7,6 +7,7 @@ import {
   Activity, DollarSign, TrendingUp, Briefcase, Clock, Users, CheckCircle2, AlertCircle, Calendar
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
 import Link from 'next/link'
@@ -128,6 +129,7 @@ export default function DashboardPage() {
     projectReqs: any[]
     teamMembers: any[]
     expenses: any[]
+    supportTickets: any[]
   }>({
     clients: [],
     invoices: [],
@@ -141,21 +143,27 @@ export default function DashboardPage() {
     projectReqs: [],
     teamMembers: [],
     expenses: [],
+    supportTickets: [],
   })
 
   // Load layout from localStorage based on active role
   React.useEffect(() => {
+    let active = true
     const layoutKey = `nbos-dashboard-layout-${currentRole}`
     const saved = localStorage.getItem(layoutKey)
-    if (saved) {
-      try {
-        setWidgetLayout(JSON.parse(saved))
-      } catch (e) {
+    queueMicrotask(() => {
+      if (!active) return
+      if (saved) {
+        try {
+          setWidgetLayout(JSON.parse(saved))
+        } catch (e) {
+          setWidgetLayout(ROLE_DEFAULT_LAYOUTS[currentRole] || ROLE_DEFAULT_LAYOUTS['Founder'])
+        }
+      } else {
         setWidgetLayout(ROLE_DEFAULT_LAYOUTS[currentRole] || ROLE_DEFAULT_LAYOUTS['Founder'])
       }
-    } else {
-      setWidgetLayout(ROLE_DEFAULT_LAYOUTS[currentRole] || ROLE_DEFAULT_LAYOUTS['Founder'])
-    }
+    })
+    return () => { active = false }
   }, [currentRole])
 
   const handleSaveLayout = (newConfig: WidgetConfig[]) => {
@@ -177,12 +185,12 @@ export default function DashboardPage() {
       setRawData({
         clients: [], invoices: [], projects: [], quotations: [], sows: [],
         agreements: [], meetings: [], approvals: [], systemLogs: [],
-        projectReqs: [], teamMembers: [], expenses: []
+        projectReqs: [], teamMembers: [], expenses: [], supportTickets: []
       })
       setLoading(false)
       return
     }
-    const cacheKey = `dashboard_raw_v3_${user.id}_${permissionKey}`
+    const cacheKey = `dashboard_raw_v4_${user.id}_${permissionKey}`
     const cached = getCachedData<any>(cacheKey)
     if (cached) {
       setRawData(cached)
@@ -191,7 +199,7 @@ export default function DashboardPage() {
       setRawData({
         clients: [], invoices: [], projects: [], quotations: [], sows: [],
         agreements: [], meetings: [], approvals: [], systemLogs: [],
-        projectReqs: [], teamMembers: [], expenses: []
+        projectReqs: [], teamMembers: [], expenses: [], supportTickets: []
       })
       setLoading(true)
     }
@@ -210,6 +218,7 @@ export default function DashboardPage() {
           { data: projectReqs },
           { data: teamMembers },
           { data: expenses },
+          { data: supportTickets },
         ] = await Promise.all([
           hasPermission('crm', 'read') ? supabase.from('crm_clients').select('*') : Promise.resolve({ data: null }),
           hasPermission('documents', 'read') || hasPermission('finance', 'read') ? supabase.from('invoices').select('*') : Promise.resolve({ data: null }),
@@ -223,6 +232,7 @@ export default function DashboardPage() {
           hasPermission('projects', 'read') || hasPermission('prd', 'read') ? supabase.from('project_requirements').select('*') : Promise.resolve({ data: null }),
           hasPermission('team', 'read') ? supabase.from('team_members').select('id, name, role, hourly_rate') : Promise.resolve({ data: null }),
           hasPermission('finance', 'read') ? supabase.from('expenses').select('id, amount, date, created_at') : Promise.resolve({ data: null }),
+          hasPermission('support', 'read') ? supabase.from('client_notifications').select('id, title, status, created_at, type').eq('type', 'support') : Promise.resolve({ data: null }),
         ])
 
         const nextRaw = {
@@ -238,6 +248,7 @@ export default function DashboardPage() {
           projectReqs: projectReqs || [],
           teamMembers: teamMembers || [],
           expenses: expenses || [],
+          supportTickets: supportTickets || [],
         }
         setRawData(nextRaw)
         setCachedData(cacheKey, nextRaw)
@@ -251,11 +262,16 @@ export default function DashboardPage() {
 
   React.useEffect(() => {
     if (userLoading) return
-    if (user) {
-      loadData()
-    } else {
-      setLoading(false)
-    }
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      if (user) {
+        void loadData()
+      } else {
+        setLoading(false)
+      }
+    })
+    return () => { active = false }
   }, [userLoading, user, loadData])
 
   React.useEffect(() => {
@@ -316,6 +332,7 @@ export default function DashboardPage() {
     topServices,
     projectProfitability,
     employeeUtilization,
+    actionSummary,
   } = React.useMemo(() => {
     const today = new Date()
     const todayStr = today.toISOString().slice(0, 10)
@@ -324,12 +341,14 @@ export default function DashboardPage() {
       invoices,
       projects,
       quotations,
+      sows,
       agreements,
       meetings: dbMeetings,
       approvals,
       systemLogs,
       teamMembers,
       expenses,
+      supportTickets: rawSupportTickets,
     } = rawData
 
     const scopedInvoices = invoices.filter((i: any) =>
@@ -410,7 +429,46 @@ export default function DashboardPage() {
     const meetingsToday = scopedMeetings.filter((m: any) => m.meeting_date === todayStr && m.status !== 'cancelled').length
     const pendingApprovals = scopedApprovals.filter((a: any) => a.status === 'pending' || a.status === 'revision_requested').length
     const pendingSignatures = scopedAgreements.filter((a: any) => a.status === 'sent' || a.status === 'draft').length
-    const supportTickets = scopedSystemLogs.filter((l: any) => l.module === 'support' && l.action?.includes('opened')).length
+    // Deduplicated live actionable overview (always excludes settled/cancelled/signed/closed records)
+    const settledDocStates = new Set(['paid', 'signed', 'approved', 'completed', 'cancelled', 'rejected', 'declined'])
+    const dedup = <T extends { id?: string }>(arr: T[]) => Array.from(new Map(arr.filter(x => x.id).map(x => [x.id, x])).values())
+
+    const overdueInvoicesList = dedup(
+      invoices.filter((i: any) => {
+        const s = String(i.status || '').toLowerCase()
+        if (settledDocStates.has(s)) return false
+        return s === 'overdue' || (Boolean(i.due) && new Date(i.due) < today)
+      })
+    )
+    const pendingSignaturesList = dedup([
+      ...agreements.filter((a: any) => !a.signed_at && !settledDocStates.has(String(a.status || '').toLowerCase()) && ['sent', 'sent to client', 'published', 'viewed', 'pending'].includes(String(a.status || '').toLowerCase())).map((a: any) => ({ ...a, id: `Agreement:${a.id}` })),
+      ...sows.filter((s: any) => !s.signed_at && !settledDocStates.has(String(s.status || '').toLowerCase()) && ['sent', 'sent to client', 'published', 'viewed', 'pending'].includes(String(s.status || '').toLowerCase())).map((s: any) => ({ ...s, id: `SOW:${s.id}` })),
+    ])
+    const blockedProjectsList = dedup(
+      projects.filter((p: any) => ['delayed', 'blocked'].includes(String(p.status || '').toLowerCase()))
+    )
+    const upcomingMeetingsList = dedup(
+      dbMeetings.filter((m: any) => {
+        const s = String(m.status || '').toLowerCase()
+        if (s === 'cancelled' || s === 'completed') return false
+        return Boolean(m.meeting_date && m.meeting_date >= todayStr)
+      })
+    )
+    const openSupportList = dedup(
+      (rawSupportTickets || []).filter((t: any) => !['closed', 'resolved', 'cancelled'].includes(String(t.status || 'open').toLowerCase()))
+    )
+
+    const actionSummary = {
+      overdueInvoicesCount: overdueInvoicesList.length,
+      overdueInvoicesAmount: overdueInvoicesList.reduce((sum: number, i: any) => sum + (Number(i.amount) || 0), 0),
+      pendingSignaturesCount: pendingSignaturesList.length,
+      blockedProjectsCount: blockedProjectsList.length,
+      upcomingMeetingsCount: upcomingMeetingsList.length,
+      nextMeetingLabel: upcomingMeetingsList[0]?.meeting_date || '',
+      openSupportCount: openSupportList.length,
+    }
+
+    const supportTickets = openSupportList.length || scopedSystemLogs.filter((l: any) => l.module === 'support' && l.action?.includes('opened')).length
     const openTasksCount = unpaidInvoices.length + scopedQuotations.filter((q: any) => q.status === 'sent').length
     const upcomingRenewalsCount = scopedAgreements.filter((a: any) => a.status === 'signed').length
 
@@ -456,19 +514,23 @@ export default function DashboardPage() {
     )
     const hasExpenseRows = expenses.length > 0
 
-    let lastTarget = 100000
-    const computedRevenueChart = invoiceBuckets.map((bucket) => {
-      const bucketPaid = bucket.items
-        .filter((inv: any) => inv.status === 'paid')
-        .reduce((sum: number, inv: any) => sum + (Number(inv.amount) || 0), 0)
-      const row = {
-        month: bucket.label,
-        revenue: bucketPaid,
-        target: lastTarget,
-      }
-      lastTarget = Math.max(lastTarget, bucketPaid * 1.1)
-      return row
-    })
+    const computedRevenueChart = invoiceBuckets.reduce<{ rows: { month: string; revenue: number; target: number }[]; lastTarget: number }>(
+      (acc, bucket) => {
+        const bucketPaid = bucket.items
+          .filter((inv: any) => inv.status === 'paid')
+          .reduce((sum: number, inv: any) => sum + (Number(inv.amount) || 0), 0)
+        const row = {
+          month: bucket.label,
+          revenue: bucketPaid,
+          target: acc.lastTarget,
+        }
+        return {
+          rows: [...acc.rows, row],
+          lastTarget: Math.max(acc.lastTarget, bucketPaid * 1.1),
+        }
+      },
+      { rows: [], lastTarget: 100000 }
+    ).rows
 
     const computedCashFlow = invoiceBuckets.map((bucket, idx) => {
       const inflow = bucket.items
@@ -631,6 +693,7 @@ export default function DashboardPage() {
       topServices: computedTopServices,
       projectProfitability: computedProjectProfitability,
       employeeUtilization: computedEmployeeUtil,
+      actionSummary,
     }
   }, [rawData, dateRange])
 
@@ -1129,9 +1192,78 @@ export default function DashboardPage() {
         <HeroKpiStrip items={getHeroKpis()} />
       </motion.div>
 
-      {/* Tab 1: Reference Summary View (8/4 Charts + Breakdown Table) */}
+      {/* Tab 1: Actionable Admin Summary View (Prioritized Action Queues + Charts + Breakdown Table) */}
       {activeOverviewTab === 'summary' && (
         <motion.div variants={fadeUp} className="space-y-4">
+          {/* Actionable Operations Queue */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {(hasPermission('documents', 'read') || hasPermission('finance', 'read')) && (
+              <Link href="/documents/invoices">
+                <Card className="bg-card border-border hover:border-primary/40 transition-colors cursor-pointer">
+                  <CardContent className="p-3.5 space-y-1">
+                    <p className="text-[10.5px] uppercase tracking-wider text-muted-foreground font-semibold">Overdue Invoices</p>
+                    <p className={`text-lg font-bold tabular-nums-lining ${actionSummary.overdueInvoicesCount > 0 ? 'text-destructive' : 'text-foreground'}`}>
+                      {actionSummary.overdueInvoicesCount}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground truncate">
+                      {actionSummary.overdueInvoicesAmount > 0 ? formatCurrency(actionSummary.overdueInvoicesAmount) : 'None overdue'}
+                    </p>
+                  </CardContent>
+                </Card>
+              </Link>
+            )}
+            {hasPermission('documents', 'read') && (
+              <Link href="/documents/agreements">
+                <Card className="bg-card border-border hover:border-primary/40 transition-colors cursor-pointer">
+                  <CardContent className="p-3.5 space-y-1">
+                    <p className="text-[10.5px] uppercase tracking-wider text-muted-foreground font-semibold">Pending Signatures</p>
+                    <p className="text-lg font-bold tabular-nums-lining text-foreground">{actionSummary.pendingSignaturesCount}</p>
+                    <p className="text-[11px] text-muted-foreground truncate">Agreements & SOWs awaiting client</p>
+                  </CardContent>
+                </Card>
+              </Link>
+            )}
+            {hasPermission('projects', 'read') && (
+              <Link href="/projects">
+                <Card className="bg-card border-border hover:border-primary/40 transition-colors cursor-pointer">
+                  <CardContent className="p-3.5 space-y-1">
+                    <p className="text-[10.5px] uppercase tracking-wider text-muted-foreground font-semibold">Blocked / Delayed</p>
+                    <p className={`text-lg font-bold tabular-nums-lining ${actionSummary.blockedProjectsCount > 0 ? 'text-amber-500' : 'text-foreground'}`}>
+                      {actionSummary.blockedProjectsCount}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground truncate">Projects needing PM review</p>
+                  </CardContent>
+                </Card>
+              </Link>
+            )}
+            {hasPermission('meetings', 'read') && (
+              <Link href="/meetings">
+                <Card className="bg-card border-border hover:border-primary/40 transition-colors cursor-pointer">
+                  <CardContent className="p-3.5 space-y-1">
+                    <p className="text-[10.5px] uppercase tracking-wider text-muted-foreground font-semibold">Upcoming Meetings</p>
+                    <p className="text-lg font-bold tabular-nums-lining text-foreground">{actionSummary.upcomingMeetingsCount}</p>
+                    <p className="text-[11px] text-muted-foreground truncate">
+                      {actionSummary.nextMeetingLabel ? `Next: ${actionSummary.nextMeetingLabel}` : 'No upcoming syncs'}
+                    </p>
+                  </CardContent>
+                </Card>
+              </Link>
+            )}
+            {hasPermission('support', 'read') && (
+              <Link href="/support">
+                <Card className="bg-card border-border hover:border-primary/40 transition-colors cursor-pointer">
+                  <CardContent className="p-3.5 space-y-1">
+                    <p className="text-[10.5px] uppercase tracking-wider text-muted-foreground font-semibold">Open Support</p>
+                    <p className={`text-lg font-bold tabular-nums-lining ${actionSummary.openSupportCount > 0 ? 'text-primary' : 'text-foreground'}`}>
+                      {actionSummary.openSupportCount}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground truncate">Unresolved client requests</p>
+                  </CardContent>
+                </Card>
+              </Link>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <StackedBarCard
               className="lg:col-span-8"

@@ -44,26 +44,32 @@ export default function KnowledgeBasePage() {
   const [form, setForm] = useState({ title: '', description: '', folder: 'General' as string, tags: '' })
 
   useEffect(() => {
+    let active = true
     const cached = getCachedData<KnowledgeBaseItem[]>('ai_knowledge_base')
-    if (cached) { setItems(cached); setLoading(false) }
 
     async function load() {
-      if (!cached) setLoading(true)
+      if (!cached && active) setLoading(true)
       if (isSupabaseConfigured()) {
         try {
           const { data, error } = await supabase.from('ai_knowledge_base').select('*').eq('status', 'active').order('created_at', { ascending: false })
-          if (!error && data) { setItems(data as KnowledgeBaseItem[]); setCachedData('ai_knowledge_base', data) }
+          if (active && !error && data) { setItems(data as KnowledgeBaseItem[]); setCachedData('ai_knowledge_base', data) }
 
           // Fetch custom folders
           const { data: settings } = await supabase.from('company_settings').select('docs').limit(1).maybeSingle()
-          if (settings?.docs?.kbFolders) {
+          if (active && settings?.docs?.kbFolders) {
             setFolders(settings.docs.kbFolders)
           }
         } catch { /* tables may not exist */ }
       }
-      setLoading(false)
+      if (active) setLoading(false)
     }
-    load()
+
+    queueMicrotask(() => {
+      if (!active) return
+      if (cached) { setItems(cached); setLoading(false) }
+      void load()
+    })
+    return () => { active = false }
   }, [])
 
   const saveFolders = async (updatedFolders: string[]) => {

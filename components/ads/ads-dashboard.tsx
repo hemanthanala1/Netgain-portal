@@ -99,6 +99,52 @@ function getActiveLevelDef(level: GroupLevel) {
   return level === 'date' ? DATE_LEVEL_DEF : LEVEL_DEFS[level]
 }
 
+function getAvailableGroupLevels(dim: any): GroupLevel[] {
+  return (['campaign', 'adset', 'ad', 'date'] as GroupLevel[]).filter((lvl) => Boolean(dim?.[lvl]))
+}
+
+function resolveSafeGroupLevel(dim: any, groupLevel: GroupLevel): GroupLevel {
+  const levels = getAvailableGroupLevels(dim)
+  return levels.includes(groupLevel) ? groupLevel : (levels[0] || 'date')
+}
+
+function buildCampaignGroups(
+  rows: ParsedAdsRow[],
+  safeLevel: GroupLevel,
+  has: any,
+  search: string,
+  sortKey: string,
+  sortDir: number
+) {
+  const levelDef = getActiveLevelDef(safeLevel)
+  const base = groupRowsBy(rows, levelDef.key, has)
+  const filtered = search.trim()
+    ? base.filter((g) => {
+        const q = search.trim().toLowerCase()
+        const name = levelDef.name(g.first) + ' ' + levelDef.sub(g.first)
+        return name.toLowerCase().includes(q)
+      })
+    : base
+
+  return [...filtered].sort((a, b) => {
+    if (sortKey === 'name') {
+      if (safeLevel === 'date') {
+        const unkA = isUnknownDimensionLabel(String(a.key))
+        const unkB = isUnknownDimensionLabel(String(b.key))
+        if (unkA !== unkB) return unkA ? 1 : -1
+        return sortDir * String(a.key).localeCompare(String(b.key))
+      }
+      return sortDir * compareDimensionLabels(levelDef.name(a.first), levelDef.name(b.first), false)
+    }
+    const x = (a as any)[sortKey]
+    const y = (b as any)[sortKey]
+    if (x == null && y == null) return 0
+    if (x == null) return 1
+    if (y == null) return -1
+    return sortDir * (x - y)
+  })
+}
+
 export function AdsDashboard({
   reportData,
   reportTitle,
@@ -332,13 +378,14 @@ export function AdsDashboard({
   }
 
   // Stale check
+  const [mountNowMs] = useState(() => Date.now())
   const staleDaysAgo = useMemo(() => {
     if (isSample || !reportData.dateList.length) return 0
     const latest = reportData.rows.map((r) => r.dateEnd || r.date).filter(Boolean).sort().pop()
     if (!latest) return 0
-    const diff = Math.round((Date.now() - new Date(latest + 'T00:00:00').getTime()) / 86400000)
+    const diff = Math.round((mountNowMs - new Date(latest + 'T00:00:00').getTime()) / 86400000)
     return diff >= 2 ? diff : 0
-  }, [isSample, reportData])
+  }, [isSample, reportData, mountNowMs])
 
   return (
     <div className="space-y-6">
@@ -1503,48 +1550,15 @@ function CampaignsTableSection({
   target: TargetRange
   currency: string
 }) {
-  const availableLevels: GroupLevel[] = []
-  if (dim.campaign) availableLevels.push('campaign')
-  if (dim.adset) availableLevels.push('adset')
-  if (dim.ad) availableLevels.push('ad')
-  if (dim.date) availableLevels.push('date')
-
-  const safeLevel: GroupLevel = availableLevels.includes(groupLevel)
-    ? groupLevel
-    : (availableLevels[0] || 'date')
+  const availableLevels = getAvailableGroupLevels(dim)
+  const safeLevel = resolveSafeGroupLevel(dim, groupLevel)
   const L = getActiveLevelDef(safeLevel)
 
   // Grouped rows
-  const groups = useMemo(() => {
-    let gs = groupRowsBy(rows, L.key, has)
-    if (search.trim()) {
-      const q = search.trim().toLowerCase()
-      gs = gs.filter((g) => {
-        const name = L.name(g.first) + ' ' + L.sub(g.first)
-        return name.toLowerCase().includes(q)
-      })
-    }
-
-    gs.sort((a, b) => {
-      if (sortKey === 'name') {
-        if (safeLevel === 'date') {
-          const unkA = isUnknownDimensionLabel(String(a.key))
-          const unkB = isUnknownDimensionLabel(String(b.key))
-          if (unkA !== unkB) return unkA ? 1 : -1
-          return sortDir * String(a.key).localeCompare(String(b.key))
-        }
-        return sortDir * compareDimensionLabels(L.name(a.first), L.name(b.first), false)
-      }
-      const x = (a as any)[sortKey]
-      const y = (b as any)[sortKey]
-      if (x == null && y == null) return 0
-      if (x == null) return 1
-      if (y == null) return -1
-      return sortDir * (x - y)
-    })
-
-    return gs
-  }, [rows, L, safeLevel, has, search, sortKey, sortDir])
+  const groups = useMemo(
+    () => buildCampaignGroups(rows, resolveSafeGroupLevel(dim, groupLevel), has, search, sortKey, sortDir),
+    [rows, dim, groupLevel, has, search, sortKey, sortDir]
+  )
 
   // Columns definition based on active source measures
   const cols = useMemo(() => {

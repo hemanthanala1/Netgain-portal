@@ -53,29 +53,35 @@ export default function SkillsLibraryPage() {
   })
 
   useEffect(() => {
+    let active = true
     const cached = getCachedData<Skill[]>('ai_skills')
-    if (cached) { setSkills(cached); setLoading(false) }
 
     async function load() {
-      if (!cached) setLoading(true)
+      if (!cached && active) setLoading(true)
       if (isSupabaseConfigured()) {
         try {
           const { data, error } = await supabase.from('ai_skills').select('*').order('created_at', { ascending: false })
-          if (!error && data) {
+          if (active && !error && data) {
             setSkills(data as Skill[])
             setCachedData('ai_skills', data)
           }
 
           // Fetch custom categories
           const { data: settings } = await supabase.from('company_settings').select('docs').limit(1).maybeSingle()
-          if (settings?.docs?.skillCategories) {
+          if (active && settings?.docs?.skillCategories) {
             setCategories(settings.docs.skillCategories)
           }
         } catch { /* tables may not exist */ }
       }
-      setLoading(false)
+      if (active) setLoading(false)
     }
-    load()
+
+    queueMicrotask(() => {
+      if (!active) return
+      if (cached) { setSkills(cached); setLoading(false) }
+      void load()
+    })
+    return () => { active = false }
   }, [])
 
   const saveCategories = async (updatedCats: string[]) => {

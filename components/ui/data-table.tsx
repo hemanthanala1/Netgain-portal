@@ -128,26 +128,33 @@ export function DataTable<T = any>({
   // Load from LocalStorage on mount/key change
   React.useEffect(() => {
     if (!savedFiltersKey) return
-    try {
-      const saved = localStorage.getItem(`nbos_sf_${savedFiltersKey}`)
-      if (saved) {
-        const parsed = JSON.parse(saved) as SavedFilter[]
-        setSavedFilters(parsed)
-        const pinned = parsed.find(f => f.isPinned)
-        if (pinned) {
-          setPinnedFilter(pinned)
-          setSearchQuery(pinned.searchQuery)
-          setActiveFilters(pinned.activeFilters)
-          setDatePreset(pinned.datePreset)
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      try {
+        const saved = localStorage.getItem(`nbos_sf_${savedFiltersKey}`)
+        if (saved) {
+          const parsed = JSON.parse(saved) as SavedFilter[]
+          setSavedFilters(parsed)
+          const pinned = parsed.find(f => f.isPinned)
+          if (pinned) {
+            setPinnedFilter(pinned)
+            setSearchQuery(pinned.searchQuery)
+            setActiveFilters(pinned.activeFilters)
+            setDatePreset(pinned.datePreset)
+          }
         }
+
+        const recents = localStorage.getItem(`nbos_rf_${savedFiltersKey}`)
+        if (recents) {
+          setRecentFilters(JSON.parse(recents))
+        }
+      } catch (e) {
+        console.error(e)
       }
-      
-      const recents = localStorage.getItem(`nbos_rf_${savedFiltersKey}`)
-      if (recents) {
-        setRecentFilters(JSON.parse(recents))
-      }
-    } catch (e) {
-      console.error(e)
+    })
+    return () => {
+      active = false
     }
   }, [savedFiltersKey])
 
@@ -223,7 +230,13 @@ export function DataTable<T = any>({
   }, [searchQuery, activeFilters, datePreset, savedFiltersKey])
 
   React.useEffect(() => {
-    setSearchQuery(initialSearch)
+    let active = true
+    queueMicrotask(() => {
+      if (active) setSearchQuery(initialSearch)
+    })
+    return () => {
+      active = false
+    }
   }, [initialSearch])
 
   const getKey = useCallback((row: T, idx: number): string => {

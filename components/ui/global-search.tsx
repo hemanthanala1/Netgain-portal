@@ -50,10 +50,17 @@ export function GlobalSearch() {
   useEffect(() => {
     const saved = localStorage.getItem('nbos_recent_searches')
     if (saved) {
-      try {
-        setRecent(JSON.parse(saved))
-      } catch (e) {
-        console.error(e)
+      let active = true
+      queueMicrotask(() => {
+        if (!active) return
+        try {
+          setRecent(JSON.parse(saved))
+        } catch (e) {
+          console.error(e)
+        }
+      })
+      return () => {
+        active = false
       }
     }
   }, [])
@@ -72,9 +79,15 @@ export function GlobalSearch() {
   // Execute instant API search
   useEffect(() => {
     if (query.trim().length < 2) {
-      setResults({})
-      setLoading(false)
-      return
+      let active = true
+      queueMicrotask(() => {
+        if (!active) return
+        setResults({})
+        setLoading(false)
+      })
+      return () => {
+        active = false
+      }
     }
 
     const delayDebounceFn = setTimeout(async () => {

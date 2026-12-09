@@ -28,14 +28,28 @@ export function DashboardCustomization({
   onSave,
   onReset
 }: DashboardCustomizationProps) {
-  const [config, setConfig] = React.useState<WidgetConfig[]>([])
-
-  // Load config when drawer opens
-  React.useEffect(() => {
-    if (isOpen) {
-      setConfig([...currentConfig])
-    }
-  }, [isOpen, currentConfig])
+  const [draftState, setDraftState] = React.useState<{
+    isOpen: boolean
+    base: WidgetConfig[]
+    items: WidgetConfig[]
+  } | null>(null)
+  const config =
+    draftState && draftState.isOpen === isOpen && draftState.base === currentConfig
+      ? draftState.items
+      : isOpen
+        ? [...currentConfig]
+        : []
+  const setConfig = (updater: (prev: WidgetConfig[]) => WidgetConfig[]) => {
+    setDraftState((prev) => {
+      const current =
+        prev && prev.isOpen === isOpen && prev.base === currentConfig
+          ? prev.items
+          : isOpen
+            ? [...currentConfig]
+            : []
+      return { isOpen, base: currentConfig, items: updater(current) }
+    })
+  }
 
   const handleToggleVisibility = (id: string) => {
     setConfig(prev => prev.map(w => w.id === id ? { ...w, visible: !w.visible } : w))

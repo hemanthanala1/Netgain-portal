@@ -54,7 +54,13 @@ export default function ClientDashboard() {
   }
 
   useEffect(() => {
-    loadDashboardData()
+    let active = true
+    queueMicrotask(() => {
+      if (active) void loadDashboardData()
+    })
+    return () => {
+      active = false
+    }
   }, [currentToken])
 
   useEffect(() => {

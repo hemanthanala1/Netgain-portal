@@ -1,5 +1,5 @@
 'use client'
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import { useState, useEffect, Suspense } from 'react'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { useToast } from '@/hooks/use-toast'
@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { ArrowLeft, Mail, Phone, Building2, Globe, MapPin, Calendar, FileText, Receipt, MessageSquare, ClipboardList, Edit, Loader2, KeyRound, UserCheck, UserX, Copy, ExternalLink, ShieldCheck, MonitorSmartphone, Trash2, History, Briefcase, LifeBuoy, FolderOpen, Activity, Paperclip, CheckCircle2, AlertCircle, Download, Printer, RotateCcw, Zap, Search, Plus, ChevronDown, Clock, Lock, Unlock, Send } from 'lucide-react'
+import { ArrowLeft, Mail, Phone, Building2, Globe, MapPin, Calendar, FileText, Receipt, MessageSquare, ClipboardList, Edit, Loader2, KeyRound, UserCheck, UserX, Copy, ExternalLink, ShieldCheck, MonitorSmartphone, Trash2, History, Briefcase, LifeBuoy, FolderOpen, Activity, Paperclip, CheckCircle2, AlertCircle, Download, Printer, RotateCcw, Zap, Search, Plus, ChevronDown, Clock, Lock, Unlock, Send, BarChart3 } from 'lucide-react'
 import Link from 'next/link'
 import { getInitials, formatDate, formatCurrency, getLeadStatusColor } from '@/lib/utils'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
@@ -39,6 +39,7 @@ const safeTimestamp = (dateStr: string | null | undefined) => {
 }
 
 function ClientDetailPage({ id }: { id: string }) {
+  const router = useRouter()
   const [client, setClient] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [editClient, setEditClient] = useState<any | null>(null)
@@ -79,6 +80,7 @@ function ClientDetailPage({ id }: { id: string }) {
   const [clientRequirements, setClientRequirements] = useState<any[]>([])
   const [clientFiles, setClientFiles] = useState<any[]>([])
   const [clientSupport, setClientSupport] = useState<any[]>([])
+  const [clientReports, setClientReports] = useState<any[]>([])
   const [docTimeline, setDocTimeline] = useState<any[]>([])
   const [loadingTimeline, setLoadingTimeline] = useState(false)
   const [shareDoc, setShareDoc] = useState<{ id: string, title: string } | null>(null)
@@ -164,36 +166,37 @@ function ClientDetailPage({ id }: { id: string }) {
   }
 
   async function fetchDocumentsAndMeetings(clientInfo: any) {
-    if (!clientInfo) return
+    if (!clientInfo || !isSupabaseConfigured()) return
+    const canReadDocs = hasPermission('documents', 'read') || hasPermission('finance', 'read')
+    const canReadProjects = hasPermission('projects', 'read')
+    const canReadMeetings = hasPermission('meetings', 'read')
+    const canReadSupport = hasPermission('support', 'read')
+    const canReadReports = hasPermission('ads', 'read')
     try {
-      const [quotes, invs, sws, agrs, projs, meets, support] = await Promise.all([
-        isSupabaseConfigured() ? supabase.from('quotations').select('*') : Promise.resolve({ data: [] }),
-        isSupabaseConfigured() ? supabase.from('invoices').select('*') : Promise.resolve({ data: [] }),
-        isSupabaseConfigured() ? supabase.from('sows').select('*') : Promise.resolve({ data: [] }),
-        isSupabaseConfigured() ? supabase.from('agreements').select('*') : Promise.resolve({ data: [] }),
-        isSupabaseConfigured() ? supabase.from('projects').select('*') : Promise.resolve({ data: [] }),
-        isSupabaseConfigured() && clientInfo.email ? supabase.from('meetings').select('*').eq('client_email', clientInfo.email).order('meeting_date', { ascending: false }) : Promise.resolve({ data: [] }),
-        isSupabaseConfigured() ? supabase.from('client_notifications').select('*').or(`client_id.eq."${clientInfo.business}",client_id.eq."${clientInfo.email}",client_id.eq."${clientInfo.id}"`).order('created_at', { ascending: false }) : Promise.resolve({ data: [] })
+      const [quotes, invs, sws, agrs, projs, meets, support, adsReps] = await Promise.all([
+        canReadDocs ? supabase.from('quotations').select('*').eq('client_id', clientInfo.id).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
+        canReadDocs ? supabase.from('invoices').select('*').eq('client_id', clientInfo.id).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
+        canReadDocs ? supabase.from('sows').select('*').eq('client_id', clientInfo.id).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
+        canReadDocs ? supabase.from('agreements').select('*').eq('client_id', clientInfo.id).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
+        canReadProjects ? supabase.from('projects').select('*').eq('client_id', clientInfo.id).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
+        canReadMeetings && clientInfo.email ? supabase.from('meetings').select('*').eq('client_email', clientInfo.email).order('meeting_date', { ascending: false }) : Promise.resolve({ data: [] }),
+        canReadSupport ? supabase.from('client_notifications').select('*').eq('client_id', clientInfo.id).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
+        canReadReports ? supabase.from('ads_reports').select('id, report_name, platform, period_start, period_end, status, published_to_client, summary_metrics, currency, created_at').eq('client_id', clientInfo.id).neq('status', 'deleted').order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
       ])
 
-      const filteredQuotes = quotes.data?.filter((q: any) => q.client === clientInfo.name || q.client === clientInfo.business) || []
-      const filteredInvs = invs.data?.filter((i: any) => i.client === clientInfo.name || i.client === clientInfo.business) || []
-      const filteredSws = sws.data?.filter((s: any) => s.client === clientInfo.name || s.client === clientInfo.business || s.project?.includes(clientInfo.business)) || []
-      const filteredAgrs = agrs.data?.filter((a: any) => a.client === clientInfo.name || a.client === clientInfo.business) || []
-
       const allDocs: any[] = [
-        ...filteredQuotes.map((q: any) => ({ ...q, type: 'Quotation', date: q.created || q.created_at?.slice(0, 10) })),
-        ...filteredInvs.map((i: any) => ({ ...i, type: 'Invoice', date: i.created || i.created_at?.slice(0, 10) })),
-        ...filteredSws.map((s: any) => ({ ...s, type: 'SOW', amount: s.value, date: s.created || s.created_at?.slice(0, 10) })),
-        ...filteredAgrs.map((a: any) => ({ ...a, type: 'Agreement', amount: a.value, date: a.created || a.created_at?.slice(0, 10) }))
+        ...(quotes.data || []).map((q: any) => ({ ...q, type: 'Quotation', date: q.created || q.created_at?.slice(0, 10) })),
+        ...(invs.data || []).map((i: any) => ({ ...i, type: 'Invoice', date: i.created || i.created_at?.slice(0, 10) })),
+        ...(sws.data || []).map((s: any) => ({ ...s, type: 'SOW', amount: s.value, date: s.created || s.created_at?.slice(0, 10) })),
+        ...(agrs.data || []).map((a: any) => ({ ...a, type: 'Agreement', amount: a.value, date: a.created || a.created_at?.slice(0, 10) }))
       ]
       setDocuments(allDocs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()))
 
       if (meets.data) setMeetings(meets.data)
       if (support.data) setClientSupport(support.data)
+      setClientReports(adsReps.data || [])
 
-      const filteredProjs = projs.data?.filter((p: any) => p.client?.toLowerCase().trim() === clientInfo.business?.toLowerCase().trim() || p.client?.toLowerCase().trim() === clientInfo.name?.toLowerCase().trim()) || []
-      const mappedProjs = filteredProjs.map((p: any) => {
+      const mappedProjs = (projs.data || []).map((p: any) => {
         let extra: any = { type: 'Web Development', budget: 0, spent: 0, timeline: '', progress: 0, milestones: [] as string[], startDate: p.created, pm: 'Strategy Team', currentStage: '', sprintGoal: '', prompt: '', approvalStatus: 'draft', businessDetails: undefined }
         if (p.stack) { try { extra = { ...extra, ...JSON.parse(p.stack) } } catch { extra.pm = p.stack } }
         return {
@@ -202,11 +205,11 @@ function ClientDetailPage({ id }: { id: string }) {
       })
       setClientProjects(mappedProjs)
 
-      if (filteredProjs.length > 0) {
-        const projIds = filteredProjs.map((p: any) => p.id)
+      if (mappedProjs.length > 0) {
+        const projIds = mappedProjs.map((p: any) => p.id)
         const [reqs, files] = await Promise.all([
-          isSupabaseConfigured() ? supabase.from('project_requirements').select('*').in('project_id', projIds).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
-          isSupabaseConfigured() ? supabase.from('project_files').select('*').in('project_id', projIds).order('uploaded_at', { ascending: false }) : Promise.resolve({ data: [] })
+          supabase.from('project_requirements').select('*').in('project_id', projIds).order('created_at', { ascending: false }),
+          supabase.from('project_files').select('*').in('project_id', projIds).order('uploaded_at', { ascending: false })
         ])
         if (reqs.data) setClientRequirements(reqs.data)
         if (files.data) setClientFiles(files.data)
@@ -260,8 +263,10 @@ function ClientDetailPage({ id }: { id: string }) {
 
   useEffect(() => {
     if (!client) return
-    fetchPortalAccount(client.id)
     let active = true
+    queueMicrotask(() => {
+      if (active) void fetchPortalAccount(client.id)
+    })
 
     async function fetchAllData() {
       if (isSupabaseConfigured()) {
@@ -523,10 +528,10 @@ function ClientDetailPage({ id }: { id: string }) {
         <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
           <Button variant="outline" size="sm" onClick={() => setEditClient({ ...client })} className="gap-1.5"><Edit className="h-3.5 w-3.5" />Edit Details</Button>
           <Select onValueChange={(val) => {
-            if (val === 'quotation') window.location.href = `/documents/quotations?clientId=${client.id}&autoOpen=true`
-            if (val === 'invoice') window.location.href = `/documents/invoices?clientId=${client.id}&autoOpen=true`
-            if (val === 'sow') window.location.href = `/documents/sow?clientId=${client.id}&autoOpen=true`
-            if (val === 'agreement') window.location.href = `/documents/agreements?clientId=${client.id}&autoOpen=true`
+            if (val === 'quotation') router.push(`/documents/quotations?clientId=${client.id}&autoOpen=true`)
+            if (val === 'invoice') router.push(`/documents/invoices?clientId=${client.id}&autoOpen=true`)
+            if (val === 'sow') router.push(`/documents/sow?clientId=${client.id}&autoOpen=true`)
+            if (val === 'agreement') router.push(`/documents/agreements?clientId=${client.id}&autoOpen=true`)
           }}>
             <SelectTrigger className="w-36 h-8 bg-gold text-gold-foreground border-none font-semibold hover:bg-gold-light transition-colors text-xs py-1">
               <SelectValue placeholder="Quick Create" />
@@ -757,17 +762,32 @@ function ClientDetailPage({ id }: { id: string }) {
           <Tabs defaultValue="overview" className="w-full">
             <TabsList className="flex flex-wrap gap-1 bg-muted/60 p-1 mb-6 h-auto w-full justify-start border border-border rounded-xl">
               <TabsTrigger value="overview" className="text-xs py-1.5 px-3 rounded-lg">Overview</TabsTrigger>
-              <TabsTrigger value="documents" className="text-xs py-1.5 px-3 rounded-lg">Documents</TabsTrigger>
-              <TabsTrigger value="projects" className="text-xs py-1.5 px-3 rounded-lg">Projects</TabsTrigger>
-              <TabsTrigger value="meetings" className="text-xs py-1.5 px-3 rounded-lg">Meetings</TabsTrigger>
-              <TabsTrigger value="invoices" className="text-xs py-1.5 px-3 rounded-lg">Invoices</TabsTrigger>
-              <TabsTrigger value="quotations" className="text-xs py-1.5 px-3 rounded-lg">Quotations</TabsTrigger>
-              <TabsTrigger value="agreements" className="text-xs py-1.5 px-3 rounded-lg">Agreements</TabsTrigger>
-              <TabsTrigger value="files" className="text-xs py-1.5 px-3 rounded-lg">Files</TabsTrigger>
+              {(hasPermission('documents', 'read') || hasPermission('finance', 'read')) && (
+                <>
+                  <TabsTrigger value="documents" className="text-xs py-1.5 px-3 rounded-lg">Documents</TabsTrigger>
+                  <TabsTrigger value="invoices" className="text-xs py-1.5 px-3 rounded-lg">Invoices</TabsTrigger>
+                  <TabsTrigger value="quotations" className="text-xs py-1.5 px-3 rounded-lg">Quotations</TabsTrigger>
+                  <TabsTrigger value="agreements" className="text-xs py-1.5 px-3 rounded-lg">Agreements</TabsTrigger>
+                </>
+              )}
+              {hasPermission('projects', 'read') && (
+                <>
+                  <TabsTrigger value="projects" className="text-xs py-1.5 px-3 rounded-lg">Projects</TabsTrigger>
+                  <TabsTrigger value="files" className="text-xs py-1.5 px-3 rounded-lg">Files</TabsTrigger>
+                  <TabsTrigger value="requirements" className="text-xs py-1.5 px-3 rounded-lg">Requirements</TabsTrigger>
+                </>
+              )}
+              {hasPermission('ads', 'read') && (
+                <TabsTrigger value="reports" className="text-xs py-1.5 px-3 rounded-lg">Reports</TabsTrigger>
+              )}
+              {hasPermission('meetings', 'read') && (
+                <TabsTrigger value="meetings" className="text-xs py-1.5 px-3 rounded-lg">Meetings</TabsTrigger>
+              )}
               <TabsTrigger value="notes" className="text-xs py-1.5 px-3 rounded-lg">Notes</TabsTrigger>
               <TabsTrigger value="timeline" className="text-xs py-1.5 px-3 rounded-lg">Activity</TabsTrigger>
-              <TabsTrigger value="support" className="text-xs py-1.5 px-3 rounded-lg">Support</TabsTrigger>
-              <TabsTrigger value="requirements" className="text-xs py-1.5 px-3 rounded-lg">Requirements</TabsTrigger>
+              {hasPermission('support', 'read') && (
+                <TabsTrigger value="support" className="text-xs py-1.5 px-3 rounded-lg">Support</TabsTrigger>
+              )}
             </TabsList>
 
             {/* 1. Overview Tab */}
@@ -803,31 +823,39 @@ function ClientDetailPage({ id }: { id: string }) {
               </Card>
 
               {/* Quick Actions Panel */}
-              <Card className="border border-gold/20 bg-gold/[0.02]">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold text-gold flex items-center gap-1.5"><Zap className="h-4 w-4 text-gold" />Quick Document & Project Generators</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-xs text-muted-foreground mb-4">Instantly generate client paperwork pre-filled with company details, active contacts, and TAX settings.</p>
-                  <div className="flex flex-wrap gap-3">
-                    <Button variant="outline" className="min-w-[160px] flex-1 sm:flex-initial border-gold/30 hover:border-gold hover:bg-gold/10 text-xs h-9 justify-start gap-1.5 text-left" onClick={() => window.location.href = `/documents/quotations?clientId=${client.id}&autoOpen=true`}>
-                      <Plus className="h-3.5 w-3.5" />New Quotation
-                    </Button>
-                    <Button variant="outline" className="min-w-[160px] flex-1 sm:flex-initial border-gold/30 hover:border-gold hover:bg-gold/10 text-xs h-9 justify-start gap-1.5 text-left" onClick={() => window.location.href = `/documents/invoices?clientId=${client.id}&autoOpen=true`}>
-                      <Plus className="h-3.5 w-3.5" />New Invoice
-                    </Button>
-                    <Button variant="outline" className="min-w-[160px] flex-1 sm:flex-initial border-gold/30 hover:border-gold hover:bg-gold/10 text-xs h-9 justify-start gap-1.5 text-left" onClick={() => window.location.href = `/documents/sow?clientId=${client.id}&autoOpen=true`}>
-                      <Plus className="h-3.5 w-3.5" />New SOW
-                    </Button>
-                    <Button variant="outline" className="min-w-[160px] flex-1 sm:flex-initial border-gold/30 hover:border-gold hover:bg-gold/10 text-xs h-9 justify-start gap-1.5 text-left" onClick={() => window.location.href = `/documents/agreements?clientId=${client.id}&autoOpen=true`}>
-                      <Plus className="h-3.5 w-3.5" />New Agreement
-                    </Button>
-                    <Button variant="outline" className="min-w-[160px] flex-1 sm:flex-initial border-gold/30 hover:border-gold hover:bg-gold/10 text-xs h-9 justify-start gap-1.5 text-left" onClick={() => window.location.href = `/projects?clientId=${client.id}&autoOpen=true`}>
-                      <Plus className="h-3.5 w-3.5" />New Project
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
+              {(hasPermission('documents', 'create') || hasPermission('projects', 'create')) && (
+                <Card className="border border-gold/20 bg-gold/[0.02]">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm font-semibold text-gold flex items-center gap-1.5"><Zap className="h-4 w-4 text-gold" />Quick Document & Project Generators</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-xs text-muted-foreground mb-4">Instantly generate client paperwork pre-filled with company details, active contacts, and TAX settings.</p>
+                    <div className="flex flex-wrap gap-3">
+                      {hasPermission('documents', 'create') && (
+                        <>
+                          <Button variant="outline" className="min-w-[160px] flex-1 sm:flex-initial border-gold/30 hover:border-gold hover:bg-gold/10 text-xs h-9 justify-start gap-1.5 text-left" onClick={() => router.push(`/documents/quotations?clientId=${client.id}&autoOpen=true`)}>
+                            <Plus className="h-3.5 w-3.5" />New Quotation
+                          </Button>
+                          <Button variant="outline" className="min-w-[160px] flex-1 sm:flex-initial border-gold/30 hover:border-gold hover:bg-gold/10 text-xs h-9 justify-start gap-1.5 text-left" onClick={() => router.push(`/documents/invoices?clientId=${client.id}&autoOpen=true`)}>
+                            <Plus className="h-3.5 w-3.5" />New Invoice
+                          </Button>
+                          <Button variant="outline" className="min-w-[160px] flex-1 sm:flex-initial border-gold/30 hover:border-gold hover:bg-gold/10 text-xs h-9 justify-start gap-1.5 text-left" onClick={() => router.push(`/documents/sow?clientId=${client.id}&autoOpen=true`)}>
+                            <Plus className="h-3.5 w-3.5" />New SOW
+                          </Button>
+                          <Button variant="outline" className="min-w-[160px] flex-1 sm:flex-initial border-gold/30 hover:border-gold hover:bg-gold/10 text-xs h-9 justify-start gap-1.5 text-left" onClick={() => router.push(`/documents/agreements?clientId=${client.id}&autoOpen=true`)}>
+                            <Plus className="h-3.5 w-3.5" />New Agreement
+                          </Button>
+                        </>
+                      )}
+                      {hasPermission('projects', 'create') && (
+                        <Button variant="outline" className="min-w-[160px] flex-1 sm:flex-initial border-gold/30 hover:border-gold hover:bg-gold/10 text-xs h-9 justify-start gap-1.5 text-left" onClick={() => router.push(`/projects?clientId=${client.id}&autoOpen=true`)}>
+                          <Plus className="h-3.5 w-3.5" />New Project
+                        </Button>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
             </TabsContent>
 
             {/* 2. Documents Tab */}
@@ -893,7 +921,7 @@ function ClientDetailPage({ id }: { id: string }) {
                             <span className="text-muted-foreground block">Timeline</span>
                             <span className="font-medium text-foreground">{p.timeline}</span>
                           </div>
-                          <Button variant="outline" size="sm" className="h-8 text-xs self-center" onClick={() => window.location.href = `/projects?projectId=${p.id}`}>
+                          <Button variant="outline" size="sm" className="h-8 text-xs self-center" onClick={() => router.push(`/projects?projectId=${p.id}`)}>
                             Workspace <ExternalLink className="h-3 w-3 ml-1" />
                           </Button>
                         </div>
@@ -989,7 +1017,7 @@ function ClientDetailPage({ id }: { id: string }) {
               )}
             </TabsContent>
 
-            {/* 7. Agreements Tab */}
+            {/* Agreements & SOWs Tab */}
             <TabsContent value="agreements">
               {documents.filter(d => d.type === 'Agreement' || d.type === 'SOW').length === 0 ? (
                 <Card><CardContent className="p-4 text-sm text-muted-foreground text-center py-8">No agreements or SOWs generated yet.</CardContent></Card>
@@ -1012,6 +1040,38 @@ function ClientDetailPage({ id }: { id: string }) {
                   ))}
                 </div>
               )}
+            </TabsContent>
+
+            {/* Reports Tab */}
+            <TabsContent value="reports">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs text-muted-foreground">Linked campaign performance reports for {client.business || client.name}</p>
+                  <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5" onClick={() => router.push(`/reports?tab=performance&clientId=${client.id}`)}>
+                    <BarChart3 className="h-3.5 w-3.5" /> Open in Reports
+                  </Button>
+                </div>
+                {clientReports.length === 0 ? (
+                  <Card><CardContent className="p-4 text-sm text-muted-foreground text-center py-8">No performance reports linked to this client yet.</CardContent></Card>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3">
+                    {clientReports.map((rep) => (
+                      <Card key={rep.id} className="hover:border-gold/30 transition-colors">
+                        <CardContent className="p-4 flex items-center justify-between gap-4">
+                          <div className="min-w-0">
+                            <h4 className="font-semibold text-sm truncate">{rep.report_name}</h4>
+                            <p className="text-xs text-muted-foreground mt-0.5 capitalize">{rep.platform || 'meta'} · {rep.period_start && rep.period_end ? `${rep.period_start} to ${rep.period_end}` : formatDate(rep.created_at)}</p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <Badge variant={rep.published_to_client ? 'default' : 'secondary'} className="text-[10px]">{rep.published_to_client ? 'Published' : 'Internal'}</Badge>
+                            <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => router.push(`/reports/${rep.id}`)}>Open</Button>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                )}
+              </div>
             </TabsContent>
 
             {/* 8. Files Tab */}

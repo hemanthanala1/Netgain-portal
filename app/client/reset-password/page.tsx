@@ -2,10 +2,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
 export default function ResetClientPassword() {
+  const router = useRouter()
   const [password, setPassword] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -46,7 +48,7 @@ export default function ResetClientPassword() {
       const { error } = await auth.auth.updateUser({ password })
       if (error) throw error
       await auth.auth.signOut({ scope: 'local' })
-      window.location.assign('/client/login')
+      router.replace('/client/login')
     } catch { setMessage('Unable to save the password. Try again, or request a fresh setup link if it has expired.') }
     finally { setBusy(false) }
   }}><h1 className="text-xl font-semibold">Set your client portal password</h1>

@@ -37,7 +37,6 @@ export function ServiceAutocomplete({
   const [services, setServices] = useState<ServiceItem[]>([])
   const [loading, setLoading] = useState(false)
   const [isOpen, setIsOpen] = useState(false)
-  const [highlightedIndex, setHighlightedIndex] = useState(0)
   const containerRef = useRef<HTMLDivElement>(null)
 
   // Load services
@@ -87,9 +86,17 @@ export function ServiceAutocomplete({
     })
   }, [services, value])
 
-  useEffect(() => {
-    setHighlightedIndex(0)
-  }, [filteredServices])
+  const [highlightState, setHighlightState] = useState<{ list: typeof filteredServices; index: number }>({
+    list: filteredServices,
+    index: 0,
+  })
+  const highlightedIndex = highlightState.list === filteredServices ? highlightState.index : 0
+  const setHighlightedIndex = (next: number | ((prev: number) => number)) => {
+    setHighlightState((prev) => {
+      const current = prev.list === filteredServices ? prev.index : 0
+      return { list: filteredServices, index: typeof next === 'function' ? next(current) : next }
+    })
+  }
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {

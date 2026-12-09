@@ -233,14 +233,28 @@ export default function CommunicationsPage() {
   const expectedWaHeaderParams = getMetaVariableIndexes(String(selectedWaHeader?.text || '')).length
   const expectedWaButtons = getWaDynamicButtons(selectedWaTemplate)
 
+  const [nowMs, setNowMs] = useState(() => Date.now())
   useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    let active = true
     if (!form.waMediaFile) {
-      setWaImagePreview(null)
-      return
+      queueMicrotask(() => {
+        if (active) setWaImagePreview(null)
+      })
+      return () => { active = false }
     }
     const previewUrl = URL.createObjectURL(form.waMediaFile)
-    setWaImagePreview(previewUrl)
-    return () => URL.revokeObjectURL(previewUrl)
+    queueMicrotask(() => {
+      if (active) setWaImagePreview(previewUrl)
+    })
+    return () => {
+      active = false
+      URL.revokeObjectURL(previewUrl)
+    }
   }, [form.waMediaFile])
 
   const loadWhatsAppInbox = async () => {
@@ -337,9 +351,12 @@ export default function CommunicationsPage() {
         if (active) setCommConfig(prev => ({ ...prev, loaded: true }))
       }
     }
-    loadCommConfig()
-    loadEdgeTemplatesAndStatus()
-    loadWhatsAppInbox()
+    queueMicrotask(() => {
+      if (!active) return
+      void loadCommConfig()
+      void loadEdgeTemplatesAndStatus()
+      void loadWhatsAppInbox()
+    })
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_ev, session) => {
       if (session?.access_token) {
         loadCommConfig(session.access_token)
@@ -354,7 +371,11 @@ export default function CommunicationsPage() {
   }, [])
 
   useEffect(() => {
-    loadConversationMessages(selectedConvoId)
+    let active = true
+    queueMicrotask(() => {
+      if (active) void loadConversationMessages(selectedConvoId)
+    })
+    return () => { active = false }
   }, [selectedConvoId])
 
   useEffect(() => {
@@ -903,7 +924,7 @@ export default function CommunicationsPage() {
                     {waConversations.map((c) => {
                       const crmMatch = crmClients.find(cl => cl.id === c.client_id)
                       const lastCustomerMs = c.last_customer_message_at ? new Date(c.last_customer_message_at).getTime() : 0
-                      const windowOpen = lastCustomerMs > 0 && (Date.now() - lastCustomerMs) <= 24 * 60 * 60 * 1000
+                      const windowOpen = lastCustomerMs > 0 && (nowMs - lastCustomerMs) <= 24 * 60 * 60 * 1000
                       const isSelected = selectedConvoId === c.id
                       return (
                         <Button
@@ -954,7 +975,7 @@ export default function CommunicationsPage() {
                   }
                   const crmMatch = crmClients.find(cl => cl.id === activeConvo.client_id)
                   const lastCustomerMs = activeConvo.last_customer_message_at ? new Date(activeConvo.last_customer_message_at).getTime() : 0
-                  const windowOpen = lastCustomerMs > 0 && (Date.now() - lastCustomerMs) <= 24 * 60 * 60 * 1000
+                  const windowOpen = lastCustomerMs > 0 && (nowMs - lastCustomerMs) <= 24 * 60 * 60 * 1000
                   return (
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
@@ -1239,7 +1260,7 @@ export default function CommunicationsPage() {
                 }
                 const matchedConvo = waConversations.find(c => c.customer_phone === parsed.digits)
                 const lastMs = matchedConvo?.last_customer_message_at ? new Date(matchedConvo.last_customer_message_at).getTime() : 0
-                const inWindow = lastMs > 0 && (Date.now() - lastMs) <= 24 * 60 * 60 * 1000
+                const inWindow = lastMs > 0 && (nowMs - lastMs) <= 24 * 60 * 60 * 1000
                 return (
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-0.5">
                     <span className="text-muted-foreground">Formatted for Meta: <strong className="text-foreground tabular-nums-lining">{parsed.digits}</strong></span>

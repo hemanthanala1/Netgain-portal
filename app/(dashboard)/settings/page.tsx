@@ -1,4 +1,5 @@
 'use client'
+import NextLink from 'next/link'
 import { useState, useEffect, useRef, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -414,49 +415,6 @@ function SettingsPageContent() {
     }
   }
 
-  // Load saved settings on mount (and retry once if auth session finishes hydrating slightly later)
-  useEffect(() => {
-    loadSettings()
-    refreshWhatsAppEdgeStatus(true)
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.access_token && !authedLoadDoneRef.current) {
-        loadSettings(session.access_token)
-        refreshWhatsAppEdgeStatus(true)
-      }
-    })
-    return () => {
-      subscription?.unsubscribe()
-    }
-  }, [])
-
-  // Handle URL params from Google OAuth redirect
-  useEffect(() => {
-    const connected = searchParams.get('connected')
-    const error = searchParams.get('error')
-    const tab = searchParams.get('tab')
-
-    if (tab === 'comms') {
-      setDefaultTab('comms')
-    }
-
-    if (connected === 'google') {
-      invalidateCache('admin_settings_bundle')
-      authedLoadDoneRef.current = false
-      loadSettings()
-      toast({ title: '✅ Google Calendar Connected!', description: 'Your Google account has been successfully linked.' })
-      window.history.replaceState({}, '', '/settings?tab=comms')
-    }
-
-    if (error === 'google_oauth_not_configured') {
-      toast({
-        title: '⚠️ Google OAuth Not Configured',
-        description: 'Please add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to your environment variables.',
-        variant: 'destructive'
-      })
-      window.history.replaceState({}, '', '/settings?tab=comms')
-    }
-  }, [searchParams])
-
   const applySettingsBundle = (bundle: any, options?: { markBaseline?: boolean }) => {
     if (!bundle || typeof bundle !== 'object') return
     if (options?.markBaseline) {
@@ -586,6 +544,59 @@ function SettingsPageContent() {
       setLoading(false)
     }
   }
+
+  // Load saved settings on mount (and retry once if auth session finishes hydrating slightly later)
+  useEffect(() => {
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      void loadSettings()
+      void refreshWhatsAppEdgeStatus(true)
+    })
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.access_token && !authedLoadDoneRef.current) {
+        loadSettings(session.access_token)
+        refreshWhatsAppEdgeStatus(true)
+      }
+    })
+    return () => {
+      active = false
+      subscription?.unsubscribe()
+    }
+  }, [])
+
+  // Handle URL params from Google OAuth redirect
+  useEffect(() => {
+    const connected = searchParams.get('connected')
+    const error = searchParams.get('error')
+    const tab = searchParams.get('tab')
+
+    if (tab === 'comms' || connected === 'google' || error === 'google_oauth_not_configured') {
+      let active = true
+      queueMicrotask(() => {
+        if (!active) return
+        if (tab === 'comms') {
+          setDefaultTab('comms')
+        }
+        if (connected === 'google') {
+          invalidateCache('admin_settings_bundle')
+          authedLoadDoneRef.current = false
+          void loadSettings()
+          toast({ title: '✅ Google Calendar Connected!', description: 'Your Google account has been successfully linked.' })
+          window.history.replaceState({}, '', '/settings?tab=comms')
+        }
+        if (error === 'google_oauth_not_configured') {
+          toast({
+            title: '⚠️ Google OAuth Not Configured',
+            description: 'Please add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to your environment variables.',
+            variant: 'destructive'
+          })
+          window.history.replaceState({}, '', '/settings?tab=comms')
+        }
+      })
+      return () => { active = false }
+    }
+  }, [searchParams])
 
   const handleTestConnection = async (channel: 'email' | 'whatsapp' | 'sms' | 'payment') => {
     setTestingChannel(channel)
@@ -1000,6 +1011,12 @@ function SettingsPageContent() {
                           <Label htmlFor="sigAgreement" className="text-sm cursor-pointer">Agreements</Label>
                         </div>
                       </div>
+                    </FieldRow>
+                    <Separator />
+                    <FieldRow label="CRM Business Types" hint="Manage industry segments used when adding CRM leads & clients">
+                      <Button asChild variant="outline" size="sm" className="text-xs">
+                        <NextLink href="/crm/business-types">Manage Business Types</NextLink>
+                      </Button>
                     </FieldRow>
                   </div>
             </CardContent>
@@ -1985,7 +2002,9 @@ function SettingsPageContent() {
                         size="sm"
                         onClick={async () => {
                           const { data: { session } } = await supabase.auth.getSession()
-                          window.location.href = `/api/google/auth?token=${session?.access_token || ''}`
+                          const authUrl = new URL('/api/google/auth', window.location.origin)
+                          authUrl.searchParams.set('token', session?.access_token || '')
+                          window.location.assign(authUrl.toString())
                         }}
                         className="text-xs h-9 shrink-0 gap-1.5 font-medium"
                       >
@@ -2026,6 +2045,12 @@ function SettingsPageContent() {
               </FieldRow>
               <FieldRow label="Gemini API Key" hint="Google AI">
                 <SecretField id="gemini" value={ai.geminiKey} onChange={v => setAi({ ...ai, geminiKey: v })} placeholder="AIza..." showKey={showKey} setShowKey={setShowKey} revealedValue={revealedSecrets.gemini} revealing={revealingKey.gemini} onReveal={handleRevealSecret} />
+              </FieldRow>
+              <Separator />
+              <FieldRow label="Providers Catalog" hint="Open the dedicated AI Providers status & model directory">
+                <Button asChild variant="outline" size="sm" className="text-xs">
+                  <NextLink href="/ai-hub/providers">Open AI Providers</NextLink>
+                </Button>
               </FieldRow>
             </CardContent>
           </Card>

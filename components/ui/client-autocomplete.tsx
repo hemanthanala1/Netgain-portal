@@ -24,7 +24,6 @@ export function ClientAutocomplete({
 }: ClientAutocompleteProps) {
   const { clients, loading } = useCRMClients()
   const [isOpen, setIsOpen] = useState(false)
-  const [highlightedIndex, setHighlightedIndex] = useState(0)
   const containerRef = useRef<HTMLDivElement>(null)
 
   // Filter clients based on user typing
@@ -41,10 +40,17 @@ export function ClientAutocomplete({
     })
   }, [clients, value])
 
-  // Reset highlighted index when filtering results
-  useEffect(() => {
-    setHighlightedIndex(0)
-  }, [filteredClients])
+  const [highlightState, setHighlightState] = useState<{ list: typeof filteredClients; index: number }>({
+    list: filteredClients,
+    index: 0,
+  })
+  const highlightedIndex = highlightState.list === filteredClients ? highlightState.index : 0
+  const setHighlightedIndex = (next: number | ((prev: number) => number)) => {
+    setHighlightState((prev) => {
+      const current = prev.list === filteredClients ? prev.index : 0
+      return { list: filteredClients, index: typeof next === 'function' ? next(current) : next }
+    })
+  }
 
   // Handle clicking outside to close the dropdown
   useEffect(() => {

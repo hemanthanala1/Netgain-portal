@@ -35,7 +35,6 @@ export function ProjectManagerAutocomplete({
   const [loading, setLoading] = useState(false)
   const [isOpen, setIsOpen] = useState(false)
   const [isTyping, setIsTyping] = useState(false)
-  const [highlightedIndex, setHighlightedIndex] = useState(0)
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -132,9 +131,17 @@ export function ProjectManagerAutocomplete({
     return matches.length > 0 ? matches : managers
   }, [managers, value, isTyping])
 
-  useEffect(() => {
-    setHighlightedIndex(0)
-  }, [filteredManagers])
+  const [highlightState, setHighlightState] = useState<{ list: typeof filteredManagers; index: number }>({
+    list: filteredManagers,
+    index: 0,
+  })
+  const highlightedIndex = highlightState.list === filteredManagers ? highlightState.index : 0
+  const setHighlightedIndex = (next: number | ((prev: number) => number)) => {
+    setHighlightState((prev) => {
+      const current = prev.list === filteredManagers ? prev.index : 0
+      return { list: filteredManagers, index: typeof next === 'function' ? next(current) : next }
+    })
+  }
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {

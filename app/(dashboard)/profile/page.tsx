@@ -148,7 +148,11 @@ function ProfileContent() {
   }
 
   useEffect(() => {
-    fetchConnection()
+    let active = true
+    queueMicrotask(() => {
+      if (active) void fetchConnection()
+    })
+    return () => { active = false }
   }, [])
 
   useEffect(() => {
@@ -175,14 +179,19 @@ function ProfileContent() {
 
   useEffect(() => {
     if (user) {
-      setProfile({
-        name: user.name || '',
-        email: user.email || '',
-        phone: user.phone || '',
-        designation: user.role === 'Founder' ? 'Founder & CEO' : user.role || '',
-        bio: 'Team member at Netgain Studio.',
+      let active = true
+      queueMicrotask(() => {
+        if (!active) return
+        setProfile({
+          name: user.name || '',
+          email: user.email || '',
+          phone: user.phone || '',
+          designation: user.role === 'Founder' ? 'Founder & CEO' : user.role || '',
+          bio: 'Team member at Netgain Studio.',
+        })
+        setAvatarUrl(user.avatar_url || null)
       })
-      setAvatarUrl(user.avatar_url || null)
+      return () => { active = false }
     }
   }, [user])
 

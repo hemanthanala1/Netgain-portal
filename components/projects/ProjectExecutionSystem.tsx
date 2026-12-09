@@ -364,12 +364,19 @@ export function WorkLogSubmissionDrawer({
 
   useEffect(() => {
     if (task && isOpen) {
-      setProgressAfter(Math.min(100, (task.progress || 0) + 25));
-      setWorkCompleted('');
-      setHoursSpent('4');
-      setFilesModifiedStr('');
-      setBlockers('');
-      setAttachmentLink('');
+      let active = true
+      queueMicrotask(() => {
+        if (!active) return
+        setProgressAfter(Math.min(100, (task.progress || 0) + 25));
+        setWorkCompleted('');
+        setHoursSpent('4');
+        setFilesModifiedStr('');
+        setBlockers('');
+        setAttachmentLink('');
+      })
+      return () => {
+        active = false
+      }
     }
   }, [task, isOpen]);
 
@@ -837,10 +844,17 @@ export function MilestonesTaskTree({
   const [savingMilestone, setSavingMilestone] = useState(false);
 
   useEffect(() => {
-    if (milestones.length > 0 && (milestoneId === 'none' || !milestones.some(m => m.id === milestoneId))) {
-      setMilestoneId(milestones[0].id);
-    } else if (milestones.length === 0) {
-      setMilestoneId('none');
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      if (milestones.length > 0 && (milestoneId === 'none' || !milestones.some(m => m.id === milestoneId))) {
+        setMilestoneId(milestones[0].id);
+      } else if (milestones.length === 0) {
+        setMilestoneId('none');
+      }
+    })
+    return () => {
+      active = false
     }
   }, [milestones]);
 

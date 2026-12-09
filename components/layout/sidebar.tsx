@@ -64,14 +64,7 @@ const navGroups = [
     railIcon: Zap,
     defaultHref: '/ai-hub',
     items: [
-      { href: '/ai-hub', icon: Zap, label: 'AI Hub Dashboard', permission: 'ai_hub' },
-      { href: '/ai-hub/skills', icon: Sparkles, label: 'Skills Library', permission: 'ai_skills' },
-      { href: '/ai-hub/prompts', icon: BookOpen, label: 'Prompt Library', permission: 'ai_prompts' },
-      { href: '/ai-hub/knowledge', icon: FolderOpen, label: 'Knowledge Base', permission: 'ai_knowledge' },
-      { href: '/ai-hub/providers', icon: Cpu, label: 'AI Providers', permission: 'ai_providers' },
-      { href: '/campaign-strategy', icon: TrendingUp, label: 'Campaign Strategy', permission: 'campaign_strategy' },
-      { href: '/prd', icon: FileCode2, label: 'Development Blueprint', permission: 'prd' },
-      { href: '/marketing', icon: Brain, label: 'Marketing Intelligence', permission: 'marketing' },
+      { href: '/ai-hub', icon: Zap, label: 'AI Studio', permission: 'ai_hub' },
     ],
   },
   {
@@ -114,9 +107,16 @@ export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseA
   const [companyLogo, setCompanyLogo] = useState('/logo.png')
 
   useEffect(() => {
+    if (onMobileClose) return
     const saved = localStorage.getItem('nbos-sidebar-collapsed')
-    if (saved === 'true' && !onMobileClose) {
-      setDrawerCollapsed(true)
+    if (saved === 'true') {
+      let active = true
+      queueMicrotask(() => {
+        if (active) setDrawerCollapsed(true)
+      })
+      return () => {
+        active = false
+      }
     }
   }, [onMobileClose])
 
@@ -154,7 +154,7 @@ export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseA
     visibleNavGroups.find((g) =>
       g.items.some((item) =>
         item.href === '/ai-hub'
-          ? pathname === '/ai-hub'
+          ? pathname === '/ai-hub' || pathname.startsWith('/ai-hub/')
           : pathname === item.href || pathname.startsWith(item.href + '/')
       )
     )?.id || 'workspace'
@@ -413,7 +413,7 @@ export function Sidebar({ onMobileCloseAction: onMobileClose }: { onMobileCloseA
                         {group.items.map((item) => {
                           const isActive =
                             item.href === '/ai-hub'
-                              ? pathname === '/ai-hub'
+                              ? pathname === '/ai-hub' || pathname.startsWith('/ai-hub/')
                               : pathname === item.href || pathname.startsWith(item.href + '/')
                           return (
                             <Link key={item.href} href={item.href} onClick={onMobileClose}>

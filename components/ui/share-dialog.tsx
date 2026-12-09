@@ -39,21 +39,31 @@ export function ShareDialog({
   const [sending, setSending] = useState(false)
   const { toast } = useToast()
 
-  const [recipient, setRecipient] = useState('')
-  const [subject, setSubject] = useState('')
-  const [message, setMessage] = useState('')
-  const [waRecipient, setWaRecipient] = useState('')
-  const [waMessage, setWaMessage] = useState('')
-
-  useEffect(() => {
-    if (open) {
-      setRecipient(initialEmail)
-      setSubject(initialSubject)
-      setMessage(initialMessage)
-      setWaRecipient(initialPhone)
-      setWaMessage(initialWhatsappMessage || initialMessage)
-    }
-  }, [open, initialEmail, initialSubject, initialMessage, initialPhone, initialWhatsappMessage])
+  const seedKey = `${open}|${initialEmail}|${initialSubject}|${initialMessage}|${initialPhone}|${initialWhatsappMessage}`
+  const [draft, setDraft] = useState({
+    seedKey,
+    recipient: initialEmail,
+    subject: initialSubject,
+    message: initialMessage,
+    waRecipient: initialPhone,
+    waMessage: initialWhatsappMessage || initialMessage,
+  })
+  const activeDraft = draft.seedKey === seedKey
+    ? draft
+    : {
+        seedKey,
+        recipient: initialEmail,
+        subject: initialSubject,
+        message: initialMessage,
+        waRecipient: initialPhone,
+        waMessage: initialWhatsappMessage || initialMessage,
+      }
+  const { recipient, subject, message, waRecipient, waMessage } = activeDraft
+  const setRecipient = (v: string) => setDraft({ ...activeDraft, recipient: v })
+  const setSubject = (v: string) => setDraft({ ...activeDraft, subject: v })
+  const setMessage = (v: string) => setDraft({ ...activeDraft, message: v })
+  const setWaRecipient = (v: string) => setDraft({ ...activeDraft, waRecipient: v })
+  const setWaMessage = (v: string) => setDraft({ ...activeDraft, waMessage: v })
 
   const toggleMethod = (method: string) => {
     setMethods(prev => prev.includes(method) ? prev.filter(m => m !== method) : [...prev, method])

@@ -11,7 +11,6 @@ import {
   Line,
   PieChart,
   Pie,
-  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -76,7 +75,7 @@ export function RevenueChart({ data, loading = false }: { data: { month: string;
           <CartesianGrid strokeDasharray="3 3" className="stroke-border/60" />
           <XAxis dataKey="month" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
           <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`} />
-          <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+          <Tooltip formatter={(v) => formatCurrency(Number(v ?? 0))} contentStyle={TOOLTIP_STYLE} />
           <Area type="monotone" name="Target" dataKey="target" stroke="#94A3B8" strokeDasharray="4 4" strokeWidth={1.5} fill="none" />
           <Area type="monotone" name="Revenue" dataKey="revenue" stroke="#C843B8" strokeWidth={2.25} fill="url(#plumRevGrad)" />
         </AreaChart>
@@ -102,19 +101,19 @@ export function LeadConversionChart({ data, loading = false }: { data: { status:
       }
     >
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} layout="vertical" margin={{ left: 4, right: 16 }}>
+        <BarChart
+          data={data.map((entry) => ({
+            ...entry,
+            fill: entry.status === 'Won' ? '#9FE000' : entry.status === 'Lost' ? '#E03E36' : '#6B338A',
+          }))}
+          layout="vertical"
+          margin={{ left: 4, right: 16 }}
+        >
           <CartesianGrid strokeDasharray="3 3" className="stroke-border/60" horizontal={false} />
           <XAxis type="number" allowDecimals={false} tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
           <YAxis dataKey="status" type="category" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} width={86} />
           <Tooltip contentStyle={TOOLTIP_STYLE} />
-          <Bar dataKey="count" name="Opportunities" radius={[0, 6, 6, 0]}>
-            {data.map((entry, index) => (
-              <Cell
-                key={`cell-${index}`}
-                fill={entry.status === 'Won' ? '#9FE000' : entry.status === 'Lost' ? '#E03E36' : '#6B338A'}
-              />
-            ))}
-          </Bar>
+          <Bar dataKey="count" name="Opportunities" radius={[0, 6, 6, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </ChartContainer>
@@ -142,7 +141,7 @@ export function ProjectProgressChart({ data, loading = false }: { data: { name: 
           <CartesianGrid strokeDasharray="3 3" className="stroke-border/60" />
           <XAxis dataKey="name" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
           <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`} />
-          <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+          <Tooltip formatter={(v) => formatCurrency(Number(v ?? 0))} contentStyle={TOOLTIP_STYLE} />
           <Bar dataKey="budget" name="Total Budget" fill="#6B338A" radius={[5, 5, 0, 0]} />
           <Bar dataKey="spent" name="Spent Amount" fill="#C843B8" radius={[5, 5, 0, 0]} />
         </BarChart>
@@ -178,12 +177,17 @@ export function InvoiceStatusChart({ data, loading = false }: { data: { name: st
         <div className="w-[150px] h-[150px] shrink-0">
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
-              <Pie data={data} cx="50%" cy="50%" innerRadius={44} outerRadius={64} paddingAngle={3} dataKey="value" strokeWidth={0}>
-                {data.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={PIE_COLORS[entry.name] || '#6B338A'} />
-                ))}
-              </Pie>
-              <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+              <Pie
+                data={data.map((entry) => ({ ...entry, fill: PIE_COLORS[entry.name] || '#6B338A' }))}
+                cx="50%"
+                cy="50%"
+                innerRadius={44}
+                outerRadius={64}
+                paddingAngle={3}
+                dataKey="value"
+                strokeWidth={0}
+              />
+              <Tooltip formatter={(v) => formatCurrency(Number(v ?? 0))} contentStyle={TOOLTIP_STYLE} />
             </PieChart>
           </ResponsiveContainer>
         </div>
@@ -325,7 +329,7 @@ export function RevenueForecastChart({ data, loading = false }: { data: { month:
           <CartesianGrid strokeDasharray="3 3" className="stroke-border/60" />
           <XAxis dataKey="month" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
           <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`} />
-          <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+          <Tooltip formatter={(v) => formatCurrency(Number(v ?? 0))} contentStyle={TOOLTIP_STYLE} />
           <Area type="monotone" name="Actual Revenue" dataKey="actual" stroke="#9FE000" strokeWidth={2.5} fill="none" />
           <Area type="monotone" name="Forecast Model" dataKey="forecast" stroke="#C843B8" strokeWidth={1.75} strokeDasharray="4 4" fill="url(#plumForecastGrad)" />
         </AreaChart>
@@ -355,7 +359,7 @@ export function CashFlowChart({ data, loading = false }: { data: { month: string
           <CartesianGrid strokeDasharray="3 3" className="stroke-border/60" />
           <XAxis dataKey="month" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
           <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`} />
-          <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+          <Tooltip formatter={(v) => formatCurrency(Number(v ?? 0))} contentStyle={TOOLTIP_STYLE} />
           <Bar dataKey="inflow" name="Cash Inflow" fill="#6B338A" radius={[5, 5, 0, 0]} />
           <Bar dataKey="outflow" name="Est. Outflow" fill="#C843B8" radius={[5, 5, 0, 0]} />
         </BarChart>
@@ -385,19 +389,19 @@ export function SalesFunnelChart({ data, loading = false }: { data: { stage: str
       }
     >
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} layout="vertical" margin={{ top: 4, right: 16, left: 4, bottom: 4 }}>
+        <BarChart
+          data={data.map((d, i) => ({ ...d, fill: funnelColors[i % funnelColors.length] }))}
+          layout="vertical"
+          margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
+        >
           <CartesianGrid strokeDasharray="3 3" className="stroke-border/60" horizontal={false} />
           <XAxis type="number" allowDecimals={false} tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
           <YAxis dataKey="stage" type="category" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} width={104} />
           <Tooltip
-            formatter={(v: any, name: string) => (name === 'value' ? formatCurrency(v) : `${v} account(s)`)}
+            formatter={(v, name) => (name === 'value' ? formatCurrency(Number(v ?? 0)) : `${v ?? 0} account(s)`)}
             contentStyle={TOOLTIP_STYLE}
           />
-          <Bar dataKey="count" name="Accounts" radius={[0, 6, 6, 0]}>
-            {data.map((_, i) => (
-              <Cell key={i} fill={funnelColors[i % funnelColors.length]} />
-            ))}
-          </Bar>
+          <Bar dataKey="count" name="Accounts" radius={[0, 6, 6, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </ChartContainer>
@@ -429,7 +433,7 @@ export function TopClientsServices({
             <CartesianGrid strokeDasharray="3 3" className="stroke-border/60" horizontal={false} />
             <XAxis type="number" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`} />
             <YAxis dataKey="name" type="category" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} width={110} />
-            <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+            <Tooltip formatter={(v) => formatCurrency(Number(v ?? 0))} contentStyle={TOOLTIP_STYLE} />
             <Bar dataKey="revenue" name="Paid Revenue" fill="#9FE000" radius={[0, 6, 6, 0]} />
           </BarChart>
         </ResponsiveContainer>
@@ -447,7 +451,7 @@ export function TopClientsServices({
             <CartesianGrid strokeDasharray="3 3" className="stroke-border/60" />
             <XAxis dataKey="name" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
             <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`} />
-            <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={TOOLTIP_STYLE} />
+            <Tooltip formatter={(v) => formatCurrency(Number(v ?? 0))} contentStyle={TOOLTIP_STYLE} />
             <Bar dataKey="revenue" name="Volume" fill="#C843B8" radius={[5, 5, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>

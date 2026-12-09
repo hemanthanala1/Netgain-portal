@@ -142,7 +142,9 @@ function MeetingsListContent() {
     try {
       const { data: { session } } = await supabase.auth.getSession()
       const token = session?.access_token || ''
-      window.location.href = `/api/google/auth?token=${encodeURIComponent(token)}`
+      const authUrl = new URL('/api/google/auth', window.location.origin)
+      authUrl.searchParams.set('token', token)
+      window.location.assign(authUrl.toString())
     } catch (err: any) {
       toast({ title: 'Error', description: err.message, variant: 'destructive' })
       setConnectingGoogle(false)
@@ -223,8 +225,12 @@ function MeetingsListContent() {
   }, [toast])
 
   useEffect(() => {
-    fetchMeetings()
-    checkGoogleConnection()
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      void fetchMeetings()
+      void checkGoogleConnection()
+    })
 
     const channel = supabase
       .channel('meetings_realtime_dashboard')
@@ -233,7 +239,10 @@ function MeetingsListContent() {
       })
       .subscribe()
 
-    return () => { supabase.removeChannel(channel) }
+    return () => {
+      active = false
+      supabase.removeChannel(channel)
+    }
   }, [fetchMeetings, checkGoogleConnection])
 
   const handleSyncGoogle = async () => {

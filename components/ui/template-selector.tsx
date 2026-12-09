@@ -121,17 +121,22 @@ export function TemplateSelector({ value, onChange, onPreview, disabled, categor
   })
   const [loading, setLoading] = useState<boolean>(() => !initialCached?.items?.length)
   const valueRef = useRef(value)
-  valueRef.current = value
   const onChangeRef = useRef(onChange)
-  onChangeRef.current = onChange
+  useEffect(() => {
+    valueRef.current = value
+    onChangeRef.current = onChange
+  }, [value, onChange])
 
   useEffect(() => {
     let isMounted = true
     const cached = getCachedData<CachedTemplateBundle>(cacheKey)
     if (cached?.items?.length) {
-      setItems(cached.items)
-      setDefaultId(cached.defaultId)
-      setLoading(false)
+      queueMicrotask(() => {
+        if (!isMounted) return
+        setItems(cached.items)
+        setDefaultId(cached.defaultId)
+        setLoading(false)
+      })
     }
 
     const fetchTemplates = async () => {

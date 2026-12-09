@@ -234,15 +234,29 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   }
 
   useEffect(() => {
-    setBreadcrumbs([])
-    fetchInternalFiles()
-    fetchWorkspaceStatus()
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      setBreadcrumbs([])
+      void fetchInternalFiles()
+      void fetchWorkspaceStatus()
+    })
+    return () => {
+      active = false
+    }
   }, [projectId])
 
   useEffect(() => {
     if (workspace) {
-      fetchFiles()
-      fetchDashboardInfo()
+      let active = true
+      queueMicrotask(() => {
+        if (!active) return
+        void fetchFiles()
+        void fetchDashboardInfo()
+      })
+      return () => {
+        active = false
+      }
     }
   }, [workspace, currentFolderId])
 
@@ -267,7 +281,13 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   // Setup Default Upload Destination from Admin Settings
   useEffect(() => {
     if (adminSettings?.defaultLocation) {
-      setUploadDestination(adminSettings.defaultLocation)
+      let active = true
+      queueMicrotask(() => {
+        if (active) setUploadDestination(adminSettings.defaultLocation)
+      })
+      return () => {
+        active = false
+      }
     }
   }, [adminSettings])
 

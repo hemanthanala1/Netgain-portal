@@ -121,7 +121,10 @@ export default function MeetingDetailsPage() {
   }, [id, router, toast])
 
   useEffect(() => {
-    fetchMeetingDetails()
+    let active = true
+    queueMicrotask(() => {
+      if (active) void fetchMeetingDetails()
+    })
 
     // Realtime subscription for log updates and meeting detail changes
     const logChannel = supabase
@@ -151,9 +154,10 @@ export default function MeetingDetailsPage() {
       .subscribe()
 
     return () => {
+      active = false
       supabase.removeChannel(logChannel)
     }
-  }, [id, fetchMeetingDetails])
+  }, [fetchMeetingDetails, id])
 
   // Sync recipient field when tab changes
   const handleTabChange = (val: string) => {

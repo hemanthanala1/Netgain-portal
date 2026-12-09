@@ -106,7 +106,13 @@ export default function ClientSigningPortal() {
   }
 
   useEffect(() => {
-    loadDocumentData()
+    let active = true
+    queueMicrotask(() => {
+      if (active) void loadDocumentData()
+    })
+    return () => {
+      active = false
+    }
   }, [token])
 
   // Canvas drawing mouse/touch coordinates

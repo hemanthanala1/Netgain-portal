@@ -26,19 +26,18 @@ export function PublishDialog({
   currentVersion,
   onAction
 }: PublishDialogProps) {
-  const [selectedAction, setSelectedAction] = useState<'publish' | 'unpublish' | 'hide' | 'republish' | 'replace' | 'show'>('publish')
+  const defaultAction: 'publish' | 'republish' = !isPublished ? 'publish' : 'republish'
+  const [actionSelection, setActionSelection] = useState<{
+    key: string
+    action: 'publish' | 'unpublish' | 'hide' | 'republish' | 'replace' | 'show'
+  } | null>(null)
+  const sessionKey = `${open}:${docId}:${isPublished}`
+  const selectedAction = actionSelection?.key === sessionKey ? actionSelection.action : defaultAction
+  const setSelectedAction = (action: 'publish' | 'unpublish' | 'hide' | 'republish' | 'replace' | 'show') => {
+    setActionSelection({ key: sessionKey, action })
+  }
   const [loading, setLoading] = useState(false)
   const { toast } = useToast()
-
-  useEffect(() => {
-    if (open) {
-      if (!isPublished) {
-        setSelectedAction('publish')
-      } else {
-        setSelectedAction('republish')
-      }
-    }
-  }, [open, isPublished])
 
   const handleConfirm = async () => {
     setLoading(true)

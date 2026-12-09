@@ -42,7 +42,7 @@ import type { AdsReportRecord } from '@/lib/ads/types'
 import { formatters } from '@/lib/ads/aggregator'
 
 import {
-  BarChart, Bar, LineChart, Line, PieChart, Pie, Cell,
+  BarChart, Bar, LineChart, Line, PieChart, Pie,
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from 'recharts'
 import {
@@ -66,22 +66,41 @@ function exportCSV(filename: string, headers: string[], rows: any[][]) {
 // Print current section
 function handlePrint() { window.print() }
 
+function ReportHeader({ title, description, onExport }: { title: string; description?: string; onExport?: () => void }) {
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <h2 className="text-[15px] font-semibold text-foreground tracking-tight">{title}</h2>
+        {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 shadow-none" onClick={handlePrint} aria-label="Print report">
+          <Printer className="h-3.5 w-3.5" />
+          Print
+        </Button>
+        {onExport && (
+          <Button size="sm" className="h-8 text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-none" onClick={onExport} aria-label="Export as CSV">
+            <Download className="h-3.5 w-3.5" />
+            Export CSV
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function ReportsPageContent() {
   const searchParams = useSearchParams()
-  const [activeTab, setActiveTab] = useState(() => searchParams.get('tab') || 'revenue')
+  const urlTabParam = searchParams.get('tab')
+  const [tabOverride, setTabOverride] = useState<{ param: string | null; value: string } | null>(null)
+  const activeTab = tabOverride && tabOverride.param === urlTabParam ? tabOverride.value : (urlTabParam || 'revenue')
+  const setActiveTab = (value: string) => setTabOverride({ param: urlTabParam, value })
   const [dateRange, setDateRange] = useState('365')
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<any>({
     clients: [], projects: [], invoices: [], expenses: [], salaries: [], meetings: [], tickets: [], team: [], services: []
   })
   const { toast } = useToast()
-
-  useEffect(() => {
-    const tabParam = searchParams.get('tab')
-    if (tabParam) {
-      setActiveTab(tabParam)
-    }
-  }, [searchParams])
 
   useEffect(() => { loadAll() }, [])
 
@@ -145,7 +164,7 @@ function ReportsPageContent() {
   const [perfReports, setPerfReports] = useState<AdsReportRecord[]>([])
   const [loadingPerf, setLoadingPerf] = useState(false)
   const [perfSearch, setPerfSearch] = useState('')
-  const [perfClientFilter, setPerfClientFilter] = useState('all')
+  const [perfClientFilter, setPerfClientFilter] = useState(() => searchParams.get('clientId') || 'all')
   const [perfPlatformFilter, setPerfPlatformFilter] = useState('all')
   const [perfStatusFilter, setPerfStatusFilter] = useState('all')
   const [showUploadModal, setShowUploadModal] = useState(false)
@@ -473,27 +492,6 @@ function ReportsPageContent() {
       return b.value - a.value
     })
 
-  const ReportHeader = ({ title, description, onExport }: { title: string; description?: string; onExport?: () => void }) => (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-      <div>
-        <h2 className="text-[15px] font-semibold text-foreground tracking-tight">{title}</h2>
-        {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
-      </div>
-      <div className="flex items-center gap-2 shrink-0">
-        <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 shadow-none" onClick={handlePrint} aria-label="Print report">
-          <Printer className="h-3.5 w-3.5" />
-          Print
-        </Button>
-        {onExport && (
-          <Button size="sm" className="h-8 text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-none" onClick={onExport} aria-label="Export as CSV">
-            <Download className="h-3.5 w-3.5" />
-            Export CSV
-          </Button>
-        )}
-      </div>
-    </div>
-  )
-
   const collectionRate = derived.scopedInvoices.length > 0
     ? Math.round((derived.paidInv.length / derived.scopedInvoices.length) * 100)
     : 0
@@ -698,9 +696,15 @@ function ReportsPageContent() {
                 <CardContent>
                   <ResponsiveContainer width="100%" height={220}>
                     <PieChart>
-                      <Pie data={clientStatusData} cx="50%" cy="50%" outerRadius={80} dataKey="value" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`} labelLine={false}>
-                        {clientStatusData.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
-                      </Pie>
+                      <Pie
+                        data={clientStatusData.map((entry, i) => ({ ...entry, fill: CHART_COLORS[i % CHART_COLORS.length] }))}
+                        cx="50%"
+                        cy="50%"
+                        outerRadius={80}
+                        dataKey="value"
+                        label={({ name, percent }) => `${name ?? ''} ${((percent ?? 0) * 100).toFixed(0)}%`}
+                        labelLine={false}
+                      />
                       <Tooltip contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 11 }} />
                     </PieChart>
                   </ResponsiveContainer>
@@ -759,9 +763,15 @@ function ReportsPageContent() {
                 <CardContent>
                   <ResponsiveContainer width="100%" height={220}>
                     <PieChart>
-                      <Pie data={derived.projectsByStatus} cx="50%" cy="50%" outerRadius={80} dataKey="value" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`} labelLine={false}>
-                        {derived.projectsByStatus.map((_: any, i: number) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
-                      </Pie>
+                      <Pie
+                        data={derived.projectsByStatus.map((entry: any, i: number) => ({ ...entry, fill: CHART_COLORS[i % CHART_COLORS.length] }))}
+                        cx="50%"
+                        cy="50%"
+                        outerRadius={80}
+                        dataKey="value"
+                        label={({ name, percent }) => `${name ?? ''} ${((percent ?? 0) * 100).toFixed(0)}%`}
+                        labelLine={false}
+                      />
                       <Tooltip contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 11 }} />
                     </PieChart>
                   </ResponsiveContainer>
@@ -777,7 +787,7 @@ function ReportsPageContent() {
                       <CartesianGrid strokeDasharray="3 3" className="stroke-border/40" />
                       <XAxis dataKey="name" tick={{ fontSize: 9, fill: 'hsl(var(--muted-foreground))' }} />
                       <YAxis tick={{ fontSize: 9, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={v => `₹${(v / 1000).toFixed(0)}k`} />
-                      <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 11 }} />
+                      <Tooltip formatter={(v) => formatCurrency(Number(v ?? 0))} contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 11 }} />
                       <Bar dataKey="budget" name="Budget" fill="#D4AF37" radius={[4, 4, 0, 0]} />
                       <Bar dataKey="spent" name="Spent" fill="#34d399" radius={[4, 4, 0, 0]} />
                     </BarChart>
@@ -862,10 +872,8 @@ function ReportsPageContent() {
                       <CartesianGrid strokeDasharray="3 3" className="stroke-border/40" />
                       <XAxis dataKey="name" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
                       <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={v => `₹${(v / 1000).toFixed(0)}k`} />
-                      <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 11 }} />
-                      <Bar dataKey="value" name="Amount" radius={[4, 4, 0, 0]}>
-                        {[{ fill: '#34d399' }, { fill: '#f87171' }, { fill: '#60a5fa' }, { fill: '#D4AF37' }].map((e, i) => <Cell key={i} fill={e.fill} />)}
-                      </Bar>
+                      <Tooltip formatter={(v) => formatCurrency(Number(v ?? 0))} contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 11 }} />
+                      <Bar dataKey="value" name="Amount" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </CardContent>
@@ -877,10 +885,16 @@ function ReportsPageContent() {
                 <CardContent>
                   <ResponsiveContainer width="100%" height={220}>
                     <PieChart>
-                      <Pie data={expenseChartData} cx="50%" cy="50%" outerRadius={80} dataKey="value" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`} labelLine={false}>
-                        {expenseChartData.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
-                      </Pie>
-                      <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 11 }} />
+                      <Pie
+                        data={expenseChartData.map((entry, i) => ({ ...entry, fill: CHART_COLORS[i % CHART_COLORS.length] }))}
+                        cx="50%"
+                        cy="50%"
+                        outerRadius={80}
+                        dataKey="value"
+                        label={({ name, percent }) => `${name ?? ''} ${((percent ?? 0) * 100).toFixed(0)}%`}
+                        labelLine={false}
+                      />
+                      <Tooltip formatter={(v) => formatCurrency(Number(v ?? 0))} contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 11 }} />
                     </PieChart>
                   </ResponsiveContainer>
                 </CardContent>
@@ -1509,6 +1523,7 @@ function ReportsPageContent() {
       <UploadReportModal
         open={showUploadModal}
         onOpenChange={setShowUploadModal}
+        defaultClientId={perfClientFilter !== 'all' ? perfClientFilter : ''}
         onSuccess={async (newReport) => {
           if (newReport) {
             setPerfReports(prev => [newReport, ...prev.filter(r => r.id !== newReport.id)])

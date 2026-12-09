@@ -154,7 +154,10 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   }
 
   useEffect(() => {
-    refreshUser()
+    let active = true
+    queueMicrotask(() => {
+      if (active) void refreshUser()
+    })
 
     if (isSupabaseConfigured()) {
       const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
@@ -162,7 +165,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
           syncAccessTokenCookie(session.access_token, session.expires_in)
         }
         if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
-          refreshUser()
+          void refreshUser()
         } else if (event === 'SIGNED_OUT') {
           syncAccessTokenCookie(null)
           invalidateCache('user_profile')
@@ -172,8 +175,12 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       })
 
       return () => {
+        active = false
         subscription.unsubscribe()
       }
+    }
+    return () => {
+      active = false
     }
   }, [])
 

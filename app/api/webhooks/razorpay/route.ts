@@ -2,10 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
 import Razorpay from 'razorpay'
-import { paymentMatchesInvoice } from '@/lib/payment-validation'
+import { settleCapture } from '@/lib/settle-capture'
 import { decrypt } from '@/lib/crypto-helper'
 import { isMaskedValue, loadLatestCompanySettings } from '@/lib/settings-security'
-import { formatPaymentTimestamp } from '@/lib/date-format'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -71,55 +70,10 @@ export async function POST(request: NextRequest) {
       const invoiceId = order.notes?.invoice_id
 
       if (invoiceId) {
-        const paymentTimestamp = payment.created_at
-          ? new Date(Number(payment.created_at) * 1000).toISOString()
-          : new Date().toISOString()
-        const { data: invoiceRow, error: invoiceReadError } = await supabase
-          .from('invoices')
-          .select('doc_id, amount, history, status, payment_id')
-          .eq('doc_id', invoiceId)
-          .maybeSingle()
-        if (invoiceReadError) throw invoiceReadError
-
-        if (!invoiceRow || !paymentMatchesInvoice(payment, order, invoiceRow, String(settings.payment.currency || 'INR').trim().toUpperCase())) {
-          return NextResponse.json({ error: 'Payment does not match invoice' }, { status: 409 })
-        }
-        if (invoiceRow.status?.toLowerCase() === 'paid') {
-          return NextResponse.json(invoiceRow.payment_id === payment.id ? { success: true } : { error: 'Invoice already settled' }, { status: invoiceRow.payment_id === payment.id ? 200 : 409 })
-        }
-        const history = Array.isArray(invoiceRow?.history) ? invoiceRow.history : []
-        const paidLabel = formatPaymentTimestamp(paymentTimestamp)
-        const paymentHistory = [
-          ...history.filter((entry: any) => !/payment received|invoice marked paid/i.test(String(entry?.action || ''))),
-          {
-            date: paymentTimestamp,
-            action: `Payment received via Razorpay — Invoice marked Paid on ${paidLabel}`,
-            canDownload: true
-          }
-        ]
-        const { data: updated, error: updateError } = await supabase
-          .from('invoices')
-          .update({
-            status: 'paid',
-            payment_gateway: 'razorpay',
-            payment_id: payment.id,
-            payment_order_id: payment.order_id,
-            payment_method: payment.method || 'Razorpay Online',
-            paid_at: paymentTimestamp,
-            payment_date: paymentTimestamp,
-            history: paymentHistory
-          })
-          .eq('doc_id', invoiceId).or('status.is.null,status.neq.paid').select('id')
-
-        if (updateError) throw updateError
-        if (updated?.length) {
-          // Only the request that changed the invoice emits the activity.
-          await supabase.from('system_activities').insert({
-            user_name: 'Webhook / Razorpay',
-            action: `Webhook processed: Payment captured for ${invoiceId}`,
-            module: 'finance'
-          })
-        }
+        const result = await settleCapture(supabase, payment, order, String(invoiceId),
+          String(settings.payment.currency || 'INR').trim().toUpperCase(), 'webhook')
+        if (result === 'unmatched') return NextResponse.json({ error: 'Payment does not match order' }, { status: 409 })
+        // A captured mismatch has been durably recorded for finance review.
       }
     }
 

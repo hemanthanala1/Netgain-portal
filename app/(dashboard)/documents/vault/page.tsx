@@ -1157,11 +1157,16 @@ function VaultListContent() {
   }
 
   useEffect(() => {
-    if (showPreview && selectedDoc) {
-      handlePreviewLoad(selectedDoc)
-    } else {
-      setPreviewBlobUrl(null)
-    }
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      if (showPreview && selectedDoc) {
+        void handlePreviewLoad(selectedDoc)
+      } else {
+        setPreviewBlobUrl(null)
+      }
+    })
+    return () => { active = false }
   }, [showPreview, selectedDoc, settingsVersion])
 
   const handleDownload = async (doc: VaultDoc) => {

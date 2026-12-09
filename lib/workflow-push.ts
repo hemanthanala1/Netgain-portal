@@ -12,8 +12,8 @@ export function validPushEndpoint(endpoint: unknown): endpoint is string {
 export async function pushOwner(request: NextRequest) {
   const client = await authenticateClientRequest(request)
   if (client.session) return { user_type: 'client', user_id: client.session.authUserId, client_id: client.session.clientId }
-  for (const module of ['communications', 'support', 'documents', 'projects', 'finance']) {
-    const staff = await authenticateStaffRequest(request, `${module}:read`)
+  for (const mod of ['communications', 'support', 'documents', 'projects', 'finance']) {
+    const staff = await authenticateStaffRequest(request, `${mod}:read`)
     if (staff.user) return { user_type: 'admin', user_id: staff.user.id, client_id: null }
   }
   return null

@@ -45,26 +45,32 @@ export default function PromptLibraryPage() {
   const [form, setForm] = useState({ title: '', description: '', category: 'Custom' as string, content: '', tags: '' })
 
   useEffect(() => {
+    let active = true
     const cached = getCachedData<Prompt[]>('ai_prompts')
-    if (cached) { setPrompts(cached); setLoading(false) }
 
     async function load() {
-      if (!cached) setLoading(true)
+      if (!cached && active) setLoading(true)
       if (isSupabaseConfigured()) {
         try {
           const { data, error } = await supabase.from('ai_prompts').select('*').eq('status', 'active').order('created_at', { ascending: false })
-          if (!error && data) { setPrompts(data as Prompt[]); setCachedData('ai_prompts', data) }
+          if (active && !error && data) { setPrompts(data as Prompt[]); setCachedData('ai_prompts', data) }
 
           // Fetch custom categories
           const { data: settings } = await supabase.from('company_settings').select('docs').limit(1).maybeSingle()
-          if (settings?.docs?.promptCategories) {
+          if (active && settings?.docs?.promptCategories) {
             setCategories(settings.docs.promptCategories)
           }
         } catch { /* tables may not exist */ }
       }
-      setLoading(false)
+      if (active) setLoading(false)
     }
-    load()
+
+    queueMicrotask(() => {
+      if (!active) return
+      if (cached) { setPrompts(cached); setLoading(false) }
+      void load()
+    })
+    return () => { active = false }
   }, [])
 
   const saveCategories = async (updatedCats: string[]) => {

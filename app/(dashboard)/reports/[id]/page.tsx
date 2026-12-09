@@ -63,7 +63,11 @@ function PerformanceReportDetailContent({ id }: { id: string }) {
 
   useEffect(() => {
     if (id) {
-      fetchDetail()
+      let active = true
+      queueMicrotask(() => {
+        if (active) void fetchDetail()
+      })
+      return () => { active = false }
     }
   }, [id])
 

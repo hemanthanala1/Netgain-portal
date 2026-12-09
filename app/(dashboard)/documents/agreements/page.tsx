@@ -27,6 +27,14 @@ import { UniversalTimeline } from '@/components/ui/version-timeline'
 import { useUser } from '@/components/user-provider'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { fetchFounderProfile } from '@/lib/founder-helper'
+
+function buildAgreementCacheBuster(status?: string, signedAt?: string | null) {
+  return `${status || ''}-${signedAt ? new Date(signedAt).getTime() : Date.now()}`
+}
+
+function nextAgreementId() {
+  return String(Date.now())
+}
 import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { ServiceAutocomplete } from '@/components/ui/service-autocomplete'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
@@ -123,7 +131,12 @@ function AgreementsPageContent() {
 
   useEffect(() => {
     if (companyDocs?.defaultTemplateIds?.Agreement || companyDocs?.defaultTemplateId) {
-      setTemplateId(companyDocs.defaultTemplateIds?.Agreement || companyDocs.defaultTemplateId)
+      let active = true
+      const nextTpl = companyDocs.defaultTemplateIds?.Agreement || companyDocs.defaultTemplateId
+      queueMicrotask(() => {
+        if (active) setTemplateId(nextTpl)
+      })
+      return () => { active = false }
     }
   }, [companyDocs])
   const [form, setForm] = useState<ReturnType<typeof blank>>(blank())
@@ -337,7 +350,13 @@ function AgreementsPageContent() {
 
   useEffect(() => {
     const q = searchParams.get('search') || searchParams.get('client')
-    if (q) setSearch(q)
+    if (q) {
+      let active = true
+      queueMicrotask(() => {
+        if (active) setSearch(q)
+      })
+      return () => { active = false }
+    }
   }, [searchParams])
 
   function resetForm(agr?: Agreement | null, docs?: any) {
@@ -404,8 +423,10 @@ function AgreementsPageContent() {
   }
 
   useEffect(() => {
+    let active = true
     const cached = getCachedData<{ agreements: Agreement[], sourceDocs: any[], servicesMap: Record<string, any>, companyDocs?: any }>('agreements')
-    if (cached) {
+    queueMicrotask(() => {
+      if (!active || !cached) return
       setAgreements(cached.agreements)
       setSourceDocs(cached.sourceDocs)
       setServicesMap(cached.servicesMap)
@@ -414,7 +435,7 @@ function AgreementsPageContent() {
         setForm(blank(cached.companyDocs))
       }
       setLoading(false)
-    }
+    })
 
     async function loadAgreements() {
       if (!cached) setLoading(true)
@@ -627,11 +648,16 @@ function AgreementsPageContent() {
     const quotation = preferred('Quotation')
     const sow = preferred('SOW')
     if (quotation || sow) {
-      setForm(prev => prev.projectId !== projectId ? prev : ({
-        ...prev,
-        quotationRef: prev.quotationRef || quotation?.docId || '',
-        sowRef: prev.sowRef || sow?.docId || '',
-      }))
+      let active = true
+      queueMicrotask(() => {
+        if (!active) return
+        setForm(prev => prev.projectId !== projectId ? prev : ({
+          ...prev,
+          quotationRef: prev.quotationRef || quotation?.docId || '',
+          sowRef: prev.sowRef || sow?.docId || '',
+        }))
+      })
+      return () => { active = false }
     }
   }, [form.projectId, sourceDocs])
 
@@ -705,7 +731,7 @@ function AgreementsPageContent() {
 
   async function downloadPdf(agr: Agreement, forceClientSide = false, isPreview = false) {
     if ((agr.status === 'signed' || agr.status === 'completed' || agr.signed_at) && !forceClientSide) {
-      const cacheBuster = `${agr.status || ''}-${agr.signed_at ? new Date(agr.signed_at).getTime() : Date.now()}`
+      const cacheBuster = buildAgreementCacheBuster(agr.status, agr.signed_at)
       const res = await fetch(`/api/document-pdf?id=${agr.id}&type=Agreement&v=${cacheBuster}`, { cache: 'no-store' })
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
       const blob = await res.blob()
@@ -817,7 +843,7 @@ function AgreementsPageContent() {
     setGenerating(true)
     try {
       const docId = generateDocId('NG-AGR')
-      const targetId = String(Date.now())
+      const targetId = nextAgreementId()
       const targetCreated = form.issueDate || new Date().toISOString().slice(0, 10)
       const targetHistory = [{ date: new Date().toISOString().split('T')[0], action: 'Document generated' }]
 
