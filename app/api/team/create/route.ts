@@ -71,10 +71,14 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    if (typeof password !== 'string' || password.trim().length < 12) {
+      return NextResponse.json({ error: 'Set a unique password of at least 12 characters for the new team member' }, { status: 400 })
+    }
+
     // 1. Create the user in Supabase Auth
     const { data: authUser, error: dbAuthError } = await supabaseAdmin.auth.admin.createUser({
       email,
-      password: password || 'TempPass123!', // fallback password if not provided
+      password,
       email_confirm: true, // skip confirmation link, auto-verifying the account
       user_metadata: { name, role }
     })

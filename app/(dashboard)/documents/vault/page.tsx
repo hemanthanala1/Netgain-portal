@@ -1,6 +1,7 @@
 'use client'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
 import Link from 'next/link'
+import { confirmVaultMutations, vaultDocKey } from '@/lib/vault-mutations'
 import { adminDocumentPreviewHref } from '@/lib/admin-document-preview'
 import { useState, useEffect, useMemo, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -634,89 +635,49 @@ function VaultListContent() {
     return url
   }
 
-  const handleArchive = async (doc: VaultDoc) => {
-    const newStatus = 'archived'
-    if (isSupabaseConfigured()) {
-      try {
-        const table = getTableNameForDocType(doc.type)
-        const { error } = await supabase.from(table).update({ status: newStatus }).eq('id', doc.id)
-        if (error) throw error
-      } catch (err: any) {
-        toast({ title: 'Error archiving document', description: err.message, variant: 'destructive' })
-        return
+  const mutateVaultDocs = async (action: 'archive' | 'restore' | 'delete', selected: VaultDoc[]) => {
+    if (!selected.length) return
+    const status = action === 'archive' ? 'archived' : 'draft'
+    const confirmed = await confirmVaultMutations(selected, async (type, ids) => {
+      if (!isSupabaseConfigured()) return ids.map(id => ({ id }))
+      const table = getTableNameForDocType(type)
+      const mutation = action === 'delete' ? supabase.from(table).delete() : supabase.from(table).update({ status })
+      const { data, error } = await mutation.in('id', ids).select('id')
+      if (error) throw error
+      return data ?? []
+    })
+    if (confirmed.size) {
+      setDocs(prev => action === 'delete'
+        ? prev.filter(doc => !confirmed.has(vaultDocKey(doc)))
+        : prev.map(doc => confirmed.has(vaultDocKey(doc)) ? { ...doc, status } : doc))
+      if (action === 'delete' && selectedDoc && confirmed.has(vaultDocKey(selectedDoc))) {
+        setShowDetails(false)
       }
+      setSelectedDoc(current => !current || !confirmed.has(vaultDocKey(current))
+        ? current
+        : action === 'delete' ? null : { ...current, status })
     }
-    setDocs(docs.map(d => d.id === doc.id ? { ...d, status: newStatus } : d))
-    toast({ title: 'Document Archived', description: 'Moved to archive.' })
+    const requested = new Set(selected.map(vaultDocKey)).size
+    const verb = { archive: 'archived', restore: 'restored', delete: 'deleted' }[action]
+    if (confirmed.size !== requested) {
+      toast({ title: `${confirmed.size} of ${requested} documents ${verb}`, description: 'The remaining documents were not changed or could not be confirmed.', variant: 'destructive' })
+    } else {
+      toast({ title: `${confirmed.size} ${confirmed.size === 1 ? 'document' : 'documents'} ${verb}` })
+    }
   }
 
-  const handleUnarchive = async (doc: VaultDoc) => {
-    const newStatus = 'draft'
-    if (isSupabaseConfigured()) {
-      try {
-        const table = getTableNameForDocType(doc.type)
-        const { error } = await supabase.from(table).update({ status: newStatus }).eq('id', doc.id)
-        if (error) throw error
-      } catch (err: any) {
-        toast({ title: 'Error restoring document', description: err.message, variant: 'destructive' })
-        return
-      }
-    }
-    setDocs(docs.map(d => d.id === doc.id ? { ...d, status: newStatus } : d))
-    toast({ title: 'Document Restored', description: 'Moved from archive to draft.' })
-  }
-
+  const handleArchive = (doc: VaultDoc) => mutateVaultDocs('archive', [doc])
+  const handleUnarchive = (doc: VaultDoc) => mutateVaultDocs('restore', [doc])
   const handleBulkAction = async (action: string, selectedRows: VaultDoc[]) => {
-    if (action === 'archive') {
-      const newStatus = 'archived'
-      if (isSupabaseConfigured()) {
-        try {
-          // Group by type so we can update each table
-          const byType = selectedRows.reduce((acc: Record<string, string[]>, d) => {
-            const tbl = getTableNameForDocType(d.type)
-            if (tbl) { acc[tbl] = acc[tbl] || []; acc[tbl].push(d.id) }
-            return acc
-          }, {})
-          for (const [tbl, ids] of Object.entries(byType)) {
-            const { error } = await supabase.from(tbl).update({ status: newStatus }).in('id', ids)
-            if (error) toast({ title: `Error archiving ${tbl}`, description: error.message, variant: 'destructive' })
-          }
-        } catch (e: any) {
-          toast({ title: 'Error', description: e.message, variant: 'destructive' })
-          return
-        }
-      }
-      const idSet = new Set(selectedRows.map(d => d.id))
-      setDocs(prev => prev.map(d => idSet.has(d.id) ? { ...d, status: 'archived' } : d))
-      toast({ title: 'Documents Archived', description: `${selectedRows.length} documents have been archived.` })
-    } else if (action === 'delete') {
-      const confirmed = await confirmDialog({
-        title: 'Delete Documents',
-        description: `Are you sure you want to permanently delete ${selectedRows.length} documents? This cannot be undone.`,
-        confirmText: 'Delete Permanently',
-        variant: 'destructive',
-      })
-      if (!confirmed) return
-      if (isSupabaseConfigured()) {
-        try {
-          const byType = selectedRows.reduce((acc: Record<string, string[]>, d) => {
-            const tbl = getTableNameForDocType(d.type)
-            if (tbl) { acc[tbl] = acc[tbl] || []; acc[tbl].push(d.id) }
-            return acc
-          }, {})
-          for (const [tbl, ids] of Object.entries(byType)) {
-            const { error } = await supabase.from(tbl).delete().in('id', ids)
-            if (error) toast({ title: `Error deleting from ${tbl}`, description: error.message, variant: 'destructive' })
-          }
-        } catch (e: any) {
-          toast({ title: 'Error', description: e.message, variant: 'destructive' })
-          return
-        }
-      }
-      const idSet = new Set(selectedRows.map(d => d.id))
-      setDocs(prev => prev.filter(d => !idSet.has(d.id)))
-      toast({ title: 'Documents Deleted', description: `${selectedRows.length} documents permanently deleted.` })
-    }
+    if (action === 'archive') return mutateVaultDocs('archive', selectedRows)
+    if (action !== 'delete' || !selectedRows.length) return
+    const confirmed = await confirmDialog({
+      title: 'Delete Documents',
+      description: `Permanently delete ${selectedRows.length} selected documents? This cannot be undone.`,
+      confirmText: 'Delete Permanently',
+      variant: 'destructive',
+    })
+    if (confirmed) await mutateVaultDocs('delete', selectedRows)
   }
 
   const activeDocs = docs.filter(d => selectedFolder === 'all' || d.type === selectedFolder)
@@ -781,6 +742,7 @@ function VaultListContent() {
             searchKeys={['docId', 'client', 'title']}
             exportFileName="documents_vault"
             onRowClick={handleOpenDetails}
+            rowKey={vaultDocKey}
             initialSearch={searchParams.get('search') || searchParams.get('client') || ''}
             savedFiltersKey="vault"
             enableBulkSelect={true}

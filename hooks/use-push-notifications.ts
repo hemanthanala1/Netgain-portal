@@ -45,11 +45,14 @@ export function usePushNotifications({
   const registeredRef = useRef(false)
 
   // Check if the Push API is available in this browser
-  const isSupported =
+  const hasPushBrowserSupport =
     typeof window !== 'undefined' &&
     'Notification' in window &&
     'serviceWorker' in navigator &&
     'PushManager' in window
+  const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
+  const isSupported = hasPushBrowserSupport && Boolean(vapidPublicKey && vapidPublicKey !== 'your_vapid_public_key_here')
+
 
   // Register the service worker and get the SW registration
   const getSWRegistration = useCallback(async (): Promise<ServiceWorkerRegistration | null> => {
@@ -153,7 +156,7 @@ export function usePushNotifications({
 
   // Unsubscribe from push notifications
   const unsubscribe = useCallback(async (): Promise<void> => {
-    if (!isSupported) return
+    if (!hasPushBrowserSupport) return
     try {
       const reg = await navigator.serviceWorker.getRegistration('/sw.js')
       if (!reg) return
@@ -176,7 +179,7 @@ export function usePushNotifications({
     } catch (err) {
       console.warn('[PushNotifications] Unsubscribe error:', err)
     }
-  }, [isSupported, userType, userId])
+  }, [hasPushBrowserSupport, userType, userId])
 
   useEffect(() => {
     let active = true

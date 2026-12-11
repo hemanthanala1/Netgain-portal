@@ -31,6 +31,7 @@ import type {
 import { usePushNotifications } from '@/hooks/use-push-notifications'
 import { useToast } from '@/hooks/use-toast'
 import { getGoogleDriveErrorMessage } from '@/lib/google-drive-feedback'
+import { markClientNotificationsRead as saveNotificationReads } from '@/lib/client-notification-mutations'
 import { fetchPortalSection } from '@/lib/client-portal-fetch'
 import { readClientPortalSession, setClientPortalHint } from '@/lib/portal-login-navigation'
 import { invalidateCacheByPrefix } from '@/lib/data-cache'
@@ -93,6 +94,8 @@ function ClientDashboardContent() {
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false)
   const [pushDismissed, setPushDismissed] = useState(false)
   const [pushReady, setPushReady] = useState(false)
+  const logoutPending = useRef(false)
+  const [signingOut, setSigningOut] = useState(false)
 
   // Cloud connections state (Profile tab)
   const [googleConn, setGoogleConn] = useState<any>(null)
@@ -893,34 +896,41 @@ function ClientDashboardContent() {
     }
   }
 
-  const markClientNotificationRead = async (notifId: string) => {
-    void mutateNotifications(prev => prev && Array.isArray(prev.data) ? { ...prev, data: prev.data.map((n: ClientNotification) => n.id === notifId ? { ...n, is_read: true } : n) } : prev, false)
-    await fetch('/api/client/notifications', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: [notifId] }),
-    })
+  const updateReadNotifications = async (ids: string[]) => {
+    try {
+      await saveNotificationReads(ids, confirmed => {
+        const readIds = new Set(confirmed)
+        void mutateNotifications(prev => prev && Array.isArray(prev.data)
+          ? { ...prev, data: prev.data.map((note: ClientNotification) => readIds.has(note.id) ? { ...note, is_read: true } : note) }
+          : prev, false)
+      })
+    } catch {
+      void mutateNotifications()
+      toast({ title: 'Could not mark notifications read', description: 'Please try again.', variant: 'destructive' })
+    }
   }
 
-  const markAllClientNotificationsRead = async () => {
-    const unreadIds = notifications.filter(n => !n.is_read).map(n => n.id)
-    if (unreadIds.length === 0) return
-    void mutateNotifications(prev => prev && Array.isArray(prev.data) ? { ...prev, data: prev.data.map((n: ClientNotification) => ({ ...n, is_read: true })) } : prev, false)
-    await fetch('/api/client/notifications', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: unreadIds }),
-    })
-  }
+  const markClientNotificationRead = (notifId: string) => updateReadNotifications([notifId])
+  const markAllClientNotificationsRead = () => updateReadNotifications(notifications.filter(note => !note.is_read).map(note => note.id))
 
-  const handleLogout = () => {
-    unsubscribePush().catch(console.warn)
-    fetch('/api/client/login', { method: 'DELETE' }).catch(() => { })
-    localStorage.removeItem('netgain_client_session')
-    setSession(null)
-    clearPortalState()
-    toast({ title: 'Logged Out', description: 'Safe travels!' })
-    router.push('/client/login')
+  const handleLogout = async () => {
+    if (logoutPending.current) return
+    logoutPending.current = true
+    setSigningOut(true)
+    try {
+      void unsubscribePush()
+      const response = await fetch('/api/client/login', {
+        method: 'DELETE', credentials: 'same-origin', cache: 'no-store',
+      })
+      if (!response.ok) throw new Error('Sign-out failed')
+      setClientPortalHint(null)
+      clearPortalState()
+      window.location.replace('/client/login')
+    } catch {
+      logoutPending.current = false
+      setSigningOut(false)
+      toast({ title: 'Could not sign out', description: 'Your session is still open. Please try again.', variant: 'destructive' })
+    }
   }
 
   const navigationItems = [
@@ -1297,7 +1307,7 @@ function ClientDashboardContent() {
                 </div>
                 <div className="flex items-center justify-between text-[10.5px]">
                   <span className="text-muted-foreground truncate">{session?.name}</span>
-                  <Button type="button" variant="link" onClick={handleLogout} className="h-auto p-0 text-[10.5px] font-semibold text-orchid hover:text-destructive">
+                  <Button type="button" variant="link" onClick={handleLogout} disabled={signingOut} className="h-auto p-0 text-[10.5px] font-semibold text-orchid hover:text-destructive">
                     Log out
                   </Button>
                 </div>
