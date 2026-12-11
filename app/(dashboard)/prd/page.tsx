@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { Suspense, useState, useEffect } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -23,6 +23,7 @@ import {
 import { formatDate, generateDocId } from '@/lib/utils'
 import { generateBlueprintPrompt, WORKFLOW_STEPS } from '@/lib/ai-utils'
 import type { BlueprintForm } from '@/lib/ai-types'
+import { useAdminDocumentPreview } from '@/hooks/use-admin-document-preview'
 import { useToast } from '@/hooks/use-toast'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
@@ -36,7 +37,7 @@ type PRD = {
   prompt?: string; approvalStatus?: string; blueprintDetails?: BlueprintForm
 }
 
-export default function BlueprintEnginePage() {
+function BlueprintEnginePageContent() {
   const { user } = useUser()
   const [prds, setPrds] = useState<PRD[]>([])
   const [loading, setLoading] = useState(true)
@@ -286,6 +287,11 @@ export default function BlueprintEnginePage() {
     setActiveTab('overview')
   }
 
+  useAdminDocumentPreview(prds, loading ? 'loading' : 'ready', (document: PRD) => {
+    openDetail(document)
+    setActiveTab('documents')
+  })
+
   const featureIcons = [
     { icon: Layers, label: 'Architecture', desc: 'System design & component structure' },
     { icon: Database, label: 'Database', desc: 'Schema, relationships & data models' },
@@ -483,9 +489,9 @@ export default function BlueprintEnginePage() {
               />
               <div className="space-y-2 mt-4">
                 <h4 className="text-xs font-bold text-gold uppercase">Uploaded Documents</h4>
-                {detailPrd?.history && detailPrd.history.filter(h => h.canDownload).length > 0 ? (
+                {detailPrd?.history && detailPrd.history.filter(h => h.canDownload && (h.downloadUrl || h.file_path)).length > 0 ? (
                   <div className="border border-border rounded-lg divide-y divide-border bg-card">
-                    {detailPrd.history.filter(h => h.canDownload).map((h: any, idx: number) => (
+                    {detailPrd.history.filter(h => h.canDownload && (h.downloadUrl || h.file_path)).map((h: any, idx: number) => (
                       <div key={idx} className="flex items-center justify-between p-3 text-xs text-muted-foreground">
                         <div className="flex items-center gap-2">
                           <FileText className="h-4 w-4 text-gold" />
@@ -497,7 +503,7 @@ export default function BlueprintEnginePage() {
                         <a href={h.downloadUrl || h.file_path} target="_blank" rel="noopener noreferrer" download>
                           <Button 
                             variant="ghost" 
-                            size="icon" aria-label="Action" 
+                            size="icon" aria-label="Download uploaded file"
                             className="h-8 w-8 text-muted-foreground hover:text-gold"
                           >
                             <Download className="h-4 w-4" />
@@ -682,4 +688,8 @@ export default function BlueprintEnginePage() {
       </Dialog>
     </div>
   )
+}
+
+export default function BlueprintEnginePage() {
+  return <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading documents…</p>}><BlueprintEnginePageContent /></Suspense>
 }

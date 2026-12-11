@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { Suspense, useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -23,6 +23,7 @@ import {
 import { formatDate, generateDocId } from '@/lib/utils'
 import { generateMarketingReportPrompt, WORKFLOW_STEPS } from '@/lib/ai-utils'
 import type { MarketingIntelligenceForm } from '@/lib/ai-types'
+import { useAdminDocumentPreview } from '@/hooks/use-admin-document-preview'
 import { useToast } from '@/hooks/use-toast'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { PublishDialog } from '@/components/ui/publish-dialog'
@@ -52,7 +53,7 @@ type MarketingReport = {
   client_id?: string;
 }
 
-export default function MarketingIntelligencePage() {
+function MarketingIntelligencePageContent() {
   const { user } = useUser()
   const [reports, setReports] = useState<MarketingReport[]>([])
   const [loading, setLoading] = useState(true)
@@ -309,6 +310,11 @@ export default function MarketingIntelligencePage() {
     setActiveTab('overview')
   }
 
+  useAdminDocumentPreview(reports, loading ? 'loading' : 'ready', (document: MarketingReport) => {
+    openDetail(document)
+    setActiveTab('documents')
+  })
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -534,9 +540,9 @@ export default function MarketingIntelligencePage() {
               />
               <div className="space-y-2 mt-4">
                 <h4 className="text-xs font-bold text-gold uppercase">Uploaded Reports</h4>
-                {detailReport?.history && detailReport.history.filter(h => h.canDownload).length > 0 ? (
+                {detailReport?.history && detailReport.history.filter(h => h.canDownload && (h.downloadUrl || h.file_path)).length > 0 ? (
                   <div className="border border-border rounded-lg divide-y divide-[#152e23] bg-card">
-                    {detailReport.history.filter(h => h.canDownload).map((h: any, idx: number) => (
+                    {detailReport.history.filter(h => h.canDownload && (h.downloadUrl || h.file_path)).map((h: any, idx: number) => (
                       <div key={idx} className="flex items-center justify-between p-3 text-xs text-muted-foreground">
                         <div className="flex items-center gap-2">
                           <FileText className="h-4 w-4 text-gold" />
@@ -548,7 +554,7 @@ export default function MarketingIntelligencePage() {
                         <a href={h.downloadUrl || h.file_path} target="_blank" rel="noopener noreferrer" download>
                           <Button 
                             variant="ghost" 
-                            size="icon" aria-label="Action" 
+                            size="icon" aria-label="Download uploaded file"
                             className="h-8 w-8 text-muted-foreground hover:text-gold"
                           >
                             <Download className="h-4 w-4" />
@@ -650,4 +656,8 @@ export default function MarketingIntelligencePage() {
       />
     </div>
   )
+}
+
+export default function MarketingIntelligencePage() {
+  return <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading documents…</p>}><MarketingIntelligencePageContent /></Suspense>
 }

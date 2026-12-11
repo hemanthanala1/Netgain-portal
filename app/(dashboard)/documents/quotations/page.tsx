@@ -2,6 +2,7 @@
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
 import { useState, useEffect, useMemo, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
+import { useAdminDocumentPreview } from '@/hooks/use-admin-document-preview'
 import { DataTable } from '@/components/ui/data-table'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -407,6 +408,7 @@ function QuotationsPageContent() {
   const [servicesData, setServicesData] = useState<any[]>([])
   const [paymentSchedules, setPaymentSchedules] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
+  const [previewSourceState, setPreviewSourceState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [search, setSearch] = useState('')
   const [showCreate, setShowCreate] = useState(false)
   const [editQuote, setEditQuote] = useState<Quote | null>(null)
@@ -776,12 +778,15 @@ function QuotationsPageContent() {
           }
 
           setCachedData('quotations', { quotes: mappedQuotes, servicesData: mappedSvcs, paymentSchedules: schedules, companyDocs: docsSettings })
+          setPreviewSourceState('ready')
         } catch (err: any) {
+          setPreviewSourceState('error')
           toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
         }
       } else {
         setQuotes(INITIAL)
         setCachedData('quotations', { quotes: INITIAL, servicesData: [], paymentSchedules: [], companyDocs: null })
+        setPreviewSourceState('ready')
       }
       setLoading(false)
     }
@@ -1141,6 +1146,8 @@ function QuotationsPageContent() {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
     return url
   }
+
+  useAdminDocumentPreview(quotes, previewSourceState, handlePreview)
 
   async function handlePreview(q: Quote) {
     setPreviewDoc(q)
