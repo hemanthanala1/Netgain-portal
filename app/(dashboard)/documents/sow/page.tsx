@@ -2,6 +2,7 @@
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
 import { useState, useEffect, useMemo, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
+import { useAdminDocumentPreview } from '@/hooks/use-admin-document-preview'
 import { DataTable } from '@/components/ui/data-table'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -122,6 +123,7 @@ function SOWPageContent() {
   const [quotations, setQuotations] = useState<any[]>([])
   const [servicesMap, setServicesMap] = useState<Record<string, any>>({})
   const [loading, setLoading] = useState(true)
+  const [previewSourceState, setPreviewSourceState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [search, setSearch] = useState('')
   const [showCreate, setShowCreate] = useState(false)
   const [editItem, setEditItem] = useState<SOW | null>(null)
@@ -542,12 +544,15 @@ function SOWPageContent() {
           }
 
           setCachedData('sows', { sows: mappedSows, sourceDocs: docs, servicesMap: mappedSvMap, companyDocs: docsSettings })
+          setPreviewSourceState('ready')
         } catch (err: any) {
+          setPreviewSourceState('error')
           toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
         }
       } else {
         setSows(mockSOWs)
         setCachedData('sows', { sows: mockSOWs, sourceDocs: [], servicesMap: {}, companyDocs: null })
+        setPreviewSourceState('ready')
       }
       setLoading(false)
     }
@@ -785,6 +790,8 @@ function SOWPageContent() {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
     return url
   }
+
+  useAdminDocumentPreview(sows, previewSourceState, handlePreview)
 
   async function handlePreview(sow: SOW) {
     setPreviewDoc(sow)
