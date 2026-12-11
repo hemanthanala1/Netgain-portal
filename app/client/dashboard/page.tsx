@@ -32,6 +32,7 @@ import { usePushNotifications } from '@/hooks/use-push-notifications'
 import { useToast } from '@/hooks/use-toast'
 import { getGoogleDriveErrorMessage } from '@/lib/google-drive-feedback'
 import { fetchPortalSection } from '@/lib/client-portal-fetch'
+import { readClientPortalSession, setClientPortalHint } from '@/lib/portal-login-navigation'
 import { invalidateCacheByPrefix } from '@/lib/data-cache'
 import { hydrateProjectBudgetFields } from '@/lib/project-budget'
 import { cn, getInitials } from '@/lib/utils'
@@ -52,6 +53,8 @@ function ClientDashboardContent() {
 
   const [session, setSession] = useState<ClientPortalSession | null>(null)
   const [sessionReady, setSessionReady] = useState(false)
+  const [sessionCheckFailed, setSessionCheckFailed] = useState(false)
+  const [sessionCheckAttempt, setSessionCheckAttempt] = useState(0)
   const [activeTabState, setActiveTabState] = useState<string>('dashboard')
   const urlTab = searchParams.get('tab')
   const activeTab = urlTab && ALLOWED_TABS.includes(urlTab) ? urlTab : activeTabState
@@ -105,27 +108,22 @@ function ClientDashboardContent() {
 
   // ── 1. Session validation ──────────────────────────────────────────────
   useEffect(() => {
-    let active = true
-    fetch('/api/client/session', { credentials: 'include', cache: 'no-store' })
-      .then(async response => {
-        if (!response.ok) throw new Error('Session expired')
-        return response.json()
-      })
-      .then(({ session: loadedSession }) => {
-        if (active) {
-          setSession(loadedSession)
-          setSessionReady(true)
-        }
-      })
-      .catch(() => {
-        localStorage.removeItem('netgain_client_session')
-        if (active) {
-          clearPortalState()
-          router.replace('/client/login')
-        }
-      })
-    return () => { active = false }
-  }, [clearPortalState, router])
+    const controller = new AbortController()
+    void readClientPortalSession<ClientPortalSession>(controller.signal).then(result => {
+      if (controller.signal.aborted) return
+      if (result.status === 'verified') {
+        setSession(result.session)
+        setSessionReady(true)
+      } else if (result.status === 'signed-out') {
+        setClientPortalHint(null)
+        clearPortalState()
+        router.replace('/client/login')
+      } else {
+        setSessionCheckFailed(true)
+      }
+    })
+    return () => controller.abort()
+  }, [clearPortalState, router, sessionCheckAttempt])
 
   useEffect(() => {
     invalidateCacheByPrefix('client_portal_')
@@ -980,6 +978,18 @@ function ClientDashboardContent() {
     unpaidInvoices: docs.filter(d => d.type === 'Invoice' && d.status.toLowerCase() !== 'paid').length,
     activeProjects: projects.filter(p => p.status === 'active').length,
     latestNotifications: notifications.filter(n => !n.is_read).length,
+  }
+
+  if (sessionCheckFailed && !sessionReady) {
+    return (
+      <div role="alert" className="min-h-screen bg-background text-foreground flex flex-col justify-center items-center gap-4">
+        <p>We couldn’t check your session. Please try again.</p>
+        <Button onClick={() => {
+          setSessionCheckFailed(false)
+          setSessionCheckAttempt(attempt => attempt + 1)
+        }}>Retry</Button>
+      </div>
+    )
   }
 
   if (!sessionReady || !session) {

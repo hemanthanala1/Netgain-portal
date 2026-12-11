@@ -1,31 +1,27 @@
 'use client'
 import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Loader2, Shield, LogIn, Mail, Lock } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
+import { openPortalDashboard, setClientPortalHint } from '@/lib/portal-login-navigation'
 
 export default function ClientLoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
-  const router = useRouter()
   const { toast } = useToast()
-
-  useEffect(() => {
-    void router.prefetch('/client/dashboard')
-  }, [router])
 
   // Clear any existing session when landing on login page
   useEffect(() => {
-    localStorage.removeItem('netgain_client_session')
+    setClientPortalHint(null)
   }, [])
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (loading) return
     if (!email.trim() || !password.trim()) {
       toast({ title: 'Input Required', description: 'Please enter both email and password.', variant: 'destructive' })
       return
@@ -45,13 +41,13 @@ export default function ClientLoginPage() {
       }
 
       // Save session
-      localStorage.setItem('netgain_client_session', JSON.stringify(data.session))
+      if (!data.session) throw new Error('Sign-in did not create a session. Please try again.')
+      setClientPortalHint(data.session)
       toast({ title: 'Welcome Back!', description: `Logged in successfully as ${data.session.name}.` })
-      router.replace('/client/dashboard')
+      openPortalDashboard('client')
     } catch (err: any) {
       console.error(err)
       toast({ title: 'Login Failed', description: err.message || 'Incorrect email or password.', variant: 'destructive' })
-    } finally {
       setLoading(false)
     }
   }
