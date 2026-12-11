@@ -1,31 +1,27 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Eye, EyeOff, Zap } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 import { useToast } from '@/hooks/use-toast'
+import { openPortalDashboard } from '@/lib/portal-login-navigation'
 
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { logSystemActivity } from '@/lib/activity-helper'
 
 export default function LoginPage() {
-  const router = useRouter()
   const { toast } = useToast()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPass, setShowPass] = useState(false)
   const [loading, setLoading] = useState(false)
 
-  useEffect(() => {
-    void router.prefetch('/dashboard')
-  }, [router])
-
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (loading) return
     if (!email || !password) { toast({ title: 'Please fill in all fields', variant: 'destructive' }); return }
     setLoading(true)
 
@@ -38,15 +34,15 @@ export default function LoginPage() {
           setLoading(false)
           return
         }
-        if (data.session) {
-          void logSystemActivity(email, 'User logged in successfully', 'auth')
-          // Set access cookies for middleware
-          document.cookie = `sb-access-token=${data.session.access_token}; path=/; max-age=${data.session.expires_in}`
-          document.cookie = `sb-refresh-token=${data.session.refresh_token}; path=/; max-age=${data.session.expires_in}`
-          document.cookie = `nbos-session=active; path=/`
-          toast({ title: 'Welcome back!', description: 'Logged in successfully.' })
-          router.replace('/dashboard')
-        }
+        if (!data.session) throw new Error('Sign-in did not create a session. Please try again.')
+        void logSystemActivity(email, 'User logged in successfully', 'auth')
+        // Set access cookies for middleware
+        document.cookie = `sb-access-token=${data.session.access_token}; path=/; max-age=${data.session.expires_in}`
+        document.cookie = `sb-refresh-token=${data.session.refresh_token}; path=/; max-age=${data.session.expires_in}`
+        document.cookie = `nbos-session=active; path=/`
+        toast({ title: 'Welcome back!', description: 'Logged in successfully.' })
+        openPortalDashboard('staff')
+        return
       } catch (err: any) {
         toast({ title: 'Auth Error', description: err.message || 'An error occurred during login', variant: 'destructive' })
       }
@@ -54,7 +50,8 @@ export default function LoginPage() {
       // Demo mode — bypass auth if Supabase not configured
       await new Promise(r => setTimeout(r, 800))
       document.cookie = 'nbos-session=demo; path=/'
-      router.replace('/dashboard')
+      openPortalDashboard('staff')
+      return
     }
     setLoading(false)
   }

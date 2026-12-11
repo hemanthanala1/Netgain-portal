@@ -1,7 +1,6 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useTheme } from 'next-themes'
@@ -10,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useToast } from '@/hooks/use-toast'
+import { openPortalDashboard, setClientPortalHint, clearClientPortalSession } from '@/lib/portal-login-navigation'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { 
   Shield, 
@@ -36,7 +36,6 @@ import {
 } from 'lucide-react'
 
 export default function Homepage() {
-  const router = useRouter()
   const { toast } = useToast()
   const { theme, setTheme } = useTheme()
 
@@ -87,6 +86,7 @@ export default function Homepage() {
   // Handle Client Login
   const handleClientLogin = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (loading) return
     if (!email.trim() || !password.trim()) {
       toast({ title: 'Input Required', description: 'Please enter both email and password.', variant: 'destructive' })
       return
@@ -105,12 +105,12 @@ export default function Homepage() {
         throw new Error(data.error || 'Login failed')
       }
 
-      localStorage.setItem('netgain_client_session', JSON.stringify(data.session))
+      if (!data.session) throw new Error('Sign-in did not create a session. Please try again.')
+      setClientPortalHint(data.session)
       toast({ title: 'Welcome Back!', description: `Logged in successfully as ${data.session.name}.` })
-      router.replace('/client/dashboard')
+      openPortalDashboard('client')
     } catch (err: any) {
       toast({ title: 'Client Auth Failed', description: err.message || 'Invalid credentials.', variant: 'destructive' })
-    } finally {
       setLoading(false)
     }
   }
@@ -118,6 +118,7 @@ export default function Homepage() {
   // Handle Admin Login
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (loading) return
     if (!email.trim() || !password.trim()) {
       toast({ title: 'Input Required', description: 'Please enter admin email and password.', variant: 'destructive' })
       return
@@ -132,13 +133,14 @@ export default function Homepage() {
           setLoading(false)
           return
         }
-        if (data.session) {
-          document.cookie = `sb-access-token=${data.session.access_token}; path=/; max-age=${data.session.expires_in}`
-          document.cookie = `sb-refresh-token=${data.session.refresh_token}; path=/; max-age=${data.session.expires_in}`
-          document.cookie = `nbos-session=active; path=/`
-          toast({ title: 'System Granted', description: 'Welcome to Netgain Operating Portal.' })
-          router.replace('/dashboard')
-        }
+        if (!data.session) throw new Error('Sign-in did not create a session. Please try again.')
+        await clearClientPortalSession()
+        document.cookie = `sb-access-token=${data.session.access_token}; path=/; max-age=${data.session.expires_in}`
+        document.cookie = `sb-refresh-token=${data.session.refresh_token}; path=/; max-age=${data.session.expires_in}`
+        document.cookie = `nbos-session=active; path=/`
+        toast({ title: 'System Granted', description: 'Welcome to Netgain Operating Portal.' })
+        openPortalDashboard('staff')
+        return
       } catch (err: any) {
         toast({ title: 'Auth Error', description: err.message || 'An error occurred during sign in', variant: 'destructive' })
       }
@@ -147,7 +149,8 @@ export default function Homepage() {
       await new Promise(r => setTimeout(r, 600))
       document.cookie = 'nbos-session=demo; path=/'
       toast({ title: 'Demo Admin Active', description: 'Redirecting to Admin Operating Dashboard...' })
-      router.replace('/dashboard')
+      openPortalDashboard('staff')
+      return
     }
     setLoading(false)
   }

@@ -155,6 +155,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined
     queueMicrotask(() => {
       if (active) void refreshUser()
     })
@@ -165,8 +166,14 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
           syncAccessTokenCookie(session.access_token, session.expires_in)
         }
         if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
-          void refreshUser()
+          // Supabase dispatches auth listeners before releasing its auth lock.
+          // Start the profile refresh in a later task to avoid re-entering it.
+          clearTimeout(refreshTimer)
+          refreshTimer = setTimeout(() => {
+            if (active) void refreshUser()
+          }, 0)
         } else if (event === 'SIGNED_OUT') {
+          clearTimeout(refreshTimer)
           syncAccessTokenCookie(null)
           invalidateCache('user_profile')
           setUser(null)
@@ -176,6 +183,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
 
       return () => {
         active = false
+        clearTimeout(refreshTimer)
         subscription.unsubscribe()
       }
     }

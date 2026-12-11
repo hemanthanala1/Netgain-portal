@@ -73,7 +73,9 @@ async function main() {
   assert.equal(started.size, 0)
 
   const client = fs.readFileSync('app/client/dashboard/page.tsx', 'utf8')
-  assert.equal(client.match(/fetch\('\/api\/client\/session'/g)?.length, 1)
+  assert.equal(client.match(/readClientPortalSession<ClientPortalSession>\(/g)?.length, 1)
+  const sessionReader = fs.readFileSync('lib/portal-login-navigation.ts', 'utf8')
+  assert.equal(sessionReader.match(/fetch\('\/api\/client\/session'/g)?.length, 1)
   const core = client.slice(client.indexOf('const fetchCoreDocsAndProjects'), client.indexOf('const { data: settingsData'))
   assert.doesNotMatch(core, /fetchSharedSettings|\/api\/settings/)
   assert.match(client, /if \(!sessionReady \|\| !session\)/)
