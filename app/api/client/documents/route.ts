@@ -31,18 +31,21 @@ export async function GET(request: NextRequest) {
   // Never expose signing capabilities belonging to another client or an expired link.
   const ids = Array.from(new Set(allowedDocuments.values()))
   result.tokens = { data: [] }
-  if (ids.length) {
-    const { data } = await supabaseAdmin!.from('document_tokens').select('document_id,document_type,token,expires_at').in('document_id', ids).eq('status', 'active')
-    result.tokens.data = (data || []).filter(row => allowedDocuments.has(`${row.document_type}:${row.document_id}`) && (!row.expires_at || new Date(row.expires_at).getTime() > Date.now()))
-  }
   result.timeline = { data: [] }
   if (ids.length) {
-    // Internal review notes and staff identities are never part of client history.
-    const { data, error } = await supabaseAdmin!.from('document_timeline')
-      .select('document_id,document_type,event,created_at').in('document_id', ids)
-      .in('event', ['sent', 'viewed', 'downloaded', 'signed', 'completed']).order('created_at', { ascending: true })
-    result.timeline = { data: error ? [] : (data || []).filter(row => allowedDocuments.has(`${row.document_type}:${row.document_id}`)),
-      ...(error ? { error: 'Document history temporarily unavailable' } : {}) }
+    // Both reads depend on the same verified IDs, not on each other.
+    const [{ data: tokens }, { data: timeline, error: timelineError }] = await Promise.all([
+      supabaseAdmin!.from('document_tokens').select('document_id,document_type,token,expires_at').in('document_id', ids).eq('status', 'active'),
+      // Internal review notes and staff identities are never part of client history.
+      supabaseAdmin!.from('document_timeline')
+        .select('document_id,document_type,event,created_at').in('document_id', ids)
+        .in('event', ['sent', 'viewed', 'downloaded', 'signed', 'completed']).order('created_at', { ascending: true }),
+    ])
+    result.tokens.data = (tokens || []).filter(row => allowedDocuments.has(`${row.document_type}:${row.document_id}`) && (!row.expires_at || new Date(row.expires_at).getTime() > Date.now()))
+    result.timeline = {
+      data: timelineError ? [] : (timeline || []).filter(row => allowedDocuments.has(`${row.document_type}:${row.document_id}`)),
+      ...(timelineError ? { error: 'Document history temporarily unavailable' } : {}),
+    }
   }
   return NextResponse.json(result, { headers: { 'Cache-Control': 'private, no-store' } })
 }

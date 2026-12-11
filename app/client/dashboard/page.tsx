@@ -33,7 +33,6 @@ import { useToast } from '@/hooks/use-toast'
 import { getGoogleDriveErrorMessage } from '@/lib/google-drive-feedback'
 import { fetchPortalSection } from '@/lib/client-portal-fetch'
 import { invalidateCacheByPrefix } from '@/lib/data-cache'
-import { fetchSharedSettings } from '@/lib/download-helper'
 import { hydrateProjectBudgetFields } from '@/lib/project-budget'
 import { cn, getInitials } from '@/lib/utils'
 
@@ -305,7 +304,7 @@ function ClientDashboardContent() {
     router.replace('/client/login')
   }, [clearPortalState, router])
 
-  // 2a. Core Documents, Projects, Session & Company Settings
+  // 2a. Core documents and projects (session is already verified)
   const clientId = session?.clientId
   const fetchCoreDocsAndProjects = useCallback(async () => {
     if (!clientId) return null
@@ -316,20 +315,6 @@ function ClientDashboardContent() {
     }
     if (!coreResponse.ok) throw new Error('Unable to load documents and projects.')
     const core: Record<string, { data: any[]; error?: string }> = await coreResponse.json()
-
-    const [compSettings, clDetails] = await Promise.all([
-      fetchSharedSettings(true),
-      fetch('/api/client/session', { credentials: 'include', cache: 'no-store' })
-        .then(async res => {
-          if (res.status === 401 || res.status === 403) {
-            handleUnauthorizedResponse()
-            return null
-          }
-          const json = await res.json().catch(() => ({}))
-          return res.ok ? json.session : null
-        })
-        .catch(() => null),
-    ])
 
     const matchDoc = (doc: any) => doc.client_id === clientId
     const sectionErrors: string[] = []
@@ -370,9 +355,15 @@ function ClientDashboardContent() {
         })
       })
 
+    const timelineByDoc = new Map<string, any[]>()
+    for (const entry of core.timeline?.data || []) {
+      const key = JSON.stringify([entry.document_type, entry.document_id])
+      const events = timelineByDoc.get(key) || []
+      events.push(entry)
+      timelineByDoc.set(key, events)
+    }
     for (const doc of combined) {
-      doc.raw.documentTimeline = (core.timeline?.data || []).filter((entry: any) =>
-        entry.document_id === doc.id && entry.document_type === doc.type)
+      doc.raw.documentTimeline = timelineByDoc.get(JSON.stringify([doc.type, doc.id])) || []
     }
 
     const matchedProjects: ClientProject[] = (core.projects?.data || []).filter(matchDoc).map((p: any) => {
@@ -406,7 +397,7 @@ function ClientDashboardContent() {
       s => !s || s.error || !Array.isArray(s.data)
     )
 
-    return { compSettings, clDetails, docs: combined, projects: matchedProjects, sectionErrors, coreDocsIncomplete }
+    return { docs: combined, projects: matchedProjects, sectionErrors, coreDocsIncomplete }
   }, [clientId, handleUnauthorizedResponse])
 
   const {
@@ -422,8 +413,14 @@ function ClientDashboardContent() {
 
   const docs = useMemo(() => coreData?.docs || [], [coreData])
   const projects = useMemo(() => coreData?.projects || [], [coreData])
-  const companySettings = coreData?.compSettings ?? null
-  const clientDetails = coreData?.clDetails ?? null
+  // Public portal settings are used by payment and meeting views, not needed
+  // to paint the overview. Fetch independently of documents and projects.
+  const { data: settingsData, mutate: mutateSettings } = useSWR(
+    session?.clientId ? ['client_public_settings', session.clientId] : null,
+    () => fetchPortalSection('/api/settings', { credentials: 'include' }),
+    { revalidateOnFocus: true, dedupingInterval: 60000 }
+  )
+  const companySettings = settingsData?.error ? null : settingsData ?? null
   const loading = Boolean(sessionReady && session && coreLoading && !coreData && !coreSwrError)
   const loadFailed = Boolean(coreSwrError)
   const realtimeConnected = Boolean(coreData && !coreSwrError)
@@ -539,6 +536,7 @@ function ClientDashboardContent() {
     if (isRefresh && !silent) setRefreshing(true)
     await Promise.all([
       mutateCore(),
+      isRefresh && !silent ? mutateSettings() : Promise.resolve(),
       mutateNotifications(),
       mutateMeetings(),
       mutateAdsReports(),
@@ -984,17 +982,11 @@ function ClientDashboardContent() {
     latestNotifications: notifications.filter(n => !n.is_read).length,
   }
 
-  if (!sessionReady || loading) {
+  if (!sessionReady || !session) {
     return (
-      <div className="min-h-screen bg-background text-foreground flex flex-col justify-center items-center gap-4">
-        {sessionReady && session && loadFailed ? (
-          <>
-            <p>Your portal could not be loaded.</p>
-            <Button onClick={() => { void refreshAllSections(true) }}>Retry</Button>
-          </>
-        ) : (
-          <Loader2 className="h-10 w-10 animate-spin text-primary" />
-        )}
+      <div role="status" className="min-h-screen bg-background text-foreground flex flex-col justify-center items-center gap-4">
+        <Loader2 className="h-10 w-10 animate-spin text-primary" />
+        <span className="sr-only">Opening your client portal</span>
       </div>
     )
   }
@@ -1002,6 +994,7 @@ function ClientDashboardContent() {
   const currentDoc = selectedDoc ? (docs.find(d => d.id === selectedDoc.id && d.type === selectedDoc.type) || selectedDoc) : null
   const isDocListTab = ['quotations', 'sow', 'agreements', 'invoices', 'marketing', 'documents'].includes(activeTab)
   const isProjectWorkspaceTab = ['projects', 'workspace-reqs', 'workspace-tasks', 'workspace-files', 'workspace-reports', 'workspace-approvals'].includes(activeTab)
+  const showCoreLoading = loading && (activeTab === 'dashboard' || isDocListTab || isProjectWorkspaceTab)
 
   return (
     <>
@@ -1345,7 +1338,14 @@ function ClientDashboardContent() {
               <GlobalSearch />
             </div>
 
-            {activeTab === 'dashboard' && !currentDoc && (
+            {showCoreLoading && (
+              <div role="status" className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                Loading projects and documents…
+              </div>
+            )}
+
+            {!showCoreLoading && activeTab === 'dashboard' && !currentDoc && (
               <HomeSection
                 session={session}
                 docs={docs}
@@ -1370,7 +1370,7 @@ function ClientDashboardContent() {
               />
             )}
 
-            {isDocListTab && !currentDoc && (
+            {!showCoreLoading && isDocListTab && !currentDoc && (
               <DocumentsBillingSection
                 activeTab={activeTab}
                 docs={docs}
@@ -1384,7 +1384,7 @@ function ClientDashboardContent() {
               />
             )}
 
-            {isProjectWorkspaceTab && !currentDoc && (
+            {!showCoreLoading && isProjectWorkspaceTab && !currentDoc && (
               <ProjectsWorkspaceSection
                 activeTab={activeTab}
                 session={session}
@@ -1487,15 +1487,15 @@ function ClientDashboardContent() {
                     </div>
                     <div>
                       <p className="text-muted-foreground font-medium">Authorized Domain / Website</p>
-                      <p className="text-foreground font-bold text-sm mt-0.5 break-all">{clientDetails?.website || session?.website || ''}</p>
+                      <p className="text-foreground font-bold text-sm mt-0.5 break-all">{session?.website || ''}</p>
                     </div>
                     <div>
                       <p className="text-muted-foreground font-medium">GST registration</p>
-                      <p className="text-foreground font-bold text-sm mt-0.5">{clientDetails?.gst || session?.gst || 'GST not provided'}</p>
+                      <p className="text-foreground font-bold text-sm mt-0.5">{session?.gst || 'GST not provided'}</p>
                     </div>
                     <div className="sm:col-span-2">
                       <p className="text-muted-foreground font-medium">Billing Address</p>
-                      <p className="text-foreground font-bold text-sm mt-0.5">{clientDetails?.address || session?.address || '—'}</p>
+                      <p className="text-foreground font-bold text-sm mt-0.5">{session?.address || '—'}</p>
                     </div>
                   </CardContent>
                 </Card>
