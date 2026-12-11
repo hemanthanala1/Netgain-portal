@@ -126,7 +126,6 @@ export default function DashboardPage() {
     meetings: any[]
     approvals: any[]
     systemLogs: any[]
-    projectReqs: any[]
     teamMembers: any[]
     expenses: any[]
     supportTickets: any[]
@@ -140,7 +139,6 @@ export default function DashboardPage() {
     meetings: [],
     approvals: [],
     systemLogs: [],
-    projectReqs: [],
     teamMembers: [],
     expenses: [],
     supportTickets: [],
@@ -185,12 +183,12 @@ export default function DashboardPage() {
       setRawData({
         clients: [], invoices: [], projects: [], quotations: [], sows: [],
         agreements: [], meetings: [], approvals: [], systemLogs: [],
-        projectReqs: [], teamMembers: [], expenses: [], supportTickets: []
+        teamMembers: [], expenses: [], supportTickets: []
       })
       setLoading(false)
       return
     }
-    const cacheKey = `dashboard_raw_v4_${user.id}_${permissionKey}`
+    const cacheKey = `dashboard_raw_v5_${user.id}_${permissionKey}`
     const cached = getCachedData<any>(cacheKey)
     if (cached) {
       setRawData(cached)
@@ -199,7 +197,7 @@ export default function DashboardPage() {
       setRawData({
         clients: [], invoices: [], projects: [], quotations: [], sows: [],
         agreements: [], meetings: [], approvals: [], systemLogs: [],
-        projectReqs: [], teamMembers: [], expenses: [], supportTickets: []
+        teamMembers: [], expenses: [], supportTickets: []
       })
       setLoading(true)
     }
@@ -215,21 +213,19 @@ export default function DashboardPage() {
           { data: dbMeetings },
           { data: approvals },
           { data: systemLogs },
-          { data: projectReqs },
           { data: teamMembers },
           { data: expenses },
           { data: supportTickets },
         ] = await Promise.all([
-          hasPermission('crm', 'read') ? supabase.from('crm_clients').select('*') : Promise.resolve({ data: null }),
+          hasPermission('crm', 'read') ? supabase.from('crm_clients').select('created_at, last_contact, status') : Promise.resolve({ data: null }),
           hasPermission('documents', 'read') || hasPermission('finance', 'read') ? supabase.from('invoices').select('*') : Promise.resolve({ data: null }),
           hasPermission('projects', 'read') ? supabase.from('projects').select('*') : Promise.resolve({ data: null }),
           hasPermission('documents', 'read') || hasPermission('crm', 'read') ? supabase.from('quotations').select('*') : Promise.resolve({ data: null }),
-          hasPermission('documents', 'read') ? supabase.from('sows').select('*') : Promise.resolve({ data: null }),
-          hasPermission('documents', 'read') ? supabase.from('agreements').select('*') : Promise.resolve({ data: null }),
-          hasPermission('meetings', 'read') ? supabase.from('meetings').select('*') : Promise.resolve({ data: null }),
-          hasPermission('support', 'read') ? supabase.from('document_approvals').select('*') : Promise.resolve({ data: null }),
-          hasPermission('team', 'manage') ? supabase.from('system_activities').select('*').order('created_at', { ascending: false }).limit(50) : Promise.resolve({ data: null }),
-          hasPermission('projects', 'read') || hasPermission('prd', 'read') ? supabase.from('project_requirements').select('*') : Promise.resolve({ data: null }),
+          hasPermission('documents', 'read') ? supabase.from('sows').select('id, status, signed_at') : Promise.resolve({ data: null }),
+          hasPermission('documents', 'read') ? supabase.from('agreements').select('id, status, signed_at, created, created_at') : Promise.resolve({ data: null }),
+          hasPermission('meetings', 'read') ? supabase.from('meetings').select('id, status, meeting_date, created_at') : Promise.resolve({ data: null }),
+          hasPermission('support', 'read') ? supabase.from('document_approvals').select('status, created_at') : Promise.resolve({ data: null }),
+          hasPermission('team', 'manage') ? supabase.from('system_activities').select('id, user_email, action, module, record_id, created_at').order('created_at', { ascending: false }).limit(50) : Promise.resolve({ data: null }),
           hasPermission('team', 'read') ? supabase.from('team_members').select('id, name, role, hourly_rate') : Promise.resolve({ data: null }),
           hasPermission('finance', 'read') ? supabase.from('expenses').select('id, amount, date, created_at') : Promise.resolve({ data: null }),
           hasPermission('support', 'read') ? supabase.from('client_notifications').select('id, title, status, created_at, type').eq('type', 'support') : Promise.resolve({ data: null }),
@@ -245,7 +241,6 @@ export default function DashboardPage() {
           meetings: dbMeetings || [],
           approvals: approvals || [],
           systemLogs: systemLogs || [],
-          projectReqs: projectReqs || [],
           teamMembers: teamMembers || [],
           expenses: expenses || [],
           supportTickets: supportTickets || [],
@@ -285,7 +280,6 @@ export default function DashboardPage() {
     if (hasPermission('projects', 'read')) {
       channel = channel
         .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, scheduleReload)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'project_requirements' }, scheduleReload)
     }
     if (hasPermission('documents', 'read') || hasPermission('finance', 'read')) {
       channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, scheduleReload)
