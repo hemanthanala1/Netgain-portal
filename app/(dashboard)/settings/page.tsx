@@ -30,6 +30,7 @@ import { TemplateSelector, type TemplateId } from '@/components/ui/template-sele
 import { DocumentTemplatesTab } from '@/components/settings/document-templates-tab'
 import { PageHeader } from '@/components/ui/page-header'
 import { cn } from '@/lib/utils'
+import { getGoogleDriveConnectionState, getGoogleDriveErrorMessage } from '@/lib/google-drive-feedback'
 
 // Component definitions moved outside to prevent re-creation on each render
 const FieldRow = ({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) => (
@@ -333,7 +334,8 @@ function SettingsPageContent() {
 
   const [isGoogleConnected, setIsGoogleConnected] = useState(false)
   const [googleEmail, setGoogleEmail] = useState<string | null>(null)
-  const [driveConn, setDriveConn] = useState<{ connected: boolean; email?: string; storageUsed?: number; storageTotal?: number } | null>(null)
+  const [driveConn, setDriveConn] = useState<{ connected: boolean; status?: string; email?: string; storageUsed?: number; storageTotal?: number } | null>(null)
+  const driveConnectionState = getGoogleDriveConnectionState(driveConn)
   const [loadingDriveConn, setLoadingDriveConn] = useState(false)
   const [actioningDriveConn, setActioningDriveConn] = useState(false)
   const [testingChannel, setTestingChannel] = useState<string | null>(null)
@@ -674,19 +676,9 @@ function SettingsPageContent() {
           })
           window.history.replaceState({}, '', '/settings?tab=comms')
         } else if (tab === 'storage' && error) {
-          const driveOAuthErrors: Record<string, string> = {
-            google_oauth_not_configured: 'Google Drive OAuth is not configured in the production environment. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, then redeploy.',
-            google_oauth_client_invalid: 'Google rejected the OAuth client credentials. Confirm the production client ID and secret belong to the same Web application client.',
-            google_redirect_uri_mismatch: 'Google rejected the callback URL. Confirm NEXT_PUBLIC_APP_URL matches this site and that its /api/storage/google/callback URL is an authorized redirect URI for the OAuth client.',
-            google_authorization_code_invalid: 'Google could not exchange the authorization code. It may have expired or already been used; start the connection again.',
-            token_exchange_failed: 'Google could not complete the token exchange. Check the server logs for the Google OAuth error code, then verify the production client secret and authorized callback URL.',
-            consent_required: 'Google did not return a refresh token. Remove this app from your Google Account connections and connect again to grant offline access.',
-            unauthorized: 'Your portal session could not be validated after Google returned. Sign in again, then retry the connection.',
-            database_save_failed: 'Google authorized the account, but the portal could not save the connection. Check the server database logs.',
-          }
           toast({
             title: 'Google Drive Connection Failed',
-            description: driveOAuthErrors[error] || 'Google Drive connection failed. Check the server logs for the OAuth error details and try again.',
+            description: getGoogleDriveErrorMessage(error),
             variant: 'destructive'
           })
           window.history.replaceState({}, '', '/settings?tab=storage')
@@ -2465,21 +2457,25 @@ function SettingsPageContent() {
                       <p className="text-sm font-semibold">Google Drive Account</p>
                       {loadingDriveConn ? (
                         <Badge variant="outline" className="text-[10px]">Checking…</Badge>
-                      ) : driveConn?.connected ? (
+                      ) : driveConnectionState === 'connected' ? (
                         <Badge variant="outline" className="text-[10px] border-emerald-500/30 bg-emerald-500/10 text-emerald-500">Connected</Badge>
+                      ) : driveConnectionState === 'reconnect' ? (
+                        <Badge variant="outline" className="text-[10px] border-amber-500/30 text-amber-600 dark:text-amber-400">Reconnect needed</Badge>
                       ) : (
                         <Badge variant="outline" className="text-[10px] text-muted-foreground">Not connected</Badge>
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      {driveConn?.connected
-                        ? `Linked to ${driveConn.email || 'Google Drive'} — new and existing projects automatically provision their Drive workspace folder.`
-                        : 'Connect Google Drive once here to enable automatic project Drive workspaces and direct Drive uploads.'}
+                      {driveConnectionState === 'connected'
+                        ? `Linked to ${driveConn?.email || 'Google Drive'} — new and existing projects automatically provision their Drive workspace folder.`
+                        : driveConnectionState === 'reconnect'
+                          ? 'Your existing Drive link needs attention. Reconnect to restore access without unlinking first.'
+                          : 'Connect Google Drive once here to enable automatic project Drive workspaces and direct Drive uploads.'}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  {driveConn?.connected ? (
+                  {driveConn?.connected && (
                     <Button
                       type="button"
                       variant="outline"
@@ -2491,17 +2487,18 @@ function SettingsPageContent() {
                       {actioningDriveConn ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Unlink className="h-3.5 w-3.5" />}
                       Disconnect
                     </Button>
-                  ) : (
+                  )}
+                  {driveConnectionState !== 'connected' && (
                     <Button
                       type="button"
                       variant="gold"
                       size="sm"
-                      disabled={actioningDriveConn}
+                      disabled={loadingDriveConn || actioningDriveConn}
                       onClick={() => { void handleConnectGoogleDrive() }}
                       className="text-xs h-8 gap-1.5 font-medium"
                     >
                       {actioningDriveConn ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Link className="h-3.5 w-3.5" />}
-                      Connect Google Drive
+                      {driveConnectionState === 'reconnect' ? 'Reconnect Google Drive' : 'Connect Google Drive'}
                     </Button>
                   )}
                 </div>
