@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Save, Upload, Eye, EyeOff, Shield, Activity, LogOut, CheckCircle2, Loader2, Camera, Link2, Cloud, RefreshCw, AlertTriangle, Unlink, HardDrive } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
+import { getGoogleDriveErrorMessage } from '@/lib/google-drive-feedback'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { formatDateTime, getInitials } from '@/lib/utils'
 import { useUser } from '@/components/user-provider'
@@ -166,7 +167,7 @@ function ProfileContent() {
       toast({ title: 'Account Connected!', description: 'Your Google Drive account is now linked to your profile.' })
       router.replace('/profile')
     } else if (error) {
-      toast({ title: 'Connection Failed', description: decodeURIComponent(error) || 'OAuth callback failed', variant: 'destructive' })
+      toast({ title: 'Connection Failed', description: getGoogleDriveErrorMessage(error), variant: 'destructive' })
       router.replace('/profile')
     }
   }, [searchParams])

@@ -30,6 +30,7 @@ import type {
 } from '@/components/client-portal/types'
 import { usePushNotifications } from '@/hooks/use-push-notifications'
 import { useToast } from '@/hooks/use-toast'
+import { getGoogleDriveErrorMessage } from '@/lib/google-drive-feedback'
 import { fetchPortalSection } from '@/lib/client-portal-fetch'
 import { invalidateCacheByPrefix } from '@/lib/data-cache'
 import { fetchSharedSettings } from '@/lib/download-helper'
@@ -200,7 +201,7 @@ function ClientDashboardContent() {
       toast({ title: '⚠️ Google OAuth Not Configured', description: 'Please contact support to configure Google Client Credentials.', variant: 'destructive' })
       window.history.replaceState({}, '', '/client/dashboard?tab=profile')
     } else if (error) {
-      toast({ title: '⚠️ Connection Error', description: decodeURIComponent(error), variant: 'destructive' })
+      toast({ title: '⚠️ Connection Error', description: getGoogleDriveErrorMessage(error), variant: 'destructive' })
       window.history.replaceState({}, '', '/client/dashboard?tab=profile')
     }
   }, [searchParams, toast])
