@@ -9,4 +9,11 @@ r=exportsObject.proxy(request('/dashboard',{nbos_client_token:'client'}));assert
 r=exportsObject.proxy(request('/dashboard'));assert.ok(r.url.endsWith('/login'));
 assert.equal(exportsObject.proxy(request('/dashboard',{'sb-access-token':'staff'})).kind,'next');
 assert.equal(exportsObject.config.matcher[0],'/((?!_next/static|_next/image|favicon.ico|logo.png|api).*)');
+for (const path of ['/sw.js','/manifest.json','/icon-192.png','/icon-72.png']) {
+  for (const cookies of [{},{nbos_client_token:'client'}]) {
+    const result = exportsObject.proxy(request(path,cookies));
+    assert.equal(result.kind,'next',path);
+    assert.equal(result.cookies.setArgs,undefined);
+  }
+}
 console.log('Proxy migration checks passed: public routes, staff login switching, client redirect, missing staff cookie, matcher preservation. Server API authorization remains separate.');

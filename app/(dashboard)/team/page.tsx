@@ -250,6 +250,10 @@ export default function TeamPage() {
 
   const handleAddOrEdit = async () => {
     if (!form.name || !form.email) { toast({ title: 'Fill required fields', variant: 'destructive' }); return }
+    if (!editId && isSupabaseConfigured() && form.password.trim().length < 12) {
+      toast({ title: 'Set a unique password', description: 'Use at least 12 characters for a new team member.', variant: 'destructive' })
+      return
+    }
     if (editId && form.password && form.password.length < 8) {
       toast({ title: 'Password is too short', description: 'Use at least 8 characters.', variant: 'destructive' })
       return
@@ -811,7 +815,7 @@ export default function TeamPage() {
           <FormInput label="Phone" placeholder="Mobile number" value={form.phone} onChange={e => setForm({...form, phone: e.target.value})} />
           <FormSelect label="Role" value={form.role} onChange={e => setForm({...form, role: e.target.value})} options={ROLES.filter(r => r !== 'Founder').map(r => ({ label: r, value: r }))} />
           <FormInput label="Hourly Cost / Rate (₹/hr)" type="number" placeholder="500" value={String(form.hourly_rate)} onChange={e => setForm({...form, hourly_rate: Number(e.target.value) || 0})} />
-          {!editId && <FormInput label="Temporary Password" type="password" autoComplete="new-password" placeholder="Must be changed on first login" value={form.password} onChange={e => setForm({...form, password: e.target.value})} />}
+          {!editId && <FormInput label="Temporary Password" type="password" autoComplete="new-password" placeholder="Choose a unique password (12+ characters)" value={form.password} onChange={e => setForm({...form, password: e.target.value})} />}
           {editId && isSupabaseConfigured() && (
             <FormInput
               label="Set New Password (optional)"

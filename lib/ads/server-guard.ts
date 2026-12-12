@@ -68,7 +68,8 @@ export async function authenticateClientRequest(
   if (!supabaseAdmin) return { session: null, errorResponse: NextResponse.json({ error: 'Authentication unavailable' }, { status: 503 }) }
   const { data: account, error } = await supabaseAdmin.from('client_accounts')
     .select('id, client_id, email, status, auth_user_id').eq('id', session.clientAccountId).maybeSingle()
-  if (error || !account || account.status !== 'active' || !session.authUserId || account.auth_user_id !== session.authUserId || account.client_id !== session.clientId || account.email !== session.email) {
+  if (error) return { session: null, errorResponse: NextResponse.json({ error: 'Authentication temporarily unavailable' }, { status: 503 }) }
+  if (!account || account.status !== 'active' || !session.authUserId || account.auth_user_id !== session.authUserId || account.client_id !== session.clientId || account.email !== session.email) {
     return { session: null, errorResponse: NextResponse.json({ error: 'Client account is inactive or session is no longer valid' }, { status: 401 }) }
   }
   return { session, errorResponse: null }

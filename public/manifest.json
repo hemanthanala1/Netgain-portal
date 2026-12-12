@@ -1,7 +1,7 @@
 {
   "name": "Netgain Portal",
   "short_name": "Netgain Portal",
-  "description": "Netgain Portal — all-in-one business operating platform for managing clients, quotations, invoices, projects, CRM, marketing, and business operations.",
+  "description": "Manage projects, documents and client work in Netgain Portal.",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
@@ -22,11 +22,14 @@
     },
     {
       "src": "/logo.png",
-      "sizes": "512x512",
+      "sizes": "1024x1024",
       "type": "image/png",
       "purpose": "any maskable"
     }
   ],
-  "categories": ["business", "productivity"],
+  "categories": [
+    "business",
+    "productivity"
+  ],
   "lang": "en"
 }

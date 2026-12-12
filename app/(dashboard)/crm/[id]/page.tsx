@@ -148,12 +148,14 @@ function ClientDetailPage({ id }: { id: string }) {
     const newStatus = portalAccount.status === 'active' ? 'inactive' : 'active'
     setPortalAction(true)
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('client_accounts')
         .update({ status: newStatus })
         .eq('id', portalAccount.id)
-      if (error) {
-        toast({ title: 'Error updating status', description: error.message, variant: 'destructive' })
+        .select('id')
+        .maybeSingle()
+      if (error || !data?.id) {
+        toast({ title: 'Error updating status', description: error?.message || 'No account was updated. Refresh and check your permissions.', variant: 'destructive' })
       } else {
         toast({ title: newStatus === 'active' ? 'Account Activated ✓' : 'Account Deactivated', description: `Portal access has been ${newStatus === 'active' ? 'restored' : 'suspended'}.` })
         await fetchPortalAccount(id)
