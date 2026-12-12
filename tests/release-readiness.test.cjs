@@ -20,7 +20,7 @@ test('notification updates batch correctly and only confirm successful responses
     fetch: async (_, init) => {
       assert.equal(init.method, 'PATCH')
       requests.push(JSON.parse(init.body).ids)
-      return { ok: requests.length === 1 }
+      return { ok: requests.length === 1, json: async () => ({ confirmedIds: requests.at(-1) }) }
     },
   })
   const ids = Array.from({ length: 501 }, (_, i) => String(i))

@@ -11,20 +11,16 @@ import { Popover, PopoverAnchor, PopoverContent } from './popover'
 import { Search, Loader2, X, Clock, HelpCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-interface SearchResultItem {
-  id: string
-  title: string
-  subtitle: string
-  link: string
-}
+import { SEARCH_LIMIT, highlightParts, type SearchItem as SearchResultItem } from '@/lib/global-search'
+import { supabase } from '@/lib/supabase'
 
 function HighlightText({ text, query }: { text: string; query: string }) {
   if (!query) return <span>{text}</span>
-  const parts = text.split(new RegExp(`(${query})`, 'gi'))
+  const parts = highlightParts(text, query)
   return (
     <span>
       {parts.map((part, i) =>
-        part.toLowerCase() === query.toLowerCase() ? (
+        part.toLowerCase() === query.trim().toLowerCase() ? (
           <mark key={i} className="bg-primary/20 text-primary px-0.5 rounded font-semibold">{part}</mark>
         ) : (
           part
@@ -36,8 +32,16 @@ function HighlightText({ text, query }: { text: string; query: string }) {
 
 export function GlobalSearch() {
   const [query, setQuery] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [results, setResults] = useState<Record<string, SearchResultItem[]>>({})
+  const [outcome, setOutcome] = useState<{
+    term: string
+    results: Record<string, SearchResultItem[]>
+    error?: string
+    partial?: boolean
+  } | null>(null)
+  const term = query.trim()
+  const currentOutcome = outcome?.term === term ? outcome : null
+  const loading = term.length >= 2 && !currentOutcome
+  const results = currentOutcome?.results
   const [isOpen, setIsOpen] = useState(false)
   const [recent, setRecent] = useState<string[]>([])
   const [selectedIndex, setSelectedIndex] = useState(-1)
@@ -46,75 +50,39 @@ export function GlobalSearch() {
   const inputRef = useRef<HTMLInputElement>(null)
   const router = useRouter()
 
-  // Load recent searches
   useEffect(() => {
-    const saved = localStorage.getItem('nbos_recent_searches')
-    if (saved) {
-      let active = true
-      queueMicrotask(() => {
-        if (!active) return
-        try {
-          setRecent(JSON.parse(saved))
-        } catch (e) {
-          console.error(e)
-        }
-      })
-      return () => {
-        active = false
-      }
-    }
-  }, [])
-
-  // Backdrop click listener to close popover
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
-
-  // Execute instant API search
-  useEffect(() => {
-    if (query.trim().length < 2) {
-      let active = true
-      queueMicrotask(() => {
-        if (!active) return
-        setResults({})
-        setLoading(false)
-      })
-      return () => {
-        active = false
-      }
-    }
-
-    const delayDebounceFn = setTimeout(async () => {
-      setLoading(true)
+    if (term.length < 2) return
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`)
-        const data = await res.json()
-        if (data.success && data.results) {
-          setResults(data.results)
-        } else {
-          setResults({})
+        const token = (await supabase.auth.getSession()).data.session?.access_token
+        if (controller.signal.aborted) return
+        if (!token) throw new Error('Sign in again to search staff records.')
+        const res = await fetch(`/api/search?q=${encodeURIComponent(term)}`, {
+          signal: controller.signal,
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        })
+        if (!res.ok) {
+          throw new Error(res.status === 401 || res.status === 403
+            ? 'Sign in again to search staff records.'
+            : 'Search is temporarily unavailable.')
         }
-      } catch (err) {
-        console.error(err)
-        setResults({})
-      } finally {
-        setLoading(false)
+        const data = await res.json()
+        if (!controller.signal.aborted) setOutcome({ term, results: data.results, partial: data.partial })
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setOutcome({ term, results: {}, error: error instanceof Error ? error.message : 'Search failed.' })
+        }
       }
     }, 300)
-
-    return () => clearTimeout(delayDebounceFn)
-  }, [query])
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [term])
 
   // Flattened results for keyboard navigation index calculation
   const flattenedItems = React.useMemo(() => {
     const list: SearchResultItem[] = []
-    Object.values(results).forEach(group => {
+    Object.values(results ?? {}).forEach(group => {
       list.push(...group)
     })
     return list
@@ -125,15 +93,10 @@ export function GlobalSearch() {
     if (query.trim()) {
       const nextRecent = [query.trim(), ...recent.filter(r => r !== query.trim())].slice(0, 5)
       setRecent(nextRecent)
-      localStorage.setItem('nbos_recent_searches', JSON.stringify(nextRecent))
     }
     setIsOpen(false)
     setQuery('')
-    if (item.link.startsWith('http')) {
-      window.open(item.link, '_blank')
-    } else {
-      router.push(item.link)
-    }
+    router.push(item.link)
   }
 
   // Keyboard navigation
@@ -156,6 +119,8 @@ export function GlobalSearch() {
   }
 
   const handleRecentClick = (text: string) => {
+    if (text.trim() !== term) setOutcome(null)
+    setSelectedIndex(-1)
     setQuery(text)
     inputRef.current?.focus()
   }
@@ -163,16 +128,15 @@ export function GlobalSearch() {
   const clearRecent = (e: React.MouseEvent) => {
     e.stopPropagation()
     setRecent([])
-    localStorage.removeItem('nbos_recent_searches')
   }
 
   const clearSearch = () => {
     setQuery('')
-    setResults({})
+    setOutcome(null)
     setSelectedIndex(-1)
   }
 
-  const hasResults = Object.keys(results).length > 0
+  const hasResults = Object.keys(results ?? {}).length > 0
 
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
@@ -183,8 +147,10 @@ export function GlobalSearch() {
             <Input
               ref={inputRef}
               type="text"
+              aria-label="Search portal records"
+              maxLength={SEARCH_LIMIT}
               value={query}
-              onChange={e => { setQuery(e.target.value); setIsOpen(true); setSelectedIndex(-1); }}
+              onChange={e => { if (e.target.value.trim() !== term) setOutcome(null); setQuery(e.target.value); setIsOpen(true); setSelectedIndex(-1); }}
               onFocus={() => setIsOpen(true)}
               onKeyDown={handleKeyDown}
               placeholder="Search clients, projects, documents..."
@@ -204,9 +170,7 @@ export function GlobalSearch() {
                 <X className="h-3.5 w-3.5" />
               </Button>
             ) : (
-              <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden sm:inline-flex h-5 select-none items-center gap-0.5 rounded border border-border bg-card px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
-                ⌘K
-              </kbd>
+              null
             )}
           </div>
         </PopoverAnchor>
@@ -257,16 +221,19 @@ export function GlobalSearch() {
               {/* Grouped Search Results */}
               {query.trim().length >= 2 && !loading && (
                 <>
-                  {hasResults ? (
+                  {currentOutcome?.partial && <p className="px-2 py-1 text-muted-foreground">Some sections couldn’t be searched.</p>}
+                  {currentOutcome?.error ? (
+                    <p role="status" className="px-2 py-4 text-muted-foreground">{currentOutcome.error}</p>
+                  ) : hasResults ? (
                     <div className="space-y-3.5">
-                      {Object.entries(results).map(([category, items]) => (
+                      {Object.entries(results ?? {}).map(([category, items]) => (
                         <div key={category} className="space-y-1">
                           <Badge variant="outline" className="px-2 py-0.5 text-[9px] font-bold text-gold uppercase tracking-wider bg-gold/5 border-gold/15 ml-1">
                             {category}
                           </Badge>
                           <div className="space-y-0.5">
                             {items.map((item) => {
-                              const globalIdx = flattenedItems.findIndex(x => x.id === item.id)
+                              const globalIdx = flattenedItems.indexOf(item)
                               const isSelected = globalIdx === selectedIndex
                               return (
                                 <Button

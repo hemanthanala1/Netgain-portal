@@ -46,11 +46,11 @@ export async function PATCH(request: NextRequest) {
   const { session, errorResponse } = await authenticateClientRequest(request)
   if (!session) return errorResponse!
   try {
-    const { ids } = await request.json()
+    const { ids } = await request.json().catch(() => ({})) ?? {}
     if (!Array.isArray(ids) || !ids.length || ids.length > 500 || ids.some(id => typeof id !== 'string')) return NextResponse.json({ error: 'Invalid notification IDs' }, { status: 400 })
     const keys = await clientNotificationKeys(session.clientId)
-    const { error } = await supabaseAdmin!.from('client_notifications').update({ is_read: true }).in('id', ids).in('client_id', keys)
+    const { data, error } = await supabaseAdmin!.from('client_notifications').update({ is_read: true }).in('id', ids).in('client_id', keys).select('id')
     if (error) throw error
-    return NextResponse.json({ success: true }, { headers })
+    return NextResponse.json({ success: true, confirmedIds: (data ?? []).map(row => String(row.id)) }, { headers })
   } catch { return NextResponse.json({ error: 'Unable to update notifications' }, { status: 503, headers }) }
 }
