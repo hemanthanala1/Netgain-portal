@@ -1,4 +1,6 @@
 'use client'
+import { saveProjectNotification } from '@/lib/project-notifications'
+import { requireSavedRow } from '@/lib/confirmed-write'
 import { useState, useEffect, useRef } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -201,18 +203,12 @@ export default function CampaignStrategyPage() {
     }
   }
 
-  const notifyClient = async (clientCompanyOrEmail: string, title: string, message: string, type: string = 'project') => {
+  const notifyClient = async (projectId: string, title: string, message: string) => {
     if (!isSupabaseConfigured()) return
     try {
-      await supabase.from('client_notifications').insert({
-        client_id: clientCompanyOrEmail,
-        title,
-        message,
-        type,
-        is_read: false
-      })
-    } catch (e) {
-      console.error(e)
+      await saveProjectNotification(supabase, projectId, title, message)
+    } catch (error) {
+      toast({ title: 'Client notification not saved', description: error instanceof Error ? error.message : 'Check the project’s client link and permissions.', variant: 'destructive' })
     }
   }
 
@@ -318,7 +314,7 @@ export default function CampaignStrategyPage() {
       
       fetchProjectWorkspaceData(projectId)
       await logWorkspaceActivity(projectId, 'Requirement Requested', `Requested: ${reqTitle} (${reqCategory})`)
-      await notifyClient(clientName, `New Requirement Requested: ${reqTitle}`, `Please provide the requested ${reqCategory} details for your project.`)
+      await notifyClient(projectId, `New Requirement Requested: ${reqTitle}`, `Please provide the requested ${reqCategory} details for your project.`)
     } catch (e: any) {
       toast({ title: 'Error', description: e.message, variant: 'destructive' })
     }
@@ -328,12 +324,12 @@ export default function CampaignStrategyPage() {
     try {
       const status = action === 'Approve' ? 'completed' : 'needs revision'
       
-      await supabase.from('project_requirements').update({ status }).eq('id', reqId)
-      await supabase.from('project_requirement_submissions').update({
+      requireSavedRow(await supabase.from('project_requirements').update({ status }).eq('id', reqId).eq('project_id', projectId).select('id').maybeSingle())
+      requireSavedRow(await supabase.from('project_requirement_submissions').update({
         feedback: reviewComment,
         feedback_by: 'Admin Team',
         feedback_at: new Date().toISOString()
-      }).eq('id', subId)
+      }).eq('id', subId).select('id').maybeSingle())
 
       toast({ title: `Submission ${action}d` })
       setReviewComment('')
@@ -341,7 +337,7 @@ export default function CampaignStrategyPage() {
 
       fetchProjectWorkspaceData(projectId)
       await logWorkspaceActivity(projectId, `Requirement ${action}d`, `Requirement status set to ${status}. Feedback: "${reviewComment}"`)
-      await notifyClient(clientName, `Requirement ${action}d`, `Your submission has been ${action.toLowerCase()}d by our team. Feedback: "${reviewComment}"`)
+      await notifyClient(projectId, `Requirement ${action}d`, `Your submission has been ${action.toLowerCase()}d by our team. Feedback: "${reviewComment}"`)
     } catch (e: any) {
       toast({ title: 'Error reviewing submission', description: e.message, variant: 'destructive' })
     }
@@ -364,7 +360,7 @@ export default function CampaignStrategyPage() {
       const data = await res.json()
       if (!res.ok || data.error) throw new Error(data.error || 'Upload failed')
 
-      await supabase.from('project_files').insert({
+      requireSavedRow(await supabase.from('project_files').insert({
         project_id: projectId,
         name: data.fileName || uploadFile.name,
         file_path: data.url,
@@ -372,7 +368,7 @@ export default function CampaignStrategyPage() {
         version: parseInt(fileVersion) || 1,
         visibility: fileVisibility,
         uploaded_by: 'Admin Team'
-      })
+      }).select('id').maybeSingle())
 
       toast({ title: 'File uploaded successfully', description: uploadFile.name })
       setUploadFile(null)
@@ -381,7 +377,7 @@ export default function CampaignStrategyPage() {
       await logWorkspaceActivity(projectId, 'File Uploaded', `Uploaded ${uploadFile.name} (${fileCategory}) - Visibility: ${fileVisibility}`)
 
       if (fileVisibility === 'Published to Client') {
-        await notifyClient(clientName, 'New Project File Published', `We have uploaded a new file to your workspace: ${uploadFile.name}`)
+        await notifyClient(projectId, 'New Project File Published', `We have uploaded a new file to your workspace: ${uploadFile.name}`)
       }
     } catch (e: any) {
       toast({ title: 'Upload Failed', description: e.message, variant: 'destructive' })
@@ -428,7 +424,8 @@ export default function CampaignStrategyPage() {
         finalFilePath = data.url
       }
 
-      await supabase.from('project_reports').insert({
+      if (!finalFilePath) throw new Error('The storage provider did not return a usable file link.')
+      requireSavedRow(await supabase.from('project_reports').insert({
         project_id: projectId,
         title: reportTitle,
         report_type: reportType,
@@ -436,7 +433,7 @@ export default function CampaignStrategyPage() {
         version: parseInt(reportVersion) || 1,
         visibility: reportVisibility,
         uploaded_by: 'Admin Team'
-      })
+      }).select('id').maybeSingle())
 
       toast({
         title: reportDestination === 'google-drive' ? '✅ Report uploaded to Google Drive!' : 'Report uploaded successfully',
@@ -449,7 +446,7 @@ export default function CampaignStrategyPage() {
       await logWorkspaceActivity(projectId, 'Report Published', `Published report: ${reportTitle} (${reportType}) to ${reportDestination === 'google-drive' ? 'Google Drive' : 'Netgain Storage'}`)
 
       if (reportVisibility === 'Published to Client') {
-        await notifyClient(clientName, 'New Performance Report Uploaded', `A new ${reportType} report has been published to your workspace: ${reportTitle}`)
+        await notifyClient(projectId, 'New Performance Report Uploaded', `A new ${reportType} report has been published to your workspace: ${reportTitle}`)
       }
     } catch (e: any) {
       toast({ title: 'Upload Failed', description: e.message, variant: 'destructive' })
@@ -481,7 +478,8 @@ export default function CampaignStrategyPage() {
     try {
       const finalFilePath = selectedDriveFile.webViewLink || selectedDriveFile.webContentLink
 
-      await supabase.from('project_reports').insert({
+      if (!finalFilePath) throw new Error('The storage provider did not return a usable file link.')
+      requireSavedRow(await supabase.from('project_reports').insert({
         project_id: projectId,
         title: reportTitle,
         report_type: reportType,
@@ -489,7 +487,7 @@ export default function CampaignStrategyPage() {
         version: parseInt(reportVersion) || 1,
         visibility: reportVisibility,
         uploaded_by: 'Admin Team'
-      })
+      }).select('id').maybeSingle())
 
       toast({ title: '✅ Google Drive file published as Report!', description: reportTitle })
       setImportDriveOpen(false)
@@ -526,7 +524,7 @@ export default function CampaignStrategyPage() {
       await logWorkspaceActivity(projectId, 'Link Added', `Added resource link: ${linkTitle} (${linkCategory}) - Visibility: ${linkVisibility}`)
 
       if (linkVisibility === 'Published to Client') {
-        await notifyClient(clientName, 'New Resource Link Added', `A new link has been shared with you: ${linkTitle}`)
+        await notifyClient(projectId, 'New Resource Link Added', `A new link has been shared with you: ${linkTitle}`)
       }
     } catch (e: any) {
       toast({ title: 'Error adding link', description: e.message, variant: 'destructive' })
@@ -535,7 +533,7 @@ export default function CampaignStrategyPage() {
 
   const handleUpdateFileVisibility = async (projectId: string, fileId: string, fileName: string, visibility: string) => {
     try {
-      await supabase.from('project_files').update({ visibility }).eq('id', fileId)
+      requireSavedRow(await supabase.from('project_files').update({ visibility }).eq('id', fileId).eq('project_id', projectId).select('id').maybeSingle())
       toast({ title: 'File visibility updated' })
       fetchProjectWorkspaceData(projectId)
       await logWorkspaceActivity(projectId, 'File Visibility Updated', `Set visibility of ${fileName} to ${visibility}`)
@@ -573,6 +571,7 @@ export default function CampaignStrategyPage() {
     targetAudience: '', businessGoals: '', timeline: '', notes: ''
   }
   const [form, setForm] = useState<CampaignStrategyForm>(emptyForm)
+  const [newStrategyClientId, setNewStrategyClientId] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -726,6 +725,7 @@ export default function CampaignStrategyPage() {
         })
         const { error } = await supabase.from('projects').insert([{
           id: targetId, doc_id: docId, title: form.businessName, client: form.businessName,
+          ...(newStrategyClientId ? { client_id: newStrategyClientId } : {}),
           stack: extraJson, status: 'planned', created: targetCreated, history: targetHistory
         }])
         if (error) { toast({ title: 'Error', description: error.message, variant: 'destructive' }); return }
@@ -827,7 +827,7 @@ export default function CampaignStrategyPage() {
         ]}
         primaryAction={{
           label: 'New Strategy',
-          onClick: () => { setForm(emptyForm); setGeneratedPrompt(''); setCurrentStep(1); setShowCreate(true) },
+          onClick: () => { setForm(emptyForm); setNewStrategyClientId(null); setGeneratedPrompt(''); setCurrentStep(1); setShowCreate(true) },
           icon: Plus,
           variant: 'gold'
         }}
@@ -907,15 +907,15 @@ export default function CampaignStrategyPage() {
                   <ClientAutocomplete 
                     placeholder="e.g. FashionHub India" 
                     value={form.businessName} 
-                    onChange={v => setForm({...form, businessName: v})} 
-                    onSelect={client => setForm({
+                    onChange={v => { setNewStrategyClientId(null); setForm({...form, businessName: v}) }}
+                    onSelect={client => { setNewStrategyClientId(String(client.id)); setForm({
                       ...form, 
                       businessName: client.business || client.name, 
                       website: client.website || form.website, 
                       phone: client.phone || form.phone, 
                       email: client.email || form.email, 
                       location: client.address || form.location
-                    })} 
+                    }) }}
                   />
                 </div>
                 <div className="space-y-1"><Label>Business Category</Label><Select value={form.businessCategory} onValueChange={v => setForm({...form, businessCategory: v})}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{categories.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent></Select></div>

@@ -16,7 +16,6 @@ import {
   Calendar, FileText, ClipboardList, Check, History, Download, AlignLeft, Info, Cloud
 } from 'lucide-react'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
-import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { useToast } from '@/hooks/use-toast'
 import { PageHeader } from '@/components/ui/page-header'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -24,6 +23,7 @@ import { TableSkeleton } from '@/components/ui/skeletons'
 import { Drawer } from '@/components/ui/drawer'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog'
 import { formatDate, cn } from '@/lib/utils'
+import { requireSavedRow } from '@/lib/confirmed-write'
 import { KPICard } from '@/components/ui/kpi-card'
 
 interface SupportTicket {
@@ -83,8 +83,13 @@ function SupportListContent() {
   const [reply, setReply] = useState('')
   const [requestClientReply, setRequestClientReply] = useState(false)
   const [internalNotesText, setInternalNotesText] = useState('')
-  const [chatMessages, setChatMessages] = useState<any[]>([])
-  const [loadingMessages, setLoadingMessages] = useState(false)
+  type ChatMessage = { id: string; sender_role: string; sender_name: string; message: string; created_at: string; attachments?: { url: string; name: string }[] }
+  const [conversation, setConversation] = useState<{ ticketId: string; messages: ChatMessage[]; error?: boolean; loaded: boolean } | null>(null)
+  const selectedTicketId = selectedTicket?.id
+  const currentConversation = conversation?.ticketId === selectedTicketId ? conversation : null
+  const chatMessages = useMemo(() => currentConversation?.messages ?? [], [currentConversation])
+  const loadingMessages = !currentConversation?.loaded
+  const savingTicket = useRef(false)
 
   // Modals for quick actions
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false)
@@ -158,7 +163,7 @@ function SupportListContent() {
               setTickets(prev => {
                 if (prev.some(t => t.id === newTicket.id)) return prev
                 const next = [enrichTicket(newTicket), ...prev]
-                setCachedData('support_tickets', next)
+
                 return next
               })
               toast({ title: '🎫 New Support Ticket', description: newTicket.title })
@@ -167,7 +172,7 @@ function SupportListContent() {
             const updatedTicket = payload.new as SupportTicket
             setTickets(prev => {
               const next = prev.map(t => t.id === updatedTicket.id ? enrichTicket(updatedTicket) : t)
-              setCachedData('support_tickets', next)
+
               return next
             })
             if (selectedTicketRef.current?.id === updatedTicket.id) {
@@ -176,7 +181,7 @@ function SupportListContent() {
           } else if (payload.eventType === 'DELETE') {
             setTickets(prev => {
               const next = prev.filter(t => t.id !== payload.old.id)
-              setCachedData('support_tickets', next)
+
               return next
             })
           }
@@ -186,37 +191,51 @@ function SupportListContent() {
     return () => { supabase.removeChannel(channel) }
   }, [])
 
-  // Load conversational messages for selected ticket
+  // The drawer only displays data belonging to the currently selected ticket.
   useEffect(() => {
-    if (selectedTicket) {
-      let active = true
-      queueMicrotask(() => {
-        if (!active) return
-        void fetchTicketMessages(selectedTicket.id)
-        setInternalNotesText(selectedTicket.internal_notes || '')
-        setTargetProjId(selectedTicket.project_id || '')
-        setQuickTitle(selectedTicket.title)
+    if (!selectedTicket) return
+    let active = true
+    queueMicrotask(() => {
+      if (!active) return
+      setInternalNotesText(selectedTicket.internal_notes || '')
+      setTargetProjId(selectedTicket.project_id || '')
+      setQuickTitle(selectedTicket.title)
+    })
+    return () => { active = false }
+  }, [selectedTicket])
+
+  useEffect(() => {
+    if (!selectedTicketId) return
+    const ticketId = selectedTicketId
+    const controller = new AbortController()
+    const merge = (messages: ChatMessage[], loaded: boolean, error = false) => {
+      if (controller.signal.aborted) return
+      setConversation(previous => {
+        const same = previous?.ticketId === ticketId ? previous : null
+        const combined = new Map((same?.messages ?? []).map(message => [message.id, message]))
+        for (const message of messages) combined.set(message.id, message)
+        return { ticketId, messages: [...combined.values()].sort((a, b) => a.created_at.localeCompare(b.created_at)), loaded: loaded || !!same?.loaded, error: error || same?.error }
       })
-
-      const channel = supabase
-        .channel(`admin-drawer-messages-${selectedTicket.id}`)
-        .on(
-          'postgres_changes',
-          { event: 'INSERT', schema: 'public', table: 'support_messages', filter: `ticket_id=eq.${selectedTicket.id}` },
-          (payload) => {
-            setChatMessages(prev => {
-              if (prev.some(m => m.id === payload.new.id)) return prev
-              return [...prev, payload.new]
-            })
-          }
-        )
-        .subscribe()
-
-      return () => {
-        supabase.removeChannel(channel)
+    }
+    const loadMessages = async () => {
+      try {
+        const { data, error } = await supabase.from('support_messages').select('*')
+          .eq('ticket_id', ticketId).order('created_at').abortSignal(controller.signal)
+        merge(data ?? [], true, !!error)
+      } catch {
+        merge([], true, true)
       }
     }
-  }, [selectedTicket])
+    void loadMessages()
+    const channel = supabase.channel(`admin-drawer-messages-${ticketId}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'support_messages', filter: `ticket_id=eq.${ticketId}` },
+        payload => merge([payload.new as ChatMessage], false))
+      .subscribe()
+    return () => {
+      controller.abort()
+      void supabase.removeChannel(channel)
+    }
+  }, [selectedTicketId])
 
   function enrichTicket(t: any): SupportTicket {
     return {
@@ -230,11 +249,6 @@ function SupportListContent() {
 
   async function loadTickets() {
     if (!isSupabaseConfigured()) { setLoading(false); return }
-    const cached = getCachedData<SupportTicket[]>('support_tickets')
-    if (cached) {
-      setTickets(cached)
-      setLoading(false)
-    }
     const { data, error } = await supabase
       .from('client_notifications')
       .select('*')
@@ -246,104 +260,52 @@ function SupportListContent() {
     } else if (data) {
       const enriched = data.map(enrichTicket)
       setTickets(enriched)
-      setCachedData('support_tickets', enriched)
+
     }
     setLoading(false)
   }
 
-  const fetchTicketMessages = async (ticketId: string) => {
-    setLoadingMessages(true)
-    try {
-      const { data, error } = await supabase
-        .from('support_messages')
-        .select('*')
-        .eq('ticket_id', ticketId)
-        .order('created_at', { ascending: true })
-      if (!error && data) {
-        setChatMessages(data)
-      }
-    } catch (err) {
-      console.error('Error loading ticket messages:', err)
-    } finally {
-      setLoadingMessages(false)
-    }
-  }
-
-  // Update Status
-  async function updateStatus(id: string, status: string) {
+  async function saveTicketChange(id: string, fields: Record<string, unknown>, title: string) {
+    if (savingTicket.current) return
+    savingTicket.current = true
     setUpdatingStatus(true)
-    const activeStaff = staff.find(s => s.id === currentUser?.id)
-    const byName = activeStaff ? activeStaff.full_name : 'Staff'
+    try {
+      const saved = requireSavedRow(await supabase.from('client_notifications')
+        .update({ ...fields, updated_at: new Date().toISOString() })
+        .eq('id', id).eq('type', 'support').neq('client_id', 'admin').select('*').maybeSingle())
+      const updated = enrichTicket(saved)
+      setTickets(prev => prev.map(ticket => ticket.id === id ? updated : ticket))
+      setSelectedTicket(prev => prev?.id === id ? updated : prev)
 
-    const ticket = tickets.find(t => t.id === id)
-    const updatedTimeline = [
-      ...(ticket?.timeline || []),
-      { event: `Status changed to ${status}`, date: new Date().toISOString(), by: byName, notes: `Updated by ${byName}` }
-    ]
-
-    if (isSupabaseConfigured()) {
-      await supabase.from('client_notifications').update({ 
-        status, 
-        is_read: true,
-        timeline: updatedTimeline,
-        updated_at: new Date().toISOString()
-      }).eq('id', id)
+      toast({ title })
+    } catch (error) {
+      toast({ title: 'Ticket change not saved', description: error instanceof Error ? error.message : undefined, variant: 'destructive' })
+    } finally {
+      savingTicket.current = false
+      setUpdatingStatus(false)
     }
-    setTickets(prev => prev.map(t => t.id === id ? { ...t, status, is_read: true, timeline: updatedTimeline } : t))
-    if (selectedTicket?.id === id) setSelectedTicket(prev => prev ? { ...prev, status, timeline: updatedTimeline } : null)
-    toast({ title: `Ticket marked as ${STATUS_CONFIG[status]?.label || status}` })
-    setUpdatingStatus(false)
   }
 
-  // Assign Ticket
-  async function handleAssign(id: string, assignedTo: string) {
-    const assigneeVal = assignedTo === 'unassigned' ? null : assignedTo
-    const activeStaff = staff.find(s => s.id === currentUser?.id)
-    const byName = activeStaff ? activeStaff.full_name : 'Staff'
-    const assigneeName = assignedTo === 'unassigned' ? 'Unassigned' : (staff.find(s => s.id === assignedTo)?.full_name || 'Staff')
-
-    const ticket = tickets.find(t => t.id === id)
-    const updatedTimeline = [
-      ...(ticket?.timeline || []),
-      { event: `Assigned to ${assigneeName}`, date: new Date().toISOString(), by: byName, notes: `Assigned to ${assigneeName}` }
-    ]
-
-    const newStatus = assigneeVal ? 'assigned' : 'open'
-
-    if (isSupabaseConfigured()) {
-      await supabase.from('client_notifications').update({ 
-        assigned_to: assigneeVal,
-        status: newStatus,
-        timeline: updatedTimeline,
-        updated_at: new Date().toISOString()
-      }).eq('id', id)
-    }
-    setTickets(prev => prev.map(t => t.id === id ? { ...t, assigned_to: assigneeVal || undefined, status: newStatus, timeline: updatedTimeline } : t))
-    if (selectedTicket?.id === id) setSelectedTicket(prev => prev ? { ...prev, assigned_to: assigneeVal || undefined, status: newStatus, timeline: updatedTimeline } : null)
-    toast({ title: `Assigned to ${assigneeName}` })
+  function ticketTimeline(id: string, event: string) {
+    const by = staff.find(s => s.id === currentUser?.id)?.full_name || 'Staff'
+    return [...(tickets.find(t => t.id === id)?.timeline || []),
+      { event, date: new Date().toISOString(), by, notes: event }]
   }
 
-  // Update Priority
-  async function handleUpdatePriority(id: string, priority: string) {
-    const activeStaff = staff.find(s => s.id === currentUser?.id)
-    const byName = activeStaff ? activeStaff.full_name : 'Staff'
+  function updateStatus(id: string, status: string) {
+    return saveTicketChange(id, { status, is_read: true, timeline: ticketTimeline(id, `Status changed to ${status}`) },
+      `Ticket marked as ${STATUS_CONFIG[status]?.label || status}`)
+  }
 
-    const ticket = tickets.find(t => t.id === id)
-    const updatedTimeline = [
-      ...(ticket?.timeline || []),
-      { event: `Priority updated to ${priority}`, date: new Date().toISOString(), by: byName, notes: `Priority set to ${priority}` }
-    ]
+  function handleAssign(id: string, assignedTo: string) {
+    const assignee = assignedTo === 'unassigned' ? null : assignedTo
+    const name = assignee ? staff.find(s => s.id === assignee)?.full_name || 'Staff' : 'Unassigned'
+    return saveTicketChange(id, { assigned_to: assignee, status: assignee ? 'assigned' : 'open', timeline: ticketTimeline(id, `Assigned to ${name}`) },
+      assignee ? `Assigned to ${name}` : 'Ticket unassigned')
+  }
 
-    if (isSupabaseConfigured()) {
-      await supabase.from('client_notifications').update({ 
-        priority,
-        timeline: updatedTimeline,
-        updated_at: new Date().toISOString()
-      }).eq('id', id)
-    }
-    setTickets(prev => prev.map(t => t.id === id ? { ...t, priority, timeline: updatedTimeline } : t))
-    if (selectedTicket?.id === id) setSelectedTicket(prev => prev ? { ...prev, priority, timeline: updatedTimeline } : null)
-    toast({ title: `Priority set to ${priority}` })
+  function handleUpdatePriority(id: string, priority: string) {
+    return saveTicketChange(id, { priority, timeline: ticketTimeline(id, `Priority set to ${priority}`) }, `Priority set to ${priority}`)
   }
 
   // Send Conversational Reply
@@ -373,7 +335,7 @@ function SupportListContent() {
         status: targetStatus, 
         timeline: updatedTimeline 
       }
-      setSelectedTicket(updated)
+      setSelectedTicket(prev => prev?.id === updated.id ? updated : prev)
       setTickets(prev => prev.map(t => t.id === selectedTicket.id ? updated : t))
 
       toast({ title: 'Reply saved and notification queued' })
@@ -387,21 +349,7 @@ function SupportListContent() {
   // Save Internal Notes
   async function handleSaveInternalNotes() {
     if (!selectedTicket) return
-    setSubmitting(true)
-    try {
-      await supabase
-        .from('client_notifications')
-        .update({ internal_notes: internalNotesText })
-        .eq('id', selectedTicket.id)
-
-      setSelectedTicket(prev => prev ? { ...prev, internal_notes: internalNotesText } : null)
-      setTickets(prev => prev.map(t => t.id === selectedTicket.id ? { ...t, internal_notes: internalNotesText } : t))
-      toast({ title: 'Internal Notes Saved' })
-    } catch (err: any) {
-      toast({ title: 'Failed to save notes', description: err.message, variant: 'destructive' })
-    } finally {
-      setSubmitting(false)
-    }
+    await saveTicketChange(selectedTicket.id, { internal_notes: internalNotesText }, 'Internal Notes Saved')
   }
 
   async function convertTicket(kind: 'task' | 'requirement') {
@@ -416,7 +364,7 @@ function SupportListContent() {
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'Conversion failed')
       const enriched = enrichTicket({ ...selectedTicket, project_id: result.projectId, timeline: result.timeline })
-      setSelectedTicket(enriched)
+      setSelectedTicket(prev => prev?.id === enriched.id ? enriched : prev)
       setTickets(prev => prev.map(t => t.id === selectedTicket.id ? enriched : t))
       toast({ title: result.replayed ? 'Already converted' : 'Converted successfully', description: kind === 'task' ? 'Milestone saved in the project.' : 'Requirement saved in the project.' })
       if (kind === 'task') setIsTaskModalOpen(false)
@@ -650,7 +598,7 @@ function SupportListContent() {
                     !ticket.is_read && 'border-gold/30 shadow-[0_0_15px_rgba(212,175,55,0.06)]'
                   )}
                 >
-                  <Button type="button" variant="ghost" aria-label={`Open support ticket: ${ticket.title}`} onClick={() => setSelectedTicket(ticket)} className="absolute inset-0 z-10 h-full w-full rounded-xl p-0 opacity-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring">
+                  <Button type="button" variant="ghost" aria-label={`Open support ticket: ${ticket.title}`} onClick={() => { if (selectedTicketId !== ticket.id) { setConversation(null); setReply(''); setRequestClientReply(false) } setSelectedTicket(ticket) }} className="absolute inset-0 z-10 h-full w-full rounded-xl p-0 opacity-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring">
                     <span className="sr-only">Open support ticket: {ticket.title}</span>
                   </Button>
                   <CardContent className="p-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 text-xs">
@@ -707,7 +655,7 @@ function SupportListContent() {
       {/* Slide-out Ticket Workspace Drawer */}
       <Drawer
         isOpen={!!selectedTicket}
-        onClose={() => setSelectedTicket(null)}
+        onClose={() => { setSelectedTicket(null); setConversation(null) }}
         title={selectedTicket?.title || 'Support Request detail'}
         widthClass="max-w-4xl"
       >
@@ -776,6 +724,7 @@ function SupportListContent() {
                       </div>
 
                       {/* Chat replies */}
+                      {currentConversation?.error && <p role="status" className="text-sm text-destructive">Could not load the full conversation. Reopen this ticket to retry.</p>}
                       {loadingMessages ? (
                         <div className="flex items-center justify-center py-6">
                           <Loader2 className="h-5 w-5 animate-spin text-primary" />
@@ -958,7 +907,7 @@ function SupportListContent() {
 
                   <div className="space-y-1">
                     <Label className="text-muted-foreground">Priority Rating</Label>
-                    <Select value={selectedTicket.priority} onValueChange={(val) => handleUpdatePriority(selectedTicket.id, val)}>
+                    <Select disabled={updatingStatus} value={selectedTicket.priority} onValueChange={(val) => handleUpdatePriority(selectedTicket.id, val)}>
                       <SelectTrigger className="h-8 bg-background/30 text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         {Object.entries(PRIORITY_CONFIG).map(([key, cfg]) => (
@@ -970,7 +919,7 @@ function SupportListContent() {
 
                   <div className="space-y-1">
                     <Label className="text-muted-foreground">Assigned Manager</Label>
-                    <Select value={selectedTicket.assigned_to || 'unassigned'} onValueChange={(val) => handleAssign(selectedTicket.id, val)}>
+                    <Select disabled={updatingStatus} value={selectedTicket.assigned_to || 'unassigned'} onValueChange={(val) => handleAssign(selectedTicket.id, val)}>
                       <SelectTrigger className="h-8 bg-background/30 text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="unassigned" className="text-xs">Unassigned</SelectItem>

@@ -16,6 +16,8 @@ if (supabaseUrl && !supabaseUrl.startsWith('http://') && !supabaseUrl.startsWith
 }
 supabaseUrl = supabaseUrl.replace(/\/rest\/v1\/?$/, '').replace(/\/auth\/v1\/?$/, '').replace(/\/+$/, '')
 
+export const supabaseEndpoint = supabaseUrl
+
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
 
 export const isLiveSupabaseAvailable = Boolean(
@@ -80,8 +82,8 @@ export async function authenticateClientRequest(
  */
 export async function authenticateStaffRequest(
   request: NextRequest,
-  requiredPermission: string = 'ads'
-): Promise<{ user: AuthenticatedStaff | null; errorResponse: NextResponse | null }> {
+  requiredPermission: string | null = 'ads'
+): Promise<{ user: AuthenticatedStaff | null; accessToken?: string; errorResponse: NextResponse | null }> {
   if (!supabaseAdmin) {
     return { user: null, errorResponse: NextResponse.json({ error: 'Authentication unavailable' }, { status: 503 }) }
   }
@@ -110,7 +112,7 @@ export async function authenticateStaffRequest(
   }
 
   const headerToken = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '')
-  const token = cookieToken || headerToken
+  const token = requiredPermission === null ? headerToken || cookieToken : cookieToken || headerToken
 
   // 3. If token is present, verify with Supabase Auth
   if (token) {
@@ -122,7 +124,7 @@ export async function authenticateStaffRequest(
 
       if (authUser && !authError) {
         // Fetch role from profiles
-        const { data: profile } = await supabaseAdmin
+        const { data: profile, error: profileError } = await supabaseAdmin
           .from('profiles')
           .select('role')
           .eq('id', authUser.id)
@@ -130,11 +132,12 @@ export async function authenticateStaffRequest(
 
         let role = profile?.role || 'Employee'
 
-        const { data: teamData } = await supabaseAdmin
+        const { data: teamData, error: teamError } = await supabaseAdmin
           .from('team_members')
           .select('role, permissions, status')
           .eq('email', authUser.email || '')
           .maybeSingle()
+        if (profileError || teamError) return { user: null, errorResponse: NextResponse.json({ error: 'Authentication temporarily unavailable' }, { status: 503 }) }
         if ((!profile && !teamData) || (teamData && teamData.status !== 'active')) {
           return { user: null, errorResponse: NextResponse.json({ error: 'Staff access denied' }, { status: 403 }) }
         }
@@ -146,29 +149,32 @@ export async function authenticateStaffRequest(
         if (role === 'Founder') {
           return {
             user: { id: authUser.id, email: authUser.email || '', role, permissions: ['all'] },
+            accessToken: token,
             errorResponse: null
           }
         }
 
         // Fetch permissions from custom_roles
-        const { data: roleData } = await supabaseAdmin
+        const { data: roleData, error: roleError } = await supabaseAdmin
           .from('custom_roles')
           .select('permissions')
           .eq('name', role)
           .maybeSingle()
 
+        if (roleError && !Array.isArray(teamData?.permissions)) return { user: null, errorResponse: NextResponse.json({ error: 'Permissions temporarily unavailable' }, { status: 503 }) }
         const permissions: string[] = Array.isArray(teamData?.permissions)
           ? teamData.permissions
           : roleData?.permissions || []
 
-        const requiredModule = requiredPermission.split(':')[0]
-        const hasAccess = permissions.includes('all')
+        const requiredModule = requiredPermission?.split(':')[0] ?? ''
+        const hasAccess = requiredPermission === null || permissions.includes('all')
           || permissions.includes(requiredPermission)
           || permissions.includes(requiredModule)
 
         if (hasAccess) {
           return {
             user: { id: authUser.id, email: authUser.email || '', role, permissions },
+            accessToken: token,
             errorResponse: null
           }
         }

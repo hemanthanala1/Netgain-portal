@@ -38,8 +38,9 @@ export interface PushPayload {
  * Send a push notification to one or more users.
  *
  * Body:
- *   targetType: 'admin' | 'client' | 'company'
+ *   targetType: 'admin' | 'client' | 'company' | 'client_id'
  *   targetId:   userId for 'admin'/'client', company name for 'company'
+ *   client_id targets a specific CRM client ID.
  *   payload:    { title, body, url?, type?, tag? }
  *
  * targetType='admin'   → sends to all admin push subscriptions
@@ -52,7 +53,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json()
     const { targetType, payload, skipInApp } = body as {
-      targetType: 'admin' | 'client' | 'company' | 'all_admins'
+      targetType: 'admin' | 'client' | 'company' | 'client_id' | 'all_admins'
       targetId?: string
       clientEmailOrCompany?: string
       skipInApp?: boolean
@@ -62,6 +63,14 @@ export async function POST(req: NextRequest) {
 
     if (!payload?.title || !payload?.body) {
       return NextResponse.json({ error: 'payload.title and payload.body are required' }, { status: 400 })
+    }
+
+    let exactClientId: string | undefined
+    if (targetType === 'client_id') {
+      if (typeof targetId !== 'string' || !targetId) return NextResponse.json({ error: 'Client ID required' }, { status: 400 })
+      const { data, error } = await supabaseAdmin.from('crm_clients').select('id').eq('id', targetId).maybeSingle()
+      if (error || !data) return NextResponse.json({ error: 'Client target unavailable' }, { status: 400 })
+      exactClientId = data.id
     }
 
     // 1. Always persist in-app real-time notification in Supabase so both portals receive live updates
@@ -83,9 +92,9 @@ export async function POST(req: NextRequest) {
             read: false
           })
           if (!adminNotifErr) inAppSaved = true
-        } else if ((targetType === 'client' || targetType === 'company') && targetId) {
+        } else if ((targetType === 'client' || targetType === 'company' || targetType === 'client_id') && targetId) {
           const { error: clientNotifErr } = await supabaseAdmin.from('client_notifications').insert({
-            client_id: targetId,
+            client_id: exactClientId ?? targetId,
             title: payload.title,
             message: payload.body,
             type: payload.type || 'info',
@@ -110,6 +119,8 @@ export async function POST(req: NextRequest) {
       query = query.eq('user_type', 'admin')
     } else if (targetType === 'admin' && targetId) {
       query = query.eq('user_type', 'admin').eq('user_id', targetId)
+    } else if (exactClientId) {
+      query = query.eq('user_type', 'client').eq('client_id', exactClientId)
     } else if ((targetType === 'client' || targetType === 'company') && targetId) {
       const { data: client, error } = await supabaseAdmin.from('crm_clients').select('id')
         .eq(targetType === 'company' ? 'business' : 'email', targetId).maybeSingle()

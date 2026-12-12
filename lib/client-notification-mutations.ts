@@ -9,6 +9,10 @@ export async function markClientNotificationsRead(ids: readonly string[], onConf
       body: JSON.stringify({ ids: batch }),
     })
     if (!response.ok) throw new Error('Notifications could not be updated.')
-    onConfirmed(batch)
+    const data = await response.json()
+    const ids = new Set(Array.isArray(data?.confirmedIds) ? data.confirmedIds : [])
+    const confirmed = batch.filter(id => ids.has(id))
+    if (confirmed.length > 0) onConfirmed(confirmed)
+    if (confirmed.length !== batch.length) throw new Error('Some notifications could not be updated.')
   }
 }
