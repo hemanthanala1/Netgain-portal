@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (!conn) {
-      return NextResponse.json({ connected: false })
+      return NextResponse.json({ connected: false }, { headers: { 'Cache-Control': 'private, no-store' } })
     }
 
     return NextResponse.json({
@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
       storageUsed: Number(conn.storage_used) || 0,
       storageTotal: Number(conn.storage_total) || 0,
       updatedAt: conn.updated_at
-    })
+    }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 })
   }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import NextLink from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -49,6 +49,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
     verified?: boolean
     error?: string
     googleConnected?: boolean
+    googleConnectionState?: 'connected' | 'reconnect' | 'disconnected' | 'unavailable'
     googleEmail?: string | null
     connectionOwnedByUser?: boolean
   } | null>(null)
@@ -192,47 +193,48 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
     }
   }
 
-  // 2. Fetch Workspace Connection Status
-  const fetchWorkspaceStatus = async () => {
-    try {
-      const { token, isClient } = await resolveSessionAndToken()
-      setIsClientSession(isClient)
-      const res = await fetch(`/api/storage/google/drive?action=workspace-status&projectId=${projectId}`, {
-        credentials: 'include',
-        headers: { Authorization: `Bearer ${token}` }
-      })
-      const data = await res.json().catch(() => ({}))
-      if (res.ok && data.linked) {
-        setWorkspace(data)
-        return data
-      } else {
-        const emptyState = {
-          linked: false,
-          folders: [],
-          verified: false,
-          googleConnected: Boolean(data?.googleConnected),
-          googleEmail: data?.googleEmail || null,
-          connectionOwnedByUser: Boolean(data?.connectionOwnedByUser),
-        }
-        setWorkspace(emptyState)
+  const workspaceRequest = useRef(0)
+  const driveGeneration = useRef(0)
+
+  // 2. Fetch Workspace Connection Status (never reuse a previous account's response).
+  const fetchWorkspaceStatus = async (checkOnly = false) => {
+    const requestId = ++workspaceRequest.current
+    const apply = (next: NonNullable<typeof workspace>) => {
+      if (requestId !== workspaceRequest.current) return null
+      setWorkspace(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next)
+      if (!next.verified) {
+        driveGeneration.current++
         setDashboardInfo(null)
         setDriveFiles([])
+        setMoveDestinations([])
+        setBreadcrumbs([])
         setCurrentFolderId('root')
+        setUploadDestination('internal')
+        setProviderFilter(previous => previous === 'google-drive' ? 'all' : previous)
         setLoading(false)
-        return emptyState
       }
-    } catch (e) {
-      console.error('Error fetching workspace status:', e)
-      setWorkspace({ linked: false, folders: [], verified: false })
-      setDashboardInfo(null)
-      setDriveFiles([])
-      setLoading(false)
-      return null
+      return next
+    }
+
+    try {
+      const { token, isClient } = await resolveSessionAndToken()
+      const res = await fetch(`/api/storage/google/drive?action=workspace-status&projectId=${projectId}${checkOnly ? '&checkOnly=1' : ''}`, {
+        credentials: 'include',
+        cache: 'no-store',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (requestId !== workspaceRequest.current) return null
+      setIsClientSession(isClient)
+      if (!res.ok) return apply({ linked: false, verified: false, googleConnectionState: 'unavailable' })
+      return apply(await res.json())
+    } catch {
+      return apply({ linked: false, verified: false, googleConnectionState: 'unavailable' })
     }
   }
 
   // 3. Fetch Files (Internal from Supabase + Drive from API)
   const fetchFiles = async (includeInternalFiles = false) => {
+    const generation = driveGeneration.current
     setLoading(true)
     try {
       const { token, isClient } = await resolveSessionAndToken()
@@ -246,11 +248,13 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
           })
             .then(async (res) => {
               const data = await res.json().catch(() => ({}))
+              if (generation !== driveGeneration.current) return
               if (res.ok && data.files) {
                 setDriveFiles(data.files)
                 setMoveDestinations(data.files.filter((f: FileItem) => f.isFolder))
               } else {
                 setDriveFiles([])
+                if (!res.ok) void fetchWorkspaceStatus(true)
               }
             })
         : Promise.resolve(setDriveFiles([]))
@@ -266,6 +270,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   // Fetch Dashboard details
   const fetchDashboardInfo = async (targetWorkspace = workspace) => {
     if (!targetWorkspace?.linked || !targetWorkspace.verified || !targetWorkspace.folderId) return
+    const generation = driveGeneration.current
     setLoadingDashboard(true)
     try {
       const { token } = await resolveSessionAndToken()
@@ -274,12 +279,15 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
         headers: { Authorization: `Bearer ${token}` }
       })
       const data = await res.json()
+      if (generation !== driveGeneration.current) return
       if (res.ok) {
         if (data.folderDeleted) {
           void fetchWorkspaceStatus()
           return
         }
         setDashboardInfo(data)
+      } else {
+        void fetchWorkspaceStatus(true)
       }
     } catch (e) {
       console.error('Dashboard info fetch error:', e)
@@ -290,6 +298,9 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
 
   useEffect(() => {
     let active = true
+    const refresh = () => {
+      if (active && document.visibilityState === 'visible') void fetchWorkspaceStatus(true)
+    }
     queueMicrotask(() => {
       if (!active) return
       setBreadcrumbs([])
@@ -297,10 +308,23 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
       void fetchInternalFiles()
       void fetchWorkspaceStatus()
     })
+    const connectionChanged = (event: StorageEvent) => {
+      if (event.key === 'netgain-drive-connection-changed') refresh()
+    }
+    window.addEventListener('focus', refresh)
+    window.addEventListener('storage', connectionChanged)
+    document.addEventListener('visibilitychange', refresh)
+    const timer = window.setInterval(refresh, 30_000)
     return () => {
       active = false
+      workspaceRequest.current++
+      driveGeneration.current++
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('storage', connectionChanged)
+      document.removeEventListener('visibilitychange', refresh)
     }
-  }, [projectId])
+  }, [projectId, clientSessionId])
 
   useEffect(() => {
     if (workspace) {
@@ -335,7 +359,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
         fetchInternalFiles()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_drive_mapping', filter: `project_id=eq.${projectId}` }, () => {
-        fetchWorkspaceStatus()
+        void fetchWorkspaceStatus(true)
       })
       .subscribe()
 
@@ -349,12 +373,12 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
     const canAutoProvisionDrive = Boolean(workspace?.googleConnected && (!isClientSession || workspace?.connectionOwnedByUser))
     const canUseDrive = Boolean((workspace?.linked && workspace.verified) || canAutoProvisionDrive)
     const desired = adminSettings?.defaultLocation === 'google-drive' && canUseDrive ? 'google-drive' : null
-    if (desired || adminSettings?.defaultLocation === 'internal') {
+    if (desired || !canUseDrive || adminSettings?.defaultLocation === 'internal') {
       let active = true
       queueMicrotask(() => {
         if (!active) return
         if (desired) setUploadDestination('google-drive')
-        else if (adminSettings?.defaultLocation === 'internal') setUploadDestination('internal')
+        else setUploadDestination('internal')
       })
       return () => {
         active = false
@@ -744,9 +768,13 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   const handleSyncFromDrive = async () => {
     setSyncing(true)
     try {
-      const latest = await fetchWorkspaceStatus()
+      const latest = await fetchWorkspaceStatus(true)
+      if (!latest?.verified) {
+        toast({ title: 'Google Drive could not be synced', description: 'Check the workspace connection or folder access and try again.', variant: 'destructive' })
+        return
+      }
       await fetchFiles()
-      await fetchDashboardInfo(latest || workspace)
+      await fetchDashboardInfo(latest)
       toast({ title: 'Synced with Google Drive', description: 'Updated workspace files and storage usage.' })
     } catch (e: any) {
       toast({ title: 'Sync Failed', description: e.message, variant: 'destructive' })
@@ -764,6 +792,10 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
       const { token, userName } = await resolveSessionAndToken()
 
       if (uploadDestination === 'google-drive') {
+        if (!workspace?.googleConnected) {
+          toast({ title: 'Google Drive is not connected', description: 'Reconnect Drive or select Portal Storage.', variant: 'destructive' })
+          return
+        }
         let parentId = uploadTargetFolderId === 'root' ? workspace?.folderId : uploadTargetFolderId
         if (!parentId || parentId === 'root') parentId = workspace?.folderId || 'root'
 
@@ -960,14 +992,15 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
       currentFolderId === 'root' ||
       (Boolean(workspace?.linked && workspace?.folderId) && currentFolderId === workspace?.folderId && breadcrumbs.length === 0)
 
+    const availableDriveFiles = workspace?.verified ? driveFiles : []
     if (providerFilter === 'internal') {
       list = [...internalFiles]
     } else if (providerFilter === 'google-drive') {
-      list = [...driveFiles]
-    } else if (isTopLevel) {
-      list = [...internalFiles, ...driveFiles]
+      list = [...availableDriveFiles]
+    } else if (isTopLevel || !workspace?.verified) {
+      list = [...internalFiles, ...availableDriveFiles]
     } else {
-      list = [...driveFiles]
+      list = [...availableDriveFiles]
     }
 
     // Apply Search
@@ -1016,7 +1049,28 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
     <div className="space-y-6">
       
       {/* ── CONNECTION HEADER BANNER (Admin only) ── */}
-      {!isClientSession && !workspace?.linked ? (
+      {workspace && !workspace.googleConnected && (
+        <Card className="border-border p-4">
+          <p className="text-sm font-semibold text-foreground">
+            {workspace.googleConnectionState === 'unavailable' ? 'Couldn’t verify Google Drive'
+              : workspace.googleConnectionState === 'reconnect' ? 'Google Drive needs to be reconnected'
+                : 'Google Drive is disconnected'}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {workspace.linked ? 'The saved folder link is kept. ' : ''}
+            {isClientSession
+              ? 'Your portal files are still available. Ask your project team if this workspace uses a team Drive.'
+              : 'Reconnect the workspace’s Google account in Settings → Storage Providers. Portal files are still available.'}
+          </p>
+          {!isClientSession && (
+            <Button variant="outline" size="sm" asChild className="mt-3">
+              <NextLink href="/settings?tab=storage">Open Storage Settings</NextLink>
+            </Button>
+          )}
+        </Card>
+      )}
+
+      {!isClientSession && workspace?.googleConnected && !workspace.linked ? (
         <Card className="border-gold/25 bg-gold/5 flex flex-col sm:flex-row items-center justify-between p-6 gap-4">
           <div className="flex items-start gap-4">
             <div className="h-10 w-10 rounded-lg bg-gold/15 flex items-center justify-center text-gold shrink-0 mt-0.5"><Cloud className="h-5 w-5 animate-pulse" /></div>
@@ -1050,7 +1104,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
             )}
           </div>
         </Card>
-      ) : !isClientSession && workspace?.linked && !workspace.verified ? (
+      ) : !isClientSession && workspace?.googleConnected && workspace.linked && !workspace.verified ? (
         <Card className="border-red-500/25 bg-red-500/5 p-4">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">

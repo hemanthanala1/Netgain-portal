@@ -559,6 +559,7 @@ function SettingsPageContent() {
         return
       }
       const res = await fetch('/api/storage/google/connection', {
+        cache: 'no-store',
         headers: { Authorization: `Bearer ${token}` },
       })
       const data = await res.json().catch(() => ({}))
@@ -606,6 +607,7 @@ function SettingsPageContent() {
       })
       if (res.ok) {
         setDriveConn({ connected: false })
+        try { localStorage.setItem('netgain-drive-connection-changed', String(Date.now())) } catch { /* the files view also rechecks on focus */ }
         toast({ title: 'Google Drive Disconnected', description: 'Google Drive account unlinked from Storage Providers.' })
       } else {
         const data = await res.json().catch(() => ({}))
