@@ -3,6 +3,7 @@
 import { DOCUMENT_STATUS_LABELS as STATUS_LABELS, documentStatus, documentStatusLabel } from '@/lib/document-status'
 import { requireSavedRow } from '@/lib/confirmed-write'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
+import { downloadDocumentEdition, publishDocumentEdition } from '@/lib/document-edition-client'
 import { useState, useEffect, useMemo, useRef, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAdminDocumentPreview } from '@/hooks/use-admin-document-preview'
@@ -54,7 +55,7 @@ import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { LineItemsTable } from '@/components/ui/line-items-table'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
 import type { PdfPayload } from '@/lib/pdf-template'
-import { modernDraftTemplate } from '@/lib/document-templates/studio-layout'
+import { isRefreshedClassic, classicDraftTemplate, withNetgainProjectPlan } from '@/lib/document-templates/classic-refresh'
 import { LivePreviewPanel } from '@/components/ui/live-preview-panel'
 import { resolveConfiguredGstRate, resolveGstRate } from '@/lib/gst-utils'
 import { ProjectAssociationField } from '@/components/documents/project-association-field'
@@ -195,7 +196,7 @@ function InvoicesPageContent() {
   const { user } = useUser()
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [servicesData, setServicesData] = useState<any[]>([])
-  const [paymentSchedules, setPaymentSchedules] = useState<any[]>([])
+  const [paymentSchedules, setPaymentSchedules] = useState<any[]>(()=>withNetgainProjectPlan([]))
   const [loading, setLoading] = useState(true)
   const [previewSourceState, setPreviewSourceState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [search, setSearch] = useState('')
@@ -204,7 +205,7 @@ function InvoicesPageContent() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState('all')
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
-  const [templateId, setTemplateId] = useState<TemplateId>(() => modernDraftTemplate('Invoice'))
+  const [templateId, setTemplateId] = useState<TemplateId>(() => classicDraftTemplate('Invoice'))
   const { previewDoc, setPreviewDoc, previewBlobUrl, previewLoading, openPreview, closePreview } = useDocumentPreview<Invoice>()
   const [showPreviewPanel, setShowPreviewPanel] = useState(false)
   const { toast } = useToast()
@@ -481,7 +482,7 @@ function InvoicesPageContent() {
         const q = source.data
         prefilledQuote.current = quotationId
         setEditInvoice(null)
-        setTemplateId(modernDraftTemplate('Invoice', companyDocs?.defaultTemplateIds?.Invoice || companyDocs?.defaultTemplateId))
+        setTemplateId(classicDraftTemplate('Invoice', companyDocs?.defaultTemplateIds?.Invoice || companyDocs?.defaultTemplateId))
         setForm(prev => ({
           ...prev,
           quotationSource: {id:q.id,ref:q.doc_id,client:q.client,projectId:q.project_id||''},
@@ -541,7 +542,7 @@ function InvoicesPageContent() {
       if (!active || !cached) return
       setInvoices(cached.invoices)
       setServicesData(cached.servicesData)
-      if (cached.paymentSchedules) setPaymentSchedules(cached.paymentSchedules)
+      if (cached.paymentSchedules) setPaymentSchedules(withNetgainProjectPlan(cached.paymentSchedules))
       if (cached.companyDocs) {
         setCompanyDocs(cached.companyDocs)
         setForm(blankForm(cached.companyDocs))
@@ -565,14 +566,14 @@ function InvoicesPageContent() {
           if (invRes.error) throw invRes.error
           if (sRes.error) throw sRes.error
 
-          let schedules = []
+          let schedules = withNetgainProjectPlan<any>([])
           let docsSettings: any = null
           if (cRes.data && cRes.data.docs) {
             docsSettings = cRes.data.docs
             setCompanyDocs(docsSettings)
             setForm(prev => (prev.client || (prev.items && prev.items.length > 0) ? prev : blankForm(docsSettings)))
             if (docsSettings.paymentSchedules) {
-              schedules = docsSettings.paymentSchedules
+              schedules = withNetgainProjectPlan(docsSettings.paymentSchedules)
               setPaymentSchedules(schedules)
             }
             if (docsSettings.businessTypes && Array.isArray(docsSettings.businessTypes)) {
@@ -1094,7 +1095,7 @@ function InvoicesPageContent() {
       const customResult = await renderUploadedTemplate('Invoice', payload, !isPreview)
       if (customResult) return customResult
     }
-    if ((inv.status === 'signed' || inv.status === 'completed' || inv.signed_at) && !forceClientSide) {
+    if ((isRefreshedClassic(inv.template_id) || inv.status === 'signed' || inv.status === 'completed' || inv.signed_at) && !forceClientSide) {
       const cacheBuster = buildInvoiceCacheBuster(inv.status, inv.signed_at)
       const res = await fetchStaffPdf(`/api/document-pdf?id=${inv.id}&type=Invoice&v=${cacheBuster}`, { cache: 'no-store' })
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
@@ -1554,10 +1555,14 @@ function InvoicesPageContent() {
     updates.history = updatedHistory
 
     if (isSupabaseConfigured()) {
-      requireSavedRow(await supabase
-        .from('invoices')
-        .update(updates)
-        .eq('id', id).select('id').maybeSingle())
+      if (action === 'publish' || action === 'republish' || action === 'replace') {
+        updates = await publishDocumentEdition('Invoice', id)
+      } else {
+        requireSavedRow(await supabase
+          .from('invoices')
+          .update(updates)
+          .eq('id', id).select('id').maybeSingle())
+      }
     }
 
     const updatedInvoices = invoices.map(i => i.id === id ? { ...i, ...updates } : i)
@@ -1607,7 +1612,7 @@ function InvoicesPageContent() {
         ]}
         primaryAction={{
           label: 'New Invoice',
-          onClick: () => { setForm(blankForm(companyDocs)); setTemplateId(modernDraftTemplate('Invoice', companyDocs?.defaultTemplateIds?.Invoice || companyDocs?.defaultTemplateId)); setShowCreate(true); setShowPreviewPanel(true) },
+          onClick: () => { setForm(blankForm(companyDocs)); setTemplateId(classicDraftTemplate('Invoice', companyDocs?.defaultTemplateIds?.Invoice || companyDocs?.defaultTemplateId)); setShowCreate(true); setShowPreviewPanel(true) },
           icon: Plus,
           variant: 'gold'
         }}
@@ -1646,7 +1651,7 @@ function InvoicesPageContent() {
         emptyTitle="No invoices found"
         emptyDescription="Create your first invoice or adjust your filters."
         emptyIcon={Receipt}
-        emptyAction={{ label: 'New Invoice', onClick: () => { setForm(blankForm(companyDocs)); setTemplateId(modernDraftTemplate('Invoice', companyDocs?.defaultTemplateIds?.Invoice || companyDocs?.defaultTemplateId)); setShowCreate(true); setShowPreviewPanel(true) }, icon: Plus }}
+        emptyAction={{ label: 'New Invoice', onClick: () => { setForm(blankForm(companyDocs)); setTemplateId(classicDraftTemplate('Invoice', companyDocs?.defaultTemplateIds?.Invoice || companyDocs?.defaultTemplateId)); setShowCreate(true); setShowPreviewPanel(true) }, icon: Plus }}
       />
 
       <Drawer
@@ -2400,13 +2405,11 @@ function InvoicesPageContent() {
         <DialogContent className="max-w-lg">
           <DialogHeader className="border-b border-border pb-3">
             <DialogTitle>Document History - {historyDoc?.docId}</DialogTitle>
-            <p className="text-xs text-muted-foreground mt-1">{historyDoc?.client} · Click any entry to download that version</p>
+            <p className="text-xs text-muted-foreground mt-1">{historyDoc?.client} · Saved PDF editions appear alongside activity</p>
           </DialogHeader>
           <div className="space-y-2 py-4 max-h-[50vh] overflow-y-auto">
             {getInvoiceHistoryForDisplay(historyDoc).slice().reverse().map((h, i) => (
-              <div key={i} className="flex items-center gap-3 p-3 rounded-lg border border-border hover:border-gold/30 hover:bg-gold/5 cursor-pointer group transition-all"
-                onClick={() => { if (historyDoc) handleDownload(historyDoc) }}
-              >
+              <div key={i} className="flex items-center gap-3 p-3 rounded-lg border border-border transition-colors hover:bg-muted/30">
                 <div className="flex-1 flex items-center gap-3">
                   <div className="w-2 h-2 rounded-full bg-gold/50 shrink-0" />
                   <div>
@@ -2414,14 +2417,11 @@ function InvoicesPageContent() {
                     <p className="text-xs text-muted-foreground">{h.date}</p>
                   </div>
                 </div>
-                <Button variant="ghost" size="icon" aria-label="Action"
-                  className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-gold hover:text-gold hover:bg-gold/10"
-                  disabled={downloadingId === historyDoc?.id}
-                  onClick={(e) => { e.stopPropagation(); if (historyDoc) handleDownload(historyDoc) }}
-                  title="Download document version"
-                >
-                  {downloadingId === historyDoc?.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-                </Button>
+                {h.edition && historyDoc ? (
+                  <Button variant="outline" size="sm" className="shrink-0 gap-1.5" onClick={() => {
+                    void downloadDocumentEdition('Invoice',historyDoc.id,historyDoc.docId,h.edition!).catch(error=>toast({title:'Could not download this PDF edition',description:error.message,variant:'destructive'}))
+                  }}><Download className="h-3.5 w-3.5" /> PDF v{h.edition.version}</Button>
+                ) : null}
               </div>
             ))}
           </div>

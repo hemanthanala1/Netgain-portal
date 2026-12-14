@@ -7,6 +7,8 @@ import { buildPdfPayload } from '@/lib/pdf-payload-builder'
 import { generatePdfBuffer, resolvePdfTemplate } from '@/lib/pdf-generator-server'
 import { documentReadAudience, resolveDocumentToken } from '@/lib/document-access'
 
+import { EDITION_BUCKET, currentUnsignedEdition, findEdition } from '@/lib/document-edition'
+import { editionObjectPath } from '@/lib/document-edition-path'
 import { recordServedDocumentPdf } from '@/lib/document-pdf-activity'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -79,12 +81,28 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Document unavailable' }, { status: 403 })
     }
 
-    // Fetch the active design alongside the line items and signatures.
-    const [payload, template] = await Promise.all([
-      buildPdfPayload(type, docRecord, supabase),
-      resolvePdfTemplate(type, docRecord.template_id || 'modern'),
-    ])
-    const { buffer, filename } = await generatePdfBuffer(payload, supabase, template)
+    const requestedEdition=searchParams.get('edition')
+    if(requestedEdition && (audience!=='staff' || token)) return NextResponse.json({error:'PDF edition unavailable'},{status:403})
+    const edition=requestedEdition ? findEdition(docRecord.history,requestedEdition) : currentUnsignedEdition(docRecord)
+    if(requestedEdition&&!edition) return NextResponse.json({error:'This earlier PDF was not saved'},{status:404})
+    let buffer:Buffer
+    let filename:string
+    if(edition){
+      const path=editionObjectPath(type,id,edition.id)
+      const {data,error}=await supabase.storage.from(EDITION_BUCKET).download(path)
+      if(error||!data) return NextResponse.json({error:'The saved PDF edition is temporarily unavailable'},{status:503})
+      buffer=Buffer.from(await data.arrayBuffer())
+      const ref=String(docRecord.doc_id||type).replace(/[^a-zA-Z0-9_-]/g,'_')
+      filename=`${ref}-v${edition.version}.pdf`
+    }else{
+      const [payload,template]=await Promise.all([
+        buildPdfPayload(type,docRecord,supabase),
+        resolvePdfTemplate(type,docRecord.template_id||'modern'),
+      ])
+      const pdf=await generatePdfBuffer(payload,supabase,template)
+      buffer=pdf.buffer
+      filename=pdf.filename
+    }
 
     // 5. Stream the PDF inline for iframe previewing or as attachment when download=1
     const isDownload = searchParams.get('download') === '1'

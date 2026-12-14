@@ -3,6 +3,9 @@
 import { DOCUMENT_STATUS_LABELS as STATUS_LABELS, documentStatus, documentStatusLabel } from '@/lib/document-status'
 import { requireSavedRow } from '@/lib/confirmed-write'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
+import { downloadDocumentEdition, publishDocumentEdition } from '@/lib/document-edition-client'
+import type { DocumentEdition } from '@/lib/document-edition'
+import { isRefreshedClassic } from '@/lib/document-templates/classic-refresh'
 import { useState, useEffect, useEffectEvent, useMemo, useRef, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAdminDocumentPreview } from '@/hooks/use-admin-document-preview'
@@ -30,7 +33,7 @@ import { PublishDialog } from '@/components/ui/publish-dialog'
 import { UniversalTimeline } from '@/components/ui/version-timeline'
 import { useUser } from '@/components/user-provider'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
-import { modernDraftTemplate } from '@/lib/document-templates/studio-layout'
+import { classicDraftTemplate } from '@/lib/document-templates/classic-refresh'
 import { agreementNarrativeFields, chooseDocumentPair, compatibleDocumentSources } from '@/lib/document-templates/narrative-layout'
 
 function buildAgreementCacheBuster(status?: string, signedAt?: string | null) {
@@ -61,7 +64,7 @@ type Agreement = {
   paymentTerms?: string; confidentiality?: string; liability?: string; revisions?: string; disputeResolution?: string
   ip: string; cancellation: string; jurisdiction: string;
   status: string; created: string
-  history: { date: string; action: string; canDownload?: boolean }[]
+  history: { date: string; action: string; canDownload?: boolean; edition?: DocumentEdition }[]
   customTerms?: string;
   published?: boolean
   published_by?: string
@@ -124,7 +127,7 @@ function AgreementsPageContent() {
   const { confirm: confirmDialog, ConfirmDialog } = useConfirmDialog()
   const [generating, setGenerating] = useState(false)
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
-  const [templateId, setTemplateId] = useState<TemplateId>(()=>modernDraftTemplate('Agreement'))
+  const [templateId, setTemplateId] = useState<TemplateId>(()=>classicDraftTemplate('Agreement'))
   const { previewDoc, setPreviewDoc, previewBlobUrl, previewLoading, openPreview, closePreview } = useDocumentPreview<Agreement>()
   const [showPreviewPanel, setShowPreviewPanel] = useState(false)
   
@@ -583,7 +586,7 @@ function AgreementsPageContent() {
     const sow=sourceDocs.find(doc=>doc.type==='SOW'&&doc.id===id)
     if(!sow) { toast({title:'Scope of Work not available',variant:'destructive'}); return }
     resetForm(null,companyDocs)
-    setTemplateId(modernDraftTemplate('Agreement',companyDocs?.defaultTemplateIds?.Agreement||companyDocs?.defaultTemplateId))
+    setTemplateId(classicDraftTemplate('Agreement',companyDocs?.defaultTemplateIds?.Agreement||companyDocs?.defaultTemplateId))
     handleSourceDocSelect(sow.docId)
     setEditItem(null)
     setShowCreate(true)
@@ -736,7 +739,7 @@ function AgreementsPageContent() {
   }
 
   async function downloadPdf(agr: Agreement, forceClientSide = false, isPreview = false) {
-    if ((agr.status === 'signed' || agr.status === 'completed' || agr.signed_at) && !forceClientSide) {
+    if ((isRefreshedClassic(agr.template_id) || agr.status === 'signed' || agr.status === 'completed' || agr.signed_at) && !forceClientSide) {
       const cacheBuster = buildAgreementCacheBuster(agr.status, agr.signed_at)
       const res = await fetchStaffPdf(`/api/document-pdf?id=${agr.id}&type=Agreement&v=${cacheBuster}`, { cache: 'no-store' })
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
@@ -1166,10 +1169,14 @@ function AgreementsPageContent() {
     updates.history = updatedHistory
 
     if (isSupabaseConfigured()) {
-      requireSavedRow(await supabase
-        .from('agreements')
-        .update(updates)
-        .eq('id', id).select('id').maybeSingle())
+      if (action === 'publish' || action === 'republish' || action === 'replace') {
+        updates = await publishDocumentEdition('Agreement', id)
+      } else {
+        requireSavedRow(await supabase
+          .from('agreements')
+          .update(updates)
+          .eq('id', id).select('id').maybeSingle())
+      }
     }
 
     const updatedList = agreements.map(a => a.id === id ? { ...a, ...updates } : a)
@@ -1216,7 +1223,7 @@ function AgreementsPageContent() {
         ]}
         primaryAction={{
           label: 'New Agreement',
-          onClick: () => { resetForm(null, companyDocs); setTemplateId(modernDraftTemplate('Agreement',companyDocs?.defaultTemplateIds?.Agreement||companyDocs?.defaultTemplateId)); setShowPreviewPanel(true); setShowCreate(true) },
+          onClick: () => { resetForm(null, companyDocs); setTemplateId(classicDraftTemplate('Agreement',companyDocs?.defaultTemplateIds?.Agreement||companyDocs?.defaultTemplateId)); setShowPreviewPanel(true); setShowCreate(true) },
           icon: Plus,
           variant: 'gold'
         }}
@@ -1255,7 +1262,7 @@ function AgreementsPageContent() {
         emptyTitle="No agreements found"
         emptyDescription="Create your first client agreement or adjust your filters."
         emptyIcon={HandshakeIcon}
-        emptyAction={{ label: 'New Agreement', onClick: () => { resetForm(null, companyDocs); setTemplateId(modernDraftTemplate('Agreement',companyDocs?.defaultTemplateIds?.Agreement||companyDocs?.defaultTemplateId)); setShowPreviewPanel(true); setShowCreate(true) }, icon: Plus }}
+        emptyAction={{ label: 'New Agreement', onClick: () => { resetForm(null, companyDocs); setTemplateId(classicDraftTemplate('Agreement',companyDocs?.defaultTemplateIds?.Agreement||companyDocs?.defaultTemplateId)); setShowPreviewPanel(true); setShowCreate(true) }, icon: Plus }}
       />
 
       <Drawer
@@ -1639,7 +1646,7 @@ function AgreementsPageContent() {
         <DialogContent className="max-w-lg">
           <DialogHeader className="border-b border-border pb-3">
             <DialogTitle>Document History - {historyDoc?.docId}</DialogTitle>
-            <p className="text-xs text-muted-foreground mt-1">{historyDoc?.client} · Click any entry to download that version</p>
+            <p className="text-xs text-muted-foreground mt-1">{historyDoc?.client} · Saved PDF editions appear alongside activity</p>
           </DialogHeader>
           <div className="space-y-2 py-4 max-h-[50vh] overflow-y-auto">
             {/* Show revision notes prominently if status is needs revision */}
@@ -1654,9 +1661,7 @@ function AgreementsPageContent() {
               ) : null
             })()}
             {historyDoc?.history.slice().reverse().map((h, i) => (
-              <div key={i} className="flex items-center gap-3 p-3 rounded-lg border border-border hover:border-gold/30 hover:bg-gold/5 cursor-pointer group transition-all"
-                onClick={() => { if (historyDoc) handleDownload(historyDoc) }}
-              >
+              <div key={i} className="flex items-center gap-3 p-3 rounded-lg border border-border transition-colors hover:bg-muted/30">
                 <div className="flex-1 flex items-center gap-3">
                   <div className="w-2 h-2 rounded-full bg-gold/50 shrink-0" />
                   <div>
@@ -1664,14 +1669,11 @@ function AgreementsPageContent() {
                     <p className="text-xs text-muted-foreground">{h.date}</p>
                   </div>
                 </div>
-                <Button variant="ghost" size="icon" aria-label="Action"
-                  className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-gold hover:text-gold hover:bg-gold/10"
-                  disabled={downloadingId === historyDoc?.id}
-                  onClick={(e) => { e.stopPropagation(); if (historyDoc) handleDownload(historyDoc) }}
-                  title="Download document version"
-                >
-                  {downloadingId === historyDoc?.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-                </Button>
+                {h.edition && historyDoc ? (
+                  <Button variant="outline" size="sm" className="shrink-0 gap-1.5" onClick={() => {
+                    void downloadDocumentEdition('Agreement',historyDoc.id,historyDoc.docId,h.edition!).catch(error=>toast({title:'Could not download this PDF edition',description:error.message,variant:'destructive'}))
+                  }}><Download className="h-3.5 w-3.5" /> PDF v{h.edition.version}</Button>
+                ) : null}
               </div>
             ))}
           </div>

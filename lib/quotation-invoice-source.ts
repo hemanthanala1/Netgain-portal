@@ -1,5 +1,6 @@
+import type { DocumentEdition } from './document-edition'
 export type QuotationSource = { id:string; ref:string; client:string; projectId:string }
-export type QuotationHistory = { date:string; action:string; canDownload?:boolean; sourceQuotation?:QuotationSource }
+export type QuotationHistory = { date:string; action:string; canDownload?:boolean; sourceQuotation?:QuotationSource; edition?:DocumentEdition }
 export function quotationFromHistory(history:unknown):QuotationSource|undefined {
   if(!Array.isArray(history)) return
   const source=history.find(item=>item?.sourceQuotation)?.sourceQuotation

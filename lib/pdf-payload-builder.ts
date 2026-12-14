@@ -1,3 +1,4 @@
+import { withNetgainProjectPlan } from './document-templates/classic-refresh'
 import { agreementNarrativeFields } from './document-templates/narrative-layout'
 import { quotationFromHistory } from './quotation-invoice-source'
 import { SupabaseClient } from '@supabase/supabase-js'
@@ -53,7 +54,7 @@ export async function buildPdfPayload(
   const svRes = { data: svResData }
 
   const companyDocs = cRes.data?.docs || {}
-  const paymentSchedules = companyDocs.paymentSchedules || []
+  const paymentSchedules = withNetgainProjectPlan<any>(companyDocs.paymentSchedules)
   const services = svRes.data || []
   const signature = sigRes.data && sigRes.data.length > 0 ? sigRes.data[0] : null
   if (itemsRes && itemsRes.data) {

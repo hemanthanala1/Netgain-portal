@@ -60,3 +60,35 @@ test('the narrative uses saved scope and legal terms, without adding policy text
  assert.deepEqual(agreement.map(s=>s.title),['Scope of services','Payment obligations','Confidentiality','Dispute resolution'])
  assert.equal(JSON.stringify(agreement).includes('arbitration'),false)
 })
+
+test('refined classic templates default to the same Netgain color families without overriding uploaded templates',()=>{
+ const {CLASSIC_REFRESH_TEMPLATES,classicDraftTemplate,isRetiredPilot,mergeClassicRefresh,splitClassicTable,withNetgainProjectPlan}=load('document-templates/classic-refresh')
+ assert.equal(CLASSIC_REFRESH_TEMPLATES.length,4)
+ assert.equal(CLASSIC_REFRESH_TEMPLATES.find(x=>x.category==='Quotation').accentColor,'#2478ed')
+ assert.equal(CLASSIC_REFRESH_TEMPLATES.find(x=>x.category==='Invoice').accentColor,'#15945b')
+ assert.equal(classicDraftTemplate('Invoice','invoice-upi-payment'),'invoice-netgain-classic-v3')
+ assert.equal(classicDraftTemplate('Agreement','tpl_user'),'tpl_user')
+ assert.equal(isRetiredPilot('sow-print-v2'),true)
+ const older=[{id:'sow-professional',category:'SOW'}]
+ assert.equal(mergeClassicRefresh(older)[0],older[0])
+ const rows=Array.from({length:30},(_,i)=>({serviceName:'Line item '+i,deliverables:['A'.repeat(80)]}))
+ const parts=splitClassicTable(rows)
+ assert.ok(parts.length>2)
+ assert.deepEqual(parts.flat(),rows)
+ assert.deepEqual(withNetgainProjectPlan([])[0].points.map(p=>p.pct),[30,20,50])
+})
+
+test('saved edition selection follows exact publication and preserves later paid or signed status',()=>{
+ const {recordEdition,findEdition,currentUnsignedEdition}=load('document-edition')
+ const id='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002'
+ const date='2026-12-14T14:00:00.000Z',newer='2026-12-14T14:05:00.000Z'
+ const a=recordEdition([{action:'Old activity row, no stored PDF'}],id,date,1)
+ const b=recordEdition(a,other,newer,2)
+ assert.equal(findEdition(b,id).version,1)
+ assert.equal(findEdition(b,'../../other'),undefined)
+ assert.equal(currentUnsignedEdition({published:true,published_at:newer,history:b}).id,other)
+ assert.equal(currentUnsignedEdition({published:true,published_at:newer,history:a}),undefined)
+ assert.equal(currentUnsignedEdition({published:true,published_at:newer,history:b,status:'paid'}),undefined)
+ assert.equal(currentUnsignedEdition({published:true,published_at:newer,history:b,signed_at:newer}),undefined)
+ assert.equal(currentUnsignedEdition({published:false,published_at:newer,history:b}),undefined)
+})

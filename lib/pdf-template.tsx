@@ -6,7 +6,9 @@ import {
 import { resolveGstRate } from './gst-utils'
 import { StudioDocumentPdf } from './studio-document-pdf'
 import { StudioNarrativePdf } from './studio-narrative-pdf'
-import { isStudioTemplate } from './document-templates/studio-layout'
+import { allocateMilestones, isStudioTemplate } from './document-templates/studio-layout'
+import { isRefreshedClassic, splitClassicTable } from './document-templates/classic-refresh'
+import { guideNarrativeSections } from './document-templates/narrative-layout'
 
 // Bundle document fonts so PDF text (including INR's rupee glyph) is portable.
 Font.register({ family: 'NotoSans', fonts: [
@@ -619,6 +621,7 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
 })
 
 export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
+  const refined = isRefreshedClassic(payload.templateId)
   const isInvoice = payload.docType === 'Invoice'
   const isQuotation = payload.docType === 'Quotation'
   const isSow = payload.docType === 'SOW'
@@ -638,7 +641,9 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
     PRD: 'PRODUCT REQUIREMENTS',
     MarketingReport: 'MARKETING REPORT'
   }
-  const docTitle = titleMap[payload.docType] || (payload.docType || 'DOCUMENT').toUpperCase()
+  const docTitle = refined && isInvoice && !payload.companySettings?.gst?.trim() ? 'INVOICE'
+    : refined && isAgreement && typeof payload.templateFields?.agreementType === 'string' && payload.templateFields.agreementType.trim() ? payload.templateFields.agreementType.toUpperCase()
+    : titleMap[payload.docType] || (payload.docType || 'DOCUMENT').toUpperCase()
 
   const docNumber = payload.docNumber || (() => {
     if (payload.content && typeof payload.content === 'string') {
@@ -704,6 +709,22 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
   const bank = payload.bankSettings || {}
   const founder = payload.founderSettings || {}
   const docs = payload.docsSettings || {}
+  const fields = payload.templateFields || {}
+  const paid = Boolean(payload.paidAt || (refined && isInvoice && String(payload.status).toLowerCase() === 'paid'))
+  const draft = refined && (!payload.status || payload.status.toLowerCase()==='draft') && fields.isPublished!==true
+  const milestones = refined && isQuotation ? allocateMilestones(grandTotal,payload.paymentScheduleObj?.points) : []
+  const chosenTerms = docs.customTerms || docs.extraTerms || ''
+  const printedTerms = milestones.length
+    ? chosenTerms.split('\n').filter(line=>!/^(?:one-time services:|monthly recurring services:)/i.test(line.trim())&&!/%.*[Aa]dvance|[Aa]dvance.*%/.test(line)).join('\n').trim()
+    : chosenTerms
+  const narrative = refined && (isSow || isAgreement) ? guideNarrativeSections(isSow?'SOW':'Agreement',fields,items,chosenTerms) : []
+  const tablePages = refined ? splitClassicTable(items) : [items]
+  const invoiceSource = refined && isInvoice && typeof fields.sourceQuotationRef==='string' ? fields.sourceQuotationRef : ''
+  const milestoneLabel = refined && isInvoice && typeof fields.paymentScheduleEntry==='string' ? fields.paymentScheduleEntry : ''
+  const paymentInstructions = isInvoice ? (typeof fields.invoicePaymentInstructions==='string' && fields.invoicePaymentInstructions.trim() ? fields.invoicePaymentInstructions : docs.invoicePaymentInstructions || '') : ''
+  const paymentCopy = isInvoice ? (docs.invoiceTerms || paymentInstructions) : (docs.paymentTermsOneTime || '')
+
+
 
   // Keep standard terms and totals together. Allow lengthy custom clauses to
   // flow onto the next page instead of overflowing the printable area.
@@ -744,8 +765,8 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
             <View style={st.titleRow}>
               <Text style={st.docTitle}>{docTitle}</Text>
               {isInvoice && (
-                <Text style={[st.statusBadge, payload.paidAt ? st.statusPaid : st.statusPending]}>
-                  {payload.paidAt ? 'PAID' : 'PAYMENT REQUEST'}
+                <Text style={[st.statusBadge, paid ? st.statusPaid : st.statusPending]}>
+                  {paid ? 'PAID' : draft ? 'DRAFT' : 'PAYMENT REQUEST'}
                 </Text>
               )}
             </View>
@@ -756,7 +777,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
         <View style={st.metaGrid}>
           <View style={st.metaBox}>
             <Text style={st.metaLabel}>{isSow || isAgreement ? 'Document No.' : `${payload.docType} No.`}</Text>
-            <Text style={st.metaValue}>{docNumber}</Text>
+            <Text style={st.metaValue}>{docNumber}{draft && !isInvoice ? ' · DRAFT' : ''}</Text>
           </View>
           <View style={st.metaBox}>
             <Text style={st.metaLabel}>Issue Date</Text>
@@ -809,75 +830,79 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
           </Text>
         </View>
 
-        {/* Line Items Table */}
-        {items.length > 0 ? (
-          <View style={st.table}>
+        {invoiceSource || milestoneLabel ? (
+          <Text style={[st.sectionBody,{marginHorizontal:NETGAIN_PAGE_GUTTER,marginBottom:8}]}>
+            {[invoiceSource ? `Quotation: ${invoiceSource}` : '',milestoneLabel].filter(Boolean).join(' · ')}
+          </Text>
+        ) : null}
+
+        {/* The refined layout repeats the original header on each line-item page. */}
+        {items.length > 0 && !(refined && (isSow || isAgreement)) ? tablePages.map((page,pageIndex)=>(
+          <View key={pageIndex} break={pageIndex>0} style={st.table}>
+            {pageIndex>0 ? <Text style={st.sectionBody}>{docNumber} · line items continued</Text> : null}
             <View style={st.thRow} wrap={false} minPresenceAhead={32}>
               <Text style={[st.th, st.colNum]}>#</Text>
-              <Text style={[st.th, st.colDesc]}>Item name & description</Text>
+              <Text style={[st.th, st.colDesc]}>Item name &amp; description</Text>
               <Text style={[st.th, st.colQty]}>Qty</Text>
               <Text style={[st.th, st.colPrice]}>Unit price</Text>
               <Text style={[st.th, st.colAmount]}>Amount</Text>
             </View>
-            {items.map((item, idx) => (
-              <View key={idx} style={st.tr} wrap={false}>
-                <Text style={[st.colNum, { fontSize: 7, color: '#64748B' }]}>{String(idx + 1).padStart(2, '0')}</Text>
+            {page.map((item, idx) => (
+              <View key={idx} style={st.tr} wrap={refined && (item.deliverables || []).join(' ').length > 900}>
+                <Text style={[st.colNum, { fontSize: 7, color: '#64748B' }]}>{String(tablePages.slice(0,pageIndex).reduce((sum,p)=>sum+p.length,0) + idx + 1).padStart(2,'0')}</Text>
                 <View style={st.colDesc}>
                   <Text style={st.itemName}>{item.serviceName}</Text>
-                  {item.deliverables && item.deliverables.length > 0 ? (
-                    <Text style={st.itemDesc}>{item.deliverables.join(' · ')}</Text>
-                  ) : null}
+                  {item.deliverables?.length ? <Text style={st.itemDesc}>{item.deliverables.join(' · ')}</Text> : null}
                 </View>
                 <Text style={[st.colQty, { fontSize: 7.5 }]}>{item.quantity || 1}</Text>
                 <Text style={[st.colPrice, { fontSize: 7.5 }]}>{formatCurrency(item.finalPrice)}</Text>
-                <Text style={[st.colAmount, { fontSize: 8, fontWeight: 'bold' }]}>
-                  {formatCurrency((Number(item.finalPrice) || 0) * (Number(item.quantity) || 1))}
-                </Text>
+                <Text style={[st.colAmount, { fontSize: 8, fontWeight: 'bold' }]}>{formatCurrency((Number(item.finalPrice) || 0) * (Number(item.quantity) || 1))}</Text>
               </View>
             ))}
           </View>
-        ) : null}
+        )) : null}
 
-        {/* Content markdown: render for SOW / Agreement / PRD / Marketing OR when no line items exist */}
-        {(isSow || isAgreement || payload.docType === 'PRD' || payload.docType === 'MarketingReport' || items.length === 0) && payload.content ? (
+        {refined && (isSow || isAgreement) ? (
+          <View style={{marginHorizontal:NETGAIN_PAGE_GUTTER,marginBottom:11}}>
+            {fields.quotationRef || fields.sowRef ? <Text style={st.sectionBody}>{[typeof fields.quotationRef==='string' && fields.quotationRef ? `Quotation: ${fields.quotationRef}`:'',typeof fields.sowRef==='string' && fields.sowRef ? `Scope of Work: ${fields.sowRef}`:''].filter(Boolean).join(' · ')}</Text>:null}
+            {narrative.map((section,index)=><View key={section.title} style={{marginBottom:4}}>
+              <Text style={[st.sectionTitle,{color:brandColor}]} minPresenceAhead={20}>{isAgreement?`${index+1}. `:''}{section.title}</Text>
+              {section.lines.map((line,n)=><Text key={n} style={st.sectionBody} orphans={2} widows={2}>{line}</Text>)}
+            </View>)}
+          </View>
+        ) : ((isSow || isAgreement || payload.docType === 'PRD' || payload.docType === 'MarketingReport' || items.length === 0) && payload.content ? (
           <View style={{ marginHorizontal: NETGAIN_PAGE_GUTTER, marginBottom: 12 }}>
             <MarkdownRenderer content={payload.content} style={{ fontSize: 7.5, lineHeight: 1.4, color: '#334155', textAlign: isSow ? 'left' : undefined }} />
           </View>
-        ) : null}
+        ) : null)}
 
         {/* Bottom Grid */}
-        <View style={st.bottomGrid} wrap={termsLines > 45}>
+        <View style={st.bottomGrid} wrap={refined || termsLines > 45}>
           {/* Left Column: Terms, Bank Wire, Notes */}
           <View style={st.bottomLeft}>
-            {/* Payment terms */}
-            <Text style={st.sectionTitle}>Payment Terms</Text>
-            <Text style={st.sectionBody}>
-              {docs.paymentTermsOneTime || docs.paymentSchedule || '50% advance to begin, 50% balance on final delivery'}
-            </Text>
-            {isQuotation && advanceAmount > 0 ? (
-              <Text style={[st.sectionBody, { fontWeight: 'bold', color: '#111827', marginTop: -4 }]}>
-                Suggested advance (30%): {formatCurrency(advanceAmount)}
-              </Text>
-            ) : null}
+            {refined ? (
+              <>{!isSow && !isAgreement ? (
+                <>{milestones.length || paymentCopy ? <><Text style={st.sectionTitle}>Payment terms</Text>
+                  {milestones.length ? milestones.map((m,n)=><Text key={n} style={st.sectionBody}>{m.label} ({m.pct}%): {formatCurrency(m.amount)}</Text>)
+                    : <Text style={st.sectionBody}>{paymentCopy}</Text>}</> : null}
+                  {paymentInstructions && paymentInstructions!==paymentCopy && !paid ? <Text style={st.sectionBody}>{paymentInstructions}</Text> : null}
+                  {printedTerms && printedTerms !== docs.invoiceTerms ? <><Text style={st.sectionTitle}>Additional terms</Text><Text style={st.sectionBody}>{printedTerms}</Text></> : null}
+                </>
+              ) : null}</>
+            ) : (
+              <><Text style={st.sectionTitle}>Payment Terms</Text><Text style={st.sectionBody}>{docs.paymentTermsOneTime || docs.paymentSchedule || '50% advance to begin, 50% balance on final delivery'}</Text>
+                {isQuotation && advanceAmount > 0 ? <Text style={[st.sectionBody, {fontWeight:'bold',color:'#111827',marginTop:-4}]}>Suggested advance (30%): {formatCurrency(advanceAmount)}</Text> : null}
+              </>
+            )}
 
-            {/* Direct Bank Wire Details for Invoices */}
-            {isInvoice && bank.accountNumber ? (
-              <View style={{ marginBottom: 8 }} wrap={false}>
+            {isInvoice && bank.accountNumber && (!refined || !paid) ? (
+              <View style={{marginBottom:8}} wrap={false}>
                 <Text style={st.sectionTitle}>Direct Bank Wire / NEFT Transfer</Text>
-                <Text style={st.sectionBody}>
-                  Bank: {bank.bank || 'Bank Transfer'}{'\n'}
-                  Account Name: {bank.accountName || company.name || 'Netgain Studio'}{'\n'}
-                  Account Number: {bank.accountNumber}{'\n'}
-                  IFSC Code: {bank.ifsc || ''}
-                </Text>
+                <Text style={st.sectionBody}>Bank: {bank.bank || 'Bank Transfer'}{'\n'}Account Name: {bank.accountName || company.name || 'Netgain Studio'}{'\n'}Account Number: {bank.accountNumber}{'\n'}IFSC Code: {bank.ifsc || ''}</Text>
               </View>
             ) : null}
-
-            {/* Terms and conditions */}
-            <Text style={st.sectionTitle} minPresenceAhead={24}>Terms & Conditions</Text>
-            <Text style={st.sectionBody}>
-              {docs.customTerms || docs.extraTerms || 'Quotation validity: 15 days from issue date.\nWork outside the agreed scope will be quoted separately.\nThird-party services, hosting and paid plugins are billed at actuals.\nFinal source files / handover after full payment.'}
-            </Text>
+            {!refined ? <><Text style={st.sectionTitle} minPresenceAhead={24}>Terms &amp; Conditions</Text>
+              <Text style={st.sectionBody}>{chosenTerms || 'Quotation validity: 15 days from issue date.\nWork outside the agreed scope will be quoted separately.\nThird-party services, hosting and paid plugins are billed at actuals.\nFinal source files / handover after full payment.'}</Text></> : null}
 
             {/* Notes */}
             {docs.invoiceNotes ? (
@@ -922,13 +947,13 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
             {/* Total Banner */}
             <View style={st.totalBanner} wrap={false}>
               <Text style={st.totalBannerLabel}>
-                {isInvoice ? 'Total Due Amount' : isQuotation ? 'Quotation Total' : isSow ? 'Contract Value' : 'Agreement Value'}
+                {isInvoice ? (refined && paid ? 'Balance Due' : 'Total Due Amount') : isQuotation ? 'Quotation Total' : isSow ? 'Contract Value' : 'Agreement Value'}
               </Text>
-              <Text style={st.totalBannerVal}>{formatCurrency(grandTotal)}</Text>
+              <Text style={st.totalBannerVal}>{formatCurrency(refined && paid ? 0 : grandTotal)}</Text>
             </View>
 
             {/* UPI QR Payment Box (for Invoices) */}
-            {isInvoice && bank.upiId ? (
+            {isInvoice && bank.upiId && (!refined || !paid) ? (
               <View style={st.qrCard} wrap={false}>
                 {qrCodeUrl ? (
                   <Image src={qrCodeUrl} style={st.qrImg} />
