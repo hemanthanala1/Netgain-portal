@@ -23,7 +23,7 @@ import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PageHeader } from '@/components/ui/page-header'
 import { KPICard } from '@/components/ui/kpi-card'
-import { MAX_SERVICE_ROWS, MAX_SERVICE_SHEET_BYTES, parseServiceCsv, parseServiceSheet, serviceImportKey } from '@/lib/service-sheet-import'
+import { MAX_SERVICE_ROWS, MAX_SERVICE_SHEET_BYTES, parseServiceCsv, parseServiceSheet, resolveServiceImportRange, serviceImportKey } from '@/lib/service-sheet-import'
 import { readServiceWorkbook } from '@/lib/read-service-workbook'
 
 // ΓöÇΓöÇ Categories ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
@@ -438,11 +438,18 @@ export default function ServicesPage() {
     try {
       // Refresh the duplicate check immediately before the import, not from a cached page.
       const existingKeys = new Set<string>()
+      const priceRanges = new Map<string, { priceMin?: number; priceMax?: number }>()
       const batchSize = 1000
       for (let from = 0; ; from += batchSize) {
-        const { data, error } = await supabase.from('services').select('id, name, cat_id').order('id').range(from, from + batchSize - 1)
+        const { data, error } = await supabase.from('services').select('id, name, cat_id, price_min, price_max').order('id').range(from, from + batchSize - 1)
         if (error || !data) throw new Error('Could not check the current library for duplicates. No services were saved.')
-        data.forEach(row => existingKeys.add(serviceImportKey({name: row.name, catId: row.cat_id})))
+        data.forEach(row => {
+          existingKeys.add(serviceImportKey({ name: row.name, catId: row.cat_id }))
+          priceRanges.set(row.id, {
+            priceMin: row.price_min == null ? undefined : Number(row.price_min),
+            priceMax: row.price_max == null ? undefined : Number(row.price_max),
+          })
+        })
         if (data.length < batchSize) break
         if (from >= 9000) throw new Error('The library is too large to check safely from the importer. No services were saved.')
       }
@@ -465,31 +472,41 @@ export default function ServicesPage() {
           }
         }
         const match = existingKeys.has(key) && action === 'merge' ? matching[0] : undefined
-        const next: Service = {
-          id: match?.id ?? crypto.randomUUID(),
-          catId: service.catId,
-          name: match?.name ?? service.name,
-          pricing: service.pricing || 'fixed',
-          basePrice: service.basePrice,
-          priceMin: service.priceMin ?? match?.priceMin,
-          priceMax: service.priceMax ?? match?.priceMax,
-          quotationPrice: service.quotationPrice ?? match?.quotationPrice,
-          timeline: service.timeline || match?.timeline || '',
-          status: match?.status ?? 'draft',
-          deliverables: service.deliverables?.length ? service.deliverables : match?.deliverables ?? [],
-          exclusions: service.exclusions?.length ? service.exclusions : match?.exclusions ?? [],
-        }
-        const values = {
-          cat_id: next.catId, name: next.name, pricing: next.pricing, base_price: next.basePrice,
-          price_min: next.priceMin ?? null, price_max: next.priceMax ?? null, quotation_price: next.quotationPrice ?? null,
-          timeline: next.timeline, deliverables: next.deliverables, exclusions: next.exclusions,
-        }
         try {
-          const { data, error } = match
-            ? await supabase.from('services').update(values).eq('id', match.id).select('id').maybeSingle()
+          const existingRange = match ? priceRanges.get(match.id) : undefined
+          if (match && !existingRange) throw new Error('The matching service changed. Reload the library and try again.')
+          const mergedRange = resolveServiceImportRange(service, existingRange)
+          const next: Service = {
+            id: match?.id ?? crypto.randomUUID(),
+            catId: service.catId,
+            name: match?.name ?? service.name,
+            pricing: service.pricing || 'fixed',
+            basePrice: service.basePrice,
+            ...mergedRange,
+            quotationPrice: service.quotationPrice ?? match?.quotationPrice,
+            timeline: service.timeline || match?.timeline || '',
+            status: match?.status ?? 'draft',
+            deliverables: service.deliverables?.length ? service.deliverables : match?.deliverables ?? [],
+            exclusions: service.exclusions?.length ? service.exclusions : match?.exclusions ?? [],
+          }
+          const values = {
+            cat_id: next.catId, name: next.name, pricing: next.pricing, base_price: next.basePrice,
+            price_min: next.priceMin ?? null, price_max: next.priceMax ?? null, quotation_price: next.quotationPrice ?? null,
+            timeline: next.timeline, deliverables: next.deliverables, exclusions: next.exclusions,
+          }
+          const update = match ? supabase.from('services').update(values).eq('id', match.id) : null
+          if (update) {
+            if (existingRange?.priceMin === undefined) update.is('price_min', null)
+            else update.eq('price_min', existingRange.priceMin)
+            if (existingRange?.priceMax === undefined) update.is('price_max', null)
+            else update.eq('price_max', existingRange.priceMax)
+          }
+          const { data, error } = update
+            ? await update.select('id').maybeSingle()
             : await supabase.from('services').insert({ ...values, id: next.id, status: 'draft' }).select('id').maybeSingle()
-          if (error || !data) throw new Error(error?.message || 'The database did not confirm the save.')
+          if (error || !data) throw new Error(error?.message || 'The service may have changed. Reload and try again.')
           existingKeys.add(key)
+          priceRanges.set(next.id, mergedRange)
           if (match) {
             const currentIndex = currentSvcs.findIndex(candidate => candidate.id === match.id)
             if (currentIndex >= 0) currentSvcs[currentIndex] = next

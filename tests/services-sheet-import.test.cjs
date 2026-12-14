@@ -11,7 +11,7 @@ const load = (name, context = require) => {
   return exports
 }
 const parser = load('service-sheet-import')
-const { parseServiceCsv, parseServiceSheet, serviceImportKey } = parser
+const { parseServiceCsv, parseServiceSheet, resolveServiceImportRange, serviceImportKey } = parser
 const { readServiceWorkbook } = load('read-service-workbook', path => path === './service-sheet-import' ? parser : require(path))
 const categories = [{id:'1', name:'Web Development'}, {id:'3', name:'Paid Advertising'}]
 const header = ['Service Name','Category','Pricing','Base Price','Minimum Price','Maximum Price','Quotation Price','Timeline','Deliverables','Exclusions']
@@ -45,7 +45,7 @@ test('invalid price, pricing, category, and ranges are rejected by row without b
   const result = parseServiceSheet([header, ['One','Web Development','Fixed',0], ['Two','Web Development','Hourly',35], ['Three','Not a service category','Fixed',21], ['Four','Web Development','Fixed','12oo'], ['Five','Web Development','Fixed',50,40,30]],categories)
   assert.equal(result.services[0].basePrice,0)
   assert.deepEqual(result.errors.map(e=>e.row),[3,4,5,6])
-  assert.match(result.errors[3].message,/cannot exceed/)
+  assert.match(result.errors[3].message,/cannot exceed/i)
 })
 
 test('duplicate rows are reported by normalized name and category', () => {
@@ -72,4 +72,13 @@ test('Excel import selects the Services sheet, keeps numeric prices, and does no
 test('Excel formulas and files mislabeled as .xlsx give clear errors', async () => {
   await assert.rejects(readServiceWorkbook(makeWorkbook([header,['Example','Web Development','Fixed',100]],'Services',true)),/contains formulas/)
   await assert.rejects(readServiceWorkbook(new TextEncoder().encode('Name,Price').buffer),/not an Excel/)
+})
+
+
+test('a partial duplicate update is checked against the current saved range', () => {
+  const saved = { priceMin: 12000, priceMax: 20000 }
+  assert.throws(() => resolveServiceImportRange({ priceMin: 22000 }, saved), /Minimum Price \(22000\) cannot exceed Maximum Price \(20000\)/)
+  assert.throws(() => resolveServiceImportRange({ priceMax: 11000 }, saved), /cannot exceed/)
+  assert.deepEqual(resolveServiceImportRange({ priceMin: 18000 }, saved), { priceMin: 18000, priceMax: 20000 })
+  assert.deepEqual(resolveServiceImportRange({ priceMin: 0, priceMax: 0 }, saved), { priceMin: 0, priceMax: 0 })
 })

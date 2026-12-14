@@ -79,6 +79,17 @@ function amount(value: Cell, label: string): number | undefined {
   return n
 }
 
+type ServicePriceRange = { priceMin?: number | null; priceMax?: number | null }
+
+export function resolveServiceImportRange(incoming: ServicePriceRange, existing?: ServicePriceRange) {
+  const priceMin = incoming.priceMin ?? existing?.priceMin ?? undefined
+  const priceMax = incoming.priceMax ?? existing?.priceMax ?? undefined
+  if (priceMin !== undefined && priceMax !== undefined && priceMin > priceMax) {
+    throw new Error(`Minimum Price (${priceMin}) cannot exceed Maximum Price (${priceMax}). Check both prices before importing.`)
+  }
+  return { priceMin, priceMax }
+}
+
 export function parseServiceSheet(rows: Cell[][], categories: Category[]) {
   const headerAt = rows.findIndex(row => row.some(cell => normalize(cell)))
   if (headerAt === -1) throw new Error('The sheet is empty. Download the template to get started.')
@@ -115,7 +126,7 @@ export function parseServiceSheet(rows: Cell[][], categories: Category[]) {
       const priceMin = amount(get('priceMin'), 'Minimum Price')
       const priceMax = amount(get('priceMax'), 'Maximum Price')
       const quotationPrice = amount(get('quotationPrice'), 'Quotation Price')
-      if (priceMin !== undefined && priceMax !== undefined && priceMin > priceMax) throw new Error('Minimum Price cannot exceed Maximum Price.')
+      resolveServiceImportRange({ priceMin, priceMax })
       const list = (key: 'deliverables' | 'exclusions') => String(get(key) ?? '').split(/[|\n]+/).map(s => s.trim()).filter(Boolean)
       const service: SheetService = {name,pricing,basePrice,priceMin,priceMax,quotationPrice,catId:candidates[0].id,timeline:String(get('timeline') ?? '').trim(),deliverables:list('deliverables'),exclusions:list('exclusions'),status:'draft',sourceRow:number}
       const key = serviceImportKey(service)
