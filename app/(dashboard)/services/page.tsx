@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
@@ -23,6 +23,8 @@ import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PageHeader } from '@/components/ui/page-header'
 import { KPICard } from '@/components/ui/kpi-card'
+import { MAX_SERVICE_ROWS, MAX_SERVICE_SHEET_BYTES, parseServiceCsv, parseServiceSheet, serviceImportKey } from '@/lib/service-sheet-import'
+import { readServiceWorkbook } from '@/lib/read-service-workbook'
 
 // ΓöÇΓöÇ Categories ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 const DEFAULT_CATEGORIES = [
@@ -59,6 +61,7 @@ function blankSvc(): Omit<Service, 'id'> {
 
 // ── Service type ─────────────────────────────────────────────────────────────────────────────
 type ExtractedService = {
+  sourceRow?: number
   name: string
   pricing: string
   basePrice: number
@@ -76,6 +79,7 @@ type ExtractedService = {
 export default function ServicesPage() {
   const { toast } = useToast()
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const importInProgress = useRef(false)
 
   const [svcs, setSvcs] = useState<Service[]>([])
   const [loading, setLoading] = useState(true)
@@ -100,10 +104,11 @@ export default function ServicesPage() {
   const [uploading, setUploading] = useState(false)
   const [extracted, setExtracted] = useState<ExtractedService[]>([])
   const [extractWarning, setExtractWarning] = useState<string | null>(null)
+  const [importIssues, setImportIssues] = useState<string[]>([])
   const [selectedExtracted, setSelectedExtracted] = useState<number[]>([])
   const [pendingImport, setPendingImport] = useState<ExtractedService[] | null>(null)
   const [duplicateConflicts, setDuplicateConflicts] = useState<ExtractedService[]>([])
-  const [duplicateAction, setDuplicateAction] = useState<'keep' | 'merge' | 'ignore'>('keep')
+  const [duplicateAction, setDuplicateAction] = useState<'keep' | 'merge' | 'ignore'>('ignore')
   const [submitting, setSubmitting] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
@@ -333,188 +338,193 @@ export default function ServicesPage() {
     }
   }
 
-  // ── PDF Upload & Extract ─────────────────────────────────────────────────────────────────
-  function handleFileSelect(f: File | null) {
-    if (!f) return
-    if (f.type !== 'application/pdf' && !f.name.endsWith('.pdf')) {
-      toast({ title: 'Please upload a PDF file', variant: 'destructive' }); return
-    }
-    setUploadFile(f)
+  // Review parsed rows before writing any changes to the library.
+  function closeUpload() {
+    setShowUpload(false)
+    setUploadFile(null)
     setExtracted([])
     setSelectedExtracted([])
+    setExtractWarning(null)
+    setImportIssues([])
+    setPendingImport(null)
+    setDuplicateConflicts([])
+  }
+
+  const isSpreadsheet = Boolean(uploadFile && /\.(csv|xlsx)$/i.test(uploadFile.name))
+
+  function handleFileSelect(file: File | null) {
+    if (!file || uploading || submitting) return
+    setUploadFile(null)
+    setExtracted([])
+    setSelectedExtracted([])
+    setImportIssues([])
+    setExtractWarning(null)
+    const isSheet = /\.(csv|xlsx)$/i.test(file.name)
+    const isPdf = /\.pdf$/i.test(file.name)
+    if ((!isSheet && !isPdf) || file.size === 0) {
+      setExtractWarning('Choose a non-empty Excel (.xlsx), CSV (.csv), or text-based PDF.')
+      return
+    }
+    if (file.size > (isSheet ? MAX_SERVICE_SHEET_BYTES : 10 * 1024 * 1024)) {
+      setExtractWarning(isSheet ? 'Spreadsheets must be 2 MB or smaller.' : 'PDFs must be 10 MB or smaller.')
+      return
+    }
+    setUploadFile(file)
   }
 
   async function handleExtract() {
-    if (!uploadFile) return
+    if (!uploadFile || uploading || submitting) return
     setUploading(true)
     setExtractWarning(null)
+    setImportIssues([])
+    setExtracted([])
+    setSelectedExtracted([])
     try {
-      // Send PDF to server-side API (uses pdf-parse for reliable text extraction)
+      if (isSpreadsheet) {
+        const rows = /\.xlsx$/i.test(uploadFile.name)
+          ? await readServiceWorkbook(await uploadFile.arrayBuffer())
+          : parseServiceCsv(await uploadFile.text())
+        const { services, errors } = parseServiceSheet(rows, categories)
+        setImportIssues(errors.map(issue => `Row ${issue.row}: ${issue.message}`))
+        setExtracted(services)
+        setSelectedExtracted(services.map((_, i) => i))
+        if (!services.length) setExtractWarning('No valid rows to import. Fix the rows below and upload the sheet again.')
+        return
+      }
+
       const fd = new FormData()
       fd.append('file', uploadFile)
-
       const res = await fetch('/api/extract-pdf-services', { method: 'POST', body: fd })
       const data = await res.json()
-
-      if (!res.ok) {
-        throw new Error(data.error || 'Server error during extraction')
-      }
-
+      if (!res.ok) throw new Error(data.error || 'Could not read the PDF.')
       const found: ExtractedService[] = data.services || []
-
-      if (data.warning) setExtractWarning(data.warning)
-
-      if (found.length === 0) {
-        setExtractWarning(
-          data.warning ||
-          `No services could be detected. The PDF contained ${data.charCount || 0} characters across ${data.pageCount || '?'} page(s). ` +
-          'Try a text-based PDF (not a scanned image). You can still add services manually.'
-        )
-        toast({
-          title: 'No services detected',
-          description: 'Check the warning below for details.',
-          variant: 'destructive',
-        })
-      } else {
-        setExtracted(found)
-        setSelectedExtracted(found.map((_, i) => i))
-        toast({
-          title: `✅ Found ${found.length} service${found.length > 1 ? 's' : ''}`,
-          description: `Extracted from ${data.pageCount} page(s). Review and select which to import.`,
-        })
-      }
-    } catch (err: any) {
-      toast({
-        title: 'Extraction failed',
-        description: err.message || 'Could not read the PDF. Try a different file.',
-        variant: 'destructive',
-      })
+      setExtracted(found)
+      setSelectedExtracted(found.map((_, i) => i))
+      if (data.warning || !found.length) setExtractWarning(data.warning || 'No services detected. Use a text-based PDF or the spreadsheet template.')
+    } catch (error) {
+      setExtractWarning(error instanceof Error ? error.message : 'Could not read this file. Use the downloadable template.')
     } finally {
       setUploading(false)
     }
   }
 
   function handleImport() {
+    if (submitting) return
     const toImport = selectedExtracted.map(i => extracted[i]).filter(Boolean) as ExtractedService[]
-
-    // Detect duplicates
-    const conflicts = toImport.filter(s =>
-      svcs.some(existing => existing.name.toLowerCase() === s.name.toLowerCase())
-    )
-
+    const known = new Set(svcs.map(serviceImportKey))
+    const conflicts = toImport.filter(service => {
+      const key = serviceImportKey(service)
+      const duplicate = known.has(key)
+      known.add(key)
+      return duplicate
+    })
     if (conflicts.length > 0) {
+      setDuplicateAction('ignore')
       setDuplicateConflicts(conflicts)
       setPendingImport(toImport)
       return
     }
-
-    executeImport(toImport)
+    void executeImport(toImport)
   }
 
-  async function executeImport(toImport: ExtractedService[], action: 'keep' | 'merge' | 'ignore' = 'keep') {
+  async function executeImport(toImport: ExtractedService[], action: 'keep' | 'merge' | 'ignore' = 'ignore') {
+    if (importInProgress.current || !toImport.length) return
+    if (!isSupabaseConfigured()) {
+      toast({ title: 'Cannot save services', description: 'The Services Library database is not connected.', variant: 'destructive' })
+      return
+    }
+    importInProgress.current = true
     setSubmitting(true)
     try {
-      let currentSvcs = [...svcs]
+      // Refresh the duplicate check immediately before the import, not from a cached page.
+      const existingKeys = new Set<string>()
+      const batchSize = 1000
+      for (let from = 0; ; from += batchSize) {
+        const { data, error } = await supabase.from('services').select('id, name, cat_id').order('id').range(from, from + batchSize - 1)
+        if (error || !data) throw new Error('Could not check the current library for duplicates. No services were saved.')
+        data.forEach(row => existingKeys.add(serviceImportKey({name: row.name, catId: row.cat_id})))
+        if (data.length < batchSize) break
+        if (from >= 9000) throw new Error('The library is too large to check safely from the importer. No services were saved.')
+      }
+      const currentSvcs = [...svcs]
       const addedSvcs: Service[] = []
+      const failed: ExtractedService[] = []
+      const saveIssues: string[] = []
+      let updated = 0
+      let skipped = 0
 
-      for (const s of toImport) {
-        const existingIdx = currentSvcs.findIndex(existing => existing.name.toLowerCase() === s.name.toLowerCase())
-
-        if (existingIdx !== -1) {
-          if (action === 'ignore') continue
-          if (action === 'merge') {
-            // Overwrite existing
-            const existing = currentSvcs[existingIdx];
-            const updatedForm = {
-              pricing: s.pricing || 'fixed',
-              basePrice: s.basePrice || 0,
-              priceMin: s.priceMin,
-              priceMax: s.priceMax,
-              quotationPrice: s.quotationPrice,
-              timeline: s.timeline || '',
-              deliverables: s.deliverables || [],
-              catId: s.catId || existing.catId,
-            }
-
-            if (isSupabaseConfigured()) {
-              const { error } = await supabase.from('services').update({
-                pricing: updatedForm.pricing,
-                base_price: updatedForm.basePrice,
-                price_min: updatedForm.priceMin || null,
-                price_max: updatedForm.priceMax || null,
-                quotation_price: updatedForm.quotationPrice || null,
-                timeline: updatedForm.timeline,
-                deliverables: updatedForm.deliverables,
-                cat_id: updatedForm.catId,
-              }).eq('id', existing.id)
-              if (error) {
-                toast({ title: 'Error merging service', description: error.message, variant: 'destructive' })
-                continue
-              }
-            }
-
-            currentSvcs[existingIdx] = {
-              ...existing,
-              ...updatedForm,
-            }
-            continue
-          }
-          // If 'keep', fall through to add as new
-        }
-
-        const newId = String(Date.now() + Math.random())
-        const newSvc: Service = {
-          id: newId,
-          catId: s.catId || '1',
-          name: s.name || 'Unnamed Service',
-          pricing: s.pricing || 'fixed',
-          basePrice: s.basePrice || 0,
-          priceMin: s.priceMin,
-          priceMax: s.priceMax,
-          quotationPrice: s.quotationPrice,
-          timeline: s.timeline || '',
-          status: 'draft',
-          deliverables: s.deliverables || [],
-          exclusions: s.exclusions || [],
-        }
-
-        if (isSupabaseConfigured()) {
-          const { error } = await supabase.from('services').insert([{
-            id: newSvc.id,
-            cat_id: newSvc.catId,
-            name: newSvc.name,
-            pricing: newSvc.pricing,
-            base_price: newSvc.basePrice,
-            price_min: newSvc.priceMin || null,
-            price_max: newSvc.priceMax || null,
-            quotation_price: newSvc.quotationPrice || null,
-            timeline: newSvc.timeline,
-            status: newSvc.status,
-            deliverables: newSvc.deliverables,
-            exclusions: newSvc.exclusions
-          }])
-          if (error) {
-            toast({ title: 'Error importing service', description: error.message, variant: 'destructive' })
+      for (const service of toImport) {
+        const key = serviceImportKey(service)
+        const matching = [...addedSvcs, ...currentSvcs].filter(candidate => serviceImportKey(candidate) === key)
+        if (existingKeys.has(key)) {
+          if (action === 'ignore') { skipped++; continue }
+          if (action === 'merge' && matching.length !== 1) {
+            failed.push(service)
+            saveIssues.push(`${service.name}: there is no single loaded match to update. Reload the library or skip the duplicate.`)
             continue
           }
         }
-
-        addedSvcs.push(newSvc)
+        const match = existingKeys.has(key) && action === 'merge' ? matching[0] : undefined
+        const next: Service = {
+          id: match?.id ?? crypto.randomUUID(),
+          catId: service.catId,
+          name: match?.name ?? service.name,
+          pricing: service.pricing || 'fixed',
+          basePrice: service.basePrice,
+          priceMin: service.priceMin ?? match?.priceMin,
+          priceMax: service.priceMax ?? match?.priceMax,
+          quotationPrice: service.quotationPrice ?? match?.quotationPrice,
+          timeline: service.timeline || match?.timeline || '',
+          status: match?.status ?? 'draft',
+          deliverables: service.deliverables?.length ? service.deliverables : match?.deliverables ?? [],
+          exclusions: service.exclusions?.length ? service.exclusions : match?.exclusions ?? [],
+        }
+        const values = {
+          cat_id: next.catId, name: next.name, pricing: next.pricing, base_price: next.basePrice,
+          price_min: next.priceMin ?? null, price_max: next.priceMax ?? null, quotation_price: next.quotationPrice ?? null,
+          timeline: next.timeline, deliverables: next.deliverables, exclusions: next.exclusions,
+        }
+        try {
+          const { data, error } = match
+            ? await supabase.from('services').update(values).eq('id', match.id).select('id').maybeSingle()
+            : await supabase.from('services').insert({ ...values, id: next.id, status: 'draft' }).select('id').maybeSingle()
+          if (error || !data) throw new Error(error?.message || 'The database did not confirm the save.')
+          existingKeys.add(key)
+          if (match) {
+            const currentIndex = currentSvcs.findIndex(candidate => candidate.id === match.id)
+            if (currentIndex >= 0) currentSvcs[currentIndex] = next
+            const addedIndex = addedSvcs.findIndex(candidate => candidate.id === match.id)
+            if (addedIndex >= 0) addedSvcs[addedIndex] = next
+            updated++
+          } else addedSvcs.push(next)
+        } catch (error) {
+          failed.push(service)
+          saveIssues.push(`${service.sourceRow ? `Row ${service.sourceRow}: ` : ''}${service.name}: ${error instanceof Error ? error.message : 'Could not save.'}`)
+        }
       }
 
-      setSvcs([...addedSvcs, ...currentSvcs])
-      setShowUpload(false)
-      setUploadFile(null)
-      setExtracted([])
-      setExtractWarning(null)
-      setSelectedExtracted([])
-      setPendingImport(null)
+      const next = [...addedSvcs, ...currentSvcs]
+      setSvcs(next)
+      setCachedData('services', { svcs: next, categories })
       setDuplicateConflicts([])
-      toast({ title: `✅ Imported ${toImport.length} service${toImport.length > 1 ? 's' : ''}`, description: 'Review and update deliverables/prices as needed.' })
-    } catch (err: any) {
-      toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
+      setPendingImport(null)
+      if (!failed.length && !importIssues.length) closeUpload()
+      else {
+        setExtracted(failed)
+        setSelectedExtracted(failed.map((_, i) => i))
+        setImportIssues(previous => [...new Set([...previous, ...saveIssues])])
+        if (!failed.length) setUploadFile(null)
+      }
+      toast({
+        title: failed.length ? 'Import finished with errors' : 'Import complete',
+        description: `${addedSvcs.length} added as drafts · ${updated} updated · ${skipped} skipped · ${failed.length} not saved`,
+        variant: failed.length ? 'destructive' : 'default',
+      })
+    } catch (error) {
+      toast({ title: 'Import stopped', description: error instanceof Error ? error.message : 'Unable to save services.', variant: 'destructive' })
     } finally {
       setSubmitting(false)
+      importInProgress.current = false
     }
   }
 
@@ -538,11 +548,11 @@ export default function ServicesPage() {
           <>
             <Button variant="outline" size="sm" className="h-9 gap-1.5" asChild>
               <a href="/api/generate-sample-services" target="_blank" rel="noopener noreferrer">
-                <FileText className="h-4 w-4" /> Download Sample
+                <FileText className="h-4 w-4" /> Sample pricing PDF
               </a>
             </Button>
             <Button variant="outline" size="sm" onClick={() => setShowUpload(true)} className="h-9 gap-1.5">
-              <Upload className="h-4 w-4" /> Upload PDF
+              <Upload className="h-4 w-4" /> Import services
             </Button>
           </>
         }
@@ -920,11 +930,12 @@ export default function ServicesPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* ── PDF Upload Dialog ── */}
-      <Dialog open={showUpload} onOpenChange={v => { setShowUpload(v); if (!v) { setUploadFile(null); setExtracted([]); setExtractWarning(null); setSelectedExtracted([]) } }}>
+      {/* Services import and format guide */}
+      <Dialog open={showUpload} onOpenChange={v => { if (!uploading && !submitting) { if (v) setShowUpload(true); else closeUpload() } }}>
         <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Upload Pricing PDF</DialogTitle>
+            <DialogTitle>Import Services</DialogTitle>
+            <DialogDescription>Preview an Excel or CSV sheet before saving. You can also extract services from a text-based pricing PDF.</DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
@@ -932,14 +943,15 @@ export default function ServicesPage() {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".pdf,application/pdf"
+              accept=".xlsx,.csv,.pdf"
               className="hidden"
-              onChange={e => handleFileSelect(e.target.files?.[0] || null)}
+              onChange={e => { handleFileSelect(e.target.files?.[0] || null); e.target.value = '' }}
             />
             <Button
               type="button"
               variant="outline"
-              aria-label={uploadFile ? `Replace ${uploadFile.name}` : 'Choose a pricing PDF'}
+              aria-label={uploadFile ? `Replace ${uploadFile.name}` : 'Choose a services file'}
+              disabled={uploading || submitting}
               onClick={() => fileInputRef.current?.click()}
               onDragOver={e => e.preventDefault()}
               onDrop={e => {
@@ -957,21 +969,39 @@ export default function ServicesPage() {
               ) : (
                 <>
                   <Upload className="mx-auto mb-3 h-8 w-8 text-muted-foreground" />
-                  <span className="block text-sm font-semibold">Drop your pricing PDF here</span>
-                  <span className="mt-1 block text-xs text-muted-foreground">or click to browse — PDF up to 10MB</span>
+                  <span className="block text-sm font-semibold">Drop your services sheet or pricing PDF here</span>
+                  <span className="mt-1 block text-xs text-muted-foreground">Excel or CSV up to 2 MB. PDF up to 10 MB.</span>
                 </>
               )}
             </Button>
 
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">
-                ℹ️ The system extracts service names and prices from text-based PDFs. Image-only or scanned PDFs cannot be parsed.
-              </p>
-              <a href="/api/generate-sample-services" target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-gold hover:underline flex items-center gap-1">
-                <FileText className="h-3 w-3" />
-                Download Sample Format
+            <details className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
+              <summary className="cursor-pointer font-medium">How to format the services sheet</summary>
+              <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-xs text-muted-foreground">
+                <li>Download the template and replace its two example rows. Keep the headers in row 1 and use one row per service.</li>
+                <li>Required: Service Name, Category, Pricing, and Base Price. Use an existing category, Fixed or Monthly pricing, and a numeric INR price.</li>
+                <li>Optional: Minimum Price, Maximum Price, Quotation Price, Timeline, Deliverables, and Exclusions. Separate list items with a vertical bar (|) or a line break.</li>
+                <li>Export Excel or Google Sheets as .xlsx or CSV UTF-8. Use pasted values, not formulas. Up to {MAX_SERVICE_ROWS} services per sheet.</li>
+                <li>Review the preview and fix any row errors. New services are saved as drafts; activate them after review.</li>
+              </ol>
+              <p className="mt-2 text-xs text-muted-foreground">Current categories: {categories.map(category => category.name).join(', ')}.</p>
+            </details>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-medium">
+              <a href="/templates/services-library-template.csv" download className="inline-flex items-center gap-1 text-primary hover:underline">
+                <FileText className="h-3.5 w-3.5" /> Download spreadsheet template
+              </a>
+              <a href="/api/generate-sample-services" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-muted-foreground hover:underline">
+                View sample pricing PDF
               </a>
             </div>
+            {importIssues.length > 0 && (
+              <div role="status" className="rounded-lg border border-amber-500/40 p-3 text-xs">
+                <p className="font-semibold">{importIssues.length} row issue{importIssues.length === 1 ? '' : 's'}</p>
+                <ul className="mt-1 max-h-36 list-disc space-y-1 overflow-auto pl-5">
+                  {importIssues.map((issue, i) => <li key={i}>{issue}</li>)}
+                </ul>
+              </div>
+            )}
 
             {/* Warning: no services found */}
             {extractWarning && extracted.length === 0 && (
@@ -981,18 +1011,11 @@ export default function ServicesPage() {
               </div>
             )}
 
-            {/* Extract button */}
-            {uploadFile && extracted.length === 0 && (
-              <Button variant="gold" className="w-full gap-2" onClick={handleExtract} disabled={uploading}>
-                {uploading ? <><Loader2 className="h-4 w-4 animate-spin" />Analysing PDF...</> : 'Extract Services from PDF'}
-              </Button>
-            )}
-
             {/* Extracted results */}
             {extracted.length > 0 && (
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold">{extracted.length} services detected</p>
+                  <p className="text-sm font-semibold">{extracted.length} services ready to review</p>
                   <div className="flex gap-2">
                     <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setSelectedExtracted(extracted.map((_, i) => i))}>Select All</Button>
                     <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setSelectedExtracted([])}>Deselect All</Button>
@@ -1006,6 +1029,8 @@ export default function ServicesPage() {
                         key={i}
                         type="button"
                         variant="outline"
+                        aria-pressed={sel}
+                        disabled={submitting}
                         onClick={() => setSelectedExtracted(sel ? selectedExtracted.filter(x => x !== i) : [...selectedExtracted, i])}
                         className={`w-full h-auto justify-start text-left flex items-start gap-3 rounded-lg border p-3 font-normal whitespace-normal ${sel ? 'border-gold/50 bg-gold/5 hover:bg-gold/10' : 'border-border hover:border-gold/20'}`}
                       >
@@ -1013,10 +1038,10 @@ export default function ServicesPage() {
                           ? <CheckCircle2 className="h-4 w-4 text-gold shrink-0 mt-0.5" />
                           : <XCircle className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />}
                         <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium leading-tight">{svc.name}</p>
+                          <p className="text-sm font-medium leading-tight">{svc.sourceRow ? `Row ${svc.sourceRow} · ` : ''}{svc.name}</p>
                           <div className="flex items-center gap-2 mt-1 flex-wrap">
                             <span className="text-xs text-gold font-semibold">
-                              {svc.basePrice ? formatCurrency(svc.basePrice) : 'Price TBD'}
+                              {svc.sourceRow || svc.basePrice ? formatCurrency(svc.basePrice) : 'Price TBD'}
                               {svc.pricing === 'monthly' ? '/mo' : ''}
                             </span>
                             <Badge className={`text-[10px] ${svc.pricing === 'monthly' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-blue-500/10 text-blue-400 border-blue-500/20'}`}>
@@ -1042,13 +1067,13 @@ export default function ServicesPage() {
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setShowUpload(false); setUploadFile(null); setExtracted([]); setSelectedExtracted([]) }} disabled={uploading || submitting}>Cancel</Button>
+            <Button variant="outline" onClick={closeUpload} disabled={uploading || submitting}>Cancel</Button>
             {extracted.length > 0
               ? <Button variant="gold" onClick={handleImport} disabled={selectedExtracted.length === 0 || submitting}>
                 {submitting ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Importing...</> : `Import ${selectedExtracted.length} Service${selectedExtracted.length !== 1 ? 's' : ''}`}
               </Button>
               : <Button variant="gold" onClick={handleExtract} disabled={!uploadFile || uploading}>
-                {uploading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Extracting...</> : 'Extract & Import'}
+                {uploading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Extracting...</> : 'Preview file'}
               </Button>
             }
           </DialogFooter>
@@ -1087,7 +1112,7 @@ export default function ServicesPage() {
                 <RadioGroupItem value="merge" id="dup-merge" />
                 <div>
                   <p className="text-sm font-medium">Merge (Overwrite)</p>
-                  <p className="text-xs text-muted-foreground">Update existing services with new pricing and deliverables.</p>
+                  <p className="text-xs text-muted-foreground">Update matching services by name and category. Blank optional values are kept as-is.</p>
                 </div>
               </label>
               <label className="flex items-center gap-3 cursor-pointer p-2.5 border border-border rounded-lg hover:bg-muted/10 transition-colors">
