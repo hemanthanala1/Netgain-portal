@@ -160,6 +160,7 @@ function ClientDashboardContent() {
     if (!sessionId) return
     try {
       const res = await fetch('/api/storage/google/connection', {
+        cache: 'no-store',
         credentials: 'include',
         headers: { Authorization: `Bearer client:${sessionId}` },
       })
@@ -176,6 +177,7 @@ function ClientDashboardContent() {
     if (!sessionId) return
     let active = true
     fetch('/api/storage/google/connection', {
+      cache: 'no-store',
       credentials: 'include',
       headers: { Authorization: `Bearer client:${sessionId}` },
     })
@@ -237,6 +239,7 @@ function ClientDashboardContent() {
       })
       if (res.ok) {
         setGoogleConn(null)
+        try { localStorage.setItem('netgain-drive-connection-changed', String(Date.now())) } catch { /* the files view also rechecks on focus */ }
         toast({ title: 'Disconnected successfully', description: 'Your Google Drive account has been disconnected.' })
       } else {
         const data = await res.json()

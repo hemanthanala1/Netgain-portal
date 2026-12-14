@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { GoogleDriveClient } from '@/lib/google-drive'
+import { resolveWorkspaceDriveOwner, summarizeWorkspaceDrive } from '@/lib/google-drive-workspace-state'
 import { mapGoogleFileToItem } from '@/lib/storage-provider'
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
@@ -105,57 +106,22 @@ async function isProjectWorkspaceFolder(client: GoogleDriveClient, projectId: st
   return isProjectWorkspaceItem(client, projectId, folderId, true)
 }
 
-/**
- * Resolves the active Google connection user ID for a project or request
- */
+/** Resolve a workspace's saved owner, never a different staff member's connection. */
 async function resolveConnectionUserId(projectId: string | null, requestUserId: string): Promise<string> {
-  // 1. Check if project mapping exists and has a linked_by with an active connection
-  if (projectId) {
-    const { data: mappings } = await supabaseAdmin
-      .from('project_drive_mapping')
-      .select('linked_by')
-      .eq('project_id', projectId)
-      .limit(1)
+  if (!projectId) return requestUserId
 
-    if (mappings && mappings.length > 0 && mappings[0].linked_by) {
-      const { data: conn } = await supabaseAdmin
-        .from('google_connections')
-        .select('user_id')
-        .eq('user_id', mappings[0].linked_by)
-        .maybeSingle()
-      if (conn?.user_id) return conn.user_id
-    }
-  }
-
-  // 2. Check if requestUserId itself has an active connection (staff or client Company Profile connection)
-  const { data: userConn } = await supabaseAdmin
-    .from('google_connections')
-    .select('user_id')
-    .eq('user_id', requestUserId)
+  const { data, error } = await supabaseAdmin
+    .from('project_drive_mapping')
+    .select('linked_by')
+    .eq('project_id', projectId)
+    .not('linked_by', 'is', null)
+    .order('created_at', { ascending: true })
+    .order('id', { ascending: true })
+    .limit(1)
     .maybeSingle()
-  if (userConn?.user_id) return userConn.user_id
 
-  // 3. Fallback: Find an active staff/company Google account connected in Settings (never another client's connection)
-  const { data: allConns } = await supabaseAdmin
-    .from('google_connections')
-    .select('user_id, updated_at')
-    .order('updated_at', { ascending: false })
-
-  if (allConns && allConns.length > 0) {
-    const connUserIds = allConns.map(c => c.user_id).filter(Boolean)
-    const { data: staffProfiles } = await supabaseAdmin
-      .from('profiles')
-      .select('id, role')
-      .in('id', connUserIds)
-
-    if (staffProfiles && staffProfiles.length > 0) {
-      const founderOrAdmin = staffProfiles.find(p => p.role === 'Founder' || p.role === 'Admin')
-      if (founderOrAdmin?.id) return founderOrAdmin.id
-      return staffProfiles[0].id
-    }
-  }
-
-  return requestUserId
+  if (error) throw new Error('Could not check the project’s Drive owner.')
+  return resolveWorkspaceDriveOwner(data?.linked_by, requestUserId)
 }
 
 interface VerifiedMappingFolder {
@@ -211,7 +177,8 @@ async function verifyAndPruneProjectDriveMappings(
   projectId: string,
   mappings: any[],
   accessToken: string,
-  actor?: { id: string; email?: string | null }
+  actor?: { id: string; email?: string | null },
+  prune = true
 ): Promise<{ activeFolders: VerifiedMappingFolder[]; removedCount: number }> {
   const removedMappings: any[] = []
   const activeFolders: VerifiedMappingFolder[] = []
@@ -227,7 +194,7 @@ async function verifyAndPruneProjectDriveMappings(
         try {
           const metaRes = await fetch(
             `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(mapping.folder_id)}?fields=id,name,mimeType,trashed`,
-            { headers: { Authorization: `Bearer ${accessToken}` } }
+            { headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store', signal: AbortSignal.timeout(6000) }
           )
           if (metaRes.ok) {
             const meta = await metaRes.json()
@@ -242,8 +209,7 @@ async function verifyAndPruneProjectDriveMappings(
               if (meta.name) folderName = meta.name
             }
           } else if (metaRes.status === 404) {
-            removed = true
-            errorMsg = 'Folder no longer exists on Google Drive.'
+            errorMsg = 'This Drive account cannot find or access the folder.'
           } else {
             const errJson = await metaRes.json().catch(() => ({}))
             errorMsg = errJson?.error?.message || `HTTP ${metaRes.status}`
@@ -275,11 +241,11 @@ async function verifyAndPruneProjectDriveMappings(
     }
   }
 
-  if (removedMappings.length > 0) {
+  if (prune && removedMappings.length > 0) {
     await pruneStaleDriveMappings(projectId, removedMappings, actor)
   }
 
-  return { activeFolders, removedCount: removedMappings.length }
+  return { activeFolders, removedCount: prune ? removedMappings.length : 0 }
 }
 
 async function hasRecentWorkspaceUnlink(projectId: string): Promise<boolean> {
@@ -464,7 +430,7 @@ export async function GET(request: NextRequest) {
         if (mappings && mappings.length > 0) {
           const accessToken = await client.getValidAccessToken().catch(() => '')
           const { activeFolders } = await verifyAndPruneProjectDriveMappings(projectId, mappings, accessToken, user)
-          const folderItems = activeFolders.map((folder) => ({
+          const folderItems = activeFolders.filter(folder => folder.verified).map((folder) => ({
             id: folder.folderId,
             name: folder.folderName,
             mimeType: 'application/vnd.google-apps.folder',
@@ -513,49 +479,44 @@ export async function GET(request: NextRequest) {
       const projectId = searchParams.get('projectId')
       if (!projectId) return NextResponse.json({ error: 'Project ID required' }, { status: 400 })
 
-      const { data: connRow } = await supabaseAdmin
-        .from('google_connections')
-        .select('google_email')
-        .eq('user_id', connectionUserId)
-        .maybeSingle()
+      const checkOnly = searchParams.get('checkOnly') === '1'
+      const [{ data: connRow, error: connectionError }, { data: mappings, error: mappingError }] = await Promise.all([
+        supabaseAdmin.from('google_connections').select('google_email').eq('user_id', connectionUserId).maybeSingle(),
+        supabaseAdmin.from('project_drive_mapping').select('*').eq('project_id', projectId)
+          .order('created_at', { ascending: true }).order('id', { ascending: true }),
+      ])
+      if (connectionError || mappingError) {
+        return NextResponse.json({ error: 'Could not check Google Drive status.' }, { status: 500 })
+      }
 
-      let { data: mappings, error } = await supabaseAdmin
-        .from('project_drive_mapping')
-        .select('*')
-        .eq('project_id', projectId)
-
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-
-      let accessToken = await client.getValidAccessToken().catch(() => '')
       const connectionOwnedByUser = connectionUserId === user.id
+      let accessToken = connRow ? await client.getValidAccessToken().catch(() => '') : ''
+      // A cached token can still be unexpired after consent was revoked in Google.
+      if (accessToken) {
+        const probe = await fetch('https://www.googleapis.com/drive/v3/about?fields=kind', {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          cache: 'no-store',
+          signal: AbortSignal.timeout(6000),
+        }).catch(() => null)
+        if (probe?.status === 401 || probe?.status === 403) accessToken = ''
+        else if (!probe?.ok) return NextResponse.json({ error: 'Google Drive status is temporarily unavailable.' }, { status: 503 })
+      }
 
-      if (mappings && mappings.length > 0) {
-        const { activeFolders, removedCount } = await verifyAndPruneProjectDriveMappings(projectId, mappings, accessToken, user)
-        if (activeFolders.length === 0) {
-          return NextResponse.json({
-            linked: false,
-            folders: [],
-            verified: false,
-            googleConnected: Boolean(accessToken),
-            googleEmail: connRow?.google_email || null,
-            connectionOwnedByUser,
-            cleanedDeletedFolder: removedCount > 0,
-          })
-        }
-        return NextResponse.json({
-          linked: true,
-          folders: activeFolders,
-          folderId: activeFolders[0]?.folderId || 'root',
-          folderName: activeFolders[0]?.folderName || 'Google Drive Workspace',
-          verified: activeFolders.some(f => f.verified),
-          googleConnected: Boolean(accessToken),
-          googleEmail: connRow?.google_email || null,
+      const workspaceResponse = (folders: VerifiedMappingFolder[], removedCount = 0) =>
+        NextResponse.json({
+          ...summarizeWorkspaceDrive(folders, Boolean(accessToken), Boolean(connRow)),
+          googleEmail: connectionOwnedByUser && accessToken ? connRow?.google_email || null : null,
           connectionOwnedByUser,
-        })
+          cleanedDeletedFolder: removedCount > 0,
+        }, { headers: { 'Cache-Control': 'private, no-store' } })
+
+      if (mappings?.length) {
+        const { activeFolders, removedCount } = await verifyAndPruneProjectDriveMappings(projectId, mappings, accessToken, user, !checkOnly)
+        return workspaceResponse(activeFolders, removedCount)
       }
 
       // Automatically provision project workspace once Google Drive is connected (Staff Settings or Client's own Company Profile connection)
-      const canAutoProvision = Boolean(accessToken) && (!user.isClient || connectionOwnedByUser)
+      const canAutoProvision = !checkOnly && Boolean(accessToken) && connectionOwnedByUser
       if (canAutoProvision && !(await hasRecentWorkspaceUnlink(projectId))) {
         try {
           const [{ data: projRow }, { data: settingsRow }] = await Promise.all([
@@ -579,18 +540,7 @@ export async function GET(request: NextRequest) {
               .eq('project_id', projectId)
             if (!refreshed.error && refreshed.data && refreshed.data.length > 0) {
               const { activeFolders } = await verifyAndPruneProjectDriveMappings(projectId, refreshed.data, accessToken, user)
-              if (activeFolders.length > 0) {
-                return NextResponse.json({
-                  linked: true,
-                  folders: activeFolders,
-                  folderId: activeFolders[0]?.folderId || 'root',
-                  folderName: activeFolders[0]?.folderName || 'Google Drive Workspace',
-                  verified: activeFolders.some(f => f.verified),
-                  googleConnected: Boolean(accessToken),
-                  googleEmail: connRow?.google_email || null,
-                  connectionOwnedByUser,
-                })
-              }
+              if (activeFolders.length > 0) return workspaceResponse(activeFolders)
             }
           }
         } catch (autoErr) {
@@ -598,14 +548,7 @@ export async function GET(request: NextRequest) {
         }
       }
 
-      return NextResponse.json({
-        linked: false,
-        folders: [],
-        verified: false,
-        googleConnected: Boolean(accessToken),
-        googleEmail: connRow?.google_email || null,
-        connectionOwnedByUser,
-      })
+      return workspaceResponse([])
     }
 
     // D. FILE PERMISSIONS
@@ -648,8 +591,8 @@ export async function GET(request: NextRequest) {
           { headers: { Authorization: `Bearer ${accessToken}` } }
         ).catch(() => null)
         if (checkRes) {
-          if (checkRes.status === 404) {
-            folderMissingOrTrashed = true
+          if (checkRes.status === 404 || checkRes.status === 403) {
+            return NextResponse.json({ error: 'The linked Google Drive folder is not accessible.' }, { status: 409 })
           } else if (checkRes.ok) {
             const meta = await checkRes.json().catch(() => ({}))
             if (meta?.trashed === true) folderMissingOrTrashed = true
@@ -1140,23 +1083,17 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Project ID and Folder ID required' }, { status: 400 })
       }
 
-      // Try resolving folder name live if not provided
-      let resolvedFolderName = folderName
-      if (!resolvedFolderName || resolvedFolderName === 'Google Drive Workspace') {
-        try {
-          const accessToken = await client.getValidAccessToken()
-          const metaRes = await fetch(
-            `https://www.googleapis.com/drive/v3/files/${folderId}?fields=id,name`,
-            { headers: { Authorization: `Bearer ${accessToken}` } }
-          )
-          if (metaRes.ok) {
-            const meta = await metaRes.json()
-            if (meta.name) resolvedFolderName = meta.name
-          }
-        } catch (e) {
-          resolvedFolderName = resolvedFolderName || 'Google Drive Workspace'
-        }
+      const accessToken = await client.getValidAccessToken().catch(() => null)
+      if (!accessToken) return NextResponse.json({ error: 'Reconnect the workspace’s Google Drive in Settings first.' }, { status: 409 })
+      const metaRes = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}?fields=id,name,mimeType,trashed`,
+        { headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store' }
+      )
+      const meta = await metaRes.json().catch(() => null)
+      if (!metaRes.ok || meta?.mimeType !== 'application/vnd.google-apps.folder' || meta.trashed) {
+        return NextResponse.json({ error: 'The workspace’s connected Drive cannot access that folder.' }, { status: 409 })
       }
+      const resolvedFolderName = folderName && folderName !== 'Google Drive Workspace' ? folderName : meta.name || 'Google Drive Workspace'
 
       // Check if this exact folder is already linked to this project
       const { data: existingMapping } = await supabaseAdmin
