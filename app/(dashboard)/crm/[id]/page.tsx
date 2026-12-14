@@ -1,4 +1,6 @@
 'use client'
+
+import { documentStatus, documentStatusLabel } from '@/lib/document-status'
 import { useParams, useRouter } from 'next/navigation'
 import { useState, useEffect, Suspense } from 'react'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
@@ -875,7 +877,7 @@ function ClientDetailPage({ id }: { id: string }) {
                         </div>
                         <div className="flex items-center gap-3">
                           <span className="text-sm font-semibold text-gold">{formatCurrency(d.amount)}</span>
-                          <Badge variant={d.status === 'paid' || d.status === 'signed' || d.status === 'won' ? 'default' : 'secondary'} className="capitalize text-[10px]">{d.status}</Badge>
+                          <Badge variant={d.status === 'paid' || d.status === 'signed' || d.status === 'won' ? 'default' : 'secondary'} className="capitalize text-[10px]">{documentStatusLabel(documentStatus(d.type, d))}</Badge>
                           <Button variant="ghost" size="sm" className="h-8" onClick={() => handlePreviewDoc(d)}>View</Button>
                         </div>
                       </CardContent>
@@ -984,7 +986,7 @@ function ClientDetailPage({ id }: { id: string }) {
                         </div>
                         <div className="flex items-center gap-3">
                           <span className="text-sm font-semibold text-gold">{formatCurrency(d.amount)}</span>
-                          <Badge variant={d.status === 'paid' ? 'default' : 'secondary'} className="capitalize text-[10px]">{d.status}</Badge>
+                          <Badge variant={d.status === 'paid' ? 'default' : 'secondary'} className="capitalize text-[10px]">{documentStatusLabel(documentStatus(d.type, d))}</Badge>
                           <Button variant="ghost" size="sm" className="h-8" onClick={() => handlePreviewDoc(d)}>View</Button>
                         </div>
                       </CardContent>
@@ -1009,7 +1011,7 @@ function ClientDetailPage({ id }: { id: string }) {
                         </div>
                         <div className="flex items-center gap-3">
                           <span className="text-sm font-semibold text-gold">{formatCurrency(d.amount)}</span>
-                          <Badge variant={d.status === 'approved' || d.status === 'signed' ? 'default' : 'secondary'} className="capitalize text-[10px]">{d.status}</Badge>
+                          <Badge variant={d.status === 'approved' || d.status === 'signed' ? 'default' : 'secondary'} className="capitalize text-[10px]">{documentStatusLabel(documentStatus(d.type, d))}</Badge>
                           <Button variant="ghost" size="sm" className="h-8" onClick={() => handlePreviewDoc(d)}>View</Button>
                         </div>
                       </CardContent>
@@ -1034,7 +1036,7 @@ function ClientDetailPage({ id }: { id: string }) {
                         </div>
                         <div className="flex items-center gap-3">
                           <span className="text-sm font-semibold text-gold">{formatCurrency(d.amount)}</span>
-                          <Badge variant={d.status === 'signed' ? 'default' : 'secondary'} className="capitalize text-[10px]">{d.status}</Badge>
+                          <Badge variant={d.status === 'signed' ? 'default' : 'secondary'} className="capitalize text-[10px]">{documentStatusLabel(documentStatus(d.type, d))}</Badge>
                           <Button variant="ghost" size="sm" className="h-8" onClick={() => handlePreviewDoc(d)}>View</Button>
                         </div>
                       </CardContent>
@@ -1438,7 +1440,7 @@ function ClientDetailPage({ id }: { id: string }) {
                       <div className="flex justify-between items-center">
                         <span className="text-muted-foreground">Status:</span>
                         <Badge variant={currentDoc.status === 'paid' || currentDoc.status === 'signed' || currentDoc.status === 'won' ? 'default' : 'secondary'} className="capitalize text-[9px] h-5">
-                          {currentDoc.status}
+                          {documentStatusLabel(documentStatus(currentDoc.type, currentDoc))}
                         </Badge>
                       </div>
                     </div>

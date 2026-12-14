@@ -39,13 +39,17 @@ export interface DocumentTimelineItem {
 
 function documentEventKind(value: unknown): string {
   const event = String(value || '').toLowerCase().replace(/[\s-]+/g, '_')
+  if (event.includes('signing_link') || event.includes('sent_to_client_for_e_signature')) return event.includes('cancel') ? 'link_cancelled' : 'link_created'
+  if (event.includes('internal_review')) return 'internal_review'
+  if (event.includes('unpublish')) return 'unpublished'
   if (event.includes('payment') || event.includes('paid')) return 'paid'
   if (event.includes('publish')) return 'published'
   if (event.includes('view')) return 'viewed'
   if (event.includes('download')) return 'downloaded'
   if (event.includes('sign')) return 'signed'
   if (event.includes('approv')) return 'approved'
-  if (event.includes('revision') || event.includes('reject') || event.includes('declin')) return 'revision'
+  if (event.includes('reject') || event.includes('declin')) return 'rejected'
+  if (event.includes('revision')) return 'revision'
   if (event.includes('creat') || event.includes('generat')) return 'created'
   if (event.includes('sent') || event.includes('share')) return 'sent'
   return event
@@ -69,13 +73,18 @@ export function buildDocumentTimeline(document: any): DocumentTimelineItem[] {
   const eventLabels: Record<string, string> = {
     created: 'Document generated',
     published: 'Document published to Client Portal',
-    viewed: 'Document viewed',
-    downloaded: 'Document downloaded',
+    viewed: 'Open logged (legacy)',
+    internal_review: 'Submitted for internal review',
+    link_created: 'Signing link created',
+    link_cancelled: 'Signing link cancelled',
+    unpublished: 'Document unpublished',
+    downloaded: 'Download logged (legacy)',
     signed: 'Document signed',
     approved: 'Document approved',
     paid: 'Payment received — Invoice marked Paid',
     revision: 'Document changes requested',
-    sent: 'Document sent to client',
+    rejected: 'Document declined',
+    sent: 'Share activity logged (legacy)',
   }
 
   const persistedEvents = Array.isArray(raw.documentTimeline)
@@ -84,6 +93,7 @@ export function buildDocumentTimeline(document: any): DocumentTimelineItem[] {
   for (const entry of persistedEvents) {
     const kind = documentEventKind(entry.event)
     const action = eventLabels[kind] || String(entry.event || 'Document updated').replace(/[_-]+/g, ' ')
+    if ((kind === 'viewed' && raw.viewed_at) || (kind === 'downloaded' && raw.downloaded_at)) continue
     addEvent(action, entry.created_at || entry.date, kind)
   }
 
@@ -91,8 +101,8 @@ export function buildDocumentTimeline(document: any): DocumentTimelineItem[] {
   const lifecycleEvents: Array<{ kind: string; action: string; date: unknown }> = [
     { kind: 'created', action: eventLabels.created, date: raw.created_at || raw.created },
     { kind: 'published', action: eventLabels.published, date: raw.published_at },
-    { kind: 'viewed', action: eventLabels.viewed, date: raw.viewed_at },
-    { kind: 'downloaded', action: eventLabels.downloaded, date: raw.downloaded_at },
+    { kind: 'viewed', action: 'PDF opened', date: raw.viewed_at },
+    { kind: 'downloaded', action: 'PDF download served', date: raw.downloaded_at },
     { kind: 'signed', action: eventLabels.signed, date: raw.signed_at },
     { kind: 'paid', action: eventLabels.paid, date: paidAt },
   ]
@@ -104,7 +114,7 @@ export function buildDocumentTimeline(document: any): DocumentTimelineItem[] {
     for (const entry of raw.history) {
       const kind = documentEventKind(entry.action)
       if (kind === 'paid' && paidAt) continue
-      if (representedKinds.has(kind)) continue
+      if (representedKinds.has(kind) && !(/^(Sent via |PDF .* previous publication)/i.test(String(entry.action)))) continue
       addEvent(String(entry.action || 'Document updated'), entry.timestamp || entry.date, kind)
     }
   }

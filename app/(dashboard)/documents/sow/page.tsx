@@ -1,4 +1,7 @@
 'use client'
+
+import { documentStatus, documentStatusLabel } from '@/lib/document-status'
+import { requireSavedRow } from '@/lib/confirmed-write'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
 import { useState, useEffect, useMemo, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -89,7 +92,7 @@ type SOW = {
 }
 
 const mockSOWs: SOW[] = []
-const STATUS_OPTS = ['draft', 'sent', 'published', 'viewed', 'needs revision', 'signed', 'completed', 'expired', 'rejected']
+const EDITABLE_STATUS = ['draft', 'needs revision']
 
 function compileDefaultSowTerms(companyDocs?: any) {
   const paymentTermsOneTime = companyDocs?.paymentTermsOneTime || '50% advance to begin, 50% balance on final delivery'
@@ -161,10 +164,10 @@ function SOWPageContent() {
             <div className="flex items-center gap-1.5 mt-1 text-[10px]">
               <span className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${s.visibility_status === 'hidden' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-purple-500/10 text-purple-400 border-purple-500/20'}`} title={s.visibility_status === 'hidden' ? 'Hidden from Client Portal' : 'Published to Client Portal'}>
                 <Globe className="h-2.5 w-2.5" />
-                {s.visibility_status === 'hidden' ? 'Hidden' : `V${s.published_version || 1}`}
+                {s.visibility_status === 'hidden' ? 'Hidden' : `Published · V${s.published_version || 1}`}
               </span>
-              {s.viewed_at && <span className="text-blue-400 font-medium border border-blue-500/20 bg-blue-500/5 px-1 py-0.5 rounded" title={`Viewed at ${formatDate(s.viewed_at)}`}>Viewed</span>}
-              {s.downloaded_at && <span className="text-green-400 font-medium border border-green-500/20 bg-green-500/5 px-1 py-0.5 rounded" title={`Downloaded at ${formatDate(s.downloaded_at)}`}>DL</span>}
+              {s.viewed_at && <span className="text-blue-400 font-medium border border-blue-500/20 bg-blue-500/5 px-1 py-0.5 rounded" title={`PDF opened at ${formatDate(s.viewed_at)}`} >Opened</span>}
+              {s.downloaded_at && <span className="text-green-400 font-medium border border-green-500/20 bg-green-500/5 px-1 py-0.5 rounded" title={`Downloaded at ${formatDate(s.downloaded_at)}`}>Download served</span>}
               {s.signed_at && <span className="text-emerald-400 font-medium border border-emerald-500/20 bg-emerald-500/5 px-1 py-0.5 rounded" title={`Signed at ${formatDate(s.signed_at)}`}>Signed</span>}
             </div>
           ) : (
@@ -205,13 +208,17 @@ function SOWPageContent() {
     },
     {
       header: 'Status',
-      accessor: 'status',
+      accessor: 'displayStatus',
       sortable: true,
       cell: (s: SOW) => (
         <div onClick={e => e.stopPropagation()}>
-          <Select value={s.status} onValueChange={v => updateStatus(s.id, v)}>
-            <SelectTrigger className={`h-7 w-28 text-xs border ${getDocStatusColor(s.status)}`}><SelectValue /></SelectTrigger>
-            <SelectContent>{STATUS_OPTS.map(o => <SelectItem key={o} value={o} className="text-xs capitalize">{o}</SelectItem>)}</SelectContent>
+          <Select value={documentStatus('SOW', s)} disabled={['signed', 'paid', 'approved', 'completed', 'converted', 'archived'].includes(documentStatus('SOW', s))} onValueChange={v => updateStatus(s.id, v)}>
+            <SelectTrigger aria-label="Document status" className={`h-7 w-36 text-xs border ${getDocStatusColor(documentStatus('SOW', s))}`}>
+              <SelectValue>{documentStatusLabel(documentStatus('SOW', s))}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {EDITABLE_STATUS.filter(v => v !== 'draft' || !s.published).map(v => <SelectItem key={v} value={v}>{documentStatusLabel(v)}</SelectItem>)}
+            </SelectContent>
           </Select>
         </div>
       )
@@ -831,14 +838,14 @@ function SOWPageContent() {
 
     if (isSupabaseConfigured()) {
       try {
-        const { error } = await supabase
+        const { error, data } = await supabase
           .from('sows')
           .update({ status, history: newHistory })
-          .eq('id', id)
-        if (error) {
+          .eq('id', id).select('id').maybeSingle()
+        if (error || !data) {
           setSows(prevSows)
           setCachedData('sows', { sows: prevSows, sourceDocs, servicesMap, companyDocs })
-          toast({ title: 'Error updating status', description: error.message, variant: 'destructive' })
+          toast({ title: 'Error updating status', description: error?.message || 'No change was saved.', variant: 'destructive' })
         }
       } catch (err: any) {
         setSows(prevSows)
@@ -866,7 +873,8 @@ function SOWPageContent() {
         published_by: user?.email || 'Founder/Admin',
         published_at: new Date().toISOString(),
         visibility_status: 'visible',
-        status: 'published',
+        viewed_at: null,
+        downloaded_at: null,
         published_version: 1
       }
       logMessage = 'Document published to Client Portal'
@@ -875,7 +883,6 @@ function SOWPageContent() {
         published: false,
         published_by: null,
         published_at: null,
-        status: 'signed'
       }
       logMessage = 'Document unpublished from Client Portal'
     } else if (action === 'hide') {
@@ -894,8 +901,9 @@ function SOWPageContent() {
         published_by: user?.email || 'Founder/Admin',
         published_at: new Date().toISOString(),
         visibility_status: 'visible',
+        viewed_at: null,
+        downloaded_at: null,
         published_version: nextVer,
-        status: 'published'
       }
       logMessage = `Document republished (Version ${nextVer})`
     } else if (action === 'replace') {
@@ -904,23 +912,27 @@ function SOWPageContent() {
         published_by: user?.email || 'Founder/Admin',
         published_at: new Date().toISOString(),
         visibility_status: 'visible',
-        status: 'published'
+        viewed_at: null,
+        downloaded_at: null,
       }
       logMessage = 'Document replaced with updated version'
     }
 
     const updatedHistory = [
       ...(publishDoc.history || []),
+      ...(['publish', 'republish', 'replace'].includes(action) ? [
+        ...(publishDoc.viewed_at ? [{ date: publishDoc.viewed_at, action: 'PDF opened on previous publication' }] : []),
+        ...(publishDoc.downloaded_at ? [{ date: publishDoc.downloaded_at, action: 'PDF download served on previous publication' }] : []),
+      ] : []),
       { date: new Date().toISOString().split('T')[0], action: logMessage }
     ]
     updates.history = updatedHistory
 
     if (isSupabaseConfigured()) {
-      const { error } = await supabase
+      requireSavedRow(await supabase
         .from('sows')
         .update(updates)
-        .eq('id', id)
-      if (error) throw error
+        .eq('id', id).select('id').maybeSingle())
     }
 
     const updatedList = sows.map(s => s.id === id ? { ...s, ...updates } : s)
@@ -1118,7 +1130,7 @@ function SOWPageContent() {
       </div>
 
       <DataTable
-        data={sows}
+        data={sows.map(row => ({ ...row, displayStatus: documentStatus('SOW', row) }))}
         columns={columns}
         searchPlaceholder="Search Scope of Works..."
         searchKeys={['client', 'project', 'docId']}
@@ -1128,15 +1140,15 @@ function SOWPageContent() {
         enableBulkSelect={true}
         bulkActions={[
           { label: 'Delete Selected', action: 'delete', variant: 'destructive', icon: Trash2 },
-          { label: 'Mark Sent', action: 'status_sent', icon: FileText },
-          { label: 'Mark Signed', action: 'status_signed', icon: FileText }
+
+
         ]}
         onBulkAction={handleBulkAction}
         filterDefs={[
           {
-            key: 'status',
+            key: 'displayStatus',
             label: 'Status',
-            options: STATUS_OPTS.map(s => ({ label: s.toUpperCase(), value: s }))
+            options: Array.from(new Set(sows.map(row => documentStatus('SOW', row)))).sort().map(s => ({ label: documentStatusLabel(s), value: s }))
           }
         ]}
         emptyTitle="No Scope of Works found"
@@ -1457,6 +1469,7 @@ function SOWPageContent() {
               } as any, sow.client, sow.project, sow.docId)
             : undefined
 
+          let sentHistory = [...(sow.history || [])]
           for (const method of methods) {
             let recipient = ''
             let message = ''
@@ -1502,11 +1515,13 @@ function SOWPageContent() {
               const err = await res.json()
               throw new Error(err.error || `Failed to send via ${method}`)
             }
+            sentHistory = [...sentHistory, { date: new Date().toISOString(), action: `Sent via ${method}` }]
+            if (isSupabaseConfigured()) {
+              const saved = await supabase.from('sows').update({ history: sentHistory }).eq('id', shareDoc.id).select('id').maybeSingle()
+              if (saved.error || !saved.data) toast({ title: 'Sent, but document history could not be saved', variant: 'destructive' })
+            }
           }
 
-          if (!['sent', 'signed', 'completed', 'approved'].includes(sow.status)) {
-            updateStatus(shareDoc.id, 'sent')
-          }
         }}
       />
 

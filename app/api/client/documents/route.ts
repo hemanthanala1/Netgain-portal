@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authenticateClientRequest, supabaseAdmin } from '@/lib/ads/server-guard'
 
 const TABLES = ['quotations', 'sows', 'agreements', 'invoices', 'marketing_reports', 'projects'] as const
-const PUBLIC_FIELDS = new Set(('id doc_id client_id client contact phone email client_address project_id project_title project type title status created created_at published published_version published_at visibility_status viewed_at downloaded_at signed_at amount value total subtotal discount grand_total gst_rate tax due_date valid_until duration services objectives deliverables milestones payment confidentiality revisions exclusions jurisdiction custom_terms quotation_ref sow_ref effective_date end_date template_id items payment_schedule_id payment_schedule_obj paid_at').split(' '))
+const PUBLIC_FIELDS = new Set(('id doc_id client_id client contact phone email client_address project_id project_title project type title status created created_at published published_version published_at visibility_status viewed_at downloaded_at signed_at amount value total subtotal discount grand_total gst_rate tax due due_date valid_until duration services objectives deliverables milestones payment confidentiality revisions exclusions jurisdiction custom_terms quotation_ref sow_ref effective_date end_date template_id items payment_schedule_id payment_schedule_obj paid_at payment_date').split(' '))
 export async function GET(request: NextRequest) {
   const { session, errorResponse } = await authenticateClientRequest(request)
   if (!session) return errorResponse!

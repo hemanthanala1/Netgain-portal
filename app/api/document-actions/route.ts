@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
 import { authenticateClientRequest, authenticateStaffRequest } from '@/lib/ads/server-guard'
+import { normalizeDocumentStatus } from '@/lib/document-status'
+import { requireSavedRow } from '@/lib/confirmed-write'
 import { isClientVisibleDocument, resolveDocumentToken } from '@/lib/document-access'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -74,31 +76,9 @@ export async function POST(request: NextRequest) {
 
     // 2. Perform the requested action
     switch (action) {
-      case 'log_timeline': {
-        const eventVal = body.event || 'viewed'
-        const { error: timelineErr } = await supabase.from('document_timeline').insert({
-          document_type: type,
-          document_id: id,
-          event: eventVal,
-          user_name: username,
-          notes: notes || `Document ${eventVal} by ${username}.`
-        })
-        if (timelineErr) throw timelineErr
-
-        // Transition Sent to Client -> Viewed
-        if (docRecord.status && docRecord.status.toLowerCase() === 'sent to client') {
-          const targetHistory = [
-            ...(docRecord.history || []),
-            { date: new Date().toISOString().split('T')[0], action: 'Document viewed by client' }
-          ]
-          const { error: updateErr } = await supabase
-            .from(tableName)
-            .update({ status: 'Viewed', history: targetHistory })
-            .eq('id', id)
-          if (updateErr) throw updateErr
-        }
-        return NextResponse.json({ success: true })
-      }
+      case 'log_timeline':
+        // Older open tabs can still send this; only successful PDF responses record activity now.
+        return NextResponse.json({ success: true, recorded: false })
       case 'request_approval': {
         const targetHistory = [
           ...(docRecord.history || []),
@@ -113,12 +93,10 @@ export async function POST(request: NextRequest) {
           notes: notes || 'Submitted for internal review.'
         })
 
-        const { error } = await supabase
+        requireSavedRow(await supabase
           .from(tableName)
           .update({ status: 'Internal Review', history: targetHistory })
-          .eq('id', id)
-
-        if (error) throw error
+          .eq('id', id).select('id').maybeSingle())
         break
       }
 
@@ -144,24 +122,22 @@ export async function POST(request: NextRequest) {
           notes: notes || 'Approved.'
         })
 
-        const { error } = await supabase
+        requireSavedRow(await supabase
           .from(tableName)
           .update({ status: 'Approved', history: targetHistory })
-          .eq('id', id)
-
-        if (error) throw error
+          .eq('id', id).select('id').maybeSingle())
         break
       }
 
       case 'reject':
       case 'request_revision': {
         const isReject = action === 'reject'
-        const nextStatus = 'Needs Revision'
-        const eventType = 'revision_requested'
+        const nextStatus = isReject ? 'Rejected' : 'Needs Revision'
+        const eventType = isReject ? 'rejected' : 'revision_requested'
 
         const targetHistory = [
           ...(docRecord.history || []),
-          { date: new Date().toISOString().split('T')[0], action: `Revision requested by ${username}` }
+          { date: new Date().toISOString().split('T')[0], action: `${isReject ? 'Document declined' : 'Revision requested'} by ${username}` }
         ]
 
         await supabase.from('document_timeline').insert({
@@ -169,7 +145,7 @@ export async function POST(request: NextRequest) {
           document_id: id,
           event: eventType,
           user_name: username,
-          notes: notes || 'Revision requested.'
+          notes: notes || (isReject ? 'Document declined.' : 'Revision requested.')
         })
 
         await supabase.from('document_approvals').insert({
@@ -177,19 +153,21 @@ export async function POST(request: NextRequest) {
           document_id: id,
           approver: username,
           status: isReject ? 'rejected' : 'revision_requested',
-          notes: notes || 'Revision requested.'
+          notes: notes || (isReject ? 'Document declined.' : 'Revision requested.')
         })
 
-        const { error } = await supabase
+        requireSavedRow(await supabase
           .from(tableName)
           .update({ status: nextStatus, history: targetHistory })
-          .eq('id', id)
-
-        if (error) throw error
+          .eq('id', id).select('id').maybeSingle())
         break
       }
 
       case 'send_for_signature': {
+        if (!['Quotation', 'Agreement', 'SOW'].includes(type) || docRecord.is_locked || docRecord.signed_at ||
+          ['signed', 'completed', 'paid', 'rejected', 'needs revision', 'archived'].includes(normalizeDocumentStatus(docRecord.status))) {
+          return NextResponse.json({ error: 'This document is not available for signing' }, { status: 409 })
+        }
         if (!isClientVisibleDocument(docRecord)) return NextResponse.json({ error: 'Publish the document before creating a signing link' }, { status: 409 })
         // Generate secure 48-char hex token
         const token = crypto.randomBytes(24).toString('hex')
@@ -219,20 +197,20 @@ export async function POST(request: NextRequest) {
 
         const targetHistory = [
           ...(docRecord.history || []),
-          { date: new Date().toISOString().split('T')[0], action: 'Sent to client for e-signature' }
+          { date: new Date().toISOString().split('T')[0], action: 'Signing link created (not sent)' }
         ]
 
         await supabase.from('document_timeline').insert({
           document_type: type,
           document_id: id,
-          event: 'sent',
+          event: 'signing_link_created',
           user_name: username,
           notes: 'Secure signing link generated.'
         })
 
         const { error } = await supabase
           .from(tableName)
-          .update({ status: 'Sent to Client', history: targetHistory })
+          .update({ history: targetHistory })
           .eq('id', id)
 
         if (error) throw error
@@ -257,14 +235,14 @@ export async function POST(request: NextRequest) {
         await supabase.from('document_timeline').insert({
           document_type: type,
           document_id: id,
-          event: 'approved',
+          event: 'signing_link_cancelled',
           user_name: username,
           notes: 'Active signature signing links cancelled.'
         })
 
         const { error } = await supabase
           .from(tableName)
-          .update({ status: 'Approved', history: targetHistory })
+          .update({ history: targetHistory })
           .eq('id', id)
 
         if (error) throw error

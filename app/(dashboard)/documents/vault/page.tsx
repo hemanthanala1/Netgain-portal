@@ -1,4 +1,7 @@
 'use client'
+
+import { documentStatus, documentStatusLabel, normalizeDocumentStatus, portalVisibility } from '@/lib/document-status'
+import { buildDocumentTimeline, formatTimelineTimestamp } from '@/lib/date-format'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
 import Link from 'next/link'
 import { confirmVaultMutations, vaultDocKey } from '@/lib/vault-mutations'
@@ -203,11 +206,11 @@ function VaultListContent() {
     },
     {
       header: 'Status',
-      accessor: 'status',
+      accessor: 'displayStatus',
       sortable: true,
       cell: (doc: VaultDoc) => (
         <Badge variant="outline" className="text-[10px] shrink-0 capitalize">
-          {doc.status}
+          {documentStatusLabel(documentStatus(doc.type, { ...doc.raw, status: doc.status }))}
         </Badge>
       )
     },
@@ -271,6 +274,7 @@ function VaultListContent() {
   const [showRevisionModal, setShowRevisionModal] = useState(false)
   const [revisionNotes, setRevisionNotes] = useState('')
 
+  const [activeLink, setActiveLink] = useState<{ key: string; exists: boolean } | null>(null)
   const [copiedLink, setCopiedLink] = useState(false)
 
   // File Vault Enhancements
@@ -298,7 +302,7 @@ function VaultListContent() {
   const fetchDocDetails = async (doc: VaultDoc) => {
     if (!isSupabaseConfigured()) return
     try {
-      const [tlRes, verRes, sigRes] = await Promise.all([
+      const [tlRes, verRes, sigRes, linkRes] = await Promise.all([
         fetch('/api/document-actions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -314,9 +318,11 @@ function VaultListContent() {
           .select('*')
           .eq('document_type', doc.type)
           .eq('document_id', doc.id)
-          .maybeSingle()
+          .maybeSingle(),
+        supabase.from('document_tokens').select('id').eq('document_type', doc.type).eq('document_id', doc.id).eq('status', 'active').gt('expires_at', new Date().toISOString()).limit(1)
       ])
 
+      if (!linkRes.error) setActiveLink({ key: vaultDocKey(doc), exists: !!linkRes.data?.length })
       if (tlRes.success) setTimeline(tlRes.timeline)
       if (verRes.success) setVersions(verRes.versions)
       setSignatureInfo(sigRes.data || null)
@@ -330,20 +336,7 @@ function VaultListContent() {
     setShowDetails(true)
     fetchDocDetails(doc)
 
-    if (isSupabaseConfigured()) {
-      fetch('/api/document-actions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'log_timeline',
-          id: doc.id,
-          type: doc.type,
-          event: 'viewed',
-          notes: `Document viewed in vault by staff member ${user?.name || user?.email || 'Staff Member'}`,
-          approver: user?.name || user?.email || 'Staff Member'
-        })
-      }).catch(err => console.error('Error logging view event:', err))
-    }
+
   }
 
   const handleDocAction = async (action: string, notesText?: string) => {
@@ -368,7 +361,9 @@ function VaultListContent() {
         throw new Error(data.error || 'Action failed')
       }
 
-      toast({ title: 'Success', description: `Action ${action} completed successfully.` })
+      toast(action === 'send_for_signature'
+        ? { title: 'Signing link created', description: 'Copy the link and send it to your client. Nothing was sent.' }
+        : { title: 'Document updated' })
       
       // Refresh list
       fetchDocuments()
@@ -378,8 +373,6 @@ function VaultListContent() {
       if (action === 'request_approval') nextStatus = 'Internal Review'
       if (action === 'approve') nextStatus = 'Approved'
       if (action === 'reject' || action === 'request_revision') nextStatus = 'Needs Revision'
-      if (action === 'send_for_signature') nextStatus = 'Sent to Client'
-      if (action === 'cancel_signing') nextStatus = 'Approved'
       if (action === 'create_version') nextStatus = 'Draft'
       
       const updatedDoc = { ...selectedDoc, status: nextStatus }
@@ -465,6 +458,7 @@ function VaultListContent() {
         .eq('document_type', selectedDoc.type)
         .eq('document_id', selectedDoc.id)
         .eq('status', 'active')
+        .gt('expires_at', new Date().toISOString())
         .maybeSingle()
 
       if (tokenData) {
@@ -474,7 +468,7 @@ function VaultListContent() {
         setTimeout(() => setCopiedLink(false), 2000)
         toast({ title: 'Signing Link Copied', description: 'Secure client URL copied to clipboard.' })
       } else {
-        toast({ title: 'No Link Found', description: 'Click "Send for Signature" to generate a secure signing link first.', variant: 'destructive' })
+        toast({ title: 'No Link Found', description: 'Click "Create Signing Link" to generate a secure signing link first.', variant: 'destructive' })
       }
     } catch (e: any) {
       toast({ title: 'Copy Failed', description: e.message, variant: 'destructive' })
@@ -736,7 +730,7 @@ function VaultListContent() {
           </div>
 
           <DataTable
-            data={activeDocs}
+            data={activeDocs.map(doc => ({ ...doc, displayStatus: documentStatus(doc.type, { ...doc.raw, status: doc.status }) }))}
             columns={columns}
             searchPlaceholder="Search documents by ID, client, title..."
             searchKeys={['docId', 'client', 'title']}
@@ -758,9 +752,9 @@ function VaultListContent() {
                 options: ['Quotation', 'Invoice', 'SOW', 'Agreement', 'PRD', 'Marketing'].map(t => ({ label: t, value: t }))
               },
               {
-                key: 'status',
+                key: 'displayStatus',
                 label: 'Doc Status',
-                options: ['draft', 'sent', 'paid', 'approved', 'signed', 'archived'].map(s => ({ label: s.toUpperCase(), value: s }))
+                options: Array.from(new Set(activeDocs.map(doc => documentStatus(doc.type, { ...doc.raw, status: doc.status })))).sort().map(s => ({ label: documentStatusLabel(s), value: s }))
               }
             ]}
             emptyTitle="No documents found"
@@ -796,7 +790,7 @@ function VaultListContent() {
                 </div>
                 <div className="flex items-center gap-2">
                   <Badge variant="outline" className="text-[10px] border-[#D4AF37]/30 text-[#D4AF37] capitalize">
-                    {selectedDoc.status}
+                    {documentStatusLabel(documentStatus(selectedDoc.type, { ...selectedDoc.raw, status: selectedDoc.status }))}
                   </Badge>
                   <Button variant="outline" size="icon" aria-label="Action" className="h-7 w-7 text-muted-foreground hover:text-foreground border-border bg-transparent" onClick={() => setShowDetails(false)}>
                     <X className="h-4 w-4" />
@@ -868,34 +862,11 @@ function VaultListContent() {
                   </Button>
                 </div>
 
-                {/* 1. Document Lifecycle Progress Tracker */}
-                <div className="space-y-3">
-                  <h3 className="text-[10px] font-bold uppercase tracking-wider text-primary dark:text-orchid">Workflow Status</h3>
-                  <div className={`grid ${selectedDoc.type === 'Invoice' ? 'grid-cols-1 md:grid-cols-4' : 'grid-cols-1 md:grid-cols-5'} gap-1.5 text-center text-[10px] font-medium font-sans text-muted-foreground`}>
-                    {(selectedDoc.type === 'Invoice' ? [
-                      { l: 'Draft', active: ['draft', 'sent', 'sent to client', 'viewed', 'paid', 'completed'].includes(selectedDoc.status.toLowerCase()) },
-                      { l: 'Sent', active: ['sent', 'sent to client', 'viewed', 'paid', 'completed'].includes(selectedDoc.status.toLowerCase()) },
-                      { l: 'Viewed', active: ['viewed', 'paid', 'completed'].includes(selectedDoc.status.toLowerCase()) },
-                      { l: 'Paid', active: ['paid', 'completed'].includes(selectedDoc.status.toLowerCase()) }
-                    ] : selectedDoc.type === 'PRD' || selectedDoc.type === 'Marketing' ? [
-                      { l: 'Draft', active: ['draft', 'internal review', 'approved', 'sent to client', 'viewed', 'completed'].includes(selectedDoc.status.toLowerCase()) },
-                      { l: 'Reviewed', active: ['internal review', 'approved', 'sent to client', 'viewed', 'completed'].includes(selectedDoc.status.toLowerCase()) },
-                      { l: 'Approved', active: ['approved', 'sent to client', 'viewed', 'completed'].includes(selectedDoc.status.toLowerCase()) },
-                      { l: 'Sent', active: ['sent to client', 'viewed', 'completed'].includes(selectedDoc.status.toLowerCase()) },
-                      { l: 'Completed', active: ['completed'].includes(selectedDoc.status.toLowerCase()) }
-                    ] : [
-                      { l: 'Draft', active: ['draft', 'internal review', 'approved', 'sent to client', 'viewed', 'signed', 'completed'].includes(selectedDoc.status.toLowerCase()) },
-                      { l: 'Reviewed', active: ['internal review', 'approved', 'sent to client', 'viewed', 'signed', 'completed'].includes(selectedDoc.status.toLowerCase()) },
-                      { l: 'Approved', active: ['approved', 'sent to client', 'viewed', 'signed', 'completed'].includes(selectedDoc.status.toLowerCase()) },
-                      { l: 'Sent', active: ['sent to client', 'viewed', 'signed', 'completed'].includes(selectedDoc.status.toLowerCase()) },
-                      { l: 'Signed', active: ['signed', 'completed'].includes(selectedDoc.status.toLowerCase()) }
-                    ]).map((step, idx) => (
-                      <div key={idx} className="space-y-1.5">
-                        <div className={`h-1.5 rounded-full transition-all duration-300 ${step.active ? 'gold-gradient' : 'bg-muted'}`} />
-                        <p className={step.active ? 'text-[#D4AF37] font-semibold' : ''}>{step.l}</p>
-                      </div>
-                    ))}
-                  </div>
+                <div className="rounded-xl border border-border p-4 space-y-2 text-xs">
+                  <h3 className="font-semibold">Sharing &amp; activity</h3>
+                  <p>Portal: {({ private: 'Not published', hidden: 'Hidden', published: 'Published' })[portalVisibility(selectedDoc.raw || {})]}</p>
+                  <p>PDF opened: {formatTimelineTimestamp(selectedDoc.raw?.viewed_at) || 'Not recorded'}</p>
+                  <p>Download served: {formatTimelineTimestamp(selectedDoc.raw?.downloaded_at) || 'Not recorded'}</p>
                 </div>
 
                 {/* 2. Operations / Workflow Actions */}
@@ -922,7 +893,7 @@ function VaultListContent() {
                     )}
 
                     {/* Founder/Admin: Approve / Reject / Request Revision */}
-                    {selectedDoc.status.toLowerCase() === 'internal review' && (
+                    {normalizeDocumentStatus(selectedDoc.status) === 'internal review' && (
                       <>
                         <Button
                           size="sm"
@@ -943,8 +914,11 @@ function VaultListContent() {
                       </>
                     )}
 
-                    {/* Send for Signature */}
-                    {selectedDoc.status.toLowerCase() === 'approved' && (
+                    {/* Create Signing Link */}
+                    {['Quotation', 'Agreement', 'SOW'].includes(selectedDoc.type) &&
+                    portalVisibility(selectedDoc.raw || {}) === 'published' &&
+                    !['signed', 'completed', 'rejected', 'needs revision'].includes(documentStatus(selectedDoc.type, { ...selectedDoc.raw, status: selectedDoc.status })) &&
+                    activeLink?.key === vaultDocKey(selectedDoc) && !activeLink.exists && (
                       <Button
                         size="sm"
                         disabled={actionLoading}
@@ -952,12 +926,12 @@ function VaultListContent() {
                         className="h-8 text-xs font-bold gold-gradient text-black flex-1"
                       >
                         {actionLoading ? <RefreshCw className="h-3 w-3 animate-spin mr-1" /> : <Send className="h-3 w-3 mr-1" />}
-                        Send for Signature
+                        Create Signing Link
                       </Button>
                     )}
 
                     {/* Resend / Cancel Signing */}
-                    {['sent to client', 'viewed'].includes(selectedDoc.status.toLowerCase()) && (
+                    {activeLink?.key === vaultDocKey(selectedDoc) && activeLink.exists && (
                       <>
                         <Button
                           size="sm"
@@ -982,7 +956,7 @@ function VaultListContent() {
                     )}
 
                     {/* Needs Revision: New Version creation */}
-                    {selectedDoc.status.toLowerCase() === 'needs revision' && (
+                    {normalizeDocumentStatus(selectedDoc.status) === 'needs revision' && (
                       <Button
                         size="sm"
                         disabled={actionLoading}
@@ -997,7 +971,7 @@ function VaultListContent() {
                     {/* Completed / Locked State */}
                     {['signed', 'completed'].includes(selectedDoc.status.toLowerCase()) && (
                       <div className="w-full text-center py-2 px-3 bg-emerald-500/10 border border-emerald-500/20 rounded-lg text-emerald-700 dark:text-emerald-400 text-xs font-medium flex items-center justify-center gap-1.5">
-                        <CheckCircle2 className="h-4 w-4" /> This document is complete and locked.
+                        <CheckCircle2 className="h-4 w-4" /> {selectedDoc.raw?.is_locked ? 'This document is complete and locked.' : 'This document is complete.'}
                       </div>
                     )}
                   </div>
@@ -1113,33 +1087,11 @@ function VaultListContent() {
                 {/* 5. Document Activity Logs (Timeline) */}
                 <div className="space-y-4">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#D4AF37]">Activity History</h3>
-                  {timeline.length === 0 ? (
-                    <p className="text-xs text-muted-foreground font-sans">No logs recorded.</p>
-                  ) : (
-                    <div className="relative pl-4 border-l border-border space-y-4 text-xs font-sans">
-                      {timeline.map((entry, idx) => {
-                        const dateStr = new Date(entry.created_at).toLocaleString('en-IN', {
-                          day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
-                        })
-                        return (
-                          <div key={entry.id || idx} className="relative space-y-0.5">
-                            {/* Dot overlay */}
-                            <div className="absolute -left-[20px] top-1.5 h-2 w-2 rounded-full bg-primary dark:bg-orchid border-4 border-background" />
-                            <div className="flex justify-between font-bold text-muted-foreground">
-                              <span className="capitalize">{entry.event.replace('_', ' ')}</span>
-                              <span className="text-[10px] text-muted-foreground font-normal">{dateStr}</span>
-                            </div>
-                            <p className="text-[10px] text-muted-foreground">By {entry.user_name}</p>
-                            {entry.notes && (
-                              <p className="text-[11px] text-muted-foreground bg-muted/30 p-2 rounded border border-border mt-1 font-sans italic">
-                                "{entry.notes}"
-                              </p>
-                            )}
-                          </div>
-                        )
-                      })}
+                  {buildDocumentTimeline({ ...selectedDoc.raw, documentTimeline: timeline }).slice(0, 20).map((entry, idx) => (
+                    <div key={idx} className="flex justify-between gap-3 border-b border-border/60 pb-2 text-xs">
+                      <span>{entry.action}</span><span className="shrink-0 text-muted-foreground">{formatTimelineTimestamp(entry.date)}</span>
                     </div>
-                  )}
+                  ))}
                 </div>
               </div>
             </motion.div>

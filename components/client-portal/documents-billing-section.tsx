@@ -1,5 +1,6 @@
 'use client'
 
+import { documentStatus, documentStatusLabel } from '@/lib/document-status'
 import { useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, ArrowLeft, Check, CheckCircle2, Download, Eye, FileSignature,
@@ -29,44 +30,16 @@ const SIGNATURE_FONTS = [
   { name: 'Sacramento', value: 'Sacramento', family: 'Sacramento, cursive' },
 ]
 
+function clientDocumentStatus(doc: ClientDoc) {
+  return documentStatus(doc.type, { ...doc.raw, status: doc.status, signed_at: doc.signed_at }, true)
+}
 export function renderClientDocumentStatusBadge(status: string) {
-  const s = (status || '').toLowerCase()
-  if (s === 'completed' || s === 'signed' || s === 'paid') {
-    return (
-      <Badge className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[10px] capitalize">
-        <Check className="h-2.5 w-2.5 mr-1" />{status}
-      </Badge>
-    )
-  }
-  if (s === 'needs revision') {
-    return (
-      <Badge className="bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20 text-[10px] capitalize">
-        <AlertTriangle className="h-2.5 w-2.5 mr-1" />Changes Requested
-      </Badge>
-    )
-  }
-  if (s === 'rejected' || s === 'declined') {
-    return (
-      <Badge className="bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 text-[10px] capitalize">
-        <X className="h-2.5 w-2.5 mr-1" />Declined
-      </Badge>
-    )
-  }
-  if (s === 'viewed') {
-    return (
-      <Badge className="bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 text-[10px] capitalize">
-        <Eye className="h-2.5 w-2.5 mr-1" />Viewed
-      </Badge>
-    )
-  }
-  if (s === 'published') {
-    return (
-      <Badge className="bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 text-[10px] capitalize">
-        <Globe className="h-2.5 w-2.5 mr-1" />New
-      </Badge>
-    )
-  }
-  return <Badge className="bg-slate-500/10 text-muted-foreground border border-slate-500/20 text-[10px] capitalize">{status}</Badge>
+  const color = ['signed', 'paid', 'approved', 'completed'].includes(status)
+    ? 'text-emerald-700 dark:text-emerald-400 border-emerald-500/25 bg-emerald-500/10'
+    : ['overdue', 'needs revision', 'rejected'].includes(status)
+      ? 'text-rose-700 dark:text-rose-400 border-rose-500/25 bg-rose-500/10'
+      : 'text-muted-foreground border-border bg-muted'
+  return <Badge className={`text-[10px] ${color}`}>{documentStatusLabel(status)}</Badge>
 }
 
 interface DocumentsListSectionProps {
@@ -127,9 +100,9 @@ export function DocumentsBillingSection({
     },
     {
       header: 'Status',
-      accessor: 'status',
+      accessor: 'displayStatus',
       sortable: true,
-      cell: (doc: ClientDoc) => renderClientDocumentStatusBadge(doc.status),
+      cell: (doc: ClientDoc) => renderClientDocumentStatusBadge(clientDocumentStatus(doc)),
     },
     {
       header: 'Value / Amount',
@@ -205,17 +178,17 @@ export function DocumentsBillingSection({
             ],
           }] : []),
           {
-            key: 'status',
+            key: 'displayStatus',
             label: 'Status',
-            options: Array.from(new Set(tabDocs.map(d => d.status))).sort().map(status => ({
-              label: status.replace(/\b\w/g, c => c.toUpperCase()),
+            options: Array.from(new Set(tabDocs.map(clientDocumentStatus))).sort().map(status => ({
+              label: documentStatusLabel(status),
               value: status,
             })),
           },
         ]}
         emptyTitle="No documents found"
         emptyDescription="Try another category, status, or search."
-        data={tabDocs}
+        data={tabDocs.map(doc => ({ ...doc, displayStatus: clientDocumentStatus(doc) }))}
         columns={documentColumns}
         searchPlaceholder="Search documents by ID or Title..."
         searchKeys={['docId', 'title']}
@@ -505,7 +478,7 @@ export function DocumentViewerSection({
               <div className="flex flex-col gap-2 pb-4 border-b border-border">
                 <div className="flex justify-between items-center">
                   <span className="text-xs text-muted-foreground font-medium">Status</span>
-                  {renderClientDocumentStatusBadge(currentDoc.status)}
+                  {renderClientDocumentStatusBadge(clientDocumentStatus(currentDoc))}
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-xs text-muted-foreground font-medium">Version</span>
@@ -566,7 +539,7 @@ export function DocumentViewerSection({
                 </div>
               )}
 
-              {currentDoc.type === 'Invoice' && currentDoc.status !== 'paid' && (
+              {currentDoc.type === 'Invoice' && ['payment due', 'overdue'].includes(clientDocumentStatus(currentDoc)) && (
                 <div className="pt-2">
                   {companySettings?.payment?.razorpayEnabled ? (
                     <Button onClick={() => onPayInvoice(currentDoc)} variant="default" className="w-full text-xs font-semibold gap-2 h-9">

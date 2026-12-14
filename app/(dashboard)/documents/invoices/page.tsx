@@ -1,4 +1,7 @@
 'use client'
+
+import { DOCUMENT_STATUS_LABELS as STATUS_LABELS, documentStatus, documentStatusLabel } from '@/lib/document-status'
+import { requireSavedRow } from '@/lib/confirmed-write'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
 import { useState, useEffect, useMemo, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -55,8 +58,7 @@ import { resolveConfiguredGstRate, resolveGstRate } from '@/lib/gst-utils'
 import { ProjectAssociationField } from '@/components/documents/project-association-field'
 import { renderUploadedTemplate } from '@/lib/document-templates/client-render'
 
-const STATUS_OPTS = ['draft', 'sent', 'published', 'viewed', 'paid', 'overdue', 'completed', 'rejected']
-const STATUS_LABELS: Record<string, string> = { draft: 'Draft', sent: 'Sent', published: 'Published', viewed: 'Viewed', paid: 'Paid', overdue: 'Overdue', completed: 'Completed', rejected: 'Rejected' }
+const EDITABLE_STATUS = ['draft', 'paid']
 
 type Invoice = {
   id: string; docId: string; client: string; contact: string; email: string; phone: string; clientAddress?: string
@@ -220,10 +222,10 @@ function InvoicesPageContent() {
             <div className="flex items-center gap-1.5 mt-1 text-[10px]">
               <span className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${inv.visibility_status === 'hidden' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-purple-500/10 text-purple-400 border-purple-500/20'}`} title={inv.visibility_status === 'hidden' ? 'Hidden from Client Portal' : 'Published to Client Portal'}>
                 <Globe className="h-2.5 w-2.5" />
-                {inv.visibility_status === 'hidden' ? 'Hidden' : `V${inv.published_version || 1}`}
+                {inv.visibility_status === 'hidden' ? 'Hidden' : `Published · V${inv.published_version || 1}`}
               </span>
-              {inv.viewed_at && <span className="text-blue-400 font-medium border border-blue-500/20 bg-blue-500/5 px-1 py-0.5 rounded" title={`Viewed at ${formatDate(inv.viewed_at)}`}>Viewed</span>}
-              {inv.downloaded_at && <span className="text-green-400 font-medium border border-green-500/20 bg-green-500/5 px-1 py-0.5 rounded" title={`Downloaded at ${formatDate(inv.downloaded_at)}`}>DL</span>}
+              {inv.viewed_at && <span className="text-blue-400 font-medium border border-blue-500/20 bg-blue-500/5 px-1 py-0.5 rounded" title={`PDF opened at ${formatDate(inv.viewed_at)}`} >Opened</span>}
+              {inv.downloaded_at && <span className="text-green-400 font-medium border border-green-500/20 bg-green-500/5 px-1 py-0.5 rounded" title={`Downloaded at ${formatDate(inv.downloaded_at)}`}>Download served</span>}
             </div>
           ) : (
             <div className="text-[10px] text-muted-foreground/50 mt-1">Not Published</div>
@@ -270,13 +272,17 @@ function InvoicesPageContent() {
     },
     {
       header: 'Status',
-      accessor: 'status',
+      accessor: 'displayStatus',
       sortable: true,
       cell: (inv: Invoice) => (
         <div onClick={e => e.stopPropagation()}>
-          <Select value={inv.status} onValueChange={v => updateStatus(inv.id, v)}>
-            <SelectTrigger className={`h-7 w-28 text-xs border ${getDocStatusColor(inv.status)}`}><SelectValue /></SelectTrigger>
-            <SelectContent>{STATUS_OPTS.map(s => <SelectItem key={s} value={s} className="text-xs">{STATUS_LABELS[s]}</SelectItem>)}</SelectContent>
+          <Select value={documentStatus('Invoice', inv)} disabled={['signed', 'paid', 'approved', 'completed', 'converted', 'archived'].includes(documentStatus('Invoice', inv))} onValueChange={v => updateStatus(inv.id, v)}>
+            <SelectTrigger aria-label="Document status" className={`h-7 w-36 text-xs border ${getDocStatusColor(documentStatus('Invoice', inv))}`}>
+              <SelectValue>{documentStatusLabel(documentStatus('Invoice', inv))}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {EDITABLE_STATUS.filter(v => v !== 'draft' || !inv.published).map(v => <SelectItem key={v} value={v}>{documentStatusLabel(v)}</SelectItem>)}
+            </SelectContent>
           </Select>
         </div>
       )
@@ -746,7 +752,7 @@ function InvoicesPageContent() {
 
   const filtered = invoices.filter(inv => {
     const matchSearch = inv.client.toLowerCase().includes(search.toLowerCase()) || inv.docId.toLowerCase().includes(search.toLowerCase())
-    const matchStatus = statusFilter === 'all' || inv.status === statusFilter
+    const matchStatus = statusFilter === 'all' || documentStatus('Invoice', inv) === statusFilter
     return matchSearch && matchStatus
   })
 
@@ -1420,23 +1426,25 @@ function InvoicesPageContent() {
     setInvoices(updatedInvoices)
     setCachedData('invoices', { invoices: updatedInvoices, servicesData, paymentSchedules, companyDocs })
     invalidateCache('dashboard')
-    if (status === 'paid') toast({ title: '✅ Invoice Marked Paid', description: 'The PAID stamp will appear on the PDF.' })
 
     if (isSupabaseConfigured()) {
       try {
         const updatePayload: any = { status, history: targetHistory, paid_at: paidAt }
-        const { error } = await supabase.from('invoices').update(updatePayload).eq('id', id)
-        if (error) {
+        const { error, data } = await supabase.from('invoices').update(updatePayload).eq('id', id).select('id').maybeSingle()
+        if (error || !data) {
           setInvoices(prevInvoices)
           setCachedData('invoices', { invoices: prevInvoices, servicesData, paymentSchedules, companyDocs })
-          toast({ title: 'Error updating status', description: error.message, variant: 'destructive' })
+          toast({ title: 'Error updating status', description: error?.message || 'No change was saved.', variant: 'destructive' })
+          return
         }
       } catch (err: any) {
         setInvoices(prevInvoices)
         setCachedData('invoices', { invoices: prevInvoices, servicesData, paymentSchedules, companyDocs })
         toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
+        return
       }
     }
+    if (status === 'paid') toast({ title: '✅ Invoice Marked Paid', description: 'The PAID stamp will appear on the PDF.' })
   }
 
   async function handlePublishAction(action: 'publish' | 'unpublish' | 'hide' | 'republish' | 'replace' | 'show') {
@@ -1457,7 +1465,8 @@ function InvoicesPageContent() {
         published_by: user?.email || 'Founder/Admin',
         published_at: new Date().toISOString(),
         visibility_status: 'visible',
-        status: 'published',
+        viewed_at: null,
+        downloaded_at: null,
         published_version: 1
       }
       logMessage = 'Document published to Client Portal'
@@ -1466,7 +1475,6 @@ function InvoicesPageContent() {
         published: false,
         published_by: null,
         published_at: null,
-        status: 'sent'
       }
       logMessage = 'Document unpublished from Client Portal'
     } else if (action === 'hide') {
@@ -1485,8 +1493,9 @@ function InvoicesPageContent() {
         published_by: user?.email || 'Founder/Admin',
         published_at: new Date().toISOString(),
         visibility_status: 'visible',
+        viewed_at: null,
+        downloaded_at: null,
         published_version: nextVer,
-        status: 'published'
       }
       logMessage = `Document republished (Version ${nextVer})`
     } else if (action === 'replace') {
@@ -1495,23 +1504,27 @@ function InvoicesPageContent() {
         published_by: user?.email || 'Founder/Admin',
         published_at: new Date().toISOString(),
         visibility_status: 'visible',
-        status: 'published'
+        viewed_at: null,
+        downloaded_at: null,
       }
       logMessage = 'Document replaced with updated version'
     }
 
     const updatedHistory = [
       ...(publishDoc.history || []),
+      ...(['publish', 'republish', 'replace'].includes(action) ? [
+        ...(publishDoc.viewed_at ? [{ date: publishDoc.viewed_at, action: 'PDF opened on previous publication' }] : []),
+        ...(publishDoc.downloaded_at ? [{ date: publishDoc.downloaded_at, action: 'PDF download served on previous publication' }] : []),
+      ] : []),
       { date: new Date().toISOString().split('T')[0], action: logMessage }
     ]
     updates.history = updatedHistory
 
     if (isSupabaseConfigured()) {
-      const { error } = await supabase
+      requireSavedRow(await supabase
         .from('invoices')
         .update(updates)
-        .eq('id', id)
-      if (error) throw error
+        .eq('id', id).select('id').maybeSingle())
     }
 
     const updatedInvoices = invoices.map(i => i.id === id ? { ...i, ...updates } : i)
@@ -1574,7 +1587,7 @@ function InvoicesPageContent() {
       </div>
 
       <DataTable
-        data={invoices}
+        data={invoices.map(row => ({ ...row, displayStatus: documentStatus('Invoice', row) }))}
         columns={columns}
         searchPlaceholder="Search invoices by client or ID..."
         searchKeys={['client', 'docId']}
@@ -1584,15 +1597,15 @@ function InvoicesPageContent() {
         enableBulkSelect={true}
         bulkActions={[
           { label: 'Delete Selected', action: 'delete', variant: 'destructive', icon: Trash2 },
-          { label: 'Mark Paid', action: 'status_paid', icon: Receipt },
+
           { label: 'Mark Overdue', action: 'status_overdue', icon: Receipt }
         ]}
         onBulkAction={handleBulkAction}
         filterDefs={[
           {
-            key: 'status',
+            key: 'displayStatus',
             label: 'Status',
-            options: STATUS_OPTS.map(s => ({ label: STATUS_LABELS[s], value: s }))
+            options: Array.from(new Set(invoices.map(row => documentStatus('Invoice', row)))).sort().map(s => ({ label: documentStatusLabel(s), value: s }))
           }
         ]}
         emptyTitle="No invoices found"
@@ -2503,6 +2516,7 @@ function InvoicesPageContent() {
               )
             : undefined
 
+          let sentHistory = [...(inv.history || [])]
           for (const method of methods) {
             let recipient = ''
             let message = ''
@@ -2548,12 +2562,13 @@ function InvoicesPageContent() {
               const err = await res.json()
               throw new Error(err.error || `Failed to send via ${method}`)
             }
+            sentHistory = [...sentHistory, { date: new Date().toISOString(), action: `Sent via ${method}` }]
+            if (isSupabaseConfigured()) {
+              const saved = await supabase.from('invoices').update({ history: sentHistory }).eq('id', shareDoc.id).select('id').maybeSingle()
+              if (saved.error || !saved.data) toast({ title: 'Sent, but document history could not be saved', variant: 'destructive' })
+            }
           }
 
-          // Never downgrade Paid / Completed / Already-Sent invoices back to Sent
-          if (!['paid', 'completed', 'sent'].includes(inv.status)) {
-            updateStatus(shareDoc.id, 'sent')
-          }
         }}
       />
 

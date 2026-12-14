@@ -79,14 +79,6 @@ export default function ClientSigningPortal() {
       setEmail(docRecord.email || '')
       setPhone(docRecord.phone || '')
       setTypeText(docRecord.contact || '')
-      const viewedSessionKey = `viewed_doc_${tokenRecord.document_id}`
-      if (!sessionStorage.getItem(viewedSessionKey)) {
-        const viewed = await fetch('/api/document-actions', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'log_timeline', token, id: tokenRecord.document_id, type: tokenRecord.document_type })
-        })
-        if (viewed.ok) sessionStorage.setItem(viewedSessionKey, 'true')
-      }
       if (sigRecord) {
         setSignatureInfo(sigRecord)
         setSignedRecord({
@@ -444,7 +436,7 @@ export default function ClientSigningPortal() {
                     asChild
                     className="w-full h-10 gold-gradient text-black hover:opacity-90 font-bold gap-2 text-sm"
                   >
-                    <a href={`/api/document-pdf?token=${token}&v=${pdfVersion}`} download>
+                    <a href={`/api/document-pdf?token=${token}&v=${pdfVersion}&download=1`} download>
                       <Download className="h-4 w-4" /> Download Signed Copy
                     </a>
                   </Button>
