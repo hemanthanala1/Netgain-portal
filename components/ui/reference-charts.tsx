@@ -89,7 +89,7 @@ export function StackedBarCard({
         <TooltipProvider delayDuration={100}>
           <div className="flex gap-3">
             {/* Y-axis reference labels */}
-            <div className={cn('hidden sm:flex flex-col justify-between text-[10px] text-muted-foreground/70 tabular-nums-lining py-0.5 select-none shrink-0', heightClass)}>
+            <div className={cn('hidden sm:flex flex-col justify-between text-[10px] text-muted-foreground tabular-nums-lining py-0.5 select-none shrink-0', heightClass)}>
               {yTicks.map((tick, idx) => (
                 <span key={idx} className="leading-none">{tick}</span>
               ))}

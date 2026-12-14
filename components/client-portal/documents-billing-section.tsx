@@ -108,7 +108,7 @@ export function DocumentsBillingSection({
       header: 'Value / Amount',
       accessor: 'amount',
       sortable: true,
-      className: 'text-right',
+      className: 'text-right whitespace-nowrap tabular-nums',
       cell: (doc: ClientDoc) => (
         <span className="font-bold text-primary">
           {doc.type === 'Marketing' ? '—' : (doc.amount > 0 ? formatCurrency(doc.amount) : '—')}
@@ -457,10 +457,10 @@ export function DocumentViewerSection({
             key={`${currentDoc.type}-${currentDoc.id}-${vParam}-${documentRetryKey}`}
             id="doc-viewer-iframe"
             src={currentDoc.token
-              ? `/api/document-pdf?token=${currentDoc.token}&v=${vParam}#toolbar=0`
-              : `/api/document-pdf?id=${currentDoc.id}&type=${currentDoc.type}&v=${vParam}#toolbar=0`}
+              ? `/api/document-pdf?token=${currentDoc.token}&v=${vParam}#toolbar=0&view=FitH`
+              : `/api/document-pdf?id=${currentDoc.id}&type=${currentDoc.type}&v=${vParam}#toolbar=0&view=FitH`}
             className="w-full h-full border-0 bg-white"
-            style={{ minHeight: '400px', colorScheme: 'light' }}
+            style={{ colorScheme: 'light' }}
             title={currentDoc.title}
             scrolling="yes"
             onLoad={() => {

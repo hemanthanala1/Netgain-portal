@@ -11,7 +11,8 @@ export type DocumentPayload = {
 export async function renderUploadedTemplate(
   category: DocumentCategory,
   document: DocumentPayload,
-  print = false
+  print = false,
+  signal?: AbortSignal
 ): Promise<string | null> {
   const templateId = String(document.templateId || '')
   if (!templateId.startsWith('tpl_')) return null
@@ -23,6 +24,7 @@ export async function renderUploadedTemplate(
   try {
     const response = await fetchStaffPdf('/api/document-templates/render-document', {
       method: 'POST',
+      signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ category, templateId, document }),
     })

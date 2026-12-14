@@ -28,7 +28,7 @@ import { useToast } from '@/hooks/use-toast'
 import { ShareDialog } from '@/components/ui/share-dialog'
 import { PublishDialog } from '@/components/ui/publish-dialog'
 import { UniversalTimeline } from '@/components/ui/version-timeline'
-import { DocumentPreviewModal } from '@/components/ui/document-preview-modal'
+import { DocumentPreviewModal, useDocumentPreview } from '@/components/ui/document-preview-modal'
 import { useUser } from '@/components/user-provider'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { fetchFounderProfile } from '@/lib/founder-helper'
@@ -201,10 +201,8 @@ function InvoicesPageContent() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState('all')
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
-  const [previewDoc, setPreviewDoc] = useState<Invoice | null>(null)
-  const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null)
-  const [previewLoading, setPreviewLoading] = useState(false)
   const [templateId, setTemplateId] = useState<TemplateId>('modern')
+  const { previewDoc, setPreviewDoc, previewBlobUrl, previewLoading, openPreview, closePreview } = useDocumentPreview<Invoice>()
   const [showPreviewPanel, setShowPreviewPanel] = useState(false)
   const { toast } = useToast()
   const { confirm: confirmDialog, ConfirmDialog } = useConfirmDialog()
@@ -219,7 +217,7 @@ function InvoicesPageContent() {
         <div>
           <span className="font-sans tabular-nums-lining text-xs text-primary dark:text-orchid font-semibold">{inv.docId}</span>
           {inv.published ? (
-            <div className="flex items-center gap-1.5 mt-1 text-[10px]">
+            <div className="mt-1 flex max-w-56 flex-wrap items-center gap-1 text-[10px] [&>span]:whitespace-nowrap">
               <span className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${inv.visibility_status === 'hidden' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-purple-500/10 text-purple-400 border-purple-500/20'}`} title={inv.visibility_status === 'hidden' ? 'Hidden from Client Portal' : 'Published to Client Portal'}>
                 <Globe className="h-2.5 w-2.5" />
                 {inv.visibility_status === 'hidden' ? 'Hidden' : `Published · V${inv.published_version || 1}`}
@@ -228,7 +226,7 @@ function InvoicesPageContent() {
               {inv.downloaded_at && <span className="text-green-400 font-medium border border-green-500/20 bg-green-500/5 px-1 py-0.5 rounded" title={`Downloaded at ${formatDate(inv.downloaded_at)}`}>Download served</span>}
             </div>
           ) : (
-            <div className="text-[10px] text-muted-foreground/50 mt-1">Not Published</div>
+            <div className="text-[10px] text-muted-foreground mt-1">Not Published</div>
           )}
         </div>
       )
@@ -268,6 +266,7 @@ function InvoicesPageContent() {
       header: 'Amount',
       accessor: 'amount',
       sortable: true,
+      className: 'text-right whitespace-nowrap tabular-nums',
       cell: (inv: Invoice) => <span className="font-semibold text-gold text-xs whitespace-nowrap">{formatCurrency(inv.amount)}</span>
     },
     {
@@ -1071,7 +1070,7 @@ function InvoicesPageContent() {
     }
     if ((inv.status === 'signed' || inv.status === 'completed' || inv.signed_at) && !forceClientSide) {
       const cacheBuster = buildInvoiceCacheBuster(inv.status, inv.signed_at)
-      const res = await fetch(`/api/document-pdf?id=${inv.id}&type=Invoice&v=${cacheBuster}`, { cache: 'no-store' })
+      const res = await fetchStaffPdf(`/api/document-pdf?id=${inv.id}&type=Invoice&v=${cacheBuster}`, { cache: 'no-store' })
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)
@@ -1098,17 +1097,10 @@ function InvoicesPageContent() {
   useAdminDocumentPreview(invoices, previewSourceState, handlePreview)
 
   async function handlePreview(inv: Invoice) {
-    setPreviewDoc(inv)
-    setPreviewLoading(true)
-    setPreviewBlobUrl(null)
     try {
-      const url = await buildAndDownloadPdf(inv, inv.serviceIds, inv.discountType, inv.discountValue, inv.gstPct, inv.docId, inv.paymentScheduleId, inv.paymentScheduleEntry, inv.due, true)
-      if (url) setPreviewBlobUrl(url as string)
+      await openPreview(inv, () => buildAndDownloadPdf(inv, inv.serviceIds, inv.discountType, inv.discountValue, inv.gstPct, inv.docId, inv.paymentScheduleId, inv.paymentScheduleEntry, inv.due, true))
     } catch (e: any) {
       toast({ title: 'Preview failed', description: e.message, variant: 'destructive' })
-      setPreviewDoc(null)
-    } finally {
-      setPreviewLoading(false)
     }
   }
 
@@ -1624,7 +1616,7 @@ function InvoicesPageContent() {
         widthClass="max-w-7xl"
         footer={
           <>
-            <Button variant="outline" size="sm" onClick={() => setShowPreviewPanel(v => !v)} className="gap-1.5 mr-auto">
+            <Button variant="outline" size="sm" onClick={() => setShowPreviewPanel(v => !v)} className="gap-1.5 sm:mr-auto">
               <Eye className="h-3.5 w-3.5" />
               {showPreviewPanel ? 'Hide Preview' : 'Show Preview'}
             </Button>
@@ -1635,9 +1627,9 @@ function InvoicesPageContent() {
           </>
         }
       >
-        <div className={showPreviewPanel ? 'grid grid-cols-1 lg:grid-cols-[1fr_420px] gap-4 h-full' : ''}>
+        <div className={showPreviewPanel ? 'grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(360px,36%)]' : ''}>
           {/* Left: Form */}
-          <div className="overflow-auto">
+          <div className="min-w-0 overflow-auto">
             {/* Template Selector */}
             <div className="mb-5 pb-5 border-b border-border">
               <p className="text-xs font-bold uppercase tracking-wider text-gold mb-3">Document Template</p>
@@ -1681,19 +1673,17 @@ function InvoicesPageContent() {
                       customTerms: form.customTerms || getInvoiceTerms(form, companyDocs),
                     },
                   }
-                  setPreviewDoc({ ...form, docId: 'PREVIEW-INV', id: 'preview' } as any)
-                  setPreviewLoading(true)
-                  setPreviewBlobUrl(null)
                   try {
-                    const customUrl = await renderUploadedTemplate('Invoice', previewPayload, false)
-                    if (customUrl) { setPreviewBlobUrl(customUrl); return }
-                    const res = await fetchStaffPdf('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(previewPayload) })
-                    if (res.ok) {
-                      const blob = await res.blob()
-                      setPreviewBlobUrl(URL.createObjectURL(blob))
-                    }
-                  } catch {}
-                  finally { setPreviewLoading(false) }
+                    await openPreview({ ...form, docId: 'PREVIEW-INV', id: 'preview' } as any, async () => {
+                      const customUrl = await renderUploadedTemplate('Invoice', previewPayload, false)
+                      if (customUrl) return customUrl
+                      const res = await fetchStaffPdf('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(previewPayload) })
+                      if (!res.ok) throw new Error('Could not render template')
+                      return URL.createObjectURL(await res.blob())
+                    })
+                  } catch (e: any) {
+                    toast({ title: 'Preview failed', description: e.message, variant: 'destructive' })
+                  }
                 }}
               />
             </div>
@@ -1994,7 +1984,7 @@ function InvoicesPageContent() {
           </div>
           {/* Right: Live Preview */}
           {showPreviewPanel && (
-            <div className="hidden lg:block h-full min-h-[600px]">
+            <div className="order-first h-[62dvh] min-w-0 lg:sticky lg:top-4 lg:order-last lg:h-[calc(100dvh-13rem)]">
               <LivePreviewPanel
                 payload={form.client ? {
                   docType: 'Invoice',
@@ -2425,7 +2415,7 @@ function InvoicesPageContent() {
 
       <Dialog open={!!historyDoc} onOpenChange={(open) => !open && setHistoryDoc(null)}>
         <DialogContent className="max-w-lg">
-          <DialogHeader className="border-b border-white/10 pb-3">
+          <DialogHeader className="border-b border-border pb-3">
             <DialogTitle>Document History - {historyDoc?.docId}</DialogTitle>
             <p className="text-xs text-muted-foreground mt-1">{historyDoc?.client} · Click any entry to download that version</p>
           </DialogHeader>
@@ -2452,7 +2442,7 @@ function InvoicesPageContent() {
               </div>
             ))}
           </div>
-          <DialogFooter className="border-t border-white/10 pt-3">
+          <DialogFooter className="border-t border-border pt-3">
             <Button variant="outline" size="sm" onClick={() => setHistoryDoc(null)}>Close</Button>
             <Button variant="gold" size="sm" onClick={() => historyDoc && handleDownload(historyDoc)} disabled={downloadingId === historyDoc?.id} className="gap-1.5">
               {downloadingId === historyDoc?.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
@@ -2587,7 +2577,8 @@ function InvoicesPageContent() {
       {/* Document Preview Modal */}
       <DocumentPreviewModal 
         isOpen={!!previewDoc}
-        onClose={() => { setPreviewDoc(null); setPreviewBlobUrl(null); }}
+        onClose={closePreview}
+        filename={['Invoice', previewDoc?.docId, previewDoc?.client].filter(Boolean).join('_').replace(/\s+/g, '_') + '.pdf'}
         onDownload={() => { if (previewDoc) handleDownload(previewDoc) }}
         title={`Invoice - ${previewDoc?.client || ''}`}
         subTitle={previewDoc?.docId || ''}

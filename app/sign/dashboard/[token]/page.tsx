@@ -99,7 +99,7 @@ export default function ClientDashboard() {
   if (loading) {
     return (
       <div className="min-h-screen bg-background dark:bg-background text-foreground flex flex-col justify-center items-center">
-        <Loader2 className="h-10 w-10 animate-spin text-[#D4AF37]" />
+        <Loader2 className="h-10 w-10 animate-spin text-primary" />
       </div>
     )
   }
@@ -131,15 +131,15 @@ export default function ClientDashboard() {
             <div className="h-8 w-8 rounded-lg gold-gradient flex items-center justify-center font-bold text-foreground shadow-md">N</div>
             <div>
               <p className="text-sm font-bold text-foreground tracking-wide">NETGAIN STUDIO</p>
-              <p className="text-[9px] text-[#D4AF37]/80 tracking-widest -mt-0.5">BUSINESS OS</p>
+              <p className="text-[9px] text-primary tracking-widest -mt-0.5">BUSINESS OS</p>
             </div>
           </div>
           <div className="flex items-center gap-4 text-xs text-muted-foreground">
             <div className="hidden sm:flex items-center gap-1.5 bg-card border border-border px-3 py-1 rounded-full text-muted-foreground">
-              <Building2 className="h-3 w-3 text-[#D4AF37]" /> {clientInfo.company}
+              <Building2 className="h-3 w-3 text-primary" /> {clientInfo.company}
             </div>
             <div className="hidden sm:flex items-center gap-1.5 bg-card border border-border px-3 py-1 rounded-full text-muted-foreground">
-              <User className="h-3 w-3 text-[#D4AF37]" /> {clientInfo.name}
+              <User className="h-3 w-3 text-primary" /> {clientInfo.name}
             </div>
           </div>
         </div>
@@ -167,9 +167,9 @@ export default function ClientDashboard() {
             <CardContent className="p-4 flex items-center justify-between">
               <div>
                 <p className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Pending Signature</p>
-                <p className="text-3xl font-bold mt-1 text-[#D4AF37]">{stats.pending}</p>
+                <p className="text-3xl font-bold mt-1 text-primary">{stats.pending}</p>
               </div>
-              <Clock className="h-8 w-8 text-[#D4AF37]/20" />
+              <Clock className="h-8 w-8 text-primary/20" />
             </CardContent>
           </Card>
           <Card className="border-border bg-card/60 text-foreground">
@@ -195,12 +195,12 @@ export default function ClientDashboard() {
         {/* Document Search / Listing */}
         <div className="space-y-4">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground/80" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="Search documents by ID, title, or type..."
-              className="pl-9 bg-card/80 border-border text-foreground focus-visible:ring-[#D4AF37]"
+              className="pl-9 bg-card/80 border-border text-foreground focus-visible:ring-primary"
             />
           </div>
 
@@ -211,17 +211,17 @@ export default function ClientDashboard() {
               const docTokenKey = doc.token || currentToken
 
               return (
-                <Card key={doc.id} className="group border-border bg-card text-foreground hover:border-[#D4AF37]/20 transition-all flex flex-col justify-between">
+                <Card key={doc.id} className="group border-border bg-card text-foreground hover:border-primary/20 transition-all flex flex-col justify-between">
                   <CardContent className="p-5 space-y-4">
                     <div className="flex justify-between items-start">
-                      <div className="rounded-lg p-2 bg-[#D4AF37]/5 border border-[#D4AF37]/20 text-[#D4AF37]">
+                      <div className="rounded-lg p-2 bg-primary/5 border border-primary/20 text-primary">
                         <FileText className="h-5 w-5" />
                       </div>
                       {getStatusBadge(doc.status)}
                     </div>
 
                     <div>
-                      <h3 className="font-bold text-sm tracking-wide leading-snug line-clamp-1 text-foreground group-hover:text-[#D4AF37] transition-all">
+                      <h3 className="font-bold text-sm tracking-wide leading-snug line-clamp-1 text-foreground group-hover:text-primary transition-all">
                         {doc.title}
                       </h3>
                       <p className="text-[10px] text-muted-foreground font-sans tabular-nums-lining mt-1">{doc.docId}</p>
@@ -229,11 +229,11 @@ export default function ClientDashboard() {
 
                     <div className="border-t border-border/60 pt-3 flex justify-between items-center text-xs">
                       <div className="text-muted-foreground">
-                        <p className="text-[9px] uppercase tracking-wider text-muted-foreground/80">Date Issued</p>
+                        <p className="text-[9px] uppercase tracking-wider text-muted-foreground">Date Issued</p>
                         <p className="font-semibold text-muted-foreground mt-0.5">{doc.date || 'TBD'}</p>
                       </div>
                       <div className="text-right">
-                        <p className="text-[9px] uppercase tracking-wider text-muted-foreground/80">Document Type</p>
+                        <p className="text-[9px] uppercase tracking-wider text-muted-foreground">Document Type</p>
                         <p className="font-semibold text-muted-foreground mt-0.5">{doc.type}</p>
                       </div>
                     </div>
@@ -253,14 +253,14 @@ export default function ClientDashboard() {
                         </Button>
                       )
                     })() : isRevision ? (
-                      <div className="w-full text-center text-xs py-1.5 text-red-400/80 bg-red-950/20 rounded-md border border-red-500/10">
+                      <div className="w-full text-center text-xs py-1.5 text-red-400 bg-red-500/10 rounded-md border border-red-500/10">
                         Awaiting team revision
                       </div>
                     ) : (
                       <>
                         <Button
                           asChild
-                          className="flex-1 h-8 text-xs font-bold gold-gradient text-black hover:opacity-90 gap-1"
+                          className="flex-1 h-8 text-xs font-bold gold-gradient text-primary-foreground hover:opacity-90 gap-1"
                         >
                           <a href={`/sign/${docTokenKey}`}>
                             Sign Document <ArrowRight className="h-3 w-3" />
@@ -287,7 +287,7 @@ export default function ClientDashboard() {
             <div className="text-center py-16 border border-dashed border-border rounded-xl bg-card/20">
               <FolderOpen className="h-10 w-10 mx-auto text-slate-600 mb-2" />
               <p className="text-sm font-semibold text-muted-foreground">No client documents found</p>
-              <p className="text-xs text-muted-foreground/80 mt-1">Refine your search parameters or check back later.</p>
+              <p className="text-xs text-muted-foreground mt-1">Refine your search parameters or check back later.</p>
             </div>
           )}
         </div>

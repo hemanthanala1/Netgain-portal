@@ -46,7 +46,7 @@ export function PromptViewer({
       <div className={cn('rounded-xl border border-dashed border-border p-8 text-center', className)}>
         <Sparkles className="h-8 w-8 text-muted-foreground/40 mx-auto mb-3" />
         <p className="text-sm text-muted-foreground">No prompt generated yet</p>
-        <p className="text-xs text-muted-foreground/60 mt-1">Fill in the details and click &quot;Generate Prompt&quot;</p>
+        <p className="text-xs text-muted-foreground mt-1">Fill in the details and click &quot;Generate Prompt&quot;</p>
       </div>
     )
   }
@@ -86,7 +86,7 @@ export function PromptViewer({
         <div className="absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-t from-muted/40 to-transparent pointer-events-none z-10" />
       </div>
 
-      <p className="text-[10px] text-muted-foreground/60 text-right">
+      <p className="text-[10px] text-muted-foreground text-right">
         {prompt.length.toLocaleString()} characters · {prompt.split(/\s+/).length.toLocaleString()} words
       </p>
     </div>

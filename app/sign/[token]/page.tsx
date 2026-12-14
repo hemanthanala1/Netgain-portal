@@ -127,7 +127,7 @@ export default function ClientSigningPortal() {
     if (!canvas) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    ctx.strokeStyle = '#D4AF37'
+    ctx.strokeStyle = '#1C1524'
     ctx.lineWidth = 3
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
@@ -309,7 +309,7 @@ export default function ClientSigningPortal() {
   if (loading) {
     return (
       <div className="min-h-screen bg-background dark:bg-background text-foreground flex flex-col justify-center items-center">
-        <Loader2 className="h-10 w-10 animate-spin text-[#D4AF37]" />
+        <Loader2 className="h-10 w-10 animate-spin text-primary" />
       </div>
     )
   }
@@ -348,7 +348,7 @@ export default function ClientSigningPortal() {
             <div className="h-8 w-8 rounded-lg gold-gradient flex items-center justify-center font-bold text-foreground shadow-md">N</div>
             <div>
               <p className="text-sm font-bold text-foreground tracking-wide">NETGAIN STUDIO</p>
-              <p className="text-[9px] text-[#D4AF37]/80 tracking-widest -mt-0.5">BUSINESS OS</p>
+              <p className="text-[9px] text-primary tracking-widest -mt-0.5">BUSINESS OS</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -357,9 +357,9 @@ export default function ClientSigningPortal() {
               className="h-8 text-xs border-border text-muted-foreground hover:text-foreground bg-transparent gap-1.5 font-bold"
               onClick={() => router.push(`/sign/dashboard/${token}`)}
             >
-              <Building2 className="h-3.5 w-3.5 text-[#D4AF37]" /> View Documents Hub
+              <Building2 className="h-3.5 w-3.5 text-primary" /> View Documents Hub
             </Button>
-            <Badge variant="outline" className="border-[#D4AF37]/30 text-[#D4AF37] capitalize px-2.5 py-0.5 text-xs bg-[#D4AF37]/5 font-mono">
+            <Badge variant="outline" className="border-primary/30 text-primary capitalize px-2.5 py-0.5 text-xs bg-primary/5 font-mono">
               v{document?.version || 1}
             </Badge>
             <Badge className="bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 capitalize font-medium text-xs px-2.5">
@@ -375,7 +375,7 @@ export default function ClientSigningPortal() {
           <Card className="border-border bg-card text-foreground overflow-hidden shadow-xl">
             <CardHeader className="border-b border-border py-4 px-6 flex flex-row items-center justify-between">
               <div className="flex items-center gap-2">
-                <FileText className="h-5 w-5 text-[#D4AF37]" />
+                <FileText className="h-5 w-5 text-primary" />
                 <div>
                   <CardTitle className="text-base font-bold text-foreground">
                     {document?.project_title || document?.project || document?.title || docToken.document_type}
@@ -434,7 +434,7 @@ export default function ClientSigningPortal() {
                 <div className="pt-4 flex gap-2">
                   <Button
                     asChild
-                    className="w-full h-10 gold-gradient text-black hover:opacity-90 font-bold gap-2 text-sm"
+                    className="w-full h-10 gold-gradient text-primary-foreground hover:opacity-90 font-bold gap-2 text-sm"
                   >
                     <a href={`/api/document-pdf?token=${token}&v=${pdfVersion}&download=1`} download>
                       <Download className="h-4 w-4" /> Download Signed Copy
@@ -449,7 +449,7 @@ export default function ClientSigningPortal() {
               <Card className="border-border bg-card text-foreground shadow-xl">
                 <CardHeader className="border-b border-border pb-4">
                   <CardTitle className="text-lg font-bold flex items-center gap-2">
-                    <Shield className="h-5 w-5 text-[#D4AF37]" /> E-Signature Portal
+                    <Shield className="h-5 w-5 text-primary" /> E-Signature Portal
                   </CardTitle>
                   <CardDescription className="text-xs">
                     Please review client details and sign this official document.
@@ -458,7 +458,7 @@ export default function ClientSigningPortal() {
                 <CardContent className="pt-6 space-y-6">
                   {/* Client Information */}
                   <div className="space-y-4">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#D4AF37]">Signee Details</h3>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-primary">Signee Details</h3>
                     <div className="grid gap-3">
                       <div>
                         <Label htmlFor="clientName" className="text-xs text-muted-foreground">FullName</Label>
@@ -467,7 +467,7 @@ export default function ClientSigningPortal() {
                           value={clientName}
                           onChange={e => { setClientName(e.target.value); setTypeText(e.target.value); }}
                           placeholder="e.g. John Doe"
-                          className="bg-background border-border h-9 text-sm focus-visible:ring-[#D4AF37]"
+                          className="bg-background border-border h-9 text-sm focus-visible:ring-primary"
                         />
                       </div>
                       <div>
@@ -477,7 +477,7 @@ export default function ClientSigningPortal() {
                           value={company}
                           onChange={e => setCompany(e.target.value)}
                           placeholder="e.g. Acme Corp"
-                          className="bg-background border-border h-9 text-sm focus-visible:ring-[#D4AF37]"
+                          className="bg-background border-border h-9 text-sm focus-visible:ring-primary"
                         />
                       </div>
                       <div className="grid grid-cols-2 gap-2">
@@ -489,7 +489,7 @@ export default function ClientSigningPortal() {
                             value={email}
                             onChange={e => setEmail(e.target.value)}
                             placeholder="john@example.com"
-                            className="bg-background border-border h-9 text-xs focus-visible:ring-[#D4AF37]"
+                            className="bg-background border-border h-9 text-xs focus-visible:ring-primary"
                           />
                         </div>
                         <div>
@@ -499,7 +499,7 @@ export default function ClientSigningPortal() {
                             value={phone}
                             onChange={e => setPhone(e.target.value)}
                             placeholder="+91 9876543210"
-                            className="bg-background border-border h-9 text-xs focus-visible:ring-[#D4AF37]"
+                            className="bg-background border-border h-9 text-xs focus-visible:ring-primary"
                           />
                         </div>
                       </div>
@@ -508,13 +508,13 @@ export default function ClientSigningPortal() {
 
                   {/* Consent Checkboxes */}
                   <div className="space-y-3 pt-2">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#D4AF37]">Consent Checklist</h3>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-primary">Consent Checklist</h3>
                     <div className="flex items-start space-x-2 bg-muted/20 p-3 rounded-lg border border-border">
                       <Checkbox
                         id="consent-read"
                         checked={readChecked}
                         onCheckedChange={checked => setReadChecked(checked === true)}
-                        className="mt-0.5 border-border data-[state=checked]:bg-[#D4AF37] data-[state=checked]:text-black"
+                        className="mt-0.5 border-border data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground"
                       />
                       <label htmlFor="consent-read" className="text-xs text-muted-foreground leading-normal cursor-pointer select-none">
                         I confirm that I have fully read and reviewed this document.
@@ -525,7 +525,7 @@ export default function ClientSigningPortal() {
                         id="consent-agree"
                         checked={agreeChecked}
                         onCheckedChange={checked => setAgreeChecked(checked === true)}
-                        className="mt-0.5 border-border data-[state=checked]:bg-[#D4AF37] data-[state=checked]:text-black"
+                        className="mt-0.5 border-border data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground"
                       />
                       <label htmlFor="consent-agree" className="text-xs text-muted-foreground leading-normal cursor-pointer select-none">
                         I agree to all terms, deliverables, schedules, and policies outlined herein.
@@ -536,7 +536,7 @@ export default function ClientSigningPortal() {
                   {/* Signature Section */}
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#D4AF37]">Signature Input</h3>
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-primary">Signature Input</h3>
                       <ToggleGroup
                         type="single"
                         value={sigType}
@@ -546,14 +546,14 @@ export default function ClientSigningPortal() {
                         <ToggleGroupItem
                           value="draw"
                           size="sm"
-                          className="flex items-center gap-1 h-6 text-[10px] px-2 py-1 rounded-md font-medium data-[state=on]:bg-[#D4AF37] data-[state=on]:text-black data-[state=on]:font-bold"
+                          className="flex items-center gap-1 h-6 text-[10px] px-2 py-1 rounded-md font-medium data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:font-bold"
                         >
                           <PenTool className="h-3 w-3" /> Draw
                         </ToggleGroupItem>
                         <ToggleGroupItem
                           value="type"
                           size="sm"
-                          className="flex items-center gap-1 h-6 text-[10px] px-2 py-1 rounded-md font-medium data-[state=on]:bg-[#D4AF37] data-[state=on]:text-black data-[state=on]:font-bold"
+                          className="flex items-center gap-1 h-6 text-[10px] px-2 py-1 rounded-md font-medium data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:font-bold"
                         >
                           <Type className="h-3 w-3" /> Type
                         </ToggleGroupItem>
@@ -563,7 +563,7 @@ export default function ClientSigningPortal() {
                     {sigType === 'draw' ? (
                       /* Canvas draw pad */
                       <div className="space-y-2">
-                        <div className="border border-border rounded-lg bg-black overflow-hidden relative group">
+                        <div className="border border-border rounded-lg bg-white overflow-hidden relative group">
                           <canvas
                             ref={canvasRef}
                             width={360}
@@ -583,7 +583,7 @@ export default function ClientSigningPortal() {
                             </div>
                           )}
                           {drawSaved && (
-                            <div className="absolute inset-0 bg-black/85 flex flex-col items-center justify-center text-emerald-400 text-xs font-bold pointer-events-none">
+                            <div className="absolute inset-0 bg-card/95 flex flex-col items-center justify-center text-emerald-400 text-xs font-bold pointer-events-none">
                               <CheckCircle2 className="h-5 w-5 mb-1" /> Signature Locked & Saved
                             </div>
                           )}
@@ -612,7 +612,7 @@ export default function ClientSigningPortal() {
                             type="button"
                             onClick={saveDrawnSignature}
                             variant="outline"
-                            className={`h-7 px-2.5 text-[10px] gap-1 font-bold ${drawSaved ? 'border-emerald-500/20 text-emerald-400 bg-emerald-500/5' : 'border-[#D4AF37]/30 text-[#D4AF37] hover:bg-[#D4AF37]/10'}`}
+                            className={`h-7 px-2.5 text-[10px] gap-1 font-bold ${drawSaved ? 'border-emerald-500/20 text-emerald-400 bg-emerald-500/5' : 'border-primary/30 text-primary hover:bg-primary/10'}`}
                           >
                             {drawSaved ? 'Saved ✔' : 'Save Signature'}
                           </Button>
@@ -628,7 +628,7 @@ export default function ClientSigningPortal() {
                             value={typeText}
                             onChange={e => { setTypeText(e.target.value); setTypeSaved(false); }}
                             placeholder="John Doe"
-                            className="bg-background border-border h-9 text-sm focus-visible:ring-[#D4AF37]"
+                            className="bg-background border-border h-9 text-sm focus-visible:ring-primary"
                           />
                         </div>
                         <div className="grid grid-cols-3 gap-1">
@@ -639,15 +639,15 @@ export default function ClientSigningPortal() {
                               size="sm"
                               variant="outline"
                               onClick={() => { setSelectedFont(font.value); setTypeSaved(false); }}
-                              className={`h-7 py-1 px-1.5 text-[10px] font-medium ${selectedFont === font.value ? 'border-[#D4AF37] bg-[#D4AF37]/10 text-foreground hover:bg-[#D4AF37]/15' : 'border-border text-muted-foreground hover:text-foreground'}`}
+                              className={`h-7 py-1 px-1.5 text-[10px] font-medium ${selectedFont === font.value ? 'border-primary bg-primary/10 text-foreground hover:bg-primary/15' : 'border-border text-muted-foreground hover:text-foreground'}`}
                             >
                               {font.name}
                             </Button>
                           ))}
                         </div>
-                        <div className="border border-border rounded-lg p-4 bg-black h-20 flex items-center justify-center relative overflow-hidden">
+                        <div className="border border-border rounded-lg p-4 bg-white h-20 flex items-center justify-center relative overflow-hidden">
                           <p
-                            className="text-2xl text-center text-[#D4AF37] px-4 truncate"
+                            className="text-2xl text-center text-[#1C1524] px-4 truncate"
                             style={{
                               fontFamily: fonts.find(f => f.value === selectedFont)?.family || 'serif'
                             }}
@@ -655,7 +655,7 @@ export default function ClientSigningPortal() {
                             {typeText || 'Signature Preview'}
                           </p>
                           {typeSaved && (
-                            <div className="absolute inset-0 bg-black/85 flex flex-col items-center justify-center text-emerald-400 text-xs font-bold pointer-events-none">
+                            <div className="absolute inset-0 bg-card/95 flex flex-col items-center justify-center text-emerald-400 text-xs font-bold pointer-events-none">
                               <CheckCircle2 className="h-5 w-5 mb-0.5" /> Signature Saved
                             </div>
                           )}
@@ -665,7 +665,7 @@ export default function ClientSigningPortal() {
                             type="button"
                             onClick={saveTypedSignature}
                             variant="outline"
-                            className={`h-7 px-2.5 text-[10px] gap-1 font-bold ${typeSaved ? 'border-emerald-500/20 text-emerald-400 bg-emerald-500/5' : 'border-[#D4AF37]/30 text-[#D4AF37] hover:bg-[#D4AF37]/10'}`}
+                            className={`h-7 px-2.5 text-[10px] gap-1 font-bold ${typeSaved ? 'border-emerald-500/20 text-emerald-400 bg-emerald-500/5' : 'border-primary/30 text-primary hover:bg-primary/10'}`}
                           >
                             {typeSaved ? 'Saved ✔' : 'Save Signature'}
                           </Button>
@@ -677,7 +677,7 @@ export default function ClientSigningPortal() {
                   {/* OTP Verification Method Selector */}
                   <div className="border-t border-border pt-4 space-y-3">
                     <div className="flex items-center gap-1.5">
-                      <Shield className="h-4 w-4 text-[#D4AF37]" />
+                      <Shield className="h-4 w-4 text-primary" />
                       <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">Verification Method</h3>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
@@ -685,20 +685,20 @@ export default function ClientSigningPortal() {
                         type="button"
                         variant="outline"
                         onClick={() => setOtpMethod('email')}
-                        className={`h-auto flex-col items-start p-2.5 text-left ${otpMethod === 'email' ? 'border-[#D4AF37] bg-[#D4AF37]/5 text-foreground hover:bg-[#D4AF37]/10' : 'border-border text-muted-foreground hover:text-foreground'}`}
+                        className={`h-auto flex-col items-start p-2.5 text-left ${otpMethod === 'email' ? 'border-primary bg-primary/5 text-foreground hover:bg-primary/10' : 'border-border text-muted-foreground hover:text-foreground'}`}
                       >
                         <p className="text-xs font-bold">Email OTP</p>
-                        <p className="text-[10px] text-muted-foreground/80 mt-0.5 font-normal">Coming Soon</p>
+                        <p className="text-[10px] text-muted-foreground mt-0.5 font-normal">Coming Soon</p>
                       </Button>
                       <Button
                         type="button"
                         variant="outline"
                         onClick={() => setOtpMethod('sms')}
-                        className="h-auto flex-col items-start p-2.5 text-left border-border text-muted-foreground/80 opacity-60"
+                        className="h-auto flex-col items-start p-2.5 text-left border-border text-muted-foreground opacity-60"
                         disabled
                       >
                         <p className="text-xs font-bold">SMS OTP</p>
-                        <p className="text-[10px] text-muted-foreground/80 mt-0.5 font-normal">Coming Soon</p>
+                        <p className="text-[10px] text-muted-foreground mt-0.5 font-normal">Coming Soon</p>
                       </Button>
                     </div>
                   </div>
@@ -709,11 +709,11 @@ export default function ClientSigningPortal() {
                       type="button"
                       onClick={handleAcceptAndSign}
                       disabled={signing || !readChecked || !agreeChecked || (sigType === 'draw' ? !drawSaved : !typeSaved)}
-                      className="w-full h-11 font-bold text-sm gold-gradient text-black hover:opacity-90 flex items-center justify-center gap-2 rounded-lg"
+                      className="w-full h-11 font-bold text-sm gold-gradient text-primary-foreground hover:opacity-90 flex items-center justify-center gap-2 rounded-lg"
                     >
                       {signing ? (
                         <>
-                          <Loader2 className="h-4 w-4 animate-spin text-black" />
+                          <Loader2 className="h-4 w-4 animate-spin text-primary-foreground" />
                           Processing Digital Certificate...
                         </>
                       ) : (
@@ -733,7 +733,7 @@ export default function ClientSigningPortal() {
                   type="button"
                   variant="link"
                   onClick={() => setShowRejectModal(true)}
-                  className="h-auto p-0 text-xs text-red-400/70 hover:text-red-400 font-medium underline"
+                  className="h-auto p-0 text-xs text-red-400 hover:text-red-400 font-medium underline"
                 >
                   Request Document Revision / Decline to Sign
                 </Button>
@@ -763,7 +763,7 @@ export default function ClientSigningPortal() {
                 value={rejectNotes}
                 onChange={e => setRejectNotes(e.target.value)}
                 placeholder="Describe the changes or corrections required..."
-                className="text-sm focus-visible:ring-[#D4AF37]"
+                className="text-sm focus-visible:ring-primary"
               />
             </div>
             <div className="flex gap-2 justify-end pt-2">

@@ -639,7 +639,7 @@ export default function FinancePage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
-            <AlertDialogAction className="bg-red-500 hover:bg-red-600 text-white" disabled={deleting} onClick={async (e) => {
+            <AlertDialogAction className="bg-destructive hover:bg-destructive/90 text-destructive-foreground" disabled={deleting} onClick={async (e) => {
               e.preventDefault()
               if (isSupabaseConfigured() && deleteExpense) {
                 setDeleting(true)
@@ -674,7 +674,7 @@ export default function FinancePage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
-            <AlertDialogAction className="bg-red-500 hover:bg-red-600 text-white" disabled={deleting} onClick={async (e) => {
+            <AlertDialogAction className="bg-destructive hover:bg-destructive/90 text-destructive-foreground" disabled={deleting} onClick={async (e) => {
               e.preventDefault()
               if (isSupabaseConfigured() && deleteSalary) {
                 setDeleting(true)

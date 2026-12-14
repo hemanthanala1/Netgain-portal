@@ -376,7 +376,7 @@ function MarketingIntelligencePageContent() {
             <CardContent className="p-5">
               <div className="flex items-start justify-between">
                 <div>
-                  <span className="font-sans tabular-nums-lining text-xs text-cyan-400/70">{r.docId}</span>
+                  <span className="font-sans tabular-nums-lining text-xs text-cyan-400">{r.docId}</span>
                   {r.published ? (
                     <div className="flex items-center gap-1.5 mt-1 text-[10px]">
                       <span className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${r.visibility_status === 'hidden' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-purple-500/10 text-purple-400 border-purple-500/20'}`} title={r.visibility_status === 'hidden' ? 'Hidden from Client Portal' : 'Published to Client Portal'}>
@@ -387,7 +387,7 @@ function MarketingIntelligencePageContent() {
                       {r.downloaded_at && <span className="text-green-400 font-medium border border-green-500/20 bg-green-500/5 px-1 py-0.5 rounded" title={`Downloaded at ${formatDate(r.downloaded_at)}`}>Download served</span>}
                     </div>
                   ) : (
-                    <div className="text-[10px] text-muted-foreground/50 mt-1">Not Published</div>
+                    <div className="text-[10px] text-muted-foreground mt-1">Not Published</div>
                   )}
                   <h3 className="font-semibold text-sm mt-1">{r.client}</h3>
                   <p className="text-xs text-muted-foreground">Period: {r.period}</p>
@@ -508,7 +508,7 @@ function MarketingIntelligencePageContent() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2"><Brain className="h-5 w-5 text-cyan-400" />{detailReport?.client} — {detailReport?.period}</DialogTitle>
             <div className="flex items-center gap-2 mt-1">
-              <span className="font-sans tabular-nums-lining text-xs text-cyan-400/70">{detailReport?.docId}</span>
+              <span className="font-sans tabular-nums-lining text-xs text-cyan-400">{detailReport?.docId}</span>
               <ApprovalBadge status={detailReport?.approvalStatus || 'draft'} />
             </div>
           </DialogHeader>
@@ -648,7 +648,7 @@ function MarketingIntelligencePageContent() {
       </Dialog>
 
       <AlertDialog open={!!deleteId} onOpenChange={open => !open && setDeleteId(null)}>
-        <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Delete Report?</AlertDialogTitle><AlertDialogDescription>This action cannot be undone.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction className="bg-red-500 hover:bg-red-600 text-white" onClick={handleDelete}>Delete</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
+        <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Delete Report?</AlertDialogTitle><AlertDialogDescription>This action cannot be undone.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction className="bg-destructive hover:bg-destructive/90 text-destructive-foreground" onClick={handleDelete}>Delete</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
       </AlertDialog>
 
       <PublishDialog

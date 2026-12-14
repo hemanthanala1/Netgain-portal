@@ -270,7 +270,7 @@ export function SupportSection({
                     <div className="w-full">
                       <div className="flex items-center justify-between">
                         <span className="font-semibold text-xs text-foreground group-hover:text-primary dark:group-hover:text-orchid transition-colors">{card.label}</span>
-                        <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/60 group-hover:translate-x-0.5 transition-transform" />
+                        <ChevronRight className="h-3.5 w-3.5 text-muted-foreground group-hover:translate-x-0.5 transition-transform" />
                       </div>
                     </div>
                   </Card>
@@ -318,7 +318,7 @@ export function SupportSection({
                   if (filtered.length === 0) {
                     return (
                       <div className="text-center py-12 border border-dashed border-border/80 bg-card rounded-2xl">
-                        <Inbox className="h-8 w-8 mx-auto text-muted-foreground/60 mb-2" />
+                        <Inbox className="h-8 w-8 mx-auto text-muted-foreground mb-2" />
                         <p className="text-sm font-semibold text-muted-foreground">No requests found</p>
                         <p className="text-xs text-muted-foreground mt-1">If you need help, click one of the quick categories above to open a ticket.</p>
                       </div>
@@ -360,7 +360,7 @@ export function SupportSection({
                               <span>Updated {lastUpdated}</span>
                             </div>
                             {ticket.reply && (
-                              <p className="text-xs text-muted-foreground/80 line-clamp-1 italic mt-1 bg-muted/5 p-2 rounded border border-border/20">
+                              <p className="text-xs text-muted-foreground line-clamp-1 italic mt-1 bg-muted/5 p-2 rounded border border-border/20">
                                 Last response: "{ticket.reply}"
                               </p>
                             )}
@@ -488,7 +488,7 @@ export function SupportSection({
                 />
                 <Cloud className="h-6 w-6 text-muted-foreground mb-1.5" />
                 <p className="font-semibold text-muted-foreground">Select files to upload</p>
-                <p className="text-[10px] text-muted-foreground/60 mt-0.5">Upload screenshots, logs, or references (max 20MB)</p>
+                <p className="text-[10px] text-muted-foreground mt-0.5">Upload screenshots, logs, or references (max 20MB)</p>
               </div>
               {newTicketFiles.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
@@ -560,7 +560,7 @@ export function SupportSection({
               <div className="space-y-1 max-w-[80%]">
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-foreground">{session?.name || 'You'}</span>
-                  <span className="text-[10px] text-muted-foreground/60">{selectedTicket && formatDate(selectedTicket.created_at)}</span>
+                  <span className="text-[10px] text-muted-foreground">{selectedTicket && formatDate(selectedTicket.created_at)}</span>
                 </div>
                 <div className="p-3 bg-primary/10 border border-gold/10 text-foreground text-xs rounded-xl rounded-tl-none whitespace-pre-wrap leading-relaxed">
                   {selectedTicket?.message}
@@ -596,7 +596,7 @@ export function SupportSection({
                     <div className={cn('space-y-1 max-w-[80%]', isMe ? 'text-right' : '')}>
                       <div className="flex items-center gap-2 flex-row-reverse justify-end">
                         <span className="font-semibold text-foreground">{isMe ? 'You' : msg.sender_name}</span>
-                        <span className="text-[10px] text-muted-foreground/60">{formatDate(msg.created_at)}</span>
+                        <span className="text-[10px] text-muted-foreground">{formatDate(msg.created_at)}</span>
                       </div>
                       <div className={cn(
                         'p-3 text-left text-xs rounded-xl whitespace-pre-wrap leading-relaxed',
@@ -635,7 +635,7 @@ export function SupportSection({
                   {selectedTicket.timeline.map((evt: any, idx: number) => (
                     <div key={idx} className="text-[11px] text-muted-foreground flex justify-between gap-4">
                       <span>• <strong className="text-foreground/80 font-medium">{evt.event}</strong> ({evt.notes || '—'})</span>
-                      <span className="font-sans tabular-nums-lining text-[10px] text-muted-foreground/70 shrink-0">{new Date(evt.date).toLocaleString('en-IN', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}</span>
+                      <span className="font-sans tabular-nums-lining text-[10px] text-muted-foreground shrink-0">{new Date(evt.date).toLocaleString('en-IN', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}</span>
                     </div>
                   ))}
                 </div>

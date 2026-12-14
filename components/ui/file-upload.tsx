@@ -93,7 +93,7 @@ export function FileUpload({
         </span>
         <span className="mt-2 block text-sm font-medium">{label}</span>
         <span className="mt-0.5 block text-xs text-muted-foreground">{description}</span>
-        <span className="mt-1 block text-[10px] text-muted-foreground/60">Max {maxSizeMB}MB per file</span>
+        <span className="mt-1 block text-[10px] text-muted-foreground">Max {maxSizeMB}MB per file</span>
       </Button>
 
       {files.length > 0 && (

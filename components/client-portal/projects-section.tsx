@@ -686,7 +686,7 @@ export function ProjectsWorkspaceSection({
                         <div className="mt-3.5 pt-3 border-t border-border/50 space-y-2 text-[11px] leading-relaxed">
                           {sub.notes && <p className="text-muted-foreground">Your Submission Notes: "{sub.notes}"</p>}
                           {sub.feedback && (
-                            <div className="p-2.5 bg-red-950/15 border border-red-900/20 rounded-lg text-foreground/90">
+                            <div className="p-2.5 bg-red-500/10 border border-red-900/20 rounded-lg text-foreground/90">
                               <span className="font-bold text-red-600 dark:text-red-400 uppercase text-[9px] block mb-0.5">Admin Review Comment:</span>
                               "{sub.feedback}"
                             </div>

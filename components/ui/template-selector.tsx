@@ -202,7 +202,7 @@ export function TemplateSelector({ value, onChange, onPreview, disabled, categor
                 'relative flex flex-col gap-0 rounded-xl border text-left transition-all duration-200 overflow-hidden shadow-none',
                 'hover:shadow-md',
                 isSelected
-                  ? 'border-[#D4AF37] shadow-[0_0_0_2px_rgba(212,175,55,0.25)] ring-1 ring-[#D4AF37]/30'
+                  ? 'border-primary shadow-[0_0_0_2px_rgba(212,175,55,0.25)] ring-1 ring-primary/30'
                   : 'border-border hover:border-border/80',
                 disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
               ].join(' ')}
@@ -241,7 +241,7 @@ export function TemplateSelector({ value, onChange, onPreview, disabled, categor
                 </div>
                 {/* Selected checkmark */}
                 {isSelected && (
-                  <div className="absolute top-1.5 right-1.5 bg-[#D4AF37] text-black rounded-full p-0.5 shadow-sm">
+                  <div className="absolute top-1.5 right-1.5 bg-primary text-primary-foreground rounded-full p-0.5 shadow-sm">
                     <CheckCircle2 className="h-3 w-3" />
                   </div>
                 )}
@@ -253,12 +253,12 @@ export function TemplateSelector({ value, onChange, onPreview, disabled, categor
                   <p className="text-[11px] font-semibold text-foreground leading-tight truncate">{t.name}</p>
                   <div className="flex items-center gap-1 flex-shrink-0">
                     {t.isDefault && (
-                      <Badge className="text-[8px] px-1 py-0 h-3.5 bg-gold text-black font-extrabold border-0">
+                      <Badge className="text-[8px] px-1 py-0 h-3.5 bg-gold text-gold-foreground font-extrabold border-0">
                         DEFAULT
                       </Badge>
                     )}
                     {isSelected && (
-                      <Badge className="text-[8px] px-1.5 py-0 h-4 bg-[#D4AF37]/15 text-[#D4AF37] border border-[#D4AF37]/30">
+                      <Badge className="text-[8px] px-1.5 py-0 h-4 bg-primary/15 text-primary border border-primary/30">
                         Active
                       </Badge>
                     )}

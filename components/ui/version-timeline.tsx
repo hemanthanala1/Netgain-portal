@@ -275,12 +275,12 @@ export function UniversalTimeline({
                     {/* Meta row */}
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
                       {entry.by && (
-                        <span className={cn('text-muted-foreground/70 flex items-center gap-1', compact ? 'text-[10px]' : 'text-xs')}>
+                        <span className={cn('text-muted-foreground flex items-center gap-1', compact ? 'text-[10px]' : 'text-xs')}>
                           <User className="h-2.5 w-2.5" />
                           {entry.by}
                         </span>
                       )}
-                      <span className={cn('text-muted-foreground/50', compact ? 'text-[10px]' : 'text-xs')}>
+                      <span className={cn('text-muted-foreground', compact ? 'text-[10px]' : 'text-xs')}>
                         {formatDate(entry.date)}
                       </span>
                       {entry.version !== undefined && (

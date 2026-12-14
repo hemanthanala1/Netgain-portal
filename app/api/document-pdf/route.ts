@@ -1,10 +1,10 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 export const fetchCache = 'force-no-store'
 import { createClient } from '@supabase/supabase-js'
 import { buildPdfPayload } from '@/lib/pdf-payload-builder'
-import { generatePdfBuffer } from '@/lib/pdf-generator-server'
+import { generatePdfBuffer, resolvePdfTemplate } from '@/lib/pdf-generator-server'
 import { documentReadAudience, resolveDocumentToken } from '@/lib/document-access'
 
 import { recordServedDocumentPdf } from '@/lib/document-pdf-activity'
@@ -45,23 +45,11 @@ export async function GET(request: NextRequest) {
     }
 
     // 1. If token is provided, resolve document ID and Type
-    if (token) {
-      const tokenRecord = await resolveDocumentToken(token)
-
-      if (!tokenRecord) {
-        return NextResponse.json({ error: 'Invalid or expired secure token' }, { status: 404 })
-      }
-
-      if (tokenRecord.status === 'cancelled') {
-        return NextResponse.json({ error: 'This signing link has been cancelled' }, { status: 410 })
-      }
-
-      // Note: 'used' tokens are allowed here — the signed PDF must still be downloadable after signing
-
-      if (tokenRecord.expires_at && new Date(tokenRecord.expires_at) < new Date()) {
-        return NextResponse.json({ error: 'This signing link has expired' }, { status: 410 })
-      }
-
+    const tokenRecord = token ? await resolveDocumentToken(token) : undefined
+    if (tokenRecord === null) {
+      return NextResponse.json({ error: 'Invalid or expired secure token' }, { status: 404 })
+    }
+    if (tokenRecord) {
       id = tokenRecord.document_id
       type = tokenRecord.document_type
     }
@@ -86,26 +74,29 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Document not found' }, { status: 404 })
     }
 
-    const audience = await documentReadAudience(request, docRecord, type, token)
+    const audience = await documentReadAudience(request, docRecord, type, tokenRecord)
     if (!audience) {
       return NextResponse.json({ error: 'Document unavailable' }, { status: 403 })
     }
 
-    // 3. Compile the PDF payload
-    const payload = await buildPdfPayload(type, docRecord, supabase)
-
-    // 4. Generate the PDF buffer
-    const { buffer, filename } = await generatePdfBuffer(payload, supabase)
+    // Fetch the active design alongside the line items and signatures.
+    const [payload, template] = await Promise.all([
+      buildPdfPayload(type, docRecord, supabase),
+      resolvePdfTemplate(type, docRecord.template_id || 'modern'),
+    ])
+    const { buffer, filename } = await generatePdfBuffer(payload, supabase, template)
 
     // 5. Stream the PDF inline for iframe previewing or as attachment when download=1
     const isDownload = searchParams.get('download') === '1'
     // Next can route HEAD through GET; it must not create activity.
-    if (request.method === 'GET' && buffer.length) {
-      try {
-        await recordServedDocumentPdf(supabase, tableName, docRecord, audience, isDownload)
-      } catch {
-        console.warn('[DOCUMENT PDF API] Could not record PDF activity')
-      }
+    if (request.method === 'GET' && buffer.length && audience !== 'staff') {
+      after(async () => {
+        try {
+          await recordServedDocumentPdf(supabase, tableName, docRecord, audience, isDownload)
+        } catch {
+          console.warn('[DOCUMENT PDF API] Could not record PDF activity')
+        }
+      })
     }
     return new NextResponse(buffer as any, {
       status: 200,

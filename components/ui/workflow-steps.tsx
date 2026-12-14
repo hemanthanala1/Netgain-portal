@@ -41,12 +41,12 @@ export function WorkflowSteps({ steps, currentStep = 0, className }: WorkflowSte
                 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-200',
                 isCompleted && 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
                 isCurrent && 'border-gold bg-gold/15 text-gold-dark dark:text-gold ring-2 ring-gold/20',
-                isPending && 'border-border bg-muted/40 text-muted-foreground/60'
+                isPending && 'border-border bg-muted/40 text-muted-foreground'
               )}>
                 {isCompleted ? (
                   <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                 ) : (
-                  <Icon className={cn('h-4 w-4', isCurrent ? 'text-gold-dark dark:text-gold' : 'text-muted-foreground/60')} />
+                  <Icon className={cn('h-4 w-4', isCurrent ? 'text-gold-dark dark:text-gold' : 'text-muted-foreground')} />
                 )}
               </div>
 
@@ -55,7 +55,7 @@ export function WorkflowSteps({ steps, currentStep = 0, className }: WorkflowSte
                 'text-[11px] font-medium text-center leading-tight mt-2 px-0.5 line-clamp-2 max-w-[80px]',
                 isCompleted && 'text-emerald-600 dark:text-emerald-400 font-semibold',
                 isCurrent && 'text-foreground font-semibold',
-                isPending && 'text-muted-foreground/70'
+                isPending && 'text-muted-foreground'
               )}>
                 {step.label}
               </span>

@@ -67,7 +67,7 @@ test('publishing and delivery do not overwrite paid or signed statuses across th
 })
 
 test('the PDF request records only a successful GET, never failures or a HEAD', async () => {
-  const recorded = []
+  const recorded = [], callbacks = []
   let audience = 'client', renderFails = false
   const db = { from: () => ({ select: () => ({ eq: () => ({
     maybeSingle: async () => ({ data: { id: 'example', published: true }, error: null })
@@ -80,11 +80,11 @@ test('the PDF request records only a successful GET, never failures or a HEAD', 
     URL, console: { error() {}, warn() {} },
     process: { env: { NEXT_PUBLIC_SUPABASE_URL: 'https://example.invalid', SUPABASE_SERVICE_ROLE_KEY: 'synthetic-key' } },
     require(name) {
-      if (name === 'next/server') return { NextResponse: Response }
+      if (name === 'next/server') return { NextResponse: Response, after: fn => callbacks.push(fn) }
       if (name === '@supabase/supabase-js') return { createClient: () => db }
       if (name.endsWith('pdf-payload-builder')) return { buildPdfPayload: async () => ({}) }
       if (name.endsWith('document-access')) return { documentReadAudience: async () => audience }
-      if (name.endsWith('pdf-generator-server')) return { generatePdfBuffer: async () => {
+      if (name.endsWith('pdf-generator-server')) return { resolvePdfTemplate: async () => ({}), generatePdfBuffer: async () => {
         if (renderFails) throw new Error('test renderer failure')
         return { buffer: [1], filename: 'test.pdf' }
       } }
@@ -100,8 +100,34 @@ test('the PDF request records only a successful GET, never failures or a HEAD', 
   assert.deepEqual(recorded, [])
   renderFails = false
   assert.equal((await GET({ method: 'GET', url })).status, 200)
+  assert.equal(callbacks.length, 1)
+  assert.deepEqual(recorded, [])
+  await callbacks.shift()()
   assert.deepEqual(recorded, [['client', true]])
   audience = null
   assert.equal((await GET({ method: 'GET', url })).status, 403)
+  assert.equal(callbacks.length, 0)
   assert.equal(recorded.length, 1)
+})
+
+test('a resolved PDF link stays bound to one visible document and expires before use', async () => {
+  let lookups = 0
+  const doc = { id: 'one', published: true }
+  const data = { document_id: doc.id, document_type: 'Invoice', status: 'used', expires_at: '2099-12-31' }
+  const guard = {
+    supabaseAdmin: { from: () => ({ select: () => ({ eq: () => ({
+      maybeSingle: async () => { lookups++; return { data } },
+    }) }) }) },
+    authenticateStaffRequest: async () => ({ user: null }),
+    authenticateClientRequest: async () => { throw Error('must not fall back to session') },
+  }
+  const { resolveDocumentToken, documentReadAudience } = load('lib/document-access.ts', { require: () => guard })
+  const link = await resolveDocumentToken('a'.repeat(48))
+  assert.equal(await documentReadAudience({}, doc, 'Invoice', link), 'link')
+  assert.equal(await documentReadAudience({}, { ...doc, id: 'two' }, 'Invoice', link), null)
+  assert.equal(await documentReadAudience({}, { ...doc, visibility_status: 'hidden' }, 'Invoice', link), null)
+  assert.equal(await documentReadAudience({}, doc, 'Quotation', link), null)
+  assert.equal(await documentReadAudience({}, doc, 'Invoice', null), null)
+  assert.equal(await documentReadAudience({}, doc, 'Invoice', { ...link, expires_at: '2000-01-01' }), null)
+  assert.equal(lookups, 1)
 })

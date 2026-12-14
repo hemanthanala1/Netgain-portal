@@ -74,3 +74,18 @@ test('the current route is exposed in both navigation layouts', () => {
   assert.equal(html.match(/href="\/documents"/g).length, 2)
   assert.match(html, /More/)
 })
+
+test('document line items retain mobile labels in both editor variants', () => {
+  const { LineItemsTable } = load('@/components/ui/line-items-table')
+  for (const variant of ['simple', 'full']) {
+    const html = renderToStaticMarkup(React.createElement(LineItemsTable, {
+      variant, onChange() {},
+      items: [{ service_name: 'Site review', quantity: 1, unit_price: 5000, tax: 0, discount: 0, total: 5000 }],
+    }))
+    for (const field of ['Service', 'Unit price', 'Discount', 'Total', 'Actions']) {
+      assert.ok(html.includes('data-field="' + field + '"'))
+    }
+    assert.equal(html.includes('data-field="Quantity"'), variant === 'full')
+    assert.match(html, /aria-label="Delete line item"/)
+  }
+})

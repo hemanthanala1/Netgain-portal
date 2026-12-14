@@ -272,7 +272,7 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
     paddingVertical: 16,
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start'
+    alignItems: 'center'
   },
   topLeft: {
     width: '53%',
@@ -285,8 +285,7 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
   },
   logoRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 6
+    alignItems: 'center'
   },
   companyMark: {
     width: 34,
@@ -318,19 +317,12 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
     color: '#64748B',
     marginTop: 1
   },
-  headerText: {
-    fontSize: 7.5,
-    color: '#475569',
-    lineHeight: 1.35,
-    marginTop: 1.5
-  },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
     flexWrap: 'wrap',
-    gap: 6,
-    marginBottom: 3
+    gap: 6
   },
   docTitle: {
     fontSize: 16,
@@ -355,34 +347,6 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
     color: '#166534',
     borderWidth: 1,
     borderColor: '#86EFAC'
-  },
-  docSubtitle: {
-    fontSize: 8,
-    color: '#64748B',
-    marginBottom: 5,
-    textAlign: 'right'
-  },
-  docLabel: {
-    fontSize: 6.5,
-    fontWeight: 'bold',
-    color: '#64748B',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 2,
-    textAlign: 'right'
-  },
-  clientName: {
-    fontSize: 10,
-    fontWeight: 'bold',
-    color: '#111827',
-    marginBottom: 1.5,
-    textAlign: 'right'
-  },
-  clientDetail: {
-    fontSize: 7.5,
-    color: '#475569',
-    lineHeight: 1.3,
-    textAlign: 'right'
   },
   metaGrid: {
     flexDirection: 'row',
@@ -480,10 +444,10 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
     borderBottomColor: '#E5EAF0'
   },
   colNum: { width: '6%', textAlign: 'center' },
-  colDesc: { width: '50%' },
-  colQty: { width: '10%', textAlign: 'center' },
-  colPrice: { width: '16%', textAlign: 'right' },
-  colAmount: { width: '18%', textAlign: 'right' },
+  colDesc: { width: '47%', paddingRight: 6 },
+  colQty: { width: '9%', textAlign: 'center' },
+  colPrice: { width: '18%', textAlign: 'right' },
+  colAmount: { width: '20%', textAlign: 'right', paddingRight: 8 },
   itemName: {
     fontSize: 8,
     fontWeight: 'bold',
@@ -521,7 +485,8 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
     marginBottom: 8
   },
   totalsTable: {
-    width: '100%'
+    width: '100%',
+    paddingHorizontal: 8
   },
   totalsRow: {
     flexDirection: 'row',
@@ -567,11 +532,14 @@ const netgainStyles = (brandColor: string, bannerBg: string) => StyleSheet.creat
     marginBottom: 7
   },
   totalBannerLabel: {
+    flex: 1,
+    paddingRight: 5,
     fontSize: 7.5,
     fontWeight: 'bold',
     color: '#FFFFFF'
   },
   totalBannerVal: {
+    textAlign: 'right',
     fontSize: 10.5,
     fontWeight: 'bold',
     color: '#FFFFFF'
@@ -734,6 +702,12 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
   const founder = payload.founderSettings || {}
   const docs = payload.docsSettings || {}
 
+  // Keep standard terms and totals together. Allow lengthy custom clauses to
+  // flow onto the next page instead of overflowing the printable area.
+  const termsLines = [docs.paymentTermsOneTime || docs.paymentSchedule, docs.customTerms || docs.extraTerms, docs.invoiceNotes]
+    .reduce((count, block) => count + String(block || '').split('\n')
+      .reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 55)), 0), 0)
+
   const showCompanySig = (() => {
     if (isQuotation && company.sigQuotation === false) return false
     if (isInvoice && company.sigInvoice === false) return false
@@ -761,10 +735,6 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
                 <Text style={st.companyTagline}>{docs.tagline || 'Your Growth Partner, Powered by AI'}</Text>
               </View>
             </View>
-            <Text style={st.headerText}>{company.address || 'Vijayawada, Andhra Pradesh, India'}</Text>
-            <Text style={st.headerText}>{company.email || 'mail.netgain@gmail.com'}{company.phone ? ` · ${company.phone}` : ''}</Text>
-            {company.gst ? <Text style={st.headerText}>GSTIN: {company.gst}</Text> : null}
-            {company.panNumber ? <Text style={st.headerText}>PAN: {company.panNumber}</Text> : null}
           </View>
 
           <View style={st.topRight}>
@@ -776,21 +746,6 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
                 </Text>
               )}
             </View>
-            {payload.projectTitle ? <Text style={st.docSubtitle}>{payload.projectTitle}</Text> : null}
-            <Text style={st.clientName}>{payload.companyName || payload.clientName || 'Client'}</Text>
-            {payload.companyName && payload.clientName && payload.companyName !== payload.clientName ? (
-              <Text style={st.clientDetail}>Attn: {payload.clientName}</Text>
-            ) : null}
-            {payload.clientInfo?.address ? <Text style={st.clientDetail}>{payload.clientInfo.address}</Text> : null}
-            {payload.clientInfo?.business ? <Text style={st.clientDetail}>{payload.clientInfo.business}</Text> : null}
-            {payload.clientInfo?.email || payload.clientInfo?.mobile ? (
-              <Text style={st.clientDetail}>
-                {payload.clientInfo?.email || ''}
-                {payload.clientInfo?.email && payload.clientInfo?.mobile ? ' · ' : ''}
-                {payload.clientInfo?.mobile || ''}
-              </Text>
-            ) : null}
-            {payload.clientInfo?.gst ? <Text style={st.clientDetail}>GSTIN: {payload.clientInfo.gst}</Text> : null}
           </View>
         </View>
 
@@ -815,13 +770,14 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
         </View>
 
         {/* Parties Cards */}
-        <View style={st.partiesRow}>
+        <View style={st.partiesRow} wrap={false}>
           <View style={st.partyBox}>
             <Text style={st.partyLabel}>Prepared by</Text>
             <Text style={st.partyName}>{company.name || 'Netgain Studio'}</Text>
             <Text style={st.partyDetail}>{company.address || 'Vijayawada, Andhra Pradesh, India'}</Text>
             <Text style={st.partyDetail}>{company.email || 'mail.netgain@gmail.com'}{company.phone ? ` · ${company.phone}` : ''}</Text>
             {company.gst ? <Text style={st.partyDetail}>GSTIN: {company.gst}</Text> : null}
+            {company.panNumber ? <Text style={st.partyDetail}>PAN: {company.panNumber}</Text> : null}
           </View>
           <View style={st.partyBox}>
             <Text style={st.partyLabel}>{isInvoice ? 'Billed to / Client' : 'Prepared for'}</Text>
@@ -843,7 +799,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
         </View>
 
         {/* Project Header */}
-        <View style={st.projectHeader}>
+        <View style={st.projectHeader} minPresenceAhead={55}>
           <Text style={st.projectHeaderTitle}>{payload.projectTitle || 'Digital Engineering & Growth Services'}</Text>
           <Text style={st.projectHeaderSub}>
             {isQuotation ? 'Proposed services and investment' : isInvoice ? 'Services delivered / billed' : isSow ? 'Deliverables and project responsibilities' : 'Terms of engagement'}
@@ -853,7 +809,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
         {/* Line Items Table */}
         {items.length > 0 ? (
           <View style={st.table}>
-            <View style={st.thRow}>
+            <View style={st.thRow} wrap={false} minPresenceAhead={32}>
               <Text style={[st.th, st.colNum]}>#</Text>
               <Text style={[st.th, st.colDesc]}>Item name & description</Text>
               <Text style={[st.th, st.colQty]}>Qty</Text>
@@ -887,7 +843,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
         ) : null}
 
         {/* Bottom Grid */}
-        <View style={st.bottomGrid} wrap={false}>
+        <View style={st.bottomGrid} wrap={termsLines > 45}>
           {/* Left Column: Terms, Bank Wire, Notes */}
           <View style={st.bottomLeft}>
             {/* Payment terms */}
@@ -915,7 +871,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
             ) : null}
 
             {/* Terms and conditions */}
-            <Text style={st.sectionTitle}>Terms & Conditions</Text>
+            <Text style={st.sectionTitle} minPresenceAhead={24}>Terms & Conditions</Text>
             <Text style={st.sectionBody}>
               {docs.customTerms || docs.extraTerms || 'Quotation validity: 15 days from issue date.\nWork outside the agreed scope will be quoted separately.\nThird-party services, hosting and paid plugins are billed at actuals.\nFinal source files / handover after full payment.'}
             </Text>
@@ -923,7 +879,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
             {/* Notes */}
             {docs.invoiceNotes ? (
               <View>
-                <Text style={st.sectionTitle}>Additional Notes</Text>
+                <Text style={st.sectionTitle} minPresenceAhead={24}>Additional Notes</Text>
                 <Text style={st.sectionBody}>{docs.invoiceNotes}</Text>
               </View>
             ) : null}
@@ -931,7 +887,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
 
           {/* Right Column: Totals, Total Banner, UPI QR Code, Words, Signature */}
           <View style={st.bottomRight}>
-            <View style={st.totalsTable} wrap={false}>
+            <View style={st.totalsTable} wrap={false} minPresenceAhead={36}>
               <View style={st.totalsRow}>
                 <Text style={st.totalsLabel}>Subtotal</Text>
                 <Text style={st.totalsVal}>{formatCurrency(subtotal)}</Text>
@@ -1211,7 +1167,7 @@ function ModernTemplate({ payload }: { payload: PdfPayload }) {
           <View>
             <Text style={st.sectionTitle}>Investment Breakdown</Text>
             <View style={st.table}>
-              <View style={st.thRow}>
+              <View style={st.thRow} wrap={false} minPresenceAhead={32}>
                 <Text style={[st.th, st.col1]}>Service / Description</Text>
                 <Text style={[st.th, st.col2]}>Price</Text>
                 <Text style={[st.th, st.col3]}>Qty</Text>
@@ -1286,7 +1242,7 @@ function ModernTemplate({ payload }: { payload: PdfPayload }) {
 
         {/* Terms */}
         <View style={st.notesBox}>
-          <Text style={st.sectionTitle}>Terms & Conditions</Text>
+          <Text style={st.sectionTitle} minPresenceAhead={24}>Terms & Conditions</Text>
           {payload.docsSettings?.customTerms ? (
              payload.docsSettings.customTerms.split('\n').map((t, i) => <Text key={i} style={{ marginBottom: 4 }}>- {t}</Text>)
           ) : (
@@ -1428,7 +1384,7 @@ function CorporateTemplate({ payload }: { payload: PdfPayload }) {
 
         {payload.items && payload.items.length > 0 && (
           <View style={st.table}>
-            <View style={st.thRow}>
+            <View style={st.thRow} wrap={false} minPresenceAhead={32}>
               <Text style={[st.th, st.col1]}>Description</Text>
               <Text style={[st.th, st.col2]}>Qty</Text>
               <Text style={[st.th, st.col3]}>Total Amount</Text>

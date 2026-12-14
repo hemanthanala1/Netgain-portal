@@ -2929,7 +2929,7 @@ function CampaignStrategyPageContent() {
                           >
                             <span>{activeSecondary ? activeSecondary.label : 'Staff & Internal Views'}</span>
                             {executionWorkLogs.filter(w => w.status === 'Pending').length > 0 && (
-                              <span className="px-1.5 py-0.2 rounded-full bg-orchid text-white font-bold text-[9px]">
+                              <span className="px-1.5 py-0.2 rounded-full bg-orchid text-white dark:text-black font-bold text-[9px]">
                                 {executionWorkLogs.filter(w => w.status === 'Pending').length}
                               </span>
                             )}
@@ -2947,7 +2947,7 @@ function CampaignStrategyPageContent() {
                             <DropdownMenuItem key={t.value} className="text-xs cursor-pointer" onClick={() => setActiveTab(t.value)}>
                               {t.label}
                               {t.value === 'workspace-approvals' && executionWorkLogs.filter(w => w.status === 'Pending').length > 0 && (
-                                <span className="ml-auto px-1.5 rounded-full bg-orchid text-white font-bold text-[9px]">
+                                <span className="ml-auto px-1.5 rounded-full bg-orchid text-white dark:text-black font-bold text-[9px]">
                                   {executionWorkLogs.filter(w => w.status === 'Pending').length}
                                 </span>
                               )}

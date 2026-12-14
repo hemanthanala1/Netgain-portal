@@ -146,7 +146,7 @@ export function LineItemsTable({
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border pb-2">
         <h4 className="text-sm font-semibold text-gold uppercase tracking-wider">{label}</h4>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
@@ -162,7 +162,7 @@ export function LineItemsTable({
             variant="gold"
             size="sm"
             onClick={handleAddCustom}
-            className="h-8 gap-1.5 text-xs text-black"
+            className="h-8 gap-1.5 text-xs"
           >
             <Plus className="h-3.5 w-3.5" />
             Add Custom Item
@@ -188,8 +188,8 @@ export function LineItemsTable({
         </div>
       ) : (
         <div className="space-y-3">
-          <div className="rounded-lg border border-border overflow-hidden">
-            <Table className="text-left text-xs min-w-[700px]">
+          <div className="line-items rounded-lg border border-border overflow-hidden">
+            <Table className="text-left text-xs min-w-[700px] tabular-nums">
               <TableHeader>
                 <TableRow className="bg-muted/40 font-semibold text-muted-foreground hover:bg-muted/40">
                   <TableHead className="py-2.5 px-3 w-12 text-center text-xs h-auto">Sort</TableHead>
@@ -206,7 +206,7 @@ export function LineItemsTable({
                 {items.map((item, idx) => (
                   <React.Fragment key={item.id || idx}>
                     <TableRow className="border-b border-border/50 hover:bg-muted/10 transition-colors align-top">
-                      <TableCell className="py-3 px-3 text-center">
+                      <TableCell data-field="Sort" className="align-top py-3 px-3 text-center">
                         <div className="flex flex-col gap-0.5 items-center justify-center pt-1">
                           <Button
                             type="button"
@@ -232,8 +232,9 @@ export function LineItemsTable({
                           </Button>
                         </div>
                       </TableCell>
-                      <TableCell className="py-3 px-3 space-y-1.5">
+                      <TableCell data-field="Service" className="align-top py-3 px-3 space-y-1.5">
                         <Input
+                          aria-label="Service name"
                           value={item.service_name}
                           onChange={(e) => updateItem(idx, 'service_name', e.target.value)}
                           className="h-8 text-xs font-semibold"
@@ -241,6 +242,7 @@ export function LineItemsTable({
                         />
                         {!isSimple && (
                           <Textarea
+                            aria-label="Description"
                             value={item.description || ''}
                             onChange={(e) => updateItem(idx, 'description', e.target.value)}
                             className="text-xs h-14 resize-none"
@@ -249,51 +251,55 @@ export function LineItemsTable({
                         )}
                       </TableCell>
                       {!isSimple && (
-                        <TableCell className="py-3 px-3">
+                        <TableCell data-field="Quantity" className="align-top py-3 px-3">
                           <Input
                             type="number"
                             min="1"
+                            aria-label="Quantity"
                             value={item.quantity}
                             onChange={(e) => updateItem(idx, 'quantity', Math.max(1, Number(e.target.value)))}
-                            className="h-8 text-xs text-right pt-1"
+                            className="h-8 text-xs text-right tabular-nums"
                           />
                         </TableCell>
                       )}
-                      <TableCell className="py-3 px-3">
+                      <TableCell data-field="Unit price" className="align-top py-3 px-3">
                         <Input
                           type="number"
                           min="0"
+                          aria-label="Unit price"
                           value={item.unit_price}
                           onChange={(e) => updateItem(idx, 'unit_price', Math.max(0, Number(e.target.value)))}
-                          className="h-8 text-xs text-right text-gold font-bold pt-1"
+                          className="h-8 text-xs text-right text-gold font-bold tabular-nums"
                         />
                       </TableCell>
-                      <TableCell className="py-3 px-3">
+                      <TableCell data-field="Discount" className="align-top py-3 px-3">
                         <Input
                           type="number"
                           min="0"
                           max={lineSubtotal(item)}
+                          aria-label="Discount"
                           value={item.discount}
                           onChange={(e) => updateItem(idx, 'discount', Math.min(lineSubtotal(item), Math.max(0, Number(e.target.value))))}
-                          className="h-8 text-xs text-right pt-1"
+                          className="h-8 text-xs text-right tabular-nums"
                         />
                       </TableCell>
                       {!isSimple && (
-                        <TableCell className="py-3 px-3">
+                        <TableCell data-field="Tax (%)" className="align-top py-3 px-3">
                           <Input
                             type="number"
                             min="0"
                             max="100"
+                            aria-label="Tax percentage"
                             value={item.tax}
                             onChange={(e) => updateItem(idx, 'tax', Math.min(100, Math.max(0, Number(e.target.value))))}
-                            className="h-8 text-xs text-right pt-1"
+                            className="h-8 text-xs text-right tabular-nums"
                           />
                         </TableCell>
                       )}
-                      <TableCell className="py-3 px-3 text-right font-semibold text-gold pt-4">
+                      <TableCell data-field="Total" className="align-top py-3 px-3 text-right font-semibold text-gold pt-4">
                         {formatCurrency(item.total)}
                       </TableCell>
-                      <TableCell className="py-3 px-3 text-center pt-3">
+                      <TableCell data-field="Actions" className="align-top py-3 px-3 text-center pt-3">
                         <Button
                           type="button"
                           variant="ghost"
@@ -314,7 +320,7 @@ export function LineItemsTable({
 
           {!isSimple && (
             <div className="flex justify-end">
-              <div className="w-72 rounded-lg border border-border bg-muted/20 p-4 space-y-2 text-xs">
+              <div className="w-full max-w-72 rounded-lg border border-border bg-muted/20 p-4 space-y-2 text-xs">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Items Subtotal:</span>
                   <span>{formatCurrency(subtotal)}</span>

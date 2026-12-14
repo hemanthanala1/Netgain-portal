@@ -4,17 +4,18 @@
 
 @layer base {
   :root {
-    --background: 240 7% 96%;
+    color-scheme: light;
+    --background: 240 7% 97%;
     --foreground: 220 9% 8%;
     --card: 0 0% 100%;
     --popover: 0 0% 100%;
-    --muted: 240 5% 97%;
-    --muted-foreground: 230 5% 41%;
+    --muted: 225 10% 95%;
+    --muted-foreground: 224 10% 36%;
     --secondary: 240 5% 91.5%;
     --accent: 45 6% 94%;
-    --border: 240 5% 89%;
-    --input: 240 5% 87%;
-    --destructive: 3 72% 45%;
+    --border: 225 9% 87%;
+    --input: 225 9% 79%;
+    --destructive: 3 74% 39%;
     --destructive-foreground: 0 0% 100%;
     --highlight: 17 100% 50%;
     --orchid: 17 85% 38%;
@@ -25,6 +26,7 @@
   }
 
   .dark {
+    color-scheme: dark;
     --background: 225 7% 8%;
     --foreground: 240 6% 97%;
     --card: 230 6% 12%;
@@ -96,7 +98,7 @@
   /* Clean reference table defaults */
   table { @apply w-full border-collapse text-left text-sm; }
   th {
-    @apply bg-transparent px-4 py-2.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground/85 border-b border-border;
+    @apply bg-transparent px-4 py-2.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground border-b border-border;
   }
   td {
     @apply px-4 py-3 border-b border-border/70 text-foreground font-normal transition-colors text-[13px];
@@ -288,9 +290,6 @@
 .record-table button[aria-label="Document status"] {
   width: auto;
   border-radius: 999px;
-  background: hsl(var(--card));
-  border-color: hsl(var(--border));
-  color: hsl(var(--foreground));
   font-size: 11px;
   gap: 4px;
   padding-inline: 8px;
@@ -316,4 +315,35 @@
   .breakdown-table td:nth-child(5) { grid-area: action; }
   .breakdown-table td[colspan] { grid-column: 1 / -1; }
   .breakdown-table td:first-child span.w-6, .breakdown-table td:nth-child(3) .overflow-hidden { display: none; }
+}
+
+/* The editor also becomes narrow when the desktop preview is open. */
+.line-items { container-type: inline-size; }
+.line-items th, .line-items td[data-field="Total"] { white-space: nowrap; }
+.line-items tbody tr:last-child td { border-bottom: 0; }
+@container (max-width: 825px) {
+  .line-items table, .line-items tbody { display: block; min-width: 0; }
+  .line-items thead { @apply sr-only; }
+  .line-items tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 14px;
+  }
+  .line-items tbody td { padding: 0; border: 0; min-width: 0; text-align: left; }
+  .line-items td[data-field="Service"] { grid-column: 1 / -1; }
+  .line-items td[data-field="Sort"] { grid-column: 1; grid-row: 1; }
+  .line-items td[data-field="Sort"] > div { flex-direction: row; justify-content: flex-start; padding: 0; }
+  .line-items td[data-field="Sort"] button { width: 32px; height: 32px; }
+  .line-items td[data-field="Actions"] { grid-column: 2; grid-row: 1; text-align: right; }
+  .line-items td[data-field="Total"] { grid-column: 1 / -1; display: flex; justify-content: space-between; }
+  .line-items td:not([data-field="Sort"], [data-field="Actions"])::before {
+    content: attr(data-field);
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: hsl(var(--muted-foreground));
+    margin-bottom: 4px;
+  }
+  .line-items td input { text-align: left; }
 }

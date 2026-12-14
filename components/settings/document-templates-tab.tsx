@@ -379,7 +379,7 @@ export function DocumentTemplatesTab() {
           <Button
             size="sm"
             onClick={() => setShowUploadModal(true)}
-            className="gap-1.5 text-xs bg-gold hover:bg-gold/90 text-black font-semibold"
+            className="gap-1.5 text-xs bg-gold hover:bg-gold/90 text-gold-foreground font-semibold"
           >
             <Upload className="h-3.5 w-3.5" />
             Upload Template
@@ -518,7 +518,7 @@ export function DocumentTemplatesTab() {
         </div>
       ) : filteredTemplates.length === 0 ? (
         <div className="flex flex-col items-center justify-center p-12 gap-3 border border-dashed rounded-xl text-center bg-card/40">
-          <FileText className="h-8 w-8 text-muted-foreground/60" />
+          <FileText className="h-8 w-8 text-muted-foreground" />
           <p className="text-sm font-semibold text-foreground">No templates found</p>
           <p className="text-xs text-muted-foreground max-w-sm">
             Try adjusting your search query or filter, or upload a new HTML document template.
@@ -567,7 +567,7 @@ export function DocumentTemplatesTab() {
 
                     <div className="flex items-center gap-1.5">
                       {isCategoryDefault && (
-                        <Badge className="text-[9px] px-1.5 py-0 h-4 bg-gold text-black font-extrabold border-0">
+                        <Badge className="text-[9px] px-1.5 py-0 h-4 bg-gold text-gold-foreground font-extrabold border-0">
                           DEFAULT
                         </Badge>
                       )}
@@ -696,7 +696,7 @@ export function DocumentTemplatesTab() {
 
       {/* ── LIVE PREVIEW MODAL ──────────────────────────── */}
       {previewTemplate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/40 dark:bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
           <div className="w-full max-w-5xl h-[92vh] bg-card border border-border rounded-2xl flex flex-col overflow-hidden shadow-2xl">
             {/* Modal Header */}
             <div className="px-5 py-3 border-b border-border flex items-center justify-between bg-muted/30">
@@ -743,7 +743,7 @@ export function DocumentTemplatesTab() {
             </div>
 
             {/* Modal Body: Sandboxed Iframe */}
-            <div className="flex-1 bg-[#1e293b]/20 relative overflow-hidden flex items-center justify-center p-2 sm:p-4">
+            <div className="flex-1 bg-muted relative overflow-hidden flex items-center justify-center p-2 sm:p-4">
               {loadingPreview ? (
                 <div className="flex flex-col items-center gap-3 text-muted-foreground">
                   <Loader2 className="h-8 w-8 animate-spin text-gold" />
@@ -781,7 +781,7 @@ export function DocumentTemplatesTab() {
 
       {/* ── UPLOAD TEMPLATE MODAL ───────────────────────── */}
       {showUploadModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 dark:bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
           <div className="w-full max-w-lg bg-card border border-border rounded-2xl flex flex-col overflow-hidden shadow-2xl">
             <div className="px-5 py-4 border-b border-border flex items-center justify-between bg-muted/20">
               <div className="flex items-center gap-2">
@@ -911,7 +911,7 @@ export function DocumentTemplatesTab() {
                 size="sm"
                 onClick={handleSaveUpload}
                 disabled={uploading || !uploadName.trim()}
-                className="h-8 text-xs bg-gold hover:bg-gold/90 text-black font-semibold gap-1.5"
+                className="h-8 text-xs bg-gold hover:bg-gold/90 text-gold-foreground font-semibold gap-1.5"
               >
                 {uploading ? (
                   <>
@@ -932,7 +932,7 @@ export function DocumentTemplatesTab() {
 
       {/* ── DELETE CONFIRMATION MODAL (Strict Safeguards) ── */}
       {templateToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 dark:bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
           <div className="w-full max-w-md bg-card border border-destructive/40 rounded-2xl flex flex-col overflow-hidden shadow-2xl">
             <div className="p-5 space-y-3">
               <div className="flex items-center gap-2 text-destructive">

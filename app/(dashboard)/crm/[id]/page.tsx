@@ -1137,7 +1137,7 @@ function ClientDetailPage({ id }: { id: string }) {
                               <span className="hidden sm:inline">·</span>
                               <span>{formatDate(n.created_at)}</span>
                               {n.last_modified && n.last_modified !== n.created_at && (
-                                <span className="text-muted-foreground/75 italic">
+                                <span className="text-muted-foreground italic">
                                   (Edited: {formatDate(n.last_modified)})
                                 </span>
                               )}
@@ -1316,7 +1316,7 @@ function ClientDetailPage({ id }: { id: string }) {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditingNoteId(null)} disabled={submitting}>Cancel</Button>
-            <Button variant="gold" onClick={handleEditNote} disabled={submitting || !editNoteContent.trim()} className="gold-gradient text-white border-0">
+            <Button variant="gold" onClick={handleEditNote} disabled={submitting || !editNoteContent.trim()} className="gold-gradient text-primary-foreground border-0">
               {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save Note'}
             </Button>
           </DialogFooter>
@@ -1391,7 +1391,7 @@ function ClientDetailPage({ id }: { id: string }) {
             return (
               <>
                 {/* Left Side: PDF IFrame Preview */}
-                <div className="flex-1 h-full bg-black/40 border-r border-border relative font-sans" style={{ colorScheme: 'light' }}>
+                <div className="flex-1 h-full bg-muted border-r border-border relative font-sans" style={{ colorScheme: 'light' }}>
                   <iframe
                     id="preview-doc-iframe"
                     src={`/api/document-pdf?id=${currentDoc.id}&type=${currentDoc.type}&v=${currentDoc.signed_at ? new Date(currentDoc.signed_at).getTime() : pdfVersion}`}
@@ -1454,7 +1454,7 @@ function ClientDetailPage({ id }: { id: string }) {
                           download={`Document_${currentDoc.doc_id}.pdf`}
                           className="w-full col-span-2"
                         >
-                          <Button variant="gold" className="w-full gap-1.5 gold-gradient text-white border-0 text-xs h-8">
+                          <Button variant="gold" className="w-full gap-1.5 gold-gradient text-primary-foreground border-0 text-xs h-8">
                             <Download className="h-3.5 w-3.5" /> Download PDF
                           </Button>
                         </a>
@@ -1527,7 +1527,7 @@ function ClientDetailPage({ id }: { id: string }) {
                                 <span>{item.action}</span>
                                 <span className="text-muted-foreground text-[9px]">{formatDate(item.date)}</span>
                               </div>
-                              {item.user_name && <p className="text-[9px] text-muted-foreground/75">by {item.user_name}</p>}
+                              {item.user_name && <p className="text-[9px] text-muted-foreground">by {item.user_name}</p>}
                             </div>
                           ))}
                         </div>
@@ -1618,7 +1618,7 @@ function ClientDetailPage({ id }: { id: string }) {
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditClient(null)} disabled={submitting}>Cancel</Button>
-            <Button variant="gold" onClick={handleEditSubmit} disabled={submitting} className="gold-gradient text-white border-0 gap-2">
+            <Button variant="gold" onClick={handleEditSubmit} disabled={submitting} className="gold-gradient text-primary-foreground border-0 gap-2">
               {submitting ? <><Loader2 className="h-4 w-4 animate-spin" />Saving...</> : 'Save Changes'}
             </Button>
           </DialogFooter>
@@ -1651,7 +1651,7 @@ function ClientDetailPage({ id }: { id: string }) {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowCreatePortal(false)} disabled={portalAction}>Cancel</Button>
-            <Button variant="gold" onClick={handleCreatePortalAccount} disabled={portalAction} className="gold-gradient text-white border-0 gap-2">
+            <Button variant="gold" onClick={handleCreatePortalAccount} disabled={portalAction} className="gold-gradient text-primary-foreground border-0 gap-2">
               {portalAction ? <><Loader2 className="h-4 w-4 animate-spin" />Creating...</> : <><UserCheck className="h-4 w-4" />Create Account</>}
             </Button>
           </DialogFooter>
@@ -1673,7 +1673,7 @@ function ClientDetailPage({ id }: { id: string }) {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowResetPassword(false)} disabled={portalAction}>Cancel</Button>
-            <Button variant="gold" onClick={handleResetPassword} disabled={portalAction} className="gold-gradient text-white border-0 gap-2">
+            <Button variant="gold" onClick={handleResetPassword} disabled={portalAction} className="gold-gradient text-primary-foreground border-0 gap-2">
               {portalAction ? <><Loader2 className="h-4 w-4 animate-spin" />Resetting...</> : <><KeyRound className="h-4 w-4" />Reset Password</>}
             </Button>
           </DialogFooter>

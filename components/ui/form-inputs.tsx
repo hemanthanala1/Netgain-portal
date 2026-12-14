@@ -33,7 +33,7 @@ export function FieldWrapper({
   return (
     <div className={cn('space-y-1.5 w-full', className)}>
       {label && (
-        <Label htmlFor={htmlFor} className="text-xs font-semibold text-muted-foreground/90 flex items-center gap-1">
+        <Label htmlFor={htmlFor} className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
           {label}
           {required && <span className="text-destructive font-bold">*</span>}
         </Label>
@@ -42,7 +42,7 @@ export function FieldWrapper({
       {error ? (
         <p className="text-[11px] font-semibold text-destructive mt-1">{error}</p>
       ) : helperText ? (
-        <p className="text-[11px] text-muted-foreground/75 leading-normal mt-1">{helperText}</p>
+        <p className="text-[11px] text-muted-foreground leading-normal mt-1">{helperText}</p>
       ) : null}
     </div>
   )

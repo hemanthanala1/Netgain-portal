@@ -161,7 +161,7 @@ export async function convertPdfPayloadToRenderData(payload: PdfPayload): Promis
 
   // Generate UPI QR if Invoice and UPI is configured
   let qrCodeDataUrl = ''
-  if (category === 'Invoice' && bank.upiId) {
+  if (category === 'Invoice' && bank.upiId && !bank.qrCodeDataUrl) {
     try {
       qrCodeDataUrl = await generateUpiQrCodeDataUrl({
         upiId: bank.upiId,

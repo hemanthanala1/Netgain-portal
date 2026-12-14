@@ -92,8 +92,8 @@ export default function AIProvidersPage() {
               {/* Coming Soon Overlay */}
               <div className="coming-soon-overlay">
                 <div className="flex flex-col items-center gap-1.5">
-                  <Lock className="h-5 w-5 text-muted-foreground/50" />
-                  <span className="text-xs font-semibold text-muted-foreground/70">Coming Soon</span>
+                  <Lock className="h-5 w-5 text-muted-foreground" />
+                  <span className="text-xs font-semibold text-muted-foreground">Coming Soon</span>
                 </div>
               </div>
 
@@ -102,7 +102,7 @@ export default function AIProvidersPage() {
                   <div className={`h-12 w-12 rounded-xl ${colors.bg} flex items-center justify-center`}>
                     <Icon className={`h-6 w-6 ${colors.text}`} />
                   </div>
-                  <Badge variant="outline" className="text-[10px] border-muted-foreground/20 text-muted-foreground/50">
+                  <Badge variant="outline" className="text-[10px] border-muted-foreground/20 text-muted-foreground">
                     {provider.status === 'coming_soon' ? 'Coming Soon' : 'Active'}
                   </Badge>
                 </div>
@@ -113,7 +113,7 @@ export default function AIProvidersPage() {
                 </p>
 
                 <div className="mt-4 pt-3 border-t border-border flex items-center justify-between">
-                  <span className="text-[10px] text-muted-foreground/50">Not configured</span>
+                  <span className="text-[10px] text-muted-foreground">Not configured</span>
                   <div className="h-2 w-2 rounded-full bg-muted-foreground/20" />
                 </div>
               </CardContent>
@@ -142,7 +142,7 @@ export default function AIProvidersPage() {
                   </div>
                   <p className="text-xs text-muted-foreground mt-0.5">{item.desc}</p>
                 </div>
-                <Badge variant="outline" className={`text-[10px] ${item.status === 'Active' ? 'text-emerald-400 border-emerald-500/30' : 'text-muted-foreground/50'}`}>
+                <Badge variant="outline" className={`text-[10px] ${item.status === 'Active' ? 'text-emerald-400 border-emerald-500/30' : 'text-muted-foreground'}`}>
                   {item.status}
                 </Badge>
               </div>

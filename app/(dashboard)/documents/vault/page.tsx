@@ -168,7 +168,7 @@ function VaultListContent() {
           <div className="flex items-center gap-3">
             <div className={`rounded-lg p-2 shrink-0 ${colors}`}><Icon className="h-4 w-4" /></div>
             <div>
-              <p className="font-semibold text-sm text-foreground leading-tight">{doc.title}</p>
+              <p className="max-w-72 break-words text-sm font-semibold leading-tight text-foreground">{doc.title}</p>
               <p className="text-[10px] text-muted-foreground font-sans tabular-nums-lining mt-0.5">{doc.docId}</p>
             </div>
           </div>
@@ -197,7 +197,7 @@ function VaultListContent() {
       header: 'Amount',
       accessor: 'amount',
       sortable: true,
-      className: 'text-right',
+      className: 'text-right whitespace-nowrap tabular-nums',
       cell: (doc: VaultDoc) => (
         <span className="font-semibold text-gold">
           {doc.amount > 0 ? formatCurrency(doc.amount) : '—'}
@@ -780,7 +780,7 @@ function VaultListContent() {
               {/* Drawer Header */}
               <div className="border-b border-border p-5 flex justify-between items-center bg-card">
                 <div className="flex items-center gap-3">
-                  <div className="rounded-lg p-2 bg-[#D4AF37]/5 border border-[#D4AF37]/20 text-[#D4AF37]">
+                  <div className="rounded-lg p-2 bg-primary/5 border border-primary/20 text-primary">
                     <FileText className="h-5 w-5" />
                   </div>
                   <div>
@@ -791,7 +791,7 @@ function VaultListContent() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Badge variant="outline" className="text-[10px] border-[#D4AF37]/30 text-[#D4AF37] capitalize">
+                  <Badge variant="outline" className="text-[10px] border-primary/30 text-primary capitalize">
                     {documentStatusLabel(documentStatus(selectedDoc.type, { ...selectedDoc.raw, status: selectedDoc.status }))}
                   </Badge>
                   <Button variant="outline" size="icon" aria-label="Action" className="h-7 w-7 text-muted-foreground hover:text-foreground border-border bg-transparent" onClick={() => setShowDetails(false)}>
@@ -823,7 +823,7 @@ function VaultListContent() {
                           </Button>
                         </Badge>
                       ))}
-                      <div className="ml-1 flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 transition-colors focus-within:border-[#D4AF37]/50">
+                      <div className="ml-1 flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 transition-colors focus-within:border-primary/50">
                         <Input
                           type="text"
                           placeholder="Add tag..."
@@ -844,7 +844,7 @@ function VaultListContent() {
                           size="icon"
                           aria-label="Add tag"
                           onClick={() => handleAddTag(selectedDoc.id)}
-                          className="h-5 w-5 rounded-full p-0 text-muted-foreground hover:bg-transparent hover:text-[#D4AF37]"
+                          className="h-5 w-5 rounded-full p-0 text-muted-foreground hover:bg-transparent hover:text-primary"
                         >
                           <Plus className="h-3 w-3" />
                         </Button>
@@ -874,7 +874,7 @@ function VaultListContent() {
                 {/* 2. Operations / Workflow Actions */}
                 <div className="bg-card border border-border rounded-xl p-4 space-y-4">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#D4AF37]">Approvals & Operations</h3>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-primary">Approvals & Operations</h3>
                     <Badge variant="outline" className="text-[9px] border-border text-muted-foreground capitalize">
                       Role: {user?.role || 'Guest'}
                     </Badge>
@@ -887,7 +887,7 @@ function VaultListContent() {
                         size="sm"
                         disabled={actionLoading}
                         onClick={() => handleDocAction('request_approval')}
-                        className="h-8 text-xs font-bold gold-gradient text-black flex-1"
+                        className="h-8 text-xs font-bold gold-gradient text-primary-foreground flex-1"
                       >
                         {actionLoading ? <RefreshCw className="h-3 w-3 animate-spin mr-1" /> : <Send className="h-3 w-3 mr-1" />}
                         Send for Approval
@@ -901,7 +901,7 @@ function VaultListContent() {
                           size="sm"
                           disabled={actionLoading || !isFounder}
                           onClick={() => handleDocAction('approve')}
-                          className="h-8 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white flex-1 border-none"
+                          className="h-8 text-xs font-bold bg-emerald-800 hover:bg-emerald-900 text-white flex-1 border-none"
                         >
                           {actionLoading ? <RefreshCw className="h-3 w-3 animate-spin mr-1" /> : 'Approve'}
                         </Button>
@@ -909,7 +909,7 @@ function VaultListContent() {
                           size="sm"
                           disabled={actionLoading || !isFounder}
                           onClick={() => { setShowRevisionModal(true); setRevisionNotes(''); }}
-                          className="h-8 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white flex-1 border-none"
+                          className="h-8 text-xs font-bold bg-amber-800 hover:bg-amber-900 text-white flex-1 border-none"
                         >
                           Revision Needed
                         </Button>
@@ -925,7 +925,7 @@ function VaultListContent() {
                         size="sm"
                         disabled={actionLoading}
                         onClick={() => handleDocAction('send_for_signature')}
-                        className="h-8 text-xs font-bold gold-gradient text-black flex-1"
+                        className="h-8 text-xs font-bold gold-gradient text-primary-foreground flex-1"
                       >
                         {actionLoading ? <RefreshCw className="h-3 w-3 animate-spin mr-1" /> : <Send className="h-3 w-3 mr-1" />}
                         Create Signing Link
@@ -939,7 +939,7 @@ function VaultListContent() {
                           size="sm"
                           disabled={actionLoading}
                           onClick={copySigningLink}
-                          className="h-8 text-xs font-bold border-[#D4AF37]/30 text-[#D4AF37] hover:bg-[#D4AF37]/10 flex-1 bg-transparent"
+                          className="h-8 text-xs font-bold border-primary/30 text-primary hover:bg-primary/10 flex-1 bg-transparent"
                         >
                           {copiedLink ? <CopyCheck className="h-3 w-3 mr-1" /> : <Copy className="h-3 w-3 mr-1" />}
                           {copiedLink ? 'Copied' : 'Copy Signing Link'}
@@ -949,7 +949,7 @@ function VaultListContent() {
                             size="sm"
                             disabled={actionLoading}
                             onClick={() => handleDocAction('cancel_signing')}
-                            className="h-8 text-xs font-bold bg-red-500 hover:bg-red-600 text-white flex-1 border-none"
+                            className="h-8 text-xs font-bold bg-destructive hover:bg-destructive/90 text-destructive-foreground flex-1 border-none"
                           >
                             Cancel Signing
                           </Button>
@@ -963,7 +963,7 @@ function VaultListContent() {
                         size="sm"
                         disabled={actionLoading}
                         onClick={() => handleDocAction('create_version')}
-                        className="h-8 text-xs font-bold gold-gradient text-black flex-1"
+                        className="h-8 text-xs font-bold gold-gradient text-primary-foreground flex-1"
                       >
                         {actionLoading ? <RefreshCw className="h-3 w-3 animate-spin mr-1" /> : <Layers className="h-3 w-3 mr-1" />}
                         Create Version {selectedDoc.raw?.version ? selectedDoc.raw.version + 1 : 2}
@@ -1001,7 +1001,7 @@ function VaultListContent() {
 
                 {/* 4. Versions Management Section */}
                 <div className="space-y-4">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#D4AF37]">Version History</h3>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-primary">Version History</h3>
                   {versions.length === 0 ? (
                     <p className="text-xs text-muted-foreground font-sans">No previous versions archived.</p>
                   ) : (
@@ -1032,7 +1032,7 @@ function VaultListContent() {
                         <Button
                           disabled={!compVer1 || !compVer2}
                           onClick={handleCompareVersions}
-                          className="h-8 text-[10px] font-bold border-border bg-card text-muted-foreground hover:bg-[#D4AF37]/10"
+                          className="h-8 text-[10px] font-bold border-border bg-card text-muted-foreground hover:bg-primary/10"
                           variant="outline"
                         >
                           Compare
@@ -1088,7 +1088,7 @@ function VaultListContent() {
 
                 {/* 5. Document Activity Logs (Timeline) */}
                 <div className="space-y-4">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#D4AF37]">Activity History</h3>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-primary">Activity History</h3>
                   {buildDocumentTimeline({ ...selectedDoc.raw, documentTimeline: timeline }).slice(0, 20).map((entry, idx) => (
                     <div key={idx} className="flex justify-between gap-3 border-b border-border/60 pb-2 text-xs">
                       <span>{entry.action}</span><span className="shrink-0 text-muted-foreground">{formatTimelineTimestamp(entry.date)}</span>
@@ -1176,7 +1176,7 @@ function VaultListContent() {
                   setShowRevisionModal(false)
                   handleDocAction('request_revision', revisionNotes)
                 }}
-                className="h-9 text-xs bg-amber-600 hover:bg-amber-700 text-white border-none font-bold"
+                className="h-9 text-xs bg-amber-800 hover:bg-amber-900 text-white border-none font-bold"
               >
                 Submit Notes
               </Button>

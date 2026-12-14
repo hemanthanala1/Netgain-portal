@@ -385,7 +385,7 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
                                   </Button>
                                 </div>
                                 <p className="text-xs text-muted-foreground mt-1 leading-snug line-clamp-2">{n.body}</p>
-                                {n.time && <p className="text-[10px] font-medium text-muted-foreground/70 mt-1">{n.time}</p>}
+                                {n.time && <p className="text-[10px] font-medium text-muted-foreground mt-1">{n.time}</p>}
                               </div>
                               {!n.read && <div className="h-1.5 w-1.5 rounded-full bg-primary shrink-0 mt-1.5" />}
                             </div>

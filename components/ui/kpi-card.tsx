@@ -111,7 +111,7 @@ export function KPICard({
               <span className="truncate">{title}</span>
               {tooltip && (
                 <div className="relative group/tooltip inline-block shrink-0">
-                  <HelpCircle className="h-3.5 w-3.5 text-muted-foreground/60 hover:text-foreground transition-colors cursor-help" />
+                  <HelpCircle className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground transition-colors cursor-help" />
                   <div className="absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-48 p-2 rounded-lg bg-popover border border-border text-[11px] text-popover-foreground leading-normal shadow-md font-normal opacity-0 pointer-events-none group-hover/tooltip:opacity-100 transition-opacity duration-150 z-50">
                     {tooltip}
                   </div>

@@ -1,4 +1,4 @@
-import { renderHtmlPdf } from './document-templates/pdf'
+import { cachedPdf } from './pdf-render-cache'
 import { interpolateTemplateHtml } from './document-templates/html'
 import { convertPdfPayloadToRenderData } from './document-templates/renderer'
 import { renderToBuffer } from '@react-pdf/renderer'
@@ -23,7 +23,7 @@ function loadSettings(): any {
   return {}
 }
 
-export async function generatePdfBuffer(payload: PdfPayload, supabase: SupabaseClient | null) {
+async function loadPdfSettings(supabase: SupabaseClient | null) {
   // Load all saved settings sections
   let saved = loadSettings()
 
@@ -53,11 +53,24 @@ export async function generatePdfBuffer(payload: PdfPayload, supabase: SupabaseC
     }
   }
 
-  // Resolve template from template store
-  const category = (payload.docType === 'Quotation' || payload.docType === 'Invoice' || payload.docType === 'SOW' || payload.docType === 'Agreement')
-    ? payload.docType
-    : undefined
-  const resolvedTemplate = await getTemplateById(payload.templateId || '', category)
+  return saved
+}
+
+export function resolvePdfTemplate(docType: string, templateId?: string) {
+  const category = docType === 'Quotation' || docType === 'Invoice' || docType === 'SOW' || docType === 'Agreement'
+    ? docType : undefined
+  return getTemplateById(templateId || '', category)
+}
+
+export async function generatePdfBuffer(
+  payload: PdfPayload,
+  supabase: SupabaseClient | null,
+  template?: Awaited<ReturnType<typeof resolvePdfTemplate>>
+) {
+  const [saved, resolvedTemplate] = await Promise.all([
+    loadPdfSettings(supabase),
+    template ?? resolvePdfTemplate(payload.docType, payload.templateId),
+  ])
 
   const rawCompany = saved?.company || {}
   const sigDisabledForDoc =
@@ -127,66 +140,71 @@ export async function generatePdfBuffer(payload: PdfPayload, supabase: SupabaseC
     docsSettings: docs,
   }
 
-  // Generate UPI QR code for Invoice documents
-  let qrDataUrl = ''
-  if (bank.upiId && enriched.docType === 'Invoice') {
-    const docRef = enriched.clientName ? `${enriched.clientName.replace(/\s+/g, '-').toUpperCase()}-${new Date().getFullYear()}` : 'INV'
-    const invoiceAmt = enriched.grandTotal || enriched.subtotal || 0
-    const upiUri = `upi://pay?pa=${encodeURIComponent(bank.upiId)}&pn=${encodeURIComponent(bank.accountName || company.name)}&am=${(Math.round(invoiceAmt * 100) / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent('Invoice ' + docRef)}`
-    try {
-      qrDataUrl = await QRCode.toDataURL(upiUri, { width: 140, margin: 1, errorCorrectionLevel: 'M' })
-    } catch (err) {
-      console.warn('[PDF Generator] Local QR code generation failed, using fallback:', err)
-      qrDataUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(upiUri)}`
-    }
-  }
-
-  // Attach qrCodeDataUrl and bank details to enriched payload
-  enriched.bankSettings = {
-    ...bank,
-    qrCodeDataUrl: qrDataUrl || undefined
-  }
-
-  // Replace __BANK_DETAILS__ token in content with actual saved bank settings
-  if (enriched.content && enriched.content.includes('__BANK_DETAILS__')) {
-    const bankLines: string[] = []
-    if (bank.accountName)   bankLines.push(`- **Account Name:** ${bank.accountName}`)
-    if (bank.accountNumber) bankLines.push(`- **Account No:** ${bank.accountNumber}`)
-    if (bank.bank)          bankLines.push(`- **Bank:** ${bank.bank}`)
-    if (bank.ifsc)          bankLines.push(`- **IFSC:** ${bank.ifsc}`)
-    if (bank.upiId) {
-      bankLines.push(`- **UPI ID:** ${bank.upiId}`)
-      if (qrDataUrl) {
-        bankLines.push(`__QR_CODE__${qrDataUrl}__`)
+  const buffer = await cachedPdf(enriched, resolvedTemplate.htmlContent, async () => {
+    // Generate UPI QR code for Invoice documents
+    let qrDataUrl = ''
+    if (bank.upiId && enriched.docType === 'Invoice') {
+      const docRef = enriched.clientName ? `${enriched.clientName.replace(/\s+/g, '-').toUpperCase()}-${new Date().getFullYear()}` : 'INV'
+      const invoiceAmt = enriched.grandTotal || enriched.subtotal || 0
+      const upiUri = `upi://pay?pa=${encodeURIComponent(bank.upiId)}&pn=${encodeURIComponent(bank.accountName || company.name)}&am=${(Math.round(invoiceAmt * 100) / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent('Invoice ' + docRef)}`
+      try {
+        qrDataUrl = await QRCode.toDataURL(upiUri, { width: 140, margin: 1, errorCorrectionLevel: 'M' })
+      } catch (err) {
+        console.warn('[PDF Generator] Local QR code generation failed, using fallback:', err)
+        qrDataUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(upiUri)}`
       }
     }
-    if (bankLines.length === 0) bankLines.push('- Bank details not configured. Please update in Settings.')
+
+    // Attach qrCodeDataUrl and bank details to enriched payload
+    enriched.bankSettings = {
+      ...bank,
+      qrCodeDataUrl: qrDataUrl || undefined
+    }
+
+    // Replace __BANK_DETAILS__ token in content with actual saved bank settings
+    if (enriched.content && enriched.content.includes('__BANK_DETAILS__')) {
+      const bankLines: string[] = []
+      if (bank.accountName)   bankLines.push(`- **Account Name:** ${bank.accountName}`)
+      if (bank.accountNumber) bankLines.push(`- **Account No:** ${bank.accountNumber}`)
+      if (bank.bank)          bankLines.push(`- **Bank:** ${bank.bank}`)
+      if (bank.ifsc)          bankLines.push(`- **IFSC:** ${bank.ifsc}`)
+      if (bank.upiId) {
+        bankLines.push(`- **UPI ID:** ${bank.upiId}`)
+        if (qrDataUrl) {
+          bankLines.push(`__QR_CODE__${qrDataUrl}__`)
+        }
+      }
+      if (bankLines.length === 0) bankLines.push('- Bank details not configured. Please update in Settings.')
+      if (enriched.content) {
+        if (Array.isArray(enriched.content)) enriched.content = enriched.content.join('\n')
+        enriched.content = enriched.content.replace('__BANK_DETAILS__', bankLines.join('\n'))
+      }
+    }
+
+    // Replace __PAYMENT_SCHEDULE__ token in content
     if (enriched.content) {
       if (Array.isArray(enriched.content)) enriched.content = enriched.content.join('\n')
-      enriched.content = enriched.content.replace('__BANK_DETAILS__', bankLines.join('\n'))
+      if (enriched.content.includes('__PAYMENT_SCHEDULE__')) {
+        enriched.content = enriched.content.replace('__PAYMENT_SCHEDULE__', docs.paymentSchedule)
+      }
     }
-  }
 
-  // Replace __PAYMENT_SCHEDULE__ token in content
-  if (enriched.content) {
-    if (Array.isArray(enriched.content)) enriched.content = enriched.content.join('\n')
-    if (enriched.content.includes('__PAYMENT_SCHEDULE__')) {
-      enriched.content = enriched.content.replace('__PAYMENT_SCHEDULE__', docs.paymentSchedule)
+    // Replace __COMPANY_NAME__ and __FOUNDER_NAME__ tokens
+    if (enriched.content) {
+      if (Array.isArray(enriched.content)) enriched.content = enriched.content.join('\n')
+      enriched.content = enriched.content
+        .replace(/__COMPANY_NAME__/g, company.name)
+        .replace(/__FOUNDER_NAME__/g, founder.name || 'Authorised Signatory')
     }
-  }
 
-  // Replace __COMPANY_NAME__ and __FOUNDER_NAME__ tokens
-  if (enriched.content) {
-    if (Array.isArray(enriched.content)) enriched.content = enriched.content.join('\n')
-    enriched.content = enriched.content
-      .replace(/__COMPANY_NAME__/g, company.name)
-      .replace(/__FOUNDER_NAME__/g, founder.name || 'Authorised Signatory')
-  }
-
-  // Render PDF buffer (pure JS, no Python)
-  const buffer = resolvedTemplate.htmlContent
-    ? await renderHtmlPdf(interpolateTemplateHtml(resolvedTemplate.htmlContent, await convertPdfPayloadToRenderData(enriched as PdfPayload)))
-    : await renderToBuffer(React.createElement(NbosDocument, { payload: enriched as PdfPayload }) as any)
+    // Render PDF buffer (pure JS, no Python)
+    if (resolvedTemplate.htmlContent) {
+      const { renderHtmlPdf } = await import('./document-templates/pdf')
+      const data = await convertPdfPayloadToRenderData(enriched)
+      return renderHtmlPdf(interpolateTemplateHtml(resolvedTemplate.htmlContent, data))
+    }
+    return renderToBuffer(React.createElement(NbosDocument, { payload: enriched }) as any)
+  })
 
   const docType = payload.docType || 'Document'
   const clientSlug = (payload.clientName || 'client').replace(/\s+/g, '_')

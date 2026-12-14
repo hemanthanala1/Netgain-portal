@@ -20,10 +20,17 @@ export async function resolveDocumentToken(token: unknown, activeOnly = false) {
 }
 
 // A signing link grants access to its single published document, never the client's other records.
-export async function documentReadAudience(request: NextRequest, document: any, type: string, token?: string | null): Promise<'staff' | 'client' | 'link' | null> {
-  if (token) {
-    const link = await resolveDocumentToken(token)
+export async function documentReadAudience(
+  request: NextRequest,
+  document: any,
+  type: string,
+  link?: Awaited<ReturnType<typeof resolveDocumentToken>>,
+): Promise<'staff' | 'client' | 'link' | null> {
+  // Undefined is a session request. A failed token lookup returns null and
+  // must never fall through to session-based authorization.
+  if (link !== undefined) {
     if (!link || link.document_id !== document.id || link.document_type !== type || !isClientVisibleDocument(document)) return null
+    if (!['active', 'used'].includes(link.status) || !(Date.parse(link.expires_at) > Date.now())) return null
     const staff = await authenticateStaffRequest(request, 'documents:read')
     return staff.user ? 'staff' : 'link'
   }
@@ -34,5 +41,6 @@ export async function documentReadAudience(request: NextRequest, document: any, 
 }
 
 export async function canReadDocument(request: NextRequest, document: any, type: string, token?: string | null) {
-  return Boolean(await documentReadAudience(request, document, type, token))
+  const link = token ? await resolveDocumentToken(token) : undefined
+  return Boolean(await documentReadAudience(request, document, type, link))
 }

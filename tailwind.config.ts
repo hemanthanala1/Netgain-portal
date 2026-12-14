@@ -1,9 +1,34 @@
 import type { Config } from 'tailwindcss'
+import colors from 'tailwindcss/colors'
+import plugin from 'tailwindcss/plugin'
+
+// Use deep inks on pale surfaces, keeping the original shades in dark mode.
+// Restrict this palette to text so badge fills, borders and charts stay distinct.
+const hues = [
+  'red', 'rose', 'orange', 'amber', 'yellow', 'green', 'emerald', 'teal', 'cyan',
+  'sky', 'blue', 'indigo', 'violet', 'purple', 'pink', 'slate', 'gray', 'zinc',
+] as const
+const rgb = (hex: string) => hex.slice(1).match(/../g)!.map(pair => parseInt(pair, 16)).join(' ')
+const readableText = Object.fromEntries(hues.map(hue => [
+  hue,
+  Object.fromEntries(([200, 300, 400, 500, 600] as const).map(shade => [
+    shade,
+    'rgb(var(--ink-' + hue + ', ' + rgb(colors[hue][shade]) + ') / <alpha-value>)',
+  ])),
+]))
+
+const lightInks = plugin(({ addBase }) => {
+  addBase({
+    ':root:not(.dark)': Object.fromEntries(hues.map(hue => ['--ink-' + hue, rgb(colors[hue][800])])),
+    '.dark': Object.fromEntries(hues.map(hue => ['--ink-' + hue, 'initial'])),
+  })
+})
 
 const config: Config = {
   darkMode: ['class'],
   content: [
     './pages/**/*.{ts,tsx}',
+    './lib/utils.ts',
     './components/**/*.{ts,tsx}',
     './app/**/*.{ts,tsx}',
     './src/**/*.{ts,tsx}',
@@ -17,6 +42,7 @@ const config: Config = {
   		}
   	},
   	extend: {
+      textColor: readableText,
   		colors: {
   			border: 'hsl(var(--border))',
   			input: 'hsl(var(--input))',
@@ -156,7 +182,7 @@ const config: Config = {
   		}
   	}
   },
-  plugins: [require('tailwindcss-animate')],
+  plugins: [lightInks, require('tailwindcss-animate')],
 }
 
 export default config

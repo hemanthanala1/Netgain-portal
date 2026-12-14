@@ -1011,7 +1011,7 @@ function SettingsPageContent() {
           <nav aria-label="Settings sections" className="rounded-xl border border-border bg-card p-2 space-y-4">
             {settingsGroups.map(group => (
               <div key={group.group} className="space-y-1">
-                <p className="px-2.5 pt-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75">
+                <p className="px-2.5 pt-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   {group.group}
                 </p>
                 <div className="flex lg:flex-col h-auto w-full gap-0.5 overflow-x-auto no-scrollbar justify-start">
@@ -1077,7 +1077,7 @@ function SettingsPageContent() {
               </FieldRow>
               <Separator />
                   <div className="space-y-4">
-                    <h3 className="text-sm font-semibold text-[#D4AF37]">Company Visuals & Documents</h3>
+                    <h3 className="text-sm font-semibold text-primary">Company Visuals & Documents</h3>
                     <ImageUploader label="Company Logo" field="logo" stateObj={company} setStateObj={setCompany} toast={toast} />
                     <ImageUploader label="Company Stamp" field="stamp" stateObj={company} setStateObj={setCompany} toast={toast} />
                     <ImageUploader label="Authorized Signature" field="signature" stateObj={company} setStateObj={setCompany} toast={toast} />
@@ -1419,7 +1419,7 @@ function SettingsPageContent() {
                     />
                   </FieldRow>
                   {comm.emailProvider === 'resend' && (
-                    <div className="text-[11px] text-amber-400/80 bg-amber-500/10 rounded-lg p-2.5 border border-amber-500/20">
+                    <div className="text-[11px] text-amber-400 bg-amber-500/10 rounded-lg p-2.5 border border-amber-500/20">
                       ⚠️ <strong>Resend:</strong> The &quot;From Email&quot; must use a domain verified in your <a href="https://resend.com/domains" target="_blank" rel="noopener noreferrer" className="underline text-amber-400">Resend dashboard</a>. For testing, use <code>onboarding@resend.dev</code> to send only to your own email.
                     </div>
                   )}
@@ -2063,7 +2063,7 @@ function SettingsPageContent() {
                       Connect your organization's Google Calendar. This enables bi-directional synchronization of Cal.com appointments, Google Meet generation, and meeting details mapping directly into the dashboard.
                     </p>
                     {isGoogleConnected && googleEmail && (
-                      <p className="text-[11px] text-emerald-400/90 font-medium pt-1">
+                      <p className="text-[11px] text-emerald-400 font-medium pt-1">
                         Connected Account: <span className="font-semibold text-emerald-400">{googleEmail}</span>
                       </p>
                     )}
@@ -2377,8 +2377,8 @@ function SettingsPageContent() {
                           <TableRow key={idx} className="hover:bg-muted/5 transition-colors">
                             <TableCell className="py-2.5 px-3 font-semibold text-foreground truncate max-w-[120px]" title={log.user_name}>{log.user_name}</TableCell>
                             <TableCell className="py-2.5 px-3 text-muted-foreground">{log.action}</TableCell>
-                            <TableCell className="py-2.5 px-2 uppercase font-mono text-[9px] text-[#D4AF37]">{log.module}</TableCell>
-                            <TableCell className="py-2.5 px-3 text-right text-muted-foreground/60">{new Date(log.created_at).toLocaleString('en-IN', { hour12: true, dateStyle: 'short', timeStyle: 'short' })}</TableCell>
+                            <TableCell className="py-2.5 px-2 uppercase font-mono text-[9px] text-primary">{log.module}</TableCell>
+                            <TableCell className="py-2.5 px-3 text-right text-muted-foreground">{new Date(log.created_at).toLocaleString('en-IN', { hour12: true, dateStyle: 'short', timeStyle: 'short' })}</TableCell>
                           </TableRow>
                         ))}
                     </TableBody>

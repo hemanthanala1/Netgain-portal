@@ -462,7 +462,7 @@ export function HomeSection({
                 <CardContent className="px-5 pb-5 pt-2 flex-1 flex flex-col justify-center">
                   {adsReports.length === 0 ? (
                     <div className="py-8 text-center border border-dashed border-border rounded-xl space-y-1.5">
-                      <BarChart3 className="h-6 w-6 text-muted-foreground/50 mx-auto" />
+                      <BarChart3 className="h-6 w-6 text-muted-foreground mx-auto" />
                       <p className="text-xs font-medium text-foreground">No campaign reports published yet</p>
                       <p className="text-[11px] text-muted-foreground">Published Meta & Google Ads reports will appear here automatically.</p>
                     </div>

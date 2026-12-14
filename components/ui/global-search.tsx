@@ -154,7 +154,7 @@ export function GlobalSearch() {
               onFocus={() => setIsOpen(true)}
               onKeyDown={handleKeyDown}
               placeholder="Search workspace…"
-              className="pl-9 pr-14 bg-card border border-border rounded-full text-xs focus-visible:ring-primary/30 h-9 w-full shadow-none placeholder:text-muted-foreground/80"
+              className="pl-9 pr-14 bg-card border border-border rounded-full text-xs focus-visible:ring-primary/30 h-9 w-full shadow-none placeholder:text-muted-foreground"
             />
             {loading ? (
               <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-muted-foreground" />
@@ -262,7 +262,7 @@ export function GlobalSearch() {
                     <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
                       <HelpCircle className="h-8 w-8 text-gold/30 mb-2" />
                       <p className="font-semibold">No matches found</p>
-                      <p className="text-[10px] text-muted-foreground/80 mt-1">Refine your query or check spelling</p>
+                      <p className="text-[10px] text-muted-foreground mt-1">Refine your query or check spelling</p>
                     </div>
                   )}
                 </>

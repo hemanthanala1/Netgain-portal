@@ -737,9 +737,9 @@ function MeetingsListContent() {
                   onCheckedChange={(c) => setGenerateMeetLink(!!c)}
                   disabled={!googleConnected}
                 />
-                <Label htmlFor="generate-meet" className={`font-normal text-sm cursor-pointer ${!googleConnected ? 'text-muted-foreground/50' : 'text-muted-foreground'}`}>
+                <Label htmlFor="generate-meet" className="font-normal text-sm cursor-pointer text-muted-foreground">
                   Auto-generate Google Meet link
-                  {!googleConnected && <span className="ml-1 text-amber-500/70">(Connect Google first)</span>}
+                  {!googleConnected && <span className="ml-1 text-amber-500">(Connect Google first)</span>}
                 </Label>
               </div>
               {(!generateMeetLink || !googleConnected) && (

@@ -476,7 +476,7 @@ export default function Homepage() {
                             setEmail('')
                             setPassword('')
                           }}
-                          className="h-auto px-2 py-1 text-[11px] text-muted-foreground/60 hover:text-muted-foreground hover:bg-transparent flex items-center gap-1 group"
+                          className="h-auto px-2 py-1 text-[11px] text-muted-foreground hover:text-muted-foreground hover:bg-transparent flex items-center gap-1 group"
                           title="Portal Switcher"
                         >
                           <Lock className="h-3 w-3 opacity-40 group-hover:opacity-100 transition-opacity" />

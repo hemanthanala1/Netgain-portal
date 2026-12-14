@@ -92,8 +92,8 @@ export function Drawer({
             </SheetHeader>
           )}
 
-          <ScrollArea className="flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
-            <div className="p-6 relative min-h-[160px] w-full min-w-0">
+          <ScrollArea className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
+            <div className="p-4 sm:p-6 relative min-h-[160px] w-full min-w-0">
               {loading ? (
                 <div className="flex items-center justify-center py-16">
                   <Loader2 className="h-7 w-7 animate-spin text-primary" />
@@ -105,7 +105,7 @@ export function Drawer({
           </ScrollArea>
 
           {footer && (
-            <SheetFooter className="border-t border-border px-6 py-4 bg-muted/30 shrink-0 sm:justify-end gap-2">
+            <SheetFooter className="border-t border-border p-3 sm:px-6 sm:py-4 bg-muted/30 shrink-0 sm:flex-wrap sm:justify-end gap-2">
               {footer}
             </SheetFooter>
           )}

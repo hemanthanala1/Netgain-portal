@@ -23,7 +23,7 @@ import { Switch } from '@/components/ui/switch'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Search, Plus, Download, Send, Trash2, Pencil, Loader2, FileText, History, Globe, MoreHorizontal, Eye } from 'lucide-react'
-import { DocumentPreviewModal } from '@/components/ui/document-preview-modal'
+import { DocumentPreviewModal, useDocumentPreview } from '@/components/ui/document-preview-modal'
 import { formatCurrency, formatDate, getDocStatusColor, generateDocId, roundToTwo } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import { ShareDialog } from '@/components/ui/share-dialog'
@@ -407,10 +407,8 @@ function QuotationsPageContent() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState('all')
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
-  const [previewDoc, setPreviewDoc] = useState<Quote | null>(null)
-  const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null)
-  const [previewLoading, setPreviewLoading] = useState(false)
   const [templateId, setTemplateId] = useState<TemplateId>('modern')
+  const { previewDoc, setPreviewDoc, previewBlobUrl, previewLoading, openPreview, closePreview } = useDocumentPreview<Quote>()
   const [showPreviewPanel, setShowPreviewPanel] = useState(false)
   const { toast } = useToast()
   const { confirm: confirmDialog, ConfirmDialog } = useConfirmDialog()
@@ -424,7 +422,7 @@ function QuotationsPageContent() {
         <div>
           <span className="font-sans tabular-nums-lining text-xs text-primary dark:text-orchid font-semibold">{q.docId}</span>
           {q.published ? (
-            <div className="flex items-center gap-1.5 mt-1 text-[10px]">
+            <div className="mt-1 flex max-w-56 flex-wrap items-center gap-1 text-[10px] [&>span]:whitespace-nowrap">
               <span className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${q.visibility_status === 'hidden' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-purple-500/10 text-purple-400 border-purple-500/20'}`} title={q.visibility_status === 'hidden' ? 'Hidden from Client Portal' : 'Published to Client Portal'}>
                 <Globe className="h-2.5 w-2.5" />
                 {q.visibility_status === 'hidden' ? 'Hidden' : `Published · V${q.published_version || 1}`}
@@ -434,7 +432,7 @@ function QuotationsPageContent() {
               {q.signed_at && <span className="text-emerald-400 font-medium border border-emerald-500/20 bg-emerald-500/5 px-1 py-0.5 rounded" title={`Signed at ${formatDate(q.signed_at)}`}>Signed</span>}
             </div>
           ) : (
-            <div className="text-[10px] text-muted-foreground/50 mt-1">Not Published</div>
+            <div className="text-[10px] text-muted-foreground mt-1">Not Published</div>
           )}
           {q.status === 'needs revision' && (
             <div className="mt-1.5 text-[10px] bg-amber-500/10 border border-amber-500/20 rounded px-2 py-1 text-amber-400 font-semibold flex items-center gap-1">
@@ -479,6 +477,7 @@ function QuotationsPageContent() {
       header: 'Amount',
       accessor: 'amount',
       sortable: true,
+      className: 'text-right whitespace-nowrap tabular-nums',
       cell: (q: Quote) => <span className="font-semibold text-gold text-xs whitespace-nowrap">{formatCurrency(q.amount)}</span>
     },
     {
@@ -1115,7 +1114,7 @@ function QuotationsPageContent() {
     if ((data.status === 'signed' || data.status === 'approved' || data.status === 'completed' || (data as any).signed_at) && !forceClientSide) {
       const signedAt = (data as any).signed_at
       const cacheBuster = buildQuoteCacheBuster(data.status, signedAt)
-      const res = await fetch(`/api/document-pdf?id=${data.id}&type=Quotation&v=${cacheBuster}`, { cache: 'no-store' })
+      const res = await fetchStaffPdf(`/api/document-pdf?id=${data.id}&type=Quotation&v=${cacheBuster}`, { cache: 'no-store' })
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)
@@ -1142,17 +1141,10 @@ function QuotationsPageContent() {
   useAdminDocumentPreview(quotes, previewSourceState, handlePreview)
 
   async function handlePreview(q: Quote) {
-    setPreviewDoc(q)
-    setPreviewLoading(true)
-    setPreviewBlobUrl(null)
     try {
-      const url = await buildAndDownloadPdf(q, q.serviceIds, q.discountPct, q.gstPct, q.projectTitle, q.docId, (q as any).paymentScheduleId, true)
-      if (url) setPreviewBlobUrl(url as string)
+      await openPreview(q, () => buildAndDownloadPdf(q, q.serviceIds, q.discountPct, q.gstPct, q.projectTitle, q.docId, (q as any).paymentScheduleId, true))
     } catch (e: any) {
       toast({ title: 'Preview failed', description: e.message, variant: 'destructive' })
-      setPreviewDoc(null)
-    } finally {
-      setPreviewLoading(false)
     }
   }
 
@@ -1642,7 +1634,7 @@ function QuotationsPageContent() {
         widthClass="max-w-7xl"
         footer={
           <>
-            <Button variant="outline" size="sm" onClick={() => setShowPreviewPanel(v => !v)} className="gap-1.5 mr-auto">
+            <Button variant="outline" size="sm" onClick={() => setShowPreviewPanel(v => !v)} className="gap-1.5 sm:mr-auto">
               <Eye className="h-3.5 w-3.5" />
               {showPreviewPanel ? 'Hide Preview' : 'Show Preview'}
             </Button>
@@ -1653,9 +1645,9 @@ function QuotationsPageContent() {
           </>
         }
       >
-        <div className={showPreviewPanel ? 'grid grid-cols-1 lg:grid-cols-[1fr_420px] gap-4 h-full' : ''}>
+        <div className={showPreviewPanel ? 'grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(360px,36%)]' : ''}>
           {/* Left: Form */}
-          <div className="overflow-auto">
+          <div className="min-w-0 overflow-auto">
             {/* Template Selector */}
             <div className="mb-5 pb-5 border-b border-border">
               <p className="text-xs font-bold uppercase tracking-wider text-gold mb-3">Document Template</p>
@@ -1700,19 +1692,17 @@ function QuotationsPageContent() {
                       customTerms: form.customTerms || getQuotationTerms(form, companyDocs),
                     },
                   }
-                  setPreviewDoc({ ...form, docId: 'PREVIEW-QUO', id: 'preview' } as any)
-                  setPreviewLoading(true)
-                  setPreviewBlobUrl(null)
                   try {
-                    const customUrl = await renderUploadedTemplate('Quotation', previewPayload, false)
-                    if (customUrl) { setPreviewBlobUrl(customUrl); return }
-                    const res = await fetchStaffPdf('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(previewPayload) })
-                    if (res.ok) {
-                      const blob = await res.blob()
-                      setPreviewBlobUrl(URL.createObjectURL(blob))
-                    }
-                  } catch {}
-                  finally { setPreviewLoading(false) }
+                    await openPreview({ ...form, docId: 'PREVIEW-QUO', id: 'preview' } as any, async () => {
+                      const customUrl = await renderUploadedTemplate('Quotation', previewPayload, false)
+                      if (customUrl) return customUrl
+                      const res = await fetchStaffPdf('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(previewPayload) })
+                      if (!res.ok) throw new Error('Could not render template')
+                      return URL.createObjectURL(await res.blob())
+                    })
+                  } catch (e: any) {
+                    toast({ title: 'Preview failed', description: e.message, variant: 'destructive' })
+                  }
                 }}
               />
             </div>
@@ -1720,7 +1710,7 @@ function QuotationsPageContent() {
           </div>
           {/* Right: Live Preview */}
           {showPreviewPanel && (
-            <div className="hidden lg:block h-full min-h-[600px]">
+            <div className="order-first h-[62dvh] min-w-0 lg:sticky lg:top-4 lg:order-last lg:h-[calc(100dvh-13rem)]">
               <LivePreviewPanel
                 payload={form.client ? {
                   docType: 'Quotation',
@@ -1794,7 +1784,7 @@ function QuotationsPageContent() {
 
       <Dialog open={!!historyDoc} onOpenChange={(open) => !open && setHistoryDoc(null)}>
         <DialogContent className="max-w-lg">
-          <DialogHeader className="border-b border-white/10 pb-3">
+          <DialogHeader className="border-b border-border pb-3">
             <DialogTitle>Document History - {historyDoc?.docId}</DialogTitle>
             <p className="text-xs text-muted-foreground mt-1">{historyDoc?.client} · Click any entry to download that version</p>
           </DialogHeader>
@@ -1806,7 +1796,7 @@ function QuotationsPageContent() {
                 <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 mb-3">
                   <p className="text-xs font-bold text-amber-400 mb-1">⚠ Client Requested Changes</p>
                   <p className="text-sm text-amber-200 leading-snug">{revEntry.action.replace('Client requested changes: ', '').replace(/^"|"$/g, '')}</p>
-                  <p className="text-[10px] text-amber-400/60 mt-1">{revEntry.date}</p>
+                  <p className="text-[10px] text-amber-400 mt-1">{revEntry.date}</p>
                 </div>
               ) : null
             })()}
@@ -1832,7 +1822,7 @@ function QuotationsPageContent() {
               </div>
             ))}
           </div>
-          <DialogFooter className="border-t border-white/10 pt-3">
+          <DialogFooter className="border-t border-border pt-3">
             <Button variant="outline" size="sm" onClick={() => setHistoryDoc(null)}>Close</Button>
             <Button variant="gold" size="sm" onClick={() => historyDoc && handleDownload(historyDoc)} disabled={downloadingId === historyDoc?.id} className="gap-1.5">
               {downloadingId === historyDoc?.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
@@ -1966,7 +1956,8 @@ function QuotationsPageContent() {
       {/* Document Preview Modal */}
       <DocumentPreviewModal 
         isOpen={!!previewDoc}
-        onClose={() => { setPreviewDoc(null); setPreviewBlobUrl(null); }}
+        onClose={closePreview}
+        filename={['Quotation', previewDoc?.docId, previewDoc?.client].filter(Boolean).join('_').replace(/\s+/g, '_') + '.pdf'}
         onDownload={() => { if (previewDoc) handleDownload(previewDoc) }}
         title={`Quotation - ${previewDoc?.client || ''}`}
         subTitle={previewDoc?.docId || ''}

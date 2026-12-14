@@ -943,7 +943,7 @@ export function DataTable<T = any>({
                         <div className="flex items-center gap-1">
                           {col.header}
                           {col.sortable && (
-                            <span className="text-muted-foreground/60">
+                            <span className="text-muted-foreground">
                               {isSorted ? (
                                 isSortAsc ? <ChevronUp className="h-3.5 w-3.5 text-gold" /> : <ChevronDown className="h-3.5 w-3.5 text-gold" />
                               ) : (

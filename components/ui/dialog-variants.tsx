@@ -205,7 +205,7 @@ export function WarningDialog({
             {cancelLabel}
           </AlertDialogCancel>
           <AlertDialogAction
-            className="bg-amber-600 hover:bg-amber-700 text-white"
+            className="bg-amber-800 hover:bg-amber-900 text-white"
             onClick={onConfirm}
             disabled={loading}
           >
