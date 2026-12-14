@@ -3,7 +3,11 @@
 import { documentStatus, documentStatusLabel } from '@/lib/document-status'
 import { requireSavedRow } from '@/lib/confirmed-write'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
-import { useState, useEffect, useMemo, Suspense } from 'react'
+import { downloadDocumentEdition, publishDocumentEdition } from '@/lib/document-edition-client'
+import type { DocumentEdition } from '@/lib/document-edition'
+import { isRefreshedClassic } from '@/lib/document-templates/classic-refresh'
+import { useState, useEffect, useEffectEvent, useRef, useMemo, Suspense } from 'react'
+import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useAdminDocumentPreview } from '@/hooks/use-admin-document-preview'
 import { DataTable } from '@/components/ui/data-table'
@@ -28,7 +32,8 @@ import { ShareDialog } from '@/components/ui/share-dialog'
 import { PublishDialog } from '@/components/ui/publish-dialog'
 import { useUser } from '@/components/user-provider'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
-import { fetchFounderProfile } from '@/lib/founder-helper'
+import { compatibleDocumentSources } from '@/lib/document-templates/narrative-layout'
+import { classicDraftTemplate, withNetgainProjectPlan } from '@/lib/document-templates/classic-refresh'
 
 function buildSowCacheBuster(status?: string, signedAt?: string | null) {
   return `${status || ''}-${signedAt ? new Date(signedAt).getTime() : Date.now()}`
@@ -74,7 +79,7 @@ type SOW = {
   milestones: string; payment: string; exclusions: string; revisions: string; jurisdiction: string
   confidentiality?: string
   status: string; created: string; startDate?: string; endDate?: string; template_id?: string
-  history: { date: string; action: string; canDownload?: boolean }[]
+  history: { date: string; action: string; canDownload?: boolean; edition?: DocumentEdition }[]
   customTerms?: string
   published?: boolean
   published_by?: string
@@ -132,7 +137,7 @@ function SOWPageContent() {
   const [editItem, setEditItem] = useState<SOW | null>(null)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
-  const [templateId, setTemplateId] = useState<TemplateId>('modern')
+  const [templateId, setTemplateId] = useState<TemplateId>(()=>classicDraftTemplate('SOW'))
   const { previewDoc, setPreviewDoc, previewBlobUrl, previewLoading, openPreview, closePreview } = useDocumentPreview<SOW>()
   const [showPreviewPanel, setShowPreviewPanel] = useState(false)
   const { toast } = useToast()
@@ -143,11 +148,7 @@ function SOWPageContent() {
   const [publishDoc, setPublishDoc] = useState<SOW | null>(null)
   const [companyDocs, setCompanyDocs] = useState<any>(null)
 
-  useEffect(() => {
-    if (companyDocs?.defaultTemplateIds?.SOW || companyDocs?.defaultTemplateId) {
-      const nextTpl = companyDocs.defaultTemplateIds?.SOW || companyDocs.defaultTemplateId; queueMicrotask(() => setTemplateId(nextTpl))
-    }
-  }, [companyDocs])
+
 
   const columns = useMemo(() => [
     {
@@ -445,7 +446,7 @@ function SOWPageContent() {
         try {
           const [sRes, qRes, svRes, cRes] = await Promise.all([
             supabase.from('sows').select('*, sow_items(*)').order('created_at', { ascending: false }),
-            supabase.from('quotations').select('*').order('created_at', { ascending: false }),
+            supabase.from('quotations').select('*, quotation_items(*)').order('created_at', { ascending: false }),
             supabase.from('services').select('id, name, deliverables').eq('status', 'active'),
             supabase.from('company_settings').select('*').limit(1).maybeSingle()
           ])
@@ -483,6 +484,8 @@ function SOWPageContent() {
                 amount: Number(q.amount) || 0,
                 status: q.status || 'draft',
                 serviceIds: q.service_ids || [],
+                paymentScheduleId:q.payment_schedule_id || '',
+                items:Array.isArray(q.quotation_items)?q.quotation_items:[],
                 customTerms: q.custom_terms || '',
                 paymentTermsOneTime: q.payment_terms_one_time,
                 paymentTermsMonthly: q.payment_terms_monthly,
@@ -584,21 +587,6 @@ function SOWPageContent() {
   }, [])
 
 
-  // Auto-fill founder details when creating new SOW
-  useEffect(() => {
-    if (showCreate && !editItem && !form.contact) {
-      fetchFounderProfile().then(founder => {
-        if (founder) {
-          setForm(prev => ({
-            ...prev,
-            contact: prev.contact || founder.name,
-            phone: prev.phone || founder.phone
-          }))
-        }
-      })
-    }
-  }, [showCreate, editItem, form.contact])
-
   function handleQuotationSelect(docId: string) {
     if (docId === 'none') {
       setForm(prev => ({ ...prev, quotationRef: '' }))
@@ -612,7 +600,10 @@ function SOWPageContent() {
 
     // 2. Deliverables
     let deliverablesStr = ''
-    if (q.serviceIds && q.serviceIds.length > 0) {
+    if (q.items?.length) {
+      deliverablesStr = [...q.items].sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)).map(item=>
+        [item.service_name,item.description].filter(Boolean).join('\n')).join('\n\n')
+    } else if (q.serviceIds && q.serviceIds.length > 0) {
       q.serviceIds.forEach((id: string) => {
         const svc = servicesMap[id]
         if (svc) {
@@ -626,15 +617,15 @@ function SOWPageContent() {
 
     // 3. Milestones & Payment terms
     let milestonesStr = ''
-    let paymentStr = '50% advance to start, balance on delivery'
-    if (q.paymentScheduleId && companyDocs?.paymentSchedules) {
-      const sched = companyDocs.paymentSchedules.find((p: any) => p.id === q.paymentScheduleId)
+    let paymentStr = q.paymentTermsOneTime || companyDocs?.paymentTermsOneTime || ''
+    if (q.paymentScheduleId) {
+      const sched = withNetgainProjectPlan<any>(companyDocs?.paymentSchedules).find((p: any) => p.id === q.paymentScheduleId)
       if (sched && sched.points) {
         milestonesStr = sched.points.map((pt: any, i: number) => `Milestone ${i+1}: ${pt.label} (${pt.pct}%)`).join('\n')
         paymentStr = sched.points.map((pt: any) => `${pt.pct}% on ${pt.label}`).join(', ')
       }
     } else {
-      milestonesStr = `Kickoff (Week 1)\nDesign & Approval (Week 2-3)\nDevelopment & Integration (Week 4-7)\nLaunch & Delivery (Week 8)`
+      milestonesStr = ''
     }
 
     // 4. Terms and conditions
@@ -646,11 +637,11 @@ function SOWPageContent() {
       contact: q.contact || '',
       phone: q.phone || '',
       email: q.email || '',
-      clientAddress: q.clientAddress || prev.clientAddress,
-      project: q.projectTitle || prev.project,
-      projectId: q.projectId || prev.projectId,
+      clientAddress: q.clientAddress || '',
+      project: q.projectTitle || '',
+      projectId: q.projectId || '',
       quotationRef: q.docId,
-      value: String(q.amount || prev.value),
+      value: q.amount === undefined ? '' : String(q.amount),
       objectives: objectivesText,
       deliverables: deliverablesStr.trim(),
       milestones: milestonesStr,
@@ -659,6 +650,25 @@ function SOWPageContent() {
     }))
     toast({ title: 'Extracted Scope from Quotation' })
   }
+
+  const applyQuotationLink = useEffectEvent((id:string)=>{
+    const quote=quotations.find(q=>q.id===id)
+    if(!quote) { toast({title:'Quotation not available',variant:'destructive'}); return }
+    resetForm(null,companyDocs)
+    setTemplateId(classicDraftTemplate('SOW',companyDocs?.defaultTemplateIds?.SOW||companyDocs?.defaultTemplateId))
+    handleQuotationSelect(quote.docId)
+    setEditItem(null)
+    setShowCreate(true)
+    setShowPreviewPanel(true)
+  })
+  const sourceQuoteId=searchParams.get('fromQuotation')
+  const handledQuote=useRef('')
+  useEffect(()=>{
+    if(!sourceQuoteId || previewSourceState!=='ready' || handledQuote.current===sourceQuoteId)return
+    handledQuote.current=sourceQuoteId
+    applyQuotationLink(sourceQuoteId)
+    window.history.replaceState({},'',window.location.pathname)
+  },[sourceQuoteId,previewSourceState])
 
   function buildPayload(f: typeof form | any, clientName: string, project: string, docId: string) {
     let sub = Number(f.value) || 0
@@ -737,6 +747,7 @@ function SOWPageContent() {
     const content = contentParts.join('\n\n')
     return {
       docType: 'SOW' as const,
+      status: f.status || 'draft',
       docNumber: docId,
       date: f.issueDate || new Date().toISOString().slice(0, 10),
       timeline: f.timeline || '',
@@ -748,6 +759,7 @@ function SOWPageContent() {
       companyName: clientName,
       clientInfo: { mobile: f.phone, email: f.email, address: f.clientAddress },
       templateFields: {
+        timeline:f.timeline || '',isPublished:f.published===true,
         quotationRef: f.quotationRef || '', objectives: f.objectives || '', deliverables: f.deliverables || '',
         milestones: f.milestones || '', payment: f.payment || '', exclusions: f.exclusions || '',
         revisions: f.revisions || '', confidentiality: f.confidentiality || '', jurisdiction: f.jurisdiction || '',
@@ -771,7 +783,7 @@ function SOWPageContent() {
       const customResult = await renderUploadedTemplate('SOW', payload, !isPreview)
       if (customResult) return customResult
     }
-    if ((sow.status === 'signed' || sow.status === 'completed' || sow.signed_at) && !forceClientSide) {
+    if ((isRefreshedClassic(sow.template_id) || sow.status === 'signed' || sow.status === 'completed' || sow.signed_at) && !forceClientSide) {
       const cacheBuster = buildSowCacheBuster(sow.status, sow.signed_at)
       const res = await fetchStaffPdf(`/api/document-pdf?id=${sow.id}&type=SOW&v=${cacheBuster}`, { cache: 'no-store' })
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
@@ -921,10 +933,14 @@ function SOWPageContent() {
     updates.history = updatedHistory
 
     if (isSupabaseConfigured()) {
-      requireSavedRow(await supabase
-        .from('sows')
-        .update(updates)
-        .eq('id', id).select('id').maybeSingle())
+      if (action === 'publish' || action === 'republish' || action === 'replace') {
+        updates = await publishDocumentEdition('SOW', id)
+      } else {
+        requireSavedRow(await supabase
+          .from('sows')
+          .update(updates)
+          .eq('id', id).select('id').maybeSingle())
+      }
     }
 
     const updatedList = sows.map(s => s.id === id ? { ...s, ...updates } : s)
@@ -970,6 +986,11 @@ function SOWPageContent() {
 
 
   const handleGenerate = async () => {
+    const selectedQuote = quotations.find(quote=>quote.docId===form.quotationRef)
+    if (selectedQuote && !compatibleDocumentSources(selectedQuote, {id:'draft',docId:'draft',client:form.client,projectId:form.projectId,quotationRef:form.quotationRef})) {
+      toast({title:'Quotation does not match this client or project',description:'Select the right quotation or remove the link before saving.',variant:'destructive'})
+      return
+    }
     if (!form.client || !form.project) {
       toast({ title: 'Client and Project name are required', variant: 'destructive' }); return
     }
@@ -1102,7 +1123,7 @@ function SOWPageContent() {
         ]}
         primaryAction={{
           label: 'New SOW',
-          onClick: () => { resetForm(null, companyDocs); setShowCreate(true) },
+          onClick: () => { resetForm(null, companyDocs); setTemplateId(classicDraftTemplate('SOW',companyDocs?.defaultTemplateIds?.SOW||companyDocs?.defaultTemplateId)); setShowPreviewPanel(true); setShowCreate(true) },
           icon: Plus,
           variant: 'gold'
         }}
@@ -1148,7 +1169,7 @@ function SOWPageContent() {
         emptyTitle="No Scope of Works found"
         emptyDescription="Create your first SOW or adjust your filters."
         emptyIcon={FileText}
-        emptyAction={{ label: 'New SOW', onClick: () => { resetForm(null, companyDocs); setShowCreate(true) }, icon: Plus }}
+        emptyAction={{ label: 'New SOW', onClick: () => { resetForm(null, companyDocs); setTemplateId(classicDraftTemplate('SOW',companyDocs?.defaultTemplateIds?.SOW||companyDocs?.defaultTemplateId)); setShowPreviewPanel(true); setShowCreate(true) }, icon: Plus }}
       />
 
       <Drawer
@@ -1209,20 +1230,20 @@ function SOWPageContent() {
               />
             </div>
           <div className="space-y-5 py-2">
-            {quotations.some(q => ['approved', 'accepted', 'signed', 'completed'].includes(String(q.status || '').toLowerCase()) || q.docId === form.quotationRef) && (
+            {quotations.length > 0 && (
               <div className="bg-muted/30 p-4 rounded-lg border border-border space-y-4">
                 <p className="text-xs font-semibold text-gold uppercase tracking-wide">Extract Details from Existing Documents</p>
                 <div className="grid grid-cols-1 gap-4">
                   {quotations.length > 0 && (
                     <div className="space-y-1">
-                      <Label>Extract Scope from Quotation</Label>
+                      <Label>Prefill from quotation</Label>
                       <Select value={form.quotationRef || 'none'} onValueChange={handleQuotationSelect}>
                         <SelectTrigger><SelectValue placeholder="Select quotation..." /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="none">No quotation linked</SelectItem>
-                          {quotations.filter(q => ['approved', 'accepted', 'signed', 'completed'].includes(String(q.status || '').toLowerCase()) || q.docId === form.quotationRef).map(q => (
+                          {quotations.map(q => (
                             <SelectItem key={q.docId} value={q.docId}>
-                              {q.docId} - {q.client}
+                              {q.docId} · {q.client} · {q.status||'draft'}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -1358,7 +1379,7 @@ function SOWPageContent() {
         <DialogContent className="max-w-lg">
           <DialogHeader className="border-b border-border pb-3">
             <DialogTitle>Document History - {historyDoc?.docId}</DialogTitle>
-            <p className="text-xs text-muted-foreground mt-1">{historyDoc?.client} · Click any entry to download that version</p>
+            <p className="text-xs text-muted-foreground mt-1">{historyDoc?.client} · Saved PDF editions appear alongside activity</p>
           </DialogHeader>
           <div className="space-y-2 py-4 max-h-[50vh] overflow-y-auto">
             {/* Show revision notes prominently if status is needs revision */}
@@ -1373,9 +1394,7 @@ function SOWPageContent() {
               ) : null
             })()}
             {historyDoc?.history.slice().reverse().map((h, i) => (
-              <div key={i} className="flex items-center gap-3 p-3 rounded-lg border border-border hover:border-gold/30 hover:bg-gold/5 cursor-pointer group transition-all"
-                onClick={() => { if (historyDoc) handleDownload(historyDoc) }}
-              >
+              <div key={i} className="flex items-center gap-3 p-3 rounded-lg border border-border transition-colors hover:bg-muted/30">
                 <div className="flex-1 flex items-center gap-3">
                   <div className="w-2 h-2 rounded-full bg-gold/50 shrink-0" />
                   <div>
@@ -1383,14 +1402,11 @@ function SOWPageContent() {
                     <p className="text-xs text-muted-foreground">{h.date}</p>
                   </div>
                 </div>
-                <Button variant="ghost" size="icon" aria-label="Action"
-                  className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-gold hover:text-gold hover:bg-gold/10"
-                  disabled={downloadingId === historyDoc?.id}
-                  onClick={(e) => { e.stopPropagation(); if (historyDoc) handleDownload(historyDoc) }}
-                  title="Download document version"
-                >
-                  {downloadingId === historyDoc?.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-                </Button>
+                {h.edition && historyDoc ? (
+                  <Button variant="outline" size="sm" className="shrink-0 gap-1.5" onClick={() => {
+                    void downloadDocumentEdition('SOW',historyDoc.id,historyDoc.docId,h.edition!).catch(error=>toast({title:'Could not download this PDF edition',description:error.message,variant:'destructive'}))
+                  }}><Download className="h-3.5 w-3.5" /> PDF v{h.edition.version}</Button>
+                ) : null}
               </div>
             ))}
           </div>
@@ -1533,6 +1549,12 @@ function SOWPageContent() {
         onClose={closePreview}
         filename={['SOW', previewDoc?.docId, previewDoc?.client].filter(Boolean).join('_').replace(/\s+/g, '_') + '.pdf'}
         onDownload={() => { if (previewDoc) handleDownload(previewDoc) }}
+        actions={previewDoc && previewDoc.id !== 'preview' ? (
+          <Button size="sm" variant="outline" asChild>
+            <Link href={`/documents/agreements?fromSow=${encodeURIComponent(previewDoc.id)}`}>Create agreement draft</Link>
+          </Button>
+        ) : undefined}
+
         title={`Scope of Work - ${previewDoc?.client || ''}`}
         subTitle={previewDoc?.docId || ''}
         blobUrl={previewBlobUrl}

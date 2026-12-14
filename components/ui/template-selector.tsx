@@ -8,6 +8,8 @@ import { Eye, CheckCircle2 } from 'lucide-react'
 import { SYSTEM_TEMPLATES } from '@/lib/document-templates/defaults'
 import { getCachedData, setCachedData } from '@/lib/data-cache'
 
+import { CLASSIC_REFRESH_TEMPLATES, classicDraftTemplate, isRetiredPilot } from '@/lib/document-templates/classic-refresh'
+
 export type TemplateId = 'modern' | 'corporate' | 'minimal' | 'elegant' | string
 
 interface TemplateItem {
@@ -150,18 +152,16 @@ export function TemplateSelector({ value, onChange, onPreview, disabled, categor
           setDefaultId(categoryDefault)
 
           const mapped: TemplateItem[] = data.templates
-            .filter((t: any) => t.isActive !== false && !t.archivedAt)
+            .filter((t: any) => t.isActive !== false && !t.archivedAt && !isRetiredPilot(t.id))
             .map(mapRawTemplate)
 
           if (mapped.length > 0) {
             setItems(mapped)
             setCachedData<CachedTemplateBundle>(cacheKey, { items: mapped, defaultId: categoryDefault })
             const currVal = valueRef.current
-            const existsInActive = mapped.some(t => t.id === currVal)
+            const existsInActive = mapped.some(t => t.id === currVal) || CLASSIC_REFRESH_TEMPLATES.some(t => t.id === currVal)
             if ((!currVal || currVal === 'modern' || currVal === 'default' || !existsInActive)) {
-              const nextDefault = (categoryDefault && mapped.some(t => t.id === categoryDefault) ? categoryDefault : null)
-                || mapped.find(t => t.isDefault)?.id
-                || mapped[0].id
+              const nextDefault = category ? classicDraftTemplate(category, categoryDefault || undefined) : (categoryDefault || mapped.find(t => t.isDefault)?.id || mapped[0].id)
               onChangeRef.current(nextDefault)
             }
           }
@@ -190,7 +190,9 @@ export function TemplateSelector({ value, onChange, onPreview, disabled, categor
   return (
     <div className="space-y-2.5">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-        {items.map((t) => {
+        {[...items, ...CLASSIC_REFRESH_TEMPLATES.filter(t => t.category === category && !items.some(item => item.id === t.id)).map(mapRawTemplate)]
+          .filter(t => !isRetiredPilot(t.id) || t.id === value)
+          .map((t) => {
           const isSelected = value === t.id
             || (t.isDefault && (!value || value === 'default'))
             || (t.id === defaultId && (!value || value === 'default'))

@@ -1,3 +1,6 @@
+import { withNetgainProjectPlan } from './document-templates/classic-refresh'
+import { agreementNarrativeFields } from './document-templates/narrative-layout'
+import { quotationFromHistory } from './quotation-invoice-source'
 import { SupabaseClient } from '@supabase/supabase-js'
 import { PdfPayload } from './pdf-template'
 import { getOrSetServerCache } from './server-cache'
@@ -51,7 +54,7 @@ export async function buildPdfPayload(
   const svRes = { data: svResData }
 
   const companyDocs = cRes.data?.docs || {}
-  const paymentSchedules = companyDocs.paymentSchedules || []
+  const paymentSchedules = withNetgainProjectPlan<any>(companyDocs.paymentSchedules)
   const services = svRes.data || []
   const signature = sigRes.data && sigRes.data.length > 0 ? sigRes.data[0] : null
   if (itemsRes && itemsRes.data) {
@@ -128,7 +131,8 @@ export async function buildPdfPayload(
   const basePayload: Partial<PdfPayload> = {
     docType: docType as any,
     docNumber: doc.doc_id || doc.invoice_number || doc.quotation_number || doc.sow_number || doc.agreement_number || doc.number || doc.id,
-    date: doc.created_at || doc.created || doc.date,
+    date: (docType === 'Invoice' || docType === 'Quotation') ? (doc.created || doc.date || doc.created_at) : (doc.created_at || doc.created || doc.date),
+    templateFields: {isPublished:doc.published===true},
     validUntil: doc.valid_until || doc.due || (doc.validity_days ? `${doc.validity_days} Days` : undefined),
     status: doc.status,
     templateId: doc.template_id || 'modern',
@@ -356,6 +360,7 @@ export async function buildPdfPayload(
       return {
         ...basePayload,
         docType: 'Invoice',
+        templateFields: { ...basePayload.templateFields, paymentScheduleEntry, sourceQuotationRef: quotationFromHistory(doc.history)?.ref || '', notes: doc.notes || '' },
         content,
         items: scaledItems,
         subtotal: scaledSub,
@@ -433,6 +438,12 @@ export async function buildPdfPayload(
       return {
         ...basePayload,
         docType: 'SOW',
+        templateFields: {
+          ...basePayload.templateFields, quotationRef:doc.quotation_ref||'', timeline:doc.timeline||'',
+          startDate:doc.start_date||'',endDate:doc.end_date||'',objectives:doc.objectives||'',deliverables:doc.deliverables||'',
+          milestones:doc.milestones||'',payment:doc.payment||'',revisions:doc.revisions||'',exclusions:doc.exclusions||'',
+          confidentiality:doc.confidentiality||'',jurisdiction:doc.jurisdiction||'',
+        },
         content,
         items: itemsList,
         subtotal: sub,
@@ -505,6 +516,12 @@ export async function buildPdfPayload(
       return {
         ...basePayload,
         docType: 'Agreement',
+        templateFields: agreementNarrativeFields({
+          type:doc.type,services:doc.services,quotationRef:doc.quotation_ref,sowRef:doc.sow_ref,duration:doc.duration,
+          effectiveDate:doc.effective_date,endDate:doc.end_date,paymentTerms:doc.payment_terms,
+          confidentiality:doc.confidentiality,liability:doc.liability,revisions:doc.revisions,disputeResolution:doc.dispute_resolution,
+          jurisdiction:doc.jurisdiction,ip:doc.ip,cancellation:doc.cancellation,status:doc.status,published:doc.published,
+        }),
         content,
         items: itemsList,
         subtotal: sub,
