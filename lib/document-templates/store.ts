@@ -8,6 +8,7 @@ import path from 'path'
 import fs from 'fs'
 import type { DocumentCategory, DocumentTemplate } from './types'
 import { SYSTEM_TEMPLATES } from './defaults'
+import { mergeStudioTemplates, isStudioTemplate } from './studio-layout'
 
 export { SYSTEM_TEMPLATES }
 
@@ -17,15 +18,15 @@ export async function loadStoredTemplates(): Promise<DocumentTemplate[]> {
   if (supabaseAdmin) {
     const { data, error } = await supabaseAdmin.from('document_template_registry').select('templates').eq('id', 'default').maybeSingle()
     if (error) throw new Error('Template storage unavailable. Apply the durable storage migration.')
-    if (data) return data.templates as DocumentTemplate[]
+    if (data) return mergeStudioTemplates(data.templates as DocumentTemplate[])
   } else if (process.env.NODE_ENV === 'production') {
     throw new Error('Durable template storage is required in production')
   }
   // Read legacy files only for explicit migration or local development.
   if (process.env.NODE_ENV !== 'production' && fs.existsSync(TEMPLATES_FILE)) {
-    return JSON.parse(fs.readFileSync(TEMPLATES_FILE, 'utf8'))
+    return mergeStudioTemplates(JSON.parse(fs.readFileSync(TEMPLATES_FILE, 'utf8')))
   }
-  return [...SYSTEM_TEMPLATES]
+  return mergeStudioTemplates(SYSTEM_TEMPLATES)
 }
 
 export async function saveStoredTemplates(templates: DocumentTemplate[]): Promise<void> {
@@ -54,17 +55,18 @@ export async function getAllTemplates(category?: DocumentCategory, includeArchiv
  * Resolves a template by ID, with robust fallback to category defaults or system defaults
  */
 export async function getTemplateById(id: string, category?: DocumentCategory): Promise<DocumentTemplate> {
-  const all = (await loadStoredTemplates()).filter(t => !t.archivedAt)
+  const stored = await loadStoredTemplates()
+  const all = stored.filter(t => !t.archivedAt)
 
   // 1. Direct match with an active template (unless generic 'default')
   if (id && id !== 'default' && id !== 'modern') {
-    const direct = all.find((t) => t.id === id)
-    if (direct && direct.isActive) return direct
+    const direct = stored.find((t) => t.id === id && (!category || t.category === category))
+    if (direct) return direct
   }
 
   // 2. Configured category active default
   if (category) {
-    const catDefault = all.find((t) => t.category === category && t.isDefault && t.isActive)
+    const catDefault = all.find((t) => t.category === category && t.isDefault && t.isActive && (id !== 'modern' || !isStudioTemplate(t.id)))
     if (catDefault) return catDefault
   }
 

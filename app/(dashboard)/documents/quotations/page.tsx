@@ -4,6 +4,7 @@ import { DOCUMENT_STATUS_LABELS as STATUS_LABELS, documentStatus, documentStatus
 import { requireSavedRow } from '@/lib/confirmed-write'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
 import { useState, useEffect, useMemo, Suspense } from 'react'
+import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useAdminDocumentPreview } from '@/hooks/use-admin-document-preview'
 import { DataTable } from '@/components/ui/data-table'
@@ -31,7 +32,6 @@ import { PublishDialog } from '@/components/ui/publish-dialog'
 import { UniversalTimeline } from '@/components/ui/version-timeline'
 import { useUser } from '@/components/user-provider'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
-import { fetchFounderProfile } from '@/lib/founder-helper'
 
 function offsetQuoteDateIso(days: number) {
   return new Date(Date.now() + days * 864e5).toISOString().slice(0, 10)
@@ -48,6 +48,7 @@ import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { LineItemsTable } from '@/components/ui/line-items-table'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
+import { modernDraftTemplate } from '@/lib/document-templates/studio-layout'
 import { LivePreviewPanel } from '@/components/ui/live-preview-panel'
 import { resolveConfiguredGstRate, resolveGstRate } from '@/lib/gst-utils'
 import { ProjectAssociationField } from '@/components/documents/project-association-field'
@@ -407,7 +408,7 @@ function QuotationsPageContent() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState('all')
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
-  const [templateId, setTemplateId] = useState<TemplateId>('modern')
+  const [templateId, setTemplateId] = useState<TemplateId>(() => modernDraftTemplate('Quotation'))
   const { previewDoc, setPreviewDoc, previewBlobUrl, previewLoading, openPreview, closePreview } = useDocumentPreview<Quote>()
   const [showPreviewPanel, setShowPreviewPanel] = useState(false)
   const { toast } = useToast()
@@ -609,16 +610,7 @@ function QuotationsPageContent() {
   const [publishDoc, setPublishDoc] = useState<Quote | null>(null)
   const [companyDocs, setCompanyDocs] = useState<any>(null)
 
-  useEffect(() => {
-    if (companyDocs?.defaultTemplateIds?.Quotation || companyDocs?.defaultTemplateId) {
-      let active = true
-      const nextTpl = companyDocs.defaultTemplateIds?.Quotation || companyDocs.defaultTemplateId
-      queueMicrotask(() => {
-        if (active) setTemplateId(nextTpl)
-      })
-      return () => { active = false }
-    }
-  }, [companyDocs])
+
 
   const [form, setForm] = useState(() => blankForm())
 
@@ -802,22 +794,6 @@ function QuotationsPageContent() {
     }
   }, [])
 
-
-  // Auto-fill founder details when creating new quotation
-  useEffect(() => {
-    if (showCreate && !editQuote) {
-      fetchFounderProfile().then(founder => {
-        if (founder) {
-          setForm(prev => ({
-            ...prev,
-            contact: founder.name,
-            email: founder.email,
-            phone: founder.phone
-          }))
-        }
-      })
-    }
-  }, [showCreate])
 
   // Derived
   const selSvcs = servicesData.filter(s => form.selectedIds.includes(s.id))
@@ -1583,7 +1559,7 @@ function QuotationsPageContent() {
         ]}
         primaryAction={{
           label: 'New Quotation',
-          onClick: () => { setForm(blankForm(companyDocs)); setShowCreate(true) },
+          onClick: () => { setForm(blankForm(companyDocs)); setTemplateId(modernDraftTemplate('Quotation', companyDocs?.defaultTemplateIds?.Quotation || companyDocs?.defaultTemplateId)); setShowCreate(true); setShowPreviewPanel(true) },
           icon: Plus,
           variant: 'gold'
         }}
@@ -1622,7 +1598,7 @@ function QuotationsPageContent() {
         emptyTitle="No quotations found"
         emptyDescription="Create your first quotation or adjust your filters."
         emptyIcon={FileText}
-        emptyAction={{ label: 'New Quotation', onClick: () => { setForm(blankForm(companyDocs)); setShowCreate(true) }, icon: Plus }}
+        emptyAction={{ label: 'New Quotation', onClick: () => { setForm(blankForm(companyDocs)); setTemplateId(modernDraftTemplate('Quotation', companyDocs?.defaultTemplateIds?.Quotation || companyDocs?.defaultTemplateId)); setShowCreate(true); setShowPreviewPanel(true) }, icon: Plus }}
       />
 
       {/* Create Drawer - split layout with live preview */}
@@ -1714,6 +1690,7 @@ function QuotationsPageContent() {
               <LivePreviewPanel
                 payload={form.client ? {
                   docType: 'Quotation',
+                  paymentScheduleObj: paymentSchedules.find(schedule => schedule.id === form.paymentScheduleId) || null,
                   docNumber: 'DRAFT-QUO',
                   date: form.issueDate,
                   validUntil: form.validUntil,
@@ -1959,6 +1936,12 @@ function QuotationsPageContent() {
         onClose={closePreview}
         filename={['Quotation', previewDoc?.docId, previewDoc?.client].filter(Boolean).join('_').replace(/\s+/g, '_') + '.pdf'}
         onDownload={() => { if (previewDoc) handleDownload(previewDoc) }}
+        actions={previewDoc && previewDoc.id !== 'preview' ? (
+          <Button size="sm" variant="outline" asChild>
+            <Link href={`/documents/invoices?fromQuotation=${encodeURIComponent(previewDoc.id)}`}>Create invoice draft</Link>
+          </Button>
+        ) : undefined}
+
         title={`Quotation - ${previewDoc?.client || ''}`}
         subTitle={previewDoc?.docId || ''}
         blobUrl={previewBlobUrl}

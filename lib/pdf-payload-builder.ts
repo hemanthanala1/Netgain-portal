@@ -1,3 +1,4 @@
+import { quotationFromHistory } from './quotation-invoice-source'
 import { SupabaseClient } from '@supabase/supabase-js'
 import { PdfPayload } from './pdf-template'
 import { getOrSetServerCache } from './server-cache'
@@ -128,7 +129,8 @@ export async function buildPdfPayload(
   const basePayload: Partial<PdfPayload> = {
     docType: docType as any,
     docNumber: doc.doc_id || doc.invoice_number || doc.quotation_number || doc.sow_number || doc.agreement_number || doc.number || doc.id,
-    date: doc.created_at || doc.created || doc.date,
+    date: (docType === 'Invoice' || docType === 'Quotation') ? (doc.created || doc.date || doc.created_at) : (doc.created_at || doc.created || doc.date),
+    templateFields: {isPublished:doc.published===true},
     validUntil: doc.valid_until || doc.due || (doc.validity_days ? `${doc.validity_days} Days` : undefined),
     status: doc.status,
     templateId: doc.template_id || 'modern',
@@ -356,6 +358,7 @@ export async function buildPdfPayload(
       return {
         ...basePayload,
         docType: 'Invoice',
+        templateFields: { ...basePayload.templateFields, paymentScheduleEntry, sourceQuotationRef: quotationFromHistory(doc.history)?.ref || '', notes: doc.notes || '' },
         content,
         items: scaledItems,
         subtotal: scaledSub,

@@ -3,7 +3,7 @@
 import { DOCUMENT_STATUS_LABELS as STATUS_LABELS, documentStatus, documentStatusLabel } from '@/lib/document-status'
 import { requireSavedRow } from '@/lib/confirmed-write'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
-import { useState, useEffect, useMemo, Suspense } from 'react'
+import { useState, useEffect, useMemo, useRef, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAdminDocumentPreview } from '@/hooks/use-admin-document-preview'
 import { DataTable } from '@/components/ui/data-table'
@@ -31,7 +31,7 @@ import { UniversalTimeline } from '@/components/ui/version-timeline'
 import { DocumentPreviewModal, useDocumentPreview } from '@/components/ui/document-preview-modal'
 import { useUser } from '@/components/user-provider'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
-import { fetchFounderProfile } from '@/lib/founder-helper'
+import { quoteMatchesInvoice, quotationFromHistory, type QuotationHistory, type QuotationSource } from '@/lib/quotation-invoice-source'
 
 function offsetInvoiceDateIso(days: number) {
   return new Date(Date.now() + days * 864e5).toISOString().slice(0, 10)
@@ -53,6 +53,8 @@ import { formatPaymentTimestamp } from '@/lib/date-format'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { LineItemsTable } from '@/components/ui/line-items-table'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
+import type { PdfPayload } from '@/lib/pdf-template'
+import { modernDraftTemplate } from '@/lib/document-templates/studio-layout'
 import { LivePreviewPanel } from '@/components/ui/live-preview-panel'
 import { resolveConfiguredGstRate, resolveGstRate } from '@/lib/gst-utils'
 import { ProjectAssociationField } from '@/components/documents/project-association-field'
@@ -66,7 +68,7 @@ type Invoice = {
   notes: string; amount: number; status: string; created: string; due: string
   projectId?: string
   template_id?: string
-  history: { date: string; action: string; canDownload?: boolean }[]
+  history: QuotationHistory[]
   paymentScheduleId?: string;
   paymentScheduleEntry?: string;
   invoiceTerms?: string;
@@ -157,6 +159,7 @@ function blankForm(initialDocs?: any) {
 
   return { 
     projectId: '',
+    quotationSource: undefined as QuotationSource | undefined,
     client: '', 
     contact: '', 
     email: '', 
@@ -201,7 +204,7 @@ function InvoicesPageContent() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState('all')
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
-  const [templateId, setTemplateId] = useState<TemplateId>('modern')
+  const [templateId, setTemplateId] = useState<TemplateId>(() => modernDraftTemplate('Invoice'))
   const { previewDoc, setPreviewDoc, previewBlobUrl, previewLoading, openPreview, closePreview } = useDocumentPreview<Invoice>()
   const [showPreviewPanel, setShowPreviewPanel] = useState(false)
   const { toast } = useToast()
@@ -398,16 +401,6 @@ function InvoicesPageContent() {
   const [publishDoc, setPublishDoc] = useState<Invoice | null>(null)
   const [companyDocs, setCompanyDocs] = useState<any>(null)
 
-  useEffect(() => {
-    if (companyDocs?.defaultTemplateIds?.Invoice || companyDocs?.defaultTemplateId) {
-      let active = true
-      const nextTpl = companyDocs.defaultTemplateIds?.Invoice || companyDocs.defaultTemplateId
-      queueMicrotask(() => {
-        if (active) setTemplateId(nextTpl)
-      })
-      return () => { active = false }
-    }
-  }, [companyDocs])
   const [businessTypes, setBusinessTypes] = useState<string[]>([
     'E-Commerce', 'D2C Brand', 'B2B Company', 'SaaS / Software', 'Service Business', 'Other'
   ])
@@ -470,6 +463,44 @@ function InvoicesPageContent() {
   const [form, setForm] = useState(() => blankForm())
 
   const searchParams = useSearchParams()
+
+  const quotationId = searchParams.get('fromQuotation')
+  const prefilledQuote = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!quotationId || prefilledQuote.current === quotationId || !isSupabaseConfigured()) return
+    let active = true
+    void (async () => {
+      try {
+        const [source, lines] = await Promise.all([
+          supabase.from('quotations').select('id,doc_id,client,contact,email,phone,client_address,business_type,gst,project_id,service_ids,discount_pct,gst_pct,payment_schedule_id,custom_subtotal').eq('id',quotationId).maybeSingle(),
+          supabase.from('quotation_items').select('service_id,service_name,description,quantity,unit_price,discount,tax,total').eq('quotation_id',quotationId).order('sort_order'),
+        ])
+        if (!active) return
+        if (!source.data || source.error || lines.error) throw new Error('The quotation or its line items could not be read.')
+        const q = source.data
+        prefilledQuote.current = quotationId
+        setEditInvoice(null)
+        setTemplateId(modernDraftTemplate('Invoice', companyDocs?.defaultTemplateIds?.Invoice || companyDocs?.defaultTemplateId))
+        setForm(prev => ({
+          ...prev,
+          quotationSource: {id:q.id,ref:q.doc_id,client:q.client,projectId:q.project_id||''},
+          client:q.client,contact:q.contact||'',email:q.email||'',phone:q.phone||'',clientAddress:q.client_address||'',
+          businessType:q.business_type||prev.businessType,gst:q.gst||'',projectId:q.project_id||'',
+          selectedIds:Array.isArray(q.service_ids)?q.service_ids:[],items:lines.data||[],
+          discountType:'percentage',discountValue:Number(q.discount_pct)||0,gstPct:Number(q.gst_pct)||0,
+          customSubtotal:q.custom_subtotal==null?null:Number(q.custom_subtotal),
+          paymentScheduleId:q.payment_schedule_id||'',paymentSchedulePointIndex:'none',
+        }))
+        setShowCreate(true)
+        setShowPreviewPanel(true)
+        window.history.replaceState({},'',window.location.pathname)
+      } catch (e) {
+        if(active) toast({title:'Could not prefill invoice',description:e instanceof Error?e.message:'Try opening the quotation again.',variant:'destructive'})
+      }
+    })()
+    return () => { active=false }
+  }, [quotationId, toast, companyDocs])
 
   useEffect(() => {
     const clientId = searchParams.get('clientId') || searchParams.get('prefill_client_id')
@@ -659,22 +690,6 @@ function InvoicesPageContent() {
   }, [])
 
 
-  // Auto-fill founder details when creating new invoice
-  useEffect(() => {
-    if (showCreate && !editInvoice) {
-      fetchFounderProfile().then(founder => {
-        if (founder) {
-          setForm(prev => ({
-            ...prev,
-            contact: founder.name,
-            email: founder.email,
-            phone: founder.phone
-          }))
-        }
-      })
-    }
-  }, [showCreate])
-
   const selSvcs = servicesData.filter(s => form.selectedIds.includes(s.id))
   
   // Calculate dynamic price for Paid Advertising services (catId === '3')
@@ -791,6 +806,7 @@ function InvoicesPageContent() {
       businessType: inv.businessType, 
       gst: inv.gst, 
       projectId: inv.projectId || '',
+      quotationSource: quotationFromHistory(inv.history),
       selectedIds: inv.serviceIds, 
       discountType: inv.discountType, 
       discountValue: inv.discountValue, 
@@ -1005,8 +1021,8 @@ function InvoicesPageContent() {
       templateFields: {
         issueDate: inv.created || '', dueDate: dueDate || inv.due || '', invoiceRef: docId,
         notes: inv.notes || '', invoiceNotes: inv.notes || '', invoicePaymentInstructions: inv.invoicePaymentInstructions || '',
-        invoiceAdditionalText: inv.invoiceAdditionalText || '', paymentScheduleEntry: paymentScheduleEntry || '',
-        paymentStatus: inv.status || '', paidAt: inv.paid_at || '',
+        invoiceAdditionalText: inv.invoiceAdditionalText || '', paymentScheduleEntry: paymentScheduleEntry || '', sourceQuotationRef: quotationFromHistory(inv.history)?.ref || '',
+        paymentStatus: inv.status || '', paidAt: inv.paid_at || '', isPublished: inv.published===true,
       },
       content: [
         `## Invoice Details`,
@@ -1048,6 +1064,16 @@ function InvoicesPageContent() {
         customTerms: inv.customTerms || getInvoiceTerms(inv, companyDocs),
       },
     }
+  }
+
+  function buildInvoiceDraftPreview(id = templateId) {
+    const draft: Invoice = {
+      ...form, id:'draft-preview',docId:'DRAFT-INV',created:form.issueDate,status:'draft',
+      serviceIds:form.selectedIds,amount:invoiceAmount,template_id:id,
+      history:form.quotationSource?[{date:'',action:'',sourceQuotation:form.quotationSource}]:[],
+    }
+    const entry = selectedMilestone ? `${selectedMilestone.label} (${selectedMilestone.pct}%)` : ''
+    return buildInvoicePdfPayload(draft,draft.serviceIds,draft.discountType,draft.discountValue,draft.gstPct,draft.docId,form.paymentScheduleId,entry,form.due)
   }
 
   async function buildAndDownloadPdf(
@@ -1115,20 +1141,27 @@ function InvoicesPageContent() {
 
   async function handleGenerate() {
     if (!form.client) { toast({ title: 'Company name required', variant: 'destructive' }); return }
-    if (form.selectedIds.length === 0) { toast({ title: 'Select at least one service', variant: 'destructive' }); return }
+    if (!form.items?.length && form.selectedIds.length === 0) { toast({ title: 'Add at least one billable line', variant: 'destructive' }); return }
+    if (form.quotationSource && !quoteMatchesInvoice(form.quotationSource, form)) {
+      toast({ title: 'Client or project no longer matches the linked quote', description: 'Restore the original details or remove the quotation link to save a standalone draft.', variant: 'destructive' }); return
+    }
     setGenerating(true)
     try {
       const docId = generateDocId('NG-INV')
       const targetId = nextInvoiceId()
       const targetCreated = form.issueDate || new Date().toISOString().slice(0,10)
       const targetDue = form.due || offsetInvoiceDateIso(10)
-      const targetHistory = [{ date: new Date().toISOString().split('T')[0], action: 'Document generated', canDownload: true }]
+      const targetHistory: QuotationHistory[] = [{ date: new Date().toISOString(), action: form.quotationSource ? `Draft prepared from ${form.quotationSource.ref}` : 'Document generated', canDownload: true, ...(form.quotationSource ? {sourceQuotation:form.quotationSource} : {}) }]
 
       const selectedSchedule = form.paymentScheduleId ? paymentSchedules.find(p => p.id === form.paymentScheduleId) : null
       const selectedMilestoneIndex = form.paymentSchedulePointIndex !== 'none' ? Number(form.paymentSchedulePointIndex) : -1
       const selectedMilestone = (selectedSchedule && selectedMilestoneIndex >= 0) ? selectedSchedule.points[selectedMilestoneIndex] : null
       const finalAmount = selectedMilestone ? Math.round((grandTotal * (selectedMilestone.pct / 100)) * 100) / 100 : grandTotal
       const milestoneText = selectedMilestone ? `${selectedMilestone.label} (${selectedMilestone.pct}%)` : ''
+      if (form.quotationSource && milestoneText && invoices.some(item => quotationFromHistory(item.history)?.id === form.quotationSource?.id && item.paymentScheduleEntry === milestoneText && !['void','cancelled','archived'].includes(item.status.toLowerCase()))) {
+        toast({ title:'Invoice already exists for this quotation milestone', description:'Open the existing invoice rather than creating another.',variant:'destructive' })
+        return
+      }
 
       const newInv: Invoice = { 
         id: targetId, 
@@ -1212,7 +1245,7 @@ function InvoicesPageContent() {
         }
 
         if (form.items && form.items.length > 0) {
-          void supabase.from('invoice_items').insert(
+          const { error: itemsErr } = await supabase.from('invoice_items').insert(
             form.items.map((item, idx) => ({
               invoice_id: targetId,
               service_id: item.service_id || null,
@@ -1225,11 +1258,13 @@ function InvoicesPageContent() {
               total: item.total,
               sort_order: idx
             }))
-          ).then(({ error: itemsErr }) => {
-            if (itemsErr) {
-              toast({ title: 'Error saving invoice items', description: itemsErr.message, variant: 'destructive' })
-            }
-          })
+          )
+          if (itemsErr) {
+            const cleanup = await supabase.from('invoices').delete().eq('id',targetId).eq('status','draft').select('id').maybeSingle()
+            const cleanupError = cleanup.error || !cleanup.data
+            toast({title:cleanupError?'Invoice draft needs review':'Draft not saved',description:cleanupError?`${docId} may be missing items. Review it before sharing.`:itemsErr.message,variant:'destructive'})
+            return
+          }
         }
       }
 
@@ -1238,7 +1273,8 @@ function InvoicesPageContent() {
       setCachedData('invoices', { invoices: updatedInvoices, servicesData, paymentSchedules, companyDocs })
       invalidateCache('dashboard')
       setShowCreate(false); setForm(blankForm(companyDocs))
-      toast({ title: '✅ Invoice Created!', description: `${docId} saved. Use Actions → Download to get the PDF.` })
+      toast({ title: 'Invoice draft saved', description: docId })
+      void handlePreview(newInv)
     } catch (e: any) { toast({ title: 'PDF Error', description: e.message, variant: 'destructive' }) }
     finally { setGenerating(false) }
   }
@@ -1246,6 +1282,11 @@ function InvoicesPageContent() {
 
   async function handleSaveEdit() {
     if (!editInvoice) return
+    const originalQuote = quotationFromHistory(editInvoice.history)
+    if (originalQuote && !quoteMatchesInvoice(originalQuote, form)) {
+      toast({title:'This draft is linked to a different client or project',description:'Keep the original client and project or create a new standalone draft.',variant:'destructive'})
+      return
+    }
     setGenerating(true)
     const targetHistory = [...editInvoice.history, { date: new Date().toISOString().split('T')[0], action: 'Document updated', canDownload: true }]
 
@@ -1566,7 +1607,7 @@ function InvoicesPageContent() {
         ]}
         primaryAction={{
           label: 'New Invoice',
-          onClick: () => { setForm(blankForm(companyDocs)); setShowCreate(true) },
+          onClick: () => { setForm(blankForm(companyDocs)); setTemplateId(modernDraftTemplate('Invoice', companyDocs?.defaultTemplateIds?.Invoice || companyDocs?.defaultTemplateId)); setShowCreate(true); setShowPreviewPanel(true) },
           icon: Plus,
           variant: 'gold'
         }}
@@ -1605,7 +1646,7 @@ function InvoicesPageContent() {
         emptyTitle="No invoices found"
         emptyDescription="Create your first invoice or adjust your filters."
         emptyIcon={Receipt}
-        emptyAction={{ label: 'New Invoice', onClick: () => { setForm(blankForm(companyDocs)); setShowCreate(true) }, icon: Plus }}
+        emptyAction={{ label: 'New Invoice', onClick: () => { setForm(blankForm(companyDocs)); setTemplateId(modernDraftTemplate('Invoice', companyDocs?.defaultTemplateIds?.Invoice || companyDocs?.defaultTemplateId)); setShowCreate(true); setShowPreviewPanel(true) }, icon: Plus }}
       />
 
       <Drawer
@@ -1621,8 +1662,8 @@ function InvoicesPageContent() {
               {showPreviewPanel ? 'Hide Preview' : 'Show Preview'}
             </Button>
             <Button variant="outline" size="sm" onClick={() => { setShowCreate(false); setForm(blankForm(companyDocs)) }}>Cancel</Button>
-            <Button variant="gold" size="sm" onClick={handleGenerate} disabled={generating || (form.items?.length ?? 0) === 0}>
-              {generating ? <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />Generating...</> : `Generate Invoice${invoiceAmount > 0 ? ` (${formatCurrency(invoiceAmount)})` : ''}`}
+            <Button variant="gold" size="sm" onClick={handleGenerate} disabled={generating || (!form.items?.length && form.selectedIds.length === 0)}>
+              {generating ? <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />Generating...</> : `Save invoice draft${invoiceAmount > 0 ? ` (${formatCurrency(invoiceAmount)})` : ''}`}
             </Button>
           </>
         }
@@ -1630,6 +1671,12 @@ function InvoicesPageContent() {
         <div className={showPreviewPanel ? 'grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(360px,36%)]' : ''}>
           {/* Left: Form */}
           <div className="min-w-0 overflow-auto">
+            {form.quotationSource && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 p-3 text-sm">
+                <span>From quotation <a className="font-semibold underline" href={`/documents/quotations?previewDocument=${encodeURIComponent(form.quotationSource.id)}`}>{form.quotationSource.ref}</a>. Review the amounts and choose the milestone to bill.</span>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setForm(previous => ({...previous,quotationSource:undefined}))}>Remove link</Button>
+              </div>
+            )}
             {/* Template Selector */}
             <div className="mb-5 pb-5 border-b border-border">
               <p className="text-xs font-bold uppercase tracking-wider text-gold mb-3">Document Template</p>
@@ -1638,41 +1685,7 @@ function InvoicesPageContent() {
                 value={templateId}
                 onChange={setTemplateId}
                 onPreview={async (id) => {
-                  const hasItems = (form.items && form.items.length > 0) || selSvcs.length > 0
-                  const previewItems = (form.items && form.items.length > 0)
-                    ? form.items.map((it: any) => ({
-                        serviceName: it.service_name,
-                        finalPrice: Number(it.unit_price) || 0,
-                        quantity: Number(it.quantity) || 1,
-                        deliverables: it.description ? it.description.split('\n').filter(Boolean) : [],
-                      }))
-                    : selSvcs.length > 0
-                      ? selSvcs.map((s) => ({ serviceName: s.name, finalPrice: s.price, quantity: 1, deliverables: s.deliverables || [] }))
-                      : [{ serviceName: 'Growth Retainer & Performance Marketing', finalPrice: 25000, quantity: 1, deliverables: ['Campaign Strategy & Funnel Setup', 'Monthly Creative & Ad Management'] }]
-                  const pSub = hasItems ? subtotal : 25000
-                  const pDisc = hasItems ? discAmt : 0
-                  const pGstRate = resolveGstRate(form.gstPct, 0)
-                  const pTot = hasItems ? invoiceAmount : Math.round(25000 * (1 + pGstRate / 100) * 100) / 100
-                  const previewPayload = {
-                    docType: 'Invoice' as const,
-                    docNumber: 'PREVIEW-INV',
-                    date: form.issueDate,
-                    validUntil: form.due || new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10),
-                    templateId: id,
-                    clientName: form.contact || form.client || 'Preview Client',
-                    projectTitle: 'Invoice Preview',
-                    companyName: form.client || 'Preview Company',
-                    clientInfo: { business: form.businessType || 'Digital Business', mobile: form.phone, email: form.email, gst: form.gst, address: form.clientAddress },
-                    items: previewItems,
-                    subtotal: pSub,
-                    discountTotal: pDisc,
-                    grandTotal: pTot,
-                    docsSettings: {
-                      gstRate: String(pGstRate),
-                      invoiceNotes: form.notes || companyDocs?.invoiceNotes || '',
-                      customTerms: form.customTerms || getInvoiceTerms(form, companyDocs),
-                    },
-                  }
+                  const previewPayload=buildInvoiceDraftPreview(id)
                   try {
                     await openPreview({ ...form, docId: 'PREVIEW-INV', id: 'preview' } as any, async () => {
                       const customUrl = await renderUploadedTemplate('Invoice', previewPayload, false)
@@ -1986,37 +1999,7 @@ function InvoicesPageContent() {
           {showPreviewPanel && (
             <div className="order-first h-[62dvh] min-w-0 lg:sticky lg:top-4 lg:order-last lg:h-[calc(100dvh-13rem)]">
               <LivePreviewPanel
-                payload={form.client ? {
-                  docType: 'Invoice',
-                  docNumber: (form as any).docId || 'DRAFT-INV',
-                  date: form.issueDate,
-                  validUntil: form.due || undefined,
-                  templateId,
-                  clientName: form.contact || form.client,
-                  projectTitle: `Invoice - ${(form as any).docId || 'Preview'}`,
-                  companyName: form.client,
-                  clientInfo: { business: form.businessType, mobile: form.phone, email: form.email, gst: form.gst, address: form.clientAddress },
-                  items: (form.items && form.items.length > 0)
-                    ? form.items.map((it: any) => ({
-                        serviceName: it.service_name,
-                        finalPrice: Number(it.unit_price) || 0,
-                        quantity: Number(it.quantity) || 1,
-                        deliverables: it.description ? it.description.split('\n').filter(Boolean) : [],
-                      }))
-                    : selSvcs.map((s) => ({ serviceName: s.name, finalPrice: s.price, quantity: 1, deliverables: s.deliverables || [] })),
-                  subtotal,
-                  discountTotal: discAmt,
-                  grandTotal: invoiceAmount,
-                  templateFields: {
-                    issueDate: form.issueDate || '', dueDate: form.due || '', invoiceRef: (form as any).docId || 'DRAFT-INV',
-                    notes: form.notes || '', invoiceNotes: form.notes || '', paymentScheduleEntry: (form as any).paymentScheduleEntry || '',
-                  },
-                  docsSettings: {
-                    gstRate: String(form.gstPct),
-                    invoiceNotes: form.notes,
-                    customTerms: form.customTerms || getInvoiceTerms(form, companyDocs),
-                  },
-                } : null}
+                payload={form.client ? buildInvoiceDraftPreview() as PdfPayload : null}
                 visible
               />
             </div>
