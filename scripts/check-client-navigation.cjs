@@ -9,21 +9,21 @@ function visit(node) {
 }
 visit(source);
 const window = {location: {href:'https://portal.invalid/client/dashboard?tab=dashboard'}, history:{pushState(_state,_title,url){window.location.href = String(url); pushes++;}}};
-let pushes=0, selected=null, tracked=0;
+let pushes=0, selected=null;
 const doc={id:'doc & 1',type:'SOW'}, docs=[doc];
-const context={URL,window,setActiveTabState:()=>{},docs,session:{clientId:'client'},openedDocument:{current:''},setSelectedDoc:d=>{selected=d},setDocumentLoading:()=>{},setDocumentError:()=>{},setDocumentRetryKey:()=>{},trackActivity:()=>{tracked++},searchParams:null};
+const context={URL,window,setActiveTabState:()=>{},docs,session:{clientId:'client'},openedDocument:{current:''},setSelectedDoc:d=>{selected=d},setDocumentLoading:()=>{},setDocumentError:()=>{},setDocumentRetryKey:()=>{},searchParams:null};
 vm.createContext(context);
 vm.runInContext(ts.transpileModule(navigation,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);
 context.setActiveTab('documents',{doc:doc.id,type:doc.type});
 context.searchParams=new URL(window.location.href).searchParams;
 const run=()=>vm.runInContext('(function()' + documentEffect + ')()',context);
-run(); assert.equal(selected,doc); assert.equal(tracked,1);
-run(); assert.equal(tracked,1);
+run(); assert.equal(selected,doc); assert.equal(context.openedDocument.current,JSON.stringify(["client",doc.type,doc.id]));
+run(); assert.equal(context.openedDocument.current,JSON.stringify(["client",doc.type,doc.id]));
 context.setActiveTab('documents',{doc:doc.id,type:doc.type}); assert.equal(pushes,1);
 context.setActiveTab('projects',{project:'project / 2'}); assert.equal(new URL(window.location.href).searchParams.get('project'),'project / 2'); assert.equal(new URL(window.location.href).searchParams.has('doc'),false);
 context.searchParams=new URLSearchParams('tab=documents&doc=foreign&type=SOW'); run(); assert.equal(selected,null);
 context.searchParams=new URLSearchParams({tab:'documents',doc:doc.id,type:'Invoice'}); run(); assert.equal(selected,null);
-context.searchParams=new URLSearchParams({tab:'documents',doc:doc.id,type:'SOW'}); run(); assert.equal(selected,doc); assert.equal(tracked,2);
+context.searchParams=new URLSearchParams({tab:'documents',doc:doc.id,type:'SOW'}); run(); assert.equal(selected,doc); assert.equal(context.openedDocument.current,JSON.stringify(["client",doc.type,doc.id]));
 context.searchParams=new URLSearchParams('tab=dashboard'); run(); assert.equal(selected,null);
 console.log('Navigation checks passed: encoded IDs, duplicate history prevention, document restore, close/back state, unavailable and mismatched types.');
 

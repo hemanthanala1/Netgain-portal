@@ -1,5 +1,6 @@
 'use client'
 
+import { documentStatus } from '@/lib/document-status'
 import { useState } from 'react'
 import {
   BarChart3, Briefcase, Calendar, ChevronRight, Clock,
@@ -120,7 +121,7 @@ export function HomeSection({
   })
 
   const completedDocsCount = docs.filter((d) => ['completed', 'signed', 'paid', 'approved'].includes(d.status.toLowerCase())).length
-  const pendingDocsCount = docs.filter((d) => ['published', 'viewed', 'pending', 'sent', 'draft'].includes(d.status.toLowerCase())).length
+  const pendingDocsCount = docs.filter((d) => ['payment due', 'overdue', 'needs revision'].includes(documentStatus(d.type, { ...d.raw, status: d.status, signed_at: d.signed_at }, true)) || (['Quotation', 'SOW', 'Agreement'].includes(d.type) && documentStatus(d.type, { ...d.raw, status: d.status, signed_at: d.signed_at }, true) === 'published')).length
   const revisionDocsCount = docs.filter((d) => ['needs revision', 'rejected', 'declined', 'overdue'].includes(d.status.toLowerCase())).length
   const otherDocsCount = Math.max(0, docs.length - completedDocsCount - pendingDocsCount - revisionDocsCount)
 

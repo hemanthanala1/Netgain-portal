@@ -20,13 +20,19 @@ export async function resolveDocumentToken(token: unknown, activeOnly = false) {
 }
 
 // A signing link grants access to its single published document, never the client's other records.
-export async function canReadDocument(request: NextRequest, document: any, type: string, token?: string | null) {
+export async function documentReadAudience(request: NextRequest, document: any, type: string, token?: string | null): Promise<'staff' | 'client' | 'link' | null> {
   if (token) {
     const link = await resolveDocumentToken(token)
-    return Boolean(link && link.document_id === document.id && link.document_type === type && isClientVisibleDocument(document))
+    if (!link || link.document_id !== document.id || link.document_type !== type || !isClientVisibleDocument(document)) return null
+    const staff = await authenticateStaffRequest(request, 'documents:read')
+    return staff.user ? 'staff' : 'link'
   }
   const staff = await authenticateStaffRequest(request, 'documents:read')
-  if (staff.user) return true
+  if (staff.user) return 'staff'
   const client = await authenticateClientRequest(request)
-  return Boolean(client.session && document.client_id === client.session.clientId && isClientVisibleDocument(document))
+  return client.session && document.client_id === client.session.clientId && isClientVisibleDocument(document) ? 'client' : null
+}
+
+export async function canReadDocument(request: NextRequest, document: any, type: string, token?: string | null) {
+  return Boolean(await documentReadAudience(request, document, type, token))
 }

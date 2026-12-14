@@ -1,4 +1,7 @@
 'use client'
+
+import { DOCUMENT_STATUS_LABELS as STATUS_LABELS, documentStatus, documentStatusLabel } from '@/lib/document-status'
+import { requireSavedRow } from '@/lib/confirmed-write'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
 import { useState, useEffect, useMemo, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -52,18 +55,7 @@ import { renderUploadedTemplate } from '@/lib/document-templates/client-render'
 
 
 
-const STATUS_OPTS = ['draft', 'sent', 'published', 'viewed', 'needs revision', 'approved', 'rejected', 'completed', 'signed']
-const STATUS_LABELS: Record<string, string> = { 
-  draft: 'Draft', 
-  sent: 'Sent', 
-  published: 'Published',
-  viewed: 'Viewed',
-  'needs revision': 'Needs Revision',
-  approved: 'Approved', 
-  rejected: 'Rejected', 
-  completed: 'Completed',
-  signed: 'Signed'
-}
+const EDITABLE_STATUS = ['draft', 'needs revision']
 
 type Quote = {
   id: string; docId: string; client: string; contact: string; email: string; phone: string; clientAddress?: string
@@ -435,10 +427,10 @@ function QuotationsPageContent() {
             <div className="flex items-center gap-1.5 mt-1 text-[10px]">
               <span className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${q.visibility_status === 'hidden' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-purple-500/10 text-purple-400 border-purple-500/20'}`} title={q.visibility_status === 'hidden' ? 'Hidden from Client Portal' : 'Published to Client Portal'}>
                 <Globe className="h-2.5 w-2.5" />
-                {q.visibility_status === 'hidden' ? 'Hidden' : `V${q.published_version || 1}`}
+                {q.visibility_status === 'hidden' ? 'Hidden' : `Published · V${q.published_version || 1}`}
               </span>
-              {q.viewed_at && <span className="text-blue-400 font-medium border border-blue-500/20 bg-blue-500/5 px-1 py-0.5 rounded" title={`Viewed at ${formatDate(q.viewed_at)}`}>Viewed</span>}
-              {q.downloaded_at && <span className="text-green-400 font-medium border border-green-500/20 bg-green-500/5 px-1 py-0.5 rounded" title={`Downloaded at ${formatDate(q.downloaded_at)}`}>DL</span>}
+              {q.viewed_at && <span className="text-blue-400 font-medium border border-blue-500/20 bg-blue-500/5 px-1 py-0.5 rounded" title={`PDF opened at ${formatDate(q.viewed_at)}`} >Opened</span>}
+              {q.downloaded_at && <span className="text-green-400 font-medium border border-green-500/20 bg-green-500/5 px-1 py-0.5 rounded" title={`Downloaded at ${formatDate(q.downloaded_at)}`}>Download served</span>}
               {q.signed_at && <span className="text-emerald-400 font-medium border border-emerald-500/20 bg-emerald-500/5 px-1 py-0.5 rounded" title={`Signed at ${formatDate(q.signed_at)}`}>Signed</span>}
             </div>
           ) : (
@@ -491,16 +483,16 @@ function QuotationsPageContent() {
     },
     {
       header: 'Status',
-      accessor: 'status',
+      accessor: 'displayStatus',
       sortable: true,
       cell: (q: Quote) => (
         <div onClick={e => e.stopPropagation()}>
-          <Select value={q.status} onValueChange={v => updateStatus(q.id, v)}>
-            <SelectTrigger className={`h-7 w-28 text-xs border ${getDocStatusColor(q.status)}`}>
-              <SelectValue />
+          <Select value={documentStatus('Quotation', q)} disabled={['signed', 'paid', 'approved', 'completed', 'converted', 'archived'].includes(documentStatus('Quotation', q))} onValueChange={v => updateStatus(q.id, v)}>
+            <SelectTrigger aria-label="Document status" className={`h-7 w-36 text-xs border ${getDocStatusColor(documentStatus('Quotation', q))}`}>
+              <SelectValue>{documentStatusLabel(documentStatus('Quotation', q))}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              {STATUS_OPTS.map(s => <SelectItem key={s} value={s} className="text-xs">{STATUS_LABELS[s]}</SelectItem>)}
+              {EDITABLE_STATUS.filter(v => v !== 'draft' || !q.published).map(v => <SelectItem key={v} value={v}>{documentStatusLabel(v)}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
@@ -877,7 +869,7 @@ function QuotationsPageContent() {
 
   const filtered = quotes.filter(q => {
     const matchSearch = q.client.toLowerCase().includes(search.toLowerCase()) || q.docId.toLowerCase().includes(search.toLowerCase()) || q.contact.toLowerCase().includes(search.toLowerCase())
-    const matchStatus = statusFilter === 'all' || q.status === statusFilter
+    const matchStatus = statusFilter === 'all' || documentStatus('Quotation', q) === statusFilter
     return matchSearch && matchStatus
   })
 
@@ -1459,14 +1451,14 @@ function QuotationsPageContent() {
 
     if (isSupabaseConfigured()) {
       try {
-        const { error } = await supabase.from('quotations').update({
+        const { error, data } = await supabase.from('quotations').update({
           status,
           history: updatedHistory
-        }).eq('id', id)
-        if (error) {
+        }).eq('id', id).select('id').maybeSingle()
+        if (error || !data) {
           setQuotes(prevQuotes)
           setCachedData('quotations', { quotes: prevQuotes, servicesData, paymentSchedules, companyDocs })
-          toast({ title: 'Error updating status', description: error.message, variant: 'destructive' })
+          toast({ title: 'Error updating status', description: error?.message || 'No change was saved.', variant: 'destructive' })
         }
       } catch (err: any) {
         setQuotes(prevQuotes)
@@ -1494,7 +1486,8 @@ function QuotationsPageContent() {
         published_by: user?.email || 'Founder/Admin',
         published_at: new Date().toISOString(),
         visibility_status: 'visible',
-        status: 'published',
+        viewed_at: null,
+        downloaded_at: null,
         published_version: 1
       }
       logMessage = 'Document published to Client Portal'
@@ -1503,7 +1496,6 @@ function QuotationsPageContent() {
         published: false,
         published_by: null,
         published_at: null,
-        status: 'approved'
       }
       logMessage = 'Document unpublished from Client Portal'
     } else if (action === 'hide') {
@@ -1522,8 +1514,9 @@ function QuotationsPageContent() {
         published_by: user?.email || 'Founder/Admin',
         published_at: new Date().toISOString(),
         visibility_status: 'visible',
+        viewed_at: null,
+        downloaded_at: null,
         published_version: nextVer,
-        status: 'published'
       }
       logMessage = `Document republished (Version ${nextVer})`
     } else if (action === 'replace') {
@@ -1532,23 +1525,27 @@ function QuotationsPageContent() {
         published_by: user?.email || 'Founder/Admin',
         published_at: new Date().toISOString(),
         visibility_status: 'visible',
-        status: 'published'
+        viewed_at: null,
+        downloaded_at: null,
       }
       logMessage = 'Document replaced with updated version'
     }
 
     const updatedHistory = [
       ...(publishDoc.history || []),
+      ...(['publish', 'republish', 'replace'].includes(action) ? [
+        ...(publishDoc.viewed_at ? [{ date: publishDoc.viewed_at, action: 'PDF opened on previous publication' }] : []),
+        ...(publishDoc.downloaded_at ? [{ date: publishDoc.downloaded_at, action: 'PDF download served on previous publication' }] : []),
+      ] : []),
       { date: new Date().toISOString().split('T')[0], action: logMessage }
     ]
     updates.history = updatedHistory
 
     if (isSupabaseConfigured()) {
-      const { error } = await supabase
+      requireSavedRow(await supabase
         .from('quotations')
         .update(updates)
-        .eq('id', id)
-      if (error) throw error
+        .eq('id', id).select('id').maybeSingle())
     }
 
     const updatedQuotes = quotes.map(q => q.id === id ? { ...q, ...updates } : q)
@@ -1607,7 +1604,7 @@ function QuotationsPageContent() {
       </div>
 
       <DataTable
-        data={quotes}
+        data={quotes.map(row => ({ ...row, displayStatus: documentStatus('Quotation', row) }))}
         columns={columns}
         searchPlaceholder="Search quotations by client, contact, or ID..."
         searchKeys={['client', 'contact', 'docId']}
@@ -1618,14 +1615,14 @@ function QuotationsPageContent() {
         bulkActions={[
           { label: 'Delete Selected', action: 'delete', variant: 'destructive', icon: Trash2 },
           { label: 'Mark Approved', action: 'status_approved', icon: FileText },
-          { label: 'Mark Signed', action: 'status_signed', icon: FileText }
+
         ]}
         onBulkAction={handleBulkAction}
         filterDefs={[
           {
-            key: 'status',
+            key: 'displayStatus',
             label: 'Status',
-            options: STATUS_OPTS.map(s => ({ label: STATUS_LABELS[s], value: s }))
+            options: Array.from(new Set(quotes.map(row => documentStatus('Quotation', row)))).sort().map(s => ({ label: documentStatusLabel(s), value: s }))
           }
         ]}
         emptyTitle="No quotations found"
@@ -1900,6 +1897,7 @@ function QuotationsPageContent() {
               )
             : undefined
 
+          let sentHistory = [...(quoteObj.history || [])]
           for (const method of methods) {
             let recipient = ''
             let message = ''
@@ -1943,11 +1941,13 @@ function QuotationsPageContent() {
               const err = await res.json()
               throw new Error(err.error || `Failed to send via ${method}`)
             }
+            sentHistory = [...sentHistory, { date: new Date().toISOString(), action: `Sent via ${method}` }]
+            if (isSupabaseConfigured()) {
+              const saved = await supabase.from('quotations').update({ history: sentHistory }).eq('id', shareDoc.id).select('id').maybeSingle()
+              if (saved.error || !saved.data) toast({ title: 'Sent, but document history could not be saved', variant: 'destructive' })
+            }
           }
 
-          if (!['sent', 'accepted', 'approved', 'converted'].includes(quoteObj.status)) {
-            updateStatus(shareDoc.id, 'sent')
-          }
         }}
       />
 

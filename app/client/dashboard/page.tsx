@@ -556,19 +556,6 @@ function ClientDashboardContent() {
   }, [session, refreshAllSections])
 
   // ── 3. Document navigation & approval deep-link restoration ────────────
-  const trackActivity = async (doc: ClientDoc, action: 'view' | 'download' | 'sign' | 'approve') => {
-    if (action !== 'view' && action !== 'download') return
-    try {
-      await fetch('/api/document-actions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'log_timeline', id: doc.id, type: doc.type, event: action === 'view' ? 'viewed' : 'downloaded' }),
-      })
-    } catch (err) {
-      console.error(err)
-    }
-  }
-
   const openDoc = useCallback((doc: ClientDoc) => {
     setActiveTab(doc.type === 'Invoice' ? 'invoices' : 'documents', { doc: doc.id, type: doc.type })
   }, [])
@@ -592,7 +579,6 @@ function ClientDashboardContent() {
     setDocumentLoading(true)
     setDocumentError('')
     setDocumentRetryKey(0)
-    void trackActivity(target, 'view')
   }, [searchParams, docs, session?.clientId])
 
   const selectedProjectId = useMemo(() => {
@@ -615,7 +601,6 @@ function ClientDashboardContent() {
       ? `/api/document-pdf?token=${doc.token}&v=${cacheBuster}&download=1`
       : `/api/document-pdf?id=${doc.id}&type=${doc.type}&v=${cacheBuster}&download=1`
     window.open(url, '_blank')
-    void trackActivity(doc, 'download')
   }, [pdfRevision])
 
   const printDocument = () => {
@@ -639,13 +624,12 @@ function ClientDashboardContent() {
   const handleApproveDoc = async () => {
     if (!selectedDoc) return
     const docSnap = selectedDoc
-    const approvedAt = new Date().toISOString()
     setSubmittingAction(true)
     patchCachedDoc(
       d => d.id === docSnap.id && d.type === docSnap.type,
-      d => ({ ...d, status: 'approved', signed_at: approvedAt, raw: { ...d.raw, status: 'approved', signed_at: approvedAt } })
+      d => ({ ...d, status: 'approved', raw: { ...d.raw, status: 'approved' } })
     )
-    setSelectedDoc(prev => prev ? { ...prev, status: 'approved', signed_at: approvedAt, raw: { ...prev.raw, status: 'approved', signed_at: approvedAt } } : null)
+    setSelectedDoc(prev => prev ? { ...prev, status: 'approved', raw: { ...prev.raw, status: 'approved' } } : null)
     setPdfRevision(r => r + 1)
     try {
       const response = await fetch('/api/document-actions', {

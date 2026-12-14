@@ -1,4 +1,6 @@
 'use client'
+
+import { requireSavedRow } from '@/lib/confirmed-write'
 import { Suspense, useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -188,7 +190,8 @@ function MarketingIntelligencePageContent() {
         published_by: user?.email || 'Founder/Admin',
         published_at: new Date().toISOString(),
         visibility_status: 'visible',
-        status: 'published',
+        viewed_at: null,
+        downloaded_at: null,
         published_version: 1
       }
       logMessage = 'Document published to Client Portal'
@@ -197,7 +200,6 @@ function MarketingIntelligencePageContent() {
         published: false,
         published_by: null,
         published_at: null,
-        status: 'draft'
       }
       logMessage = 'Document unpublished from Client Portal'
     } else if (action === 'hide') {
@@ -216,8 +218,9 @@ function MarketingIntelligencePageContent() {
         published_by: user?.email || 'Founder/Admin',
         published_at: new Date().toISOString(),
         visibility_status: 'visible',
+        viewed_at: null,
+        downloaded_at: null,
         published_version: nextVer,
-        status: 'published'
       }
       logMessage = `Document republished (Version ${nextVer})`
     } else if (action === 'replace') {
@@ -226,23 +229,27 @@ function MarketingIntelligencePageContent() {
         published_by: user?.email || 'Founder/Admin',
         published_at: new Date().toISOString(),
         visibility_status: 'visible',
-        status: 'published'
+        viewed_at: null,
+        downloaded_at: null,
       }
       logMessage = 'Document replaced with updated version'
     }
 
     const updatedHistory = [
       ...(publishDoc.history || []),
+      ...(['publish', 'republish', 'replace'].includes(action) ? [
+        ...(publishDoc.viewed_at ? [{ date: publishDoc.viewed_at, action: 'PDF opened on previous publication' }] : []),
+        ...(publishDoc.downloaded_at ? [{ date: publishDoc.downloaded_at, action: 'PDF download served on previous publication' }] : []),
+      ] : []),
       { date: new Date().toISOString().split('T')[0], action: logMessage }
     ]
     updates.history = updatedHistory
 
     if (isSupabaseConfigured()) {
-      const { error } = await supabase
+      requireSavedRow(await supabase
         .from('marketing_reports')
         .update(updates)
-        .eq('id', id)
-      if (error) throw error
+        .eq('id', id).select('id').maybeSingle())
     }
 
     const updatedList = reports.map(r => r.id === id ? { ...r, ...updates } : r)
@@ -374,10 +381,10 @@ function MarketingIntelligencePageContent() {
                     <div className="flex items-center gap-1.5 mt-1 text-[10px]">
                       <span className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${r.visibility_status === 'hidden' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-purple-500/10 text-purple-400 border-purple-500/20'}`} title={r.visibility_status === 'hidden' ? 'Hidden from Client Portal' : 'Published to Client Portal'}>
                         <Globe className="h-2.5 w-2.5" />
-                        {r.visibility_status === 'hidden' ? 'Hidden' : `V${r.published_version || 1}`}
+                        {r.visibility_status === 'hidden' ? 'Hidden' : `Published · V${r.published_version || 1}`}
                       </span>
-                      {r.viewed_at && <span className="text-blue-400 font-medium border border-blue-500/20 bg-blue-500/5 px-1 py-0.5 rounded" title={`Viewed at ${formatDate(r.viewed_at)}`}>Viewed</span>}
-                      {r.downloaded_at && <span className="text-green-400 font-medium border border-green-500/20 bg-green-500/5 px-1 py-0.5 rounded" title={`Downloaded at ${formatDate(r.downloaded_at)}`}>DL</span>}
+                      {r.viewed_at && <span className="text-blue-400 font-medium border border-blue-500/20 bg-blue-500/5 px-1 py-0.5 rounded" title={`Viewed at ${formatDate(r.viewed_at)}`}>Opened</span>}
+                      {r.downloaded_at && <span className="text-green-400 font-medium border border-green-500/20 bg-green-500/5 px-1 py-0.5 rounded" title={`Downloaded at ${formatDate(r.downloaded_at)}`}>Download served</span>}
                     </div>
                   ) : (
                     <div className="text-[10px] text-muted-foreground/50 mt-1">Not Published</div>

@@ -1,4 +1,7 @@
 'use client'
+
+import { DOCUMENT_STATUS_LABELS as STATUS_LABELS, documentStatus, documentStatusLabel } from '@/lib/document-status'
+import { requireSavedRow } from '@/lib/confirmed-write'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
 import { useState, useEffect, useMemo, useRef, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -47,7 +50,7 @@ import { ProjectAssociationField } from '@/components/documents/project-associat
 import { renderUploadedTemplate } from '@/lib/document-templates/client-render'
 
 const AGR_TYPES = ['Service Agreement', 'Retainer Agreement', 'NDA', 'Freelance Contract', 'Partnership Agreement']
-const STATUS_OPTS = ['draft', 'sent', 'published', 'viewed', 'needs revision', 'signed', 'completed', 'expired', 'rejected']
+const EDITABLE_STATUS = ['draft', 'needs revision']
 
 type Agreement = {
   id: string; docId: string; client: string; contact: string; phone: string; email: string; clientAddress?: string
@@ -158,10 +161,10 @@ function AgreementsPageContent() {
             <div className="flex items-center gap-1.5 mt-1 text-[10px]">
               <span className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${a.visibility_status === 'hidden' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-purple-500/10 text-purple-400 border-purple-500/20'}`} title={a.visibility_status === 'hidden' ? 'Hidden from Client Portal' : 'Published to Client Portal'}>
                 <Globe className="h-2.5 w-2.5" />
-                {a.visibility_status === 'hidden' ? 'Hidden' : `V${a.published_version || 1}`}
+                {a.visibility_status === 'hidden' ? 'Hidden' : `Published · V${a.published_version || 1}`}
               </span>
-              {a.viewed_at && <span className="text-blue-400 font-medium border border-blue-500/20 bg-blue-500/5 px-1 py-0.5 rounded" title={`Viewed at ${formatDate(a.viewed_at)}`}>Viewed</span>}
-              {a.downloaded_at && <span className="text-green-400 font-medium border border-green-500/20 bg-green-500/5 px-1 py-0.5 rounded" title={`Downloaded at ${formatDate(a.downloaded_at)}`}>DL</span>}
+              {a.viewed_at && <span className="text-blue-400 font-medium border border-blue-500/20 bg-blue-500/5 px-1 py-0.5 rounded" title={`PDF opened at ${formatDate(a.viewed_at)}`} >Opened</span>}
+              {a.downloaded_at && <span className="text-green-400 font-medium border border-green-500/20 bg-green-500/5 px-1 py-0.5 rounded" title={`Downloaded at ${formatDate(a.downloaded_at)}`}>Download served</span>}
               {a.signed_at && <span className="text-emerald-400 font-medium border border-emerald-500/20 bg-emerald-500/5 px-1 py-0.5 rounded" title={`Signed at ${formatDate(a.signed_at)}`}>Signed</span>}
             </div>
           ) : (
@@ -202,13 +205,17 @@ function AgreementsPageContent() {
     },
     {
       header: 'Status',
-      accessor: 'status',
+      accessor: 'displayStatus',
       sortable: true,
       cell: (a: Agreement) => (
         <div onClick={e => e.stopPropagation()}>
-          <Select value={a.status} onValueChange={v => updateStatus(a.id, v)}>
-            <SelectTrigger className={`h-7 w-28 text-xs border ${getDocStatusColor(a.status)}`}><SelectValue /></SelectTrigger>
-            <SelectContent>{STATUS_OPTS.map(o => <SelectItem key={o} value={o} className="text-xs capitalize">{o}</SelectItem>)}</SelectContent>
+          <Select value={documentStatus('Agreement', a)} disabled={['signed', 'paid', 'approved', 'completed', 'converted', 'archived'].includes(documentStatus('Agreement', a))} onValueChange={v => updateStatus(a.id, v)}>
+            <SelectTrigger aria-label="Document status" className={`h-7 w-36 text-xs border ${getDocStatusColor(documentStatus('Agreement', a))}`}>
+              <SelectValue>{documentStatusLabel(documentStatus('Agreement', a))}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {EDITABLE_STATUS.filter(v => v !== 'draft' || !a.published).map(v => <SelectItem key={v} value={v}>{documentStatusLabel(v)}</SelectItem>)}
+            </SelectContent>
           </Select>
         </div>
       )
@@ -1083,14 +1090,14 @@ function AgreementsPageContent() {
 
     if (isSupabaseConfigured()) {
       try {
-        const { error } = await supabase.from('agreements').update({
+        const { error, data } = await supabase.from('agreements').update({
           status,
           history: targetHistory
-        }).eq('id', id)
-        if (error) {
+        }).eq('id', id).select('id').maybeSingle()
+        if (error || !data) {
           setAgreements(prevAgreements)
           setCachedData('agreements', { agreements: prevAgreements, sourceDocs, servicesMap, companyDocs })
-          toast({ title: 'Error updating status', description: error.message, variant: 'destructive' })
+          toast({ title: 'Error updating status', description: error?.message || 'No change was saved.', variant: 'destructive' })
         }
       } catch (err: any) {
         setAgreements(prevAgreements)
@@ -1118,7 +1125,8 @@ function AgreementsPageContent() {
         published_by: user?.email || 'Founder/Admin',
         published_at: new Date().toISOString(),
         visibility_status: 'visible',
-        status: 'published',
+        viewed_at: null,
+        downloaded_at: null,
         published_version: 1
       }
       logMessage = 'Document published to Client Portal'
@@ -1127,7 +1135,6 @@ function AgreementsPageContent() {
         published: false,
         published_by: null,
         published_at: null,
-        status: 'signed'
       }
       logMessage = 'Document unpublished from Client Portal'
     } else if (action === 'hide') {
@@ -1146,8 +1153,9 @@ function AgreementsPageContent() {
         published_by: user?.email || 'Founder/Admin',
         published_at: new Date().toISOString(),
         visibility_status: 'visible',
+        viewed_at: null,
+        downloaded_at: null,
         published_version: nextVer,
-        status: 'published'
       }
       logMessage = `Document republished (Version ${nextVer})`
     } else if (action === 'replace') {
@@ -1156,23 +1164,27 @@ function AgreementsPageContent() {
         published_by: user?.email || 'Founder/Admin',
         published_at: new Date().toISOString(),
         visibility_status: 'visible',
-        status: 'published'
+        viewed_at: null,
+        downloaded_at: null,
       }
       logMessage = 'Document replaced with updated version'
     }
 
     const updatedHistory = [
       ...(publishDoc.history || []),
+      ...(['publish', 'republish', 'replace'].includes(action) ? [
+        ...(publishDoc.viewed_at ? [{ date: publishDoc.viewed_at, action: 'PDF opened on previous publication' }] : []),
+        ...(publishDoc.downloaded_at ? [{ date: publishDoc.downloaded_at, action: 'PDF download served on previous publication' }] : []),
+      ] : []),
       { date: new Date().toISOString().split('T')[0], action: logMessage }
     ]
     updates.history = updatedHistory
 
     if (isSupabaseConfigured()) {
-      const { error } = await supabase
+      requireSavedRow(await supabase
         .from('agreements')
         .update(updates)
-        .eq('id', id)
-      if (error) throw error
+        .eq('id', id).select('id').maybeSingle())
     }
 
     const updatedList = agreements.map(a => a.id === id ? { ...a, ...updates } : a)
@@ -1226,13 +1238,13 @@ function AgreementsPageContent() {
       />
 
       <div className="grid grid-cols-1 md:grid-cols-2 sm:grid-cols-4 gap-4">
-        {[{ l: 'Total', v: agreements.length }, { l: 'Signed', v: agreements.filter(a => a.status === 'signed').length }, { l: 'Draft', v: agreements.filter(a => a.status === 'draft').length }, { l: 'Sent', v: agreements.filter(a => a.status === 'sent').length }].map(s => (
+        {[{ l: 'Total', v: agreements.length }, { l: 'Signed', v: agreements.filter(a => a.status === 'signed').length }, { l: 'Draft', v: agreements.filter(a => a.status === 'draft').length }, { l: 'Published', v: agreements.filter(a => a.published && a.visibility_status !== 'hidden').length }].map(s => (
           <Card key={s.l}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{s.l}</p><p className="text-2xl font-bold mt-1">{s.v}</p></CardContent></Card>
         ))}
       </div>
 
       <DataTable
-        data={agreements}
+        data={agreements.map(row => ({ ...row, displayStatus: documentStatus('Agreement', row) }))}
         columns={columns}
         searchPlaceholder="Search Client Agreements..."
         searchKeys={['client', 'type', 'docId']}
@@ -1242,15 +1254,15 @@ function AgreementsPageContent() {
         enableBulkSelect={true}
         bulkActions={[
           { label: 'Delete Selected', action: 'delete', variant: 'destructive', icon: Trash2 },
-          { label: 'Mark Sent', action: 'status_sent', icon: FileText },
-          { label: 'Mark Signed', action: 'status_signed', icon: FileText }
+
+
         ]}
         onBulkAction={handleBulkAction}
         filterDefs={[
           {
-            key: 'status',
+            key: 'displayStatus',
             label: 'Status',
-            options: STATUS_OPTS.map(s => ({ label: s.toUpperCase(), value: s }))
+            options: Array.from(new Set(agreements.map(row => documentStatus('Agreement', row)))).sort().map(s => ({ label: documentStatusLabel(s), value: s }))
           }
         ]}
         emptyTitle="No agreements found"
@@ -1793,6 +1805,7 @@ function AgreementsPageContent() {
             }
           }
 
+          let sentHistory = [...(agr.history || [])]
           for (const method of methods) {
             let recipient = ''
             let message = ''
@@ -1838,11 +1851,13 @@ function AgreementsPageContent() {
               const err = await res.json()
               throw new Error(err.error || `Failed to send via ${method}`)
             }
+            sentHistory = [...sentHistory, { date: new Date().toISOString(), action: `Sent via ${method}` }]
+            if (isSupabaseConfigured()) {
+              const saved = await supabase.from('agreements').update({ history: sentHistory }).eq('id', shareDoc.id).select('id').maybeSingle()
+              if (saved.error || !saved.data) toast({ title: 'Sent, but document history could not be saved', variant: 'destructive' })
+            }
           }
 
-          if (!['sent', 'signed', 'completed', 'approved'].includes(agr.status)) {
-            updateStatus(shareDoc.id, 'sent')
-          }
         }}
       />
 

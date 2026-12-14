@@ -5,7 +5,9 @@ export const fetchCache = 'force-no-store'
 import { createClient } from '@supabase/supabase-js'
 import { buildPdfPayload } from '@/lib/pdf-payload-builder'
 import { generatePdfBuffer } from '@/lib/pdf-generator-server'
-import { canReadDocument, resolveDocumentToken } from '@/lib/document-access'
+import { documentReadAudience, resolveDocumentToken } from '@/lib/document-access'
+
+import { recordServedDocumentPdf } from '@/lib/document-pdf-activity'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -84,7 +86,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Document not found' }, { status: 404 })
     }
 
-    if (!await canReadDocument(request, docRecord, type, token)) {
+    const audience = await documentReadAudience(request, docRecord, type, token)
+    if (!audience) {
       return NextResponse.json({ error: 'Document unavailable' }, { status: 403 })
     }
 
@@ -96,6 +99,14 @@ export async function GET(request: NextRequest) {
 
     // 5. Stream the PDF inline for iframe previewing or as attachment when download=1
     const isDownload = searchParams.get('download') === '1'
+    // Next can route HEAD through GET; it must not create activity.
+    if (request.method === 'GET' && buffer.length) {
+      try {
+        await recordServedDocumentPdf(supabase, tableName, docRecord, audience, isDownload)
+      } catch {
+        console.warn('[DOCUMENT PDF API] Could not record PDF activity')
+      }
+    }
     return new NextResponse(buffer as any, {
       status: 200,
       headers: {
