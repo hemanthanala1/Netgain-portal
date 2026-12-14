@@ -1,6 +1,6 @@
 'use client'
 
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FileText, Download, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -46,7 +46,7 @@ export function useDocumentPreview<T>() {
 }
 
 export function DocumentPreviewModal({
-  isOpen, onClose, onDownload, title, subTitle, blobUrl, loading, filename, actions,
+  isOpen, onClose, onDownload, title, subTitle, blobUrl, loading, filename,
 }: {
   isOpen: boolean
   onClose: () => void
@@ -56,7 +56,6 @@ export function DocumentPreviewModal({
   blobUrl: string | null
   loading: boolean
   filename: string
-  actions?: ReactNode
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [readyUrl, setReadyUrl] = useState<string | null>(null)
@@ -93,13 +92,10 @@ export function DocumentPreviewModal({
               <DialogDescription className="truncate text-xs tabular-nums">{subTitle}</DialogDescription>
             </div>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-          {actions}
           <Button variant="outline" size="sm" className="shrink-0 gap-2" aria-label="Download PDF"
             disabled={loading || !blobUrl || readyUrl !== blobUrl} onClick={download}>
             <Download className="h-4 w-4" /><span className="hidden sm:inline">Download PDF</span>
           </Button>
-          </div>
         </div>
         <div className="flex min-h-0 flex-1 items-center justify-center bg-muted">
           {loading ? (

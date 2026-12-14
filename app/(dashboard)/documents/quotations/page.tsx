@@ -3,10 +3,7 @@
 import { DOCUMENT_STATUS_LABELS as STATUS_LABELS, documentStatus, documentStatusLabel } from '@/lib/document-status'
 import { requireSavedRow } from '@/lib/confirmed-write'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
-import { downloadDocumentEdition, publishDocumentEdition } from '@/lib/document-edition-client'
-import type { DocumentEdition } from '@/lib/document-edition'
 import { useState, useEffect, useMemo, Suspense } from 'react'
-import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useAdminDocumentPreview } from '@/hooks/use-admin-document-preview'
 import { DataTable } from '@/components/ui/data-table'
@@ -34,6 +31,7 @@ import { PublishDialog } from '@/components/ui/publish-dialog'
 import { UniversalTimeline } from '@/components/ui/version-timeline'
 import { useUser } from '@/components/user-provider'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { fetchFounderProfile } from '@/lib/founder-helper'
 
 function offsetQuoteDateIso(days: number) {
   return new Date(Date.now() + days * 864e5).toISOString().slice(0, 10)
@@ -50,7 +48,6 @@ import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { LineItemsTable } from '@/components/ui/line-items-table'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
-import { isRefreshedClassic, classicDraftTemplate, withNetgainProjectPlan } from '@/lib/document-templates/classic-refresh'
 import { LivePreviewPanel } from '@/components/ui/live-preview-panel'
 import { resolveConfiguredGstRate, resolveGstRate } from '@/lib/gst-utils'
 import { ProjectAssociationField } from '@/components/documents/project-association-field'
@@ -67,7 +64,7 @@ type Quote = {
   amount: number; status: string; created: string; valid: string
   projectId?: string
   template_id?: string
-  history: { date: string; action: string; canDownload?: boolean; edition?: DocumentEdition }[]
+  history: { date: string; action: string; canDownload?: boolean }[]
   paymentScheduleId?: string;
   validityDays?: number;
   paymentTermsOneTime?: string;
@@ -401,7 +398,7 @@ function QuotationsPageContent() {
   const { user } = useUser()
   const [quotes, setQuotes] = useState<Quote[]>([])
   const [servicesData, setServicesData] = useState<any[]>([])
-  const [paymentSchedules, setPaymentSchedules] = useState<any[]>(()=>withNetgainProjectPlan([]))
+  const [paymentSchedules, setPaymentSchedules] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [previewSourceState, setPreviewSourceState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [search, setSearch] = useState('')
@@ -410,7 +407,7 @@ function QuotationsPageContent() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState('all')
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
-  const [templateId, setTemplateId] = useState<TemplateId>(() => classicDraftTemplate('Quotation'))
+  const [templateId, setTemplateId] = useState<TemplateId>('modern')
   const { previewDoc, setPreviewDoc, previewBlobUrl, previewLoading, openPreview, closePreview } = useDocumentPreview<Quote>()
   const [showPreviewPanel, setShowPreviewPanel] = useState(false)
   const { toast } = useToast()
@@ -612,7 +609,16 @@ function QuotationsPageContent() {
   const [publishDoc, setPublishDoc] = useState<Quote | null>(null)
   const [companyDocs, setCompanyDocs] = useState<any>(null)
 
-
+  useEffect(() => {
+    if (companyDocs?.defaultTemplateIds?.Quotation || companyDocs?.defaultTemplateId) {
+      let active = true
+      const nextTpl = companyDocs.defaultTemplateIds?.Quotation || companyDocs.defaultTemplateId
+      queueMicrotask(() => {
+        if (active) setTemplateId(nextTpl)
+      })
+      return () => { active = false }
+    }
+  }, [companyDocs])
 
   const [form, setForm] = useState(() => blankForm())
 
@@ -657,7 +663,7 @@ function QuotationsPageContent() {
       if (!active || !cached) return
       setQuotes(cached.quotes)
       setServicesData(cached.servicesData)
-      if (cached.paymentSchedules) setPaymentSchedules(withNetgainProjectPlan(cached.paymentSchedules))
+      if (cached.paymentSchedules) setPaymentSchedules(cached.paymentSchedules)
       if (cached.companyDocs) {
         setCompanyDocs(cached.companyDocs)
         setForm(blankForm(cached.companyDocs))
@@ -678,14 +684,14 @@ function QuotationsPageContent() {
           if (qRes.error) throw qRes.error
           if (sRes.error) throw sRes.error
 
-          let schedules = withNetgainProjectPlan<any>([])
+          let schedules = []
           let docsSettings: any = null
           if (cRes.data && cRes.data.docs) {
             docsSettings = cRes.data.docs
             setCompanyDocs(docsSettings)
             setForm(prev => (prev.client || (prev.items && prev.items.length > 0) ? prev : blankForm(docsSettings)))
             if (cRes.data.docs.paymentSchedules) {
-              schedules = withNetgainProjectPlan(cRes.data.docs.paymentSchedules)
+              schedules = cRes.data.docs.paymentSchedules
               setPaymentSchedules(schedules)
             }
           }
@@ -796,6 +802,22 @@ function QuotationsPageContent() {
     }
   }, [])
 
+
+  // Auto-fill founder details when creating new quotation
+  useEffect(() => {
+    if (showCreate && !editQuote) {
+      fetchFounderProfile().then(founder => {
+        if (founder) {
+          setForm(prev => ({
+            ...prev,
+            contact: founder.name,
+            email: founder.email,
+            phone: founder.phone
+          }))
+        }
+      })
+    }
+  }, [showCreate])
 
   // Derived
   const selSvcs = servicesData.filter(s => form.selectedIds.includes(s.id))
@@ -1089,7 +1111,7 @@ function QuotationsPageContent() {
       const customResult = await renderUploadedTemplate('Quotation', payload, !isPreview)
       if (customResult) return customResult
     }
-    if ((isRefreshedClassic(data.template_id) || data.status === 'signed' || data.status === 'approved' || data.status === 'completed' || (data as any).signed_at) && !forceClientSide) {
+    if ((data.status === 'signed' || data.status === 'approved' || data.status === 'completed' || (data as any).signed_at) && !forceClientSide) {
       const signedAt = (data as any).signed_at
       const cacheBuster = buildQuoteCacheBuster(data.status, signedAt)
       const res = await fetchStaffPdf(`/api/document-pdf?id=${data.id}&type=Quotation&v=${cacheBuster}`, { cache: 'no-store' })
@@ -1226,7 +1248,7 @@ function QuotationsPageContent() {
           }
 
           if (form.items && form.items.length > 0) {
-            const {error:itemsErr} = await supabase.from('quotation_items').insert(
+            void supabase.from('quotation_items').insert(
               form.items.map((item, idx) => ({
                 quotation_id: newQ.id,
                 service_id: item.service_id || null,
@@ -1239,13 +1261,11 @@ function QuotationsPageContent() {
                 total: item.total,
                 sort_order: idx
               }))
-            )
-            if(itemsErr){
-              const cleanup=await supabase.from('quotations').delete().eq('id',newQ.id).eq('status','draft').select('id').maybeSingle()
-              const failedCleanup=cleanup.error||!cleanup.data
-              toast({title:failedCleanup?'Quotation draft needs review':'Quotation draft not saved',description:failedCleanup?`${docId} may be missing items. Review it before sharing.`:itemsErr.message,variant:'destructive'})
-              return
-            }
+            ).then(({ error: itemsErr }) => {
+              if (itemsErr) {
+                toast({ title: 'Error saving quotation items', description: itemsErr.message, variant: 'destructive' })
+              }
+            })
           }
         } catch (err: any) {
           toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
@@ -1260,8 +1280,7 @@ function QuotationsPageContent() {
       invalidateCache('dashboard')
       setShowCreate(false)
       setForm(blankForm(companyDocs))
-      toast({ title: 'Quotation draft saved', description: docId })
-      void handlePreview(newQ)
+      toast({ title: '✅ Quotation Generated!', description: `${docId} saved. Use Actions → Download to get the PDF.` })
     } catch (e: any) { toast({ title: 'PDF Error', description: e.message, variant: 'destructive' }) }
     finally { setGenerating(false) }
   }
@@ -1515,14 +1534,10 @@ function QuotationsPageContent() {
     updates.history = updatedHistory
 
     if (isSupabaseConfigured()) {
-      if (action === 'publish' || action === 'republish' || action === 'replace') {
-        updates = await publishDocumentEdition('Quotation', id)
-      } else {
-        requireSavedRow(await supabase
-          .from('quotations')
-          .update(updates)
-          .eq('id', id).select('id').maybeSingle())
-      }
+      requireSavedRow(await supabase
+        .from('quotations')
+        .update(updates)
+        .eq('id', id).select('id').maybeSingle())
     }
 
     const updatedQuotes = quotes.map(q => q.id === id ? { ...q, ...updates } : q)
@@ -1568,7 +1583,7 @@ function QuotationsPageContent() {
         ]}
         primaryAction={{
           label: 'New Quotation',
-          onClick: () => { setForm(blankForm(companyDocs)); setTemplateId(classicDraftTemplate('Quotation', companyDocs?.defaultTemplateIds?.Quotation || companyDocs?.defaultTemplateId)); setShowCreate(true); setShowPreviewPanel(true) },
+          onClick: () => { setForm(blankForm(companyDocs)); setShowCreate(true) },
           icon: Plus,
           variant: 'gold'
         }}
@@ -1607,7 +1622,7 @@ function QuotationsPageContent() {
         emptyTitle="No quotations found"
         emptyDescription="Create your first quotation or adjust your filters."
         emptyIcon={FileText}
-        emptyAction={{ label: 'New Quotation', onClick: () => { setForm(blankForm(companyDocs)); setTemplateId(classicDraftTemplate('Quotation', companyDocs?.defaultTemplateIds?.Quotation || companyDocs?.defaultTemplateId)); setShowCreate(true); setShowPreviewPanel(true) }, icon: Plus }}
+        emptyAction={{ label: 'New Quotation', onClick: () => { setForm(blankForm(companyDocs)); setShowCreate(true) }, icon: Plus }}
       />
 
       {/* Create Drawer - split layout with live preview */}
@@ -1699,7 +1714,6 @@ function QuotationsPageContent() {
               <LivePreviewPanel
                 payload={form.client ? {
                   docType: 'Quotation',
-                  paymentScheduleObj: paymentSchedules.find(schedule => schedule.id === form.paymentScheduleId) || null,
                   docNumber: 'DRAFT-QUO',
                   date: form.issueDate,
                   validUntil: form.validUntil,
@@ -1772,7 +1786,7 @@ function QuotationsPageContent() {
         <DialogContent className="max-w-lg">
           <DialogHeader className="border-b border-border pb-3">
             <DialogTitle>Document History - {historyDoc?.docId}</DialogTitle>
-            <p className="text-xs text-muted-foreground mt-1">{historyDoc?.client} · Saved PDF editions appear alongside activity</p>
+            <p className="text-xs text-muted-foreground mt-1">{historyDoc?.client} · Click any entry to download that version</p>
           </DialogHeader>
           <div className="space-y-2 py-4 max-h-[50vh] overflow-y-auto">
             {/* Show revision notes prominently if status is needs revision */}
@@ -1787,7 +1801,9 @@ function QuotationsPageContent() {
               ) : null
             })()}
             {historyDoc?.history.slice().reverse().map((h, i) => (
-              <div key={i} className="flex items-center gap-3 p-3 rounded-lg border border-border transition-colors hover:bg-muted/30">
+              <div key={i} className="flex items-center gap-3 p-3 rounded-lg border border-border hover:border-gold/30 hover:bg-gold/5 cursor-pointer group transition-all"
+                onClick={() => { if (historyDoc) handleDownload(historyDoc) }}
+              >
                 <div className="flex-1 flex items-center gap-3">
                   <div className="w-2 h-2 rounded-full bg-gold/50 shrink-0" />
                   <div>
@@ -1795,11 +1811,14 @@ function QuotationsPageContent() {
                     <p className="text-xs text-muted-foreground">{h.date}</p>
                   </div>
                 </div>
-                {h.edition && historyDoc ? (
-                  <Button variant="outline" size="sm" className="shrink-0 gap-1.5" onClick={() => {
-                    void downloadDocumentEdition('Quotation',historyDoc.id,historyDoc.docId,h.edition!).catch(error=>toast({title:'Could not download this PDF edition',description:error.message,variant:'destructive'}))
-                  }}><Download className="h-3.5 w-3.5" /> PDF v{h.edition.version}</Button>
-                ) : null}
+                <Button variant="ghost" size="icon" aria-label="Action"
+                  className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-gold hover:text-gold hover:bg-gold/10"
+                  disabled={downloadingId === historyDoc?.id}
+                  onClick={(e) => { e.stopPropagation(); if (historyDoc) handleDownload(historyDoc) }}
+                  title="Download document version"
+                >
+                  {downloadingId === historyDoc?.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                </Button>
               </div>
             ))}
           </div>
@@ -1940,17 +1959,6 @@ function QuotationsPageContent() {
         onClose={closePreview}
         filename={['Quotation', previewDoc?.docId, previewDoc?.client].filter(Boolean).join('_').replace(/\s+/g, '_') + '.pdf'}
         onDownload={() => { if (previewDoc) handleDownload(previewDoc) }}
-        actions={previewDoc && previewDoc.id !== 'preview' ? (
-          <>
-            <Button size="sm" variant="outline" asChild>
-              <Link href={`/documents/sow?fromQuotation=${encodeURIComponent(previewDoc.id)}`}>Create SOW</Link>
-            </Button>
-          <Button size="sm" variant="outline" asChild>
-            <Link href={`/documents/invoices?fromQuotation=${encodeURIComponent(previewDoc.id)}`}>Create invoice draft</Link>
-          </Button>
-          </>
-        ) : undefined}
-
         title={`Quotation - ${previewDoc?.client || ''}`}
         subTitle={previewDoc?.docId || ''}
         blobUrl={previewBlobUrl}

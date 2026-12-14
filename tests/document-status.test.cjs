@@ -83,8 +83,6 @@ test('the PDF request records only a successful GET, never failures or a HEAD', 
       if (name === 'next/server') return { NextResponse: Response, after: fn => callbacks.push(fn) }
       if (name === '@supabase/supabase-js') return { createClient: () => db }
       if (name.endsWith('pdf-payload-builder')) return { buildPdfPayload: async () => ({}) }
-      if (name === '@/lib/document-edition') return load('lib/document-edition.ts')
-      if (name === '@/lib/document-edition-path') return { editionObjectPath: () => 'test.pdf' }
       if (name.endsWith('document-access')) return { documentReadAudience: async () => audience }
       if (name.endsWith('pdf-generator-server')) return { resolvePdfTemplate: async () => ({}), generatePdfBuffer: async () => {
         if (renderFails) throw new Error('test renderer failure')
@@ -132,73 +130,4 @@ test('a resolved PDF link stays bound to one visible document and expires before
   assert.equal(await documentReadAudience({}, doc, 'Invoice', null), null)
   assert.equal(await documentReadAudience({}, doc, 'Invoice', { ...link, expires_at: '2000-01-01' }), null)
   assert.equal(lookups, 1)
-})
-
-test('published PDF archive must be stored before a document becomes visible', async () => {
-  const editions=load('lib/document-edition.ts')
-  const doc={id:'quote-id',doc_id:'QT-1',history:[],status:'approved',published:false,published_at:null,published_version:1}
-  const changes=[]
-  const timeline=[]
-  const editionId='00000000-0000-4000-8000-000000000123'
-  let uploadError=false
-  class Response { constructor(body,init={}) { this.body=body;this.status=init.status||200 } static json(body,init){return new Response(body,init)} }
-  const builder={
-    select(){return this},eq(){return this},is(){return this},
-    update(update){changes.push(update);timeline.push('update');return this},
-    async maybeSingle(){return {data:{...doc},error:null}}
-  }
-  const db={from:()=>builder,storage:{from:(bucket)=>({
-    async upload(path,pdf,options){timeline.push('upload');assert.equal(bucket,'netgain-pdf-editions');assert.equal(options.upsert,false);assert.equal(path,'safe-object.pdf');assert.ok(pdf.length);return {error:uploadError?{message:'offline'}:null}},
-    async remove(){timeline.push('remove')}
-  })}}
-  const {POST}=load('app/api/document-editions/route.ts',{
-    console:{error(){}},require(name){
-      if(name==='next/server')return {NextResponse:Response}
-      if(name==='node:crypto')return {randomUUID:()=>editionId}
-      if(name.endsWith('server-guard'))return {supabaseAdmin:db,authenticateStaffRequest:async()=>({user:{role:'Founder',email:'staff@example.test'}})}
-      if(name.endsWith('pdf-payload-builder'))return {buildPdfPayload:async(_type,payload)=>payload}
-      if(name.endsWith('pdf-generator-server'))return {resolvePdfTemplate:async()=>({}),generatePdfBuffer:async(payload)=>{assert.equal(payload.published,true);assert.equal(payload.status,'approved');return {buffer:Buffer.from('%PDF-1.7')}}}
-      if(name.endsWith('document-edition'))return editions
-      if(name.endsWith('document-edition-path'))return {editionObjectPath:()=> 'safe-object.pdf'}
-      throw Error(name)
-    }
-  })
-  const req={json:async()=>({id:'quote-id',type:'Quotation'})}
-  uploadError=true
-  assert.equal((await POST(req)).status,503)
-  assert.deepEqual(timeline,['upload'])
-  assert.equal(changes.length,0)
-  uploadError=false;timeline.length=0
-  const saved=await POST(req)
-  assert.equal(saved.status,200)
-  assert.deepEqual(timeline,['upload','update'])
-  assert.equal(changes[0].published,true)
-  assert.equal(changes[0].status,undefined)
-  assert.equal(changes[0].history[0].edition.id,editionId)
-})
-
-test('the archived edition PDF is served without regenerating it and historical links stay staff-only', async () => {
-  const editions=load('lib/document-edition.ts')
-  const editionId='00000000-0000-4000-8000-000000000123',date='2026-12-14T14:00:00.000Z'
-  const doc={id:'quote-id',doc_id:'QT-1',status:'published',published:true,published_at:date,history:editions.recordEdition([],editionId,date,1)}
-  let audience='client', downloads=0
-  class Response { constructor(body,init={}){this.body=body;this.status=init.status||200} static json(body,init){return new Response(body,init)} }
-  const docResult={select(){return this},eq(){return this},async maybeSingle(){return {data:doc,error:null}}}
-  const db={from:()=>docResult,storage:{from:()=>({download:async()=>{downloads++;return {data:{arrayBuffer:async()=>Uint8Array.from([5,9]).buffer}}}})}}
-  const {GET}=load('app/api/document-pdf/route.ts',{Buffer,URL,console:{error(){}},process:{env:{NEXT_PUBLIC_SUPABASE_URL:'https://example.invalid',SUPABASE_SERVICE_ROLE_KEY:'dummy'}},require(name){
-    if(name==='next/server')return {NextResponse:Response,after(){}}
-    if(name==='@supabase/supabase-js')return {createClient:()=>db}
-    if(name.endsWith('document-access'))return {documentReadAudience:async()=>audience}
-    if(name.endsWith('document-edition'))return editions
-    if(name.endsWith('document-edition-path'))return {editionObjectPath:()=> 'safe-object.pdf'}
-    if(name.endsWith('pdf-payload-builder'))return {buildPdfPayload:()=>{throw Error('must not regenerate')}}
-    if(name.endsWith('pdf-generator-server')||name.endsWith('document-pdf-activity'))return {}
-    throw Error(name)
-  }})
-  const url='https://test.invalid/api/document-pdf?id=quote-id&type=Quotation'
-  assert.equal((await GET({method:'GET',url})).status,200)
-  assert.equal((await GET({method:'GET',url:url+'&edition='+editionId})).status,403)
-  audience='staff'
-  assert.equal((await GET({method:'GET',url:url+'&edition='+editionId})).status,200)
-  assert.equal(downloads,2)
 })

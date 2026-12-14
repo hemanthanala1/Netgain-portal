@@ -150,9 +150,8 @@ export async function generatePdfBuffer(
       try {
         qrDataUrl = await QRCode.toDataURL(upiUri, { width: 140, margin: 1, errorCorrectionLevel: 'M' })
       } catch (err) {
-        console.warn('[PDF Generator] Local QR code generation failed:', err)
-        // Keep the payee and amount local; the invoice still shows payment details.
-        qrDataUrl = ''
+        console.warn('[PDF Generator] Local QR code generation failed, using fallback:', err)
+        qrDataUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(upiUri)}`
       }
     }
 
