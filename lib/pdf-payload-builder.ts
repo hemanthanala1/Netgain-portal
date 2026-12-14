@@ -1,3 +1,4 @@
+import { agreementNarrativeFields } from './document-templates/narrative-layout'
 import { quotationFromHistory } from './quotation-invoice-source'
 import { SupabaseClient } from '@supabase/supabase-js'
 import { PdfPayload } from './pdf-template'
@@ -436,6 +437,12 @@ export async function buildPdfPayload(
       return {
         ...basePayload,
         docType: 'SOW',
+        templateFields: {
+          ...basePayload.templateFields, quotationRef:doc.quotation_ref||'', timeline:doc.timeline||'',
+          startDate:doc.start_date||'',endDate:doc.end_date||'',objectives:doc.objectives||'',deliverables:doc.deliverables||'',
+          milestones:doc.milestones||'',payment:doc.payment||'',revisions:doc.revisions||'',exclusions:doc.exclusions||'',
+          confidentiality:doc.confidentiality||'',jurisdiction:doc.jurisdiction||'',
+        },
         content,
         items: itemsList,
         subtotal: sub,
@@ -508,6 +515,12 @@ export async function buildPdfPayload(
       return {
         ...basePayload,
         docType: 'Agreement',
+        templateFields: agreementNarrativeFields({
+          type:doc.type,services:doc.services,quotationRef:doc.quotation_ref,sowRef:doc.sow_ref,duration:doc.duration,
+          effectiveDate:doc.effective_date,endDate:doc.end_date,paymentTerms:doc.payment_terms,
+          confidentiality:doc.confidentiality,liability:doc.liability,revisions:doc.revisions,disputeResolution:doc.dispute_resolution,
+          jurisdiction:doc.jurisdiction,ip:doc.ip,cancellation:doc.cancellation,status:doc.status,published:doc.published,
+        }),
         content,
         items: itemsList,
         subtotal: sub,

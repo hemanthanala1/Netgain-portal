@@ -1937,9 +1937,14 @@ function QuotationsPageContent() {
         filename={['Quotation', previewDoc?.docId, previewDoc?.client].filter(Boolean).join('_').replace(/\s+/g, '_') + '.pdf'}
         onDownload={() => { if (previewDoc) handleDownload(previewDoc) }}
         actions={previewDoc && previewDoc.id !== 'preview' ? (
+          <>
+            <Button size="sm" variant="outline" asChild>
+              <Link href={`/documents/sow?fromQuotation=${encodeURIComponent(previewDoc.id)}`}>Create SOW</Link>
+            </Button>
           <Button size="sm" variant="outline" asChild>
             <Link href={`/documents/invoices?fromQuotation=${encodeURIComponent(previewDoc.id)}`}>Create invoice draft</Link>
           </Button>
+          </>
         ) : undefined}
 
         title={`Quotation - ${previewDoc?.client || ''}`}

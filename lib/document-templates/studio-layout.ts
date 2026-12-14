@@ -1,17 +1,17 @@
 import type { DocumentCategory, DocumentTemplate } from './types'
 
 const stamp = '2026-12-14T00:00:00.000Z'
-export const STUDIO_TEMPLATES: DocumentTemplate[] = (['Quotation', 'Invoice'] as const).flatMap(category => [
+export const STUDIO_TEMPLATES: DocumentTemplate[] = (['Quotation', 'Invoice', 'SOW', 'Agreement'] as const).flatMap(category => [
   {id: `${category.toLowerCase()}-studio-v2`, name:'Netgain Studio', description:'Netgain letterhead, clear document metadata and an accent summary.', accentColor:'#285747', bgBannerColor:'#eef5f1', isDefault:true},
   {id: `${category.toLowerCase()}-print-v2`, name:'Print Clean', description:'High-contrast, low-ink A4 with the same fields and pagination.', accentColor:'#222222', bgBannerColor:'#f4f4f4', isDefault:false},
 ].map(layout => ({...layout,category,isSystem:true,isActive:true,version:1,createdAt:stamp,updatedAt:stamp})))
 
-const superseded = new Set(['quotation-classic-blue','quotation-minimal','invoice-upi-payment','invoice-classic-blue','modern','default','corporate','minimal','elegant'])
-export function modernDraftTemplate(category: 'Quotation' | 'Invoice', configured?: string) {
+const superseded = new Set(['quotation-classic-blue','quotation-minimal','invoice-upi-payment','invoice-classic-blue','sow-professional','agreement-standard','modern','default','corporate','minimal','elegant'])
+export function modernDraftTemplate(category: DocumentCategory, configured?: string) {
   return configured && !superseded.has(configured) ? configured : `${category.toLowerCase()}-studio-v2`
 }
 export function isLegacyPickerTemplate(category: DocumentCategory | undefined, id: string) {
-  return (category==='Quotation'||category==='Invoice') && superseded.has(id)
+  return Boolean(category) && superseded.has(id)
 }
 export function isStudioTemplate(id: string | undefined) { return STUDIO_TEMPLATES.some(t => t.id === id) }
 

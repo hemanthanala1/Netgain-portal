@@ -11,13 +11,14 @@ const {quotationFromHistory,quoteMatchesInvoice}=load('quotation-invoice-source'
 test('new draft picker retires legacy choices without removing them from registry or overriding custom formats',()=>{
  const legacy={id:'invoice-upi-payment',category:'Invoice'}
  const formats=mergeStudioTemplates([legacy])
- assert.equal(formats.length,5)
+ assert.equal(formats.length,9)
  assert.equal(formats[0],legacy)
- assert.equal(mergeStudioTemplates(formats).length,5)
+ assert.equal(mergeStudioTemplates(formats).length,9)
  assert.equal(modernDraftTemplate('Invoice',legacy.id),'invoice-studio-v2')
  assert.equal(modernDraftTemplate('Quotation','tpl_user'),'tpl_user')
  assert.equal(isLegacyPickerTemplate('Invoice',legacy.id),true)
- assert.equal(isLegacyPickerTemplate('SOW','modern'),false)
+ assert.equal(isLegacyPickerTemplate('SOW','modern'),true)
+ assert.equal(modernDraftTemplate('Agreement','agreement-standard'),'agreement-studio-v2')
 })
 test('30/20/50 schedule has exact amounts and no implied advance if schedule is absent or incomplete',()=>{
  const points=[{label:'Deposit',pct:30},{label:'Midpoint',pct:20},{label:'Handover',pct:50}]
@@ -35,4 +36,27 @@ test('invoice reference uses its linked quote metadata and rejects a different c
  assert.equal(quoteMatchesInvoice(source,{client:'Different',projectId:'p-7'}),false)
  assert.equal(quoteMatchesInvoice(source,{client:'Demo Company',projectId:'p-8'}),false)
  assert.equal(quotationFromHistory([{action:'not an actual reference'}]),undefined)
+})
+
+
+test('a linked SOW prefers its actual quote and cannot pair with another client or project',()=>{
+ const {compatibleDocumentSources,chooseDocumentPair}=load('document-templates/narrative-layout')
+ const q={id:'q1',docId:'QT-1',client:'Demo Studio',projectId:'p1'}
+ const sow={id:'s1',docId:'SOW-1',client:'Demo Studio',projectId:'p1',quotationRef:'QT-1'}
+ assert.equal(compatibleDocumentSources(q,sow),true)
+ assert.equal(compatibleDocumentSources({...q,client:'Other client'},sow),false)
+ assert.equal(compatibleDocumentSources({...q,projectId:'p2'},sow),false)
+ assert.equal(compatibleDocumentSources({...q,docId:'QT-2'},sow),false)
+ assert.deepEqual(chooseDocumentPair(q,sow),{quotationRef:'QT-1',sowRef:'SOW-1'})
+ assert.deepEqual(chooseDocumentPair({...q,docId:'QT-2'},sow),{quotationRef:'',sowRef:'SOW-1'})
+})
+
+test('the narrative uses saved scope and legal terms, without adding policy text or invoice-style prices',()=>{
+ const {guideNarrativeSections,agreementNarrativeFields}=load('document-templates/narrative-layout')
+ const sow=guideNarrativeSections('SOW',{objectives:'Launch the site.',milestones:'Client tests the form.',payment:'30% due at kickoff.'},[{serviceName:'Responsive site',deliverables:['Contact form']}],'One-time services: 50% advance.\nHosting excluded.')
+ assert.deepEqual(sow.map(s=>s.title),['Objectives','Deliverables','Project milestones','Payment terms','Additional terms'])
+ assert.equal(JSON.stringify(sow).includes('50%'),false)
+ const agreement=guideNarrativeSections('Agreement',agreementNarrativeFields({services:'Website work',paymentTerms:'30% at kickoff',confidentiality:'Confidential for twelve months.',disputeResolution:'Agree a resolution before escalation.'}))
+ assert.deepEqual(agreement.map(s=>s.title),['Scope of services','Payment obligations','Confidentiality','Dispute resolution'])
+ assert.equal(JSON.stringify(agreement).includes('arbitration'),false)
 })

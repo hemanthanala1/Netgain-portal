@@ -5,6 +5,7 @@ import {
 } from '@react-pdf/renderer'
 import { resolveGstRate } from './gst-utils'
 import { StudioDocumentPdf } from './studio-document-pdf'
+import { StudioNarrativePdf } from './studio-narrative-pdf'
 import { isStudioTemplate } from './document-templates/studio-layout'
 
 // Bundle document fonts so PDF text (including INR's rupee glyph) is portable.
@@ -1042,6 +1043,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
 export function NbosDocument({ payload }: { payload: PdfPayload }) {
   const tid = payload.templateId || 'modern'
   if (isStudioTemplate(tid) && (payload.docType === 'Quotation' || payload.docType === 'Invoice')) return <StudioDocumentPdf payload={payload} />
+  if (isStudioTemplate(tid) && (payload.docType === 'SOW' || payload.docType === 'Agreement')) return <StudioNarrativePdf payload={payload} />
   
   // If user explicitly picked an old theme name that is not a Netgain system template, preserve it:
   if (tid === 'corporate') return <CorporateTemplate payload={payload} />
