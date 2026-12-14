@@ -742,9 +742,9 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
 
   return (
     <Document>
-      <Page size="A4" style={st.page}>
+      <Page size="A4" style={refined ? [st.page, {paddingTop:12}] : st.page}>
         {/* Top Header Banner */}
-        <View style={st.docTop}>
+        <View style={refined ? [st.docTop, {marginTop:-12,paddingVertical:12}] : st.docTop}>
           <View style={st.topLeft}>
             <View style={st.logoRow}>
               {company.logo ? (
@@ -838,7 +838,7 @@ export function NetgainDocumentPdf({ payload }: { payload: PdfPayload }) {
 
         {/* The refined layout repeats the original header on each line-item page. */}
         {items.length > 0 && !(refined && (isSow || isAgreement)) ? tablePages.map((page,pageIndex)=>(
-          <View key={pageIndex} break={pageIndex>0} style={st.table}>
+          <View key={pageIndex} break={pageIndex>0} style={refined && pageIndex>0 ? [st.table,{paddingTop:12}] : st.table}>
             {pageIndex>0 ? <Text style={st.sectionBody}>{docNumber} · line items continued</Text> : null}
             <View style={st.thRow} wrap={false} minPresenceAhead={32}>
               <Text style={[st.th, st.colNum]}>#</Text>
