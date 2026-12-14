@@ -894,7 +894,7 @@ export default function DashboardPage() {
   }))
 
   // Reference Donut Data from Real Top Clients or Lead Status
-  const donutColors = ['#9FE000', '#E03E36', '#4A4352', '#C843B8']
+  const donutColors = ['#10B981', '#E03E36', '#71717A', '#FA6528']
   const donutSlices =
     chartSliceBy === 'clients'
       ? topClients
@@ -907,9 +907,9 @@ export default function DashboardPage() {
             color: donutColors[idx % donutColors.length],
           }))
       : [
-          { name: 'Active', value: stats.activeClientsCount, displayValue: `${stats.activeClientsCount} active`, color: '#9FE000' },
-          { name: 'New / Contacted', value: (leadsChartData.find(l => l.status === 'New')?.count || 0) + (leadsChartData.find(l => l.status === 'Contacted')?.count || 0), displayValue: `${(leadsChartData.find(l => l.status === 'New')?.count || 0) + (leadsChartData.find(l => l.status === 'Contacted')?.count || 0)} leads`, color: '#C843B8' },
-          { name: 'Negotiation', value: leadsChartData.find(l => l.status === 'Negotiation')?.count || 0, displayValue: `${leadsChartData.find(l => l.status === 'Negotiation')?.count || 0} deals`, color: '#4A4352' },
+          { name: 'Active', value: stats.activeClientsCount, displayValue: `${stats.activeClientsCount} active`, color: '#10B981' },
+          { name: 'New / Contacted', value: (leadsChartData.find(l => l.status === 'New')?.count || 0) + (leadsChartData.find(l => l.status === 'Contacted')?.count || 0), displayValue: `${(leadsChartData.find(l => l.status === 'New')?.count || 0) + (leadsChartData.find(l => l.status === 'Contacted')?.count || 0)} leads`, color: '#FA6528' },
+          { name: 'Negotiation', value: leadsChartData.find(l => l.status === 'Negotiation')?.count || 0, displayValue: `${leadsChartData.find(l => l.status === 'Negotiation')?.count || 0} deals`, color: '#71717A' },
           { name: 'Won', value: stats.wonLeadsCount, displayValue: `${stats.wonLeadsCount} won`, color: '#E03E36' },
         ]
 
@@ -1146,8 +1146,6 @@ export default function DashboardPage() {
 
       {/* Filter & Comparison Ribbon */}
       <FilterRibbon
-        dateLabel={timeframeOpt.label}
-        periodTag={currentRole}
         filters={
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <Select value={dateRange} onValueChange={setDateRange}>
@@ -1163,7 +1161,7 @@ export default function DashboardPage() {
                 ))}
               </SelectContent>
             </Select>
-            <div className="hidden lg:flex items-center gap-2">
+            <div className="hidden lg:flex flex-wrap items-center gap-2">
               {secondaryKpis.map((item) => (
                 <span
                   key={item.label}

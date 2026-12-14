@@ -19,31 +19,21 @@ interface ReferencePageHeaderProps {
 
 export function ReferencePageHeader({
   title,
-  icon,
   actions,
   subtitle,
   className,
 }: ReferencePageHeaderProps) {
   return (
-    <div className={cn('flex flex-col sm:flex-row sm:items-center justify-between gap-3', className)}>
+    <div className={cn('flex flex-wrap items-center justify-between gap-3', className)}>
       <div className="min-w-0">
-        <div className="flex items-center gap-2.5">
-          {icon && (
-            <span className="text-foreground/85 shrink-0 flex items-center justify-center">
-              {icon}
-            </span>
-          )}
-          <h1 className="text-[20px] sm:text-[22px] font-semibold tracking-[-0.02em] text-foreground truncate leading-tight">
-            {title}
-          </h1>
-        </div>
+        <h1 className="workspace-title">{title}</h1>
         {subtitle && (
-          <p className="text-xs text-muted-foreground mt-0.5 truncate">{subtitle}</p>
+          <p className="text-sm text-muted-foreground mt-1.5">{subtitle}</p>
         )}
       </div>
 
       {actions && (
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
           {actions}
         </div>
       )}
@@ -68,35 +58,39 @@ interface UnderlineTabsProps {
 }
 
 export function UnderlineTabs({ tabs, activeTab, onChange, className }: UnderlineTabsProps) {
+  const selected = React.useRef<HTMLButtonElement>(null)
+  React.useEffect(() => {
+    const button = selected.current
+    const strip = button?.parentElement
+    if (!button || !strip || strip.scrollWidth <= strip.clientWidth) return
+    const item = button.getBoundingClientRect()
+    const viewport = strip.getBoundingClientRect()
+    if (item.left < viewport.left || item.right > viewport.right) {
+      strip.scrollLeft += item.left - viewport.left - (viewport.width - item.width) / 2
+    }
+  }, [activeTab])
+
   return (
     <div
       role="group"
       aria-label="View selection"
-      className={cn('flex items-center gap-5 border-b border-border overflow-x-auto no-scrollbar', className)}
+      className={cn('segments', className)}
     >
       {tabs.map((tab) => {
         const isActive = tab.id === activeTab
         return (
           <Button
             key={tab.id}
+            ref={isActive ? selected : null}
             type="button"
             variant="ghost"
             aria-pressed={isActive}
             onClick={() => onChange(tab.id)}
-            className={cn(
-              'relative h-10 shrink-0 gap-2 rounded-none bg-transparent px-0.5 text-[13px] font-medium whitespace-nowrap transition-colors hover:bg-transparent',
-              isActive ? 'text-foreground font-semibold' : 'text-muted-foreground hover:text-foreground'
-            )}
+            className="segment"
           >
-            {tab.icon && <span className={cn('shrink-0', isActive ? 'text-foreground' : 'text-muted-foreground')}>{tab.icon}</span>}
             <span>{tab.label}</span>
-            {tab.locked && <Lock className="h-3 w-3 text-muted-foreground/70" />}
-            {tab.count !== undefined && (
-              <Badge variant="secondary" className="h-4 min-w-[18px] rounded-md border-0 bg-muted px-1.5 text-[10px] font-semibold text-muted-foreground">
-                {tab.count}
-              </Badge>
-            )}
-            {isActive && <span aria-hidden="true" className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-primary" />}
+            {tab.locked && <Lock className="h-3 w-3" />}
+            {tab.count !== undefined && <span className="segment-count">{tab.count}</span>}
           </Button>
         )
       })}
@@ -136,7 +130,7 @@ export function FilterRibbon({
     <div className={cn('flex flex-wrap items-center justify-between gap-2.5', className)}>
       <div className="flex flex-wrap items-center gap-2 min-w-0">
         {dateLabel && (
-          <div className="inline-flex items-center h-8 rounded-lg border border-border bg-card overflow-hidden shrink-0">
+          <div className="inline-flex items-center h-8 rounded-full border border-border bg-card overflow-hidden shrink-0">
             {onPrevDate && (
               <Button
                 type="button"

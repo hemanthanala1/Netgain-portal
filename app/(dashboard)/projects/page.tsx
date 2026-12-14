@@ -2710,6 +2710,8 @@ function CampaignStrategyPageContent() {
         />
       ) : (
         <DataTable
+          compact={row => ({ title: row.title, subtitle: row.client, value: formatCurrency(getProjectBudgetSummary(row).totalBudget), status: row.status })}
+          tabletColumns={['title', 'budget', 'status', 'actions']}
           data={projects}
           columns={columns}
           searchPlaceholder="Search projects by title, client, type..."

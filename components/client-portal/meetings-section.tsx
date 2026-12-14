@@ -55,9 +55,9 @@ export function MeetingsSection({ meetings, bookingUrl, session, loading, error,
     return <SectionLoadingState label="Loading consultations & meetings..." />
   }
   return (
-    <div className="p-4 sm:p-6 space-y-6">
+    <div className="p-4 sm:p-6 lg:px-8 space-y-6">
       <div>
-        <h1 className="text-xl font-bold text-foreground">Consultations & Meetings</h1>
+        <h1 className="workspace-title">Consultations & Meetings</h1>
         <p className="text-xs text-muted-foreground mt-1">Review upcoming bookings, review recordings, or check details of completed milestones meetings.</p>
       </div>
 

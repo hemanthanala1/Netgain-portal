@@ -71,7 +71,7 @@ export function StackedBarCard({
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-[2px] bg-[#3A1A48] dark:bg-[#7A4499]" />
+              <span className="h-2 w-2 rounded-[2px] bg-[#27272A] dark:bg-[#A1A1AA]" />
               {primaryLabel}
             </span>
             {hasSecondary && (
@@ -131,7 +131,7 @@ export function StackedBarCard({
                                 />
                               )}
                               <div
-                                className="w-full bg-[#3A1A48] dark:bg-[#6B338A] flex items-end px-2 py-1.5 min-h-[24px]"
+                                className="w-full bg-[#27272A] dark:bg-[#52525B] flex items-end px-2 py-1.5 min-h-[24px]"
                                 style={{ height: `${primaryPct}%` }}
                               >
                                 <span className="text-[10px] sm:text-[11px] font-medium text-white/95 tabular-nums-lining truncate leading-none">
@@ -191,7 +191,7 @@ export interface DonutSlice {
   color?: string
 }
 
-const DEFAULT_DONUT_COLORS = ['#9FE000', '#E03E36', '#4A4352', '#C843B8', '#3A1A48']
+const DEFAULT_DONUT_COLORS = ['#10B981', '#E03E36', '#71717A', '#FA6528', '#27272A']
 
 interface DonutDistributionCardProps {
   title: string
@@ -218,7 +218,7 @@ export function DonutDistributionCard({
   const chartSlices = React.useMemo(() => {
     const valid = slices.filter((s) => s.value > 0)
     if (valid.length === 0) {
-      return [{ name: 'No Data', value: 1, color: '#ECE8F0', fill: '#ECE8F0', displayValue: '0' }]
+      return [{ name: 'No Data', value: 1, color: '#E4E4E7', fill: '#E4E4E7', displayValue: '0' }]
     }
     return valid.map((s, idx) => {
       const fillColor = s.color || DEFAULT_DONUT_COLORS[idx % DEFAULT_DONUT_COLORS.length]

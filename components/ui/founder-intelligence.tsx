@@ -29,7 +29,7 @@ export function FounderIntelligence({ metrics }: FounderIntelligenceProps) {
   const healthScore = Math.max(60, 100 - scoreDeductions)
 
   let healthLabel = 'Excellent'
-  let ringStroke = '#9FE000'
+  let ringStroke = '#10B981'
   let badgeClass = 'bg-lime-brand/15 text-lime-text border-lime-brand/30'
   if (healthScore < 80) {
     healthLabel = 'Needs Attention'
@@ -37,7 +37,7 @@ export function FounderIntelligence({ metrics }: FounderIntelligenceProps) {
     badgeClass = 'bg-destructive/10 text-destructive border-destructive/25'
   } else if (healthScore < 95) {
     healthLabel = 'Good'
-    ringStroke = '#C843B8'
+    ringStroke = '#FA6528'
     badgeClass = 'bg-orchid-soft text-orchid border-orchid/25'
   }
 

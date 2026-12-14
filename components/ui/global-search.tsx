@@ -153,8 +153,8 @@ export function GlobalSearch() {
               onChange={e => { if (e.target.value.trim() !== term) setOutcome(null); setQuery(e.target.value); setIsOpen(true); setSelectedIndex(-1); }}
               onFocus={() => setIsOpen(true)}
               onKeyDown={handleKeyDown}
-              placeholder="Search clients, projects, documents..."
-              className="pl-9 pr-14 bg-muted/75 border border-border rounded-lg text-xs focus-visible:ring-primary/30 h-9 w-full shadow-none placeholder:text-muted-foreground/80"
+              placeholder="Search workspace…"
+              className="pl-9 pr-14 bg-card border border-border rounded-full text-xs focus-visible:ring-primary/30 h-9 w-full shadow-none placeholder:text-muted-foreground/80"
             />
             {loading ? (
               <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-muted-foreground" />

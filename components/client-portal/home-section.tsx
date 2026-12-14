@@ -130,10 +130,10 @@ export function HomeSection({
     const amt = documentContribution(doc)
     const sharePct = totalProjectValue > 0 ? (amt / totalProjectValue) * 100 : 0
     const badgeColor = ['paid', 'signed', 'completed', 'approved'].includes(doc.status.toLowerCase())
-      ? '#9FE000'
+      ? '#10B981'
       : ['needs revision', 'rejected', 'overdue'].includes(doc.status.toLowerCase())
         ? '#E03E36'
-        : '#C843B8'
+        : '#FA6528'
     return {
       id: doc.id,
       name: doc.title,
@@ -155,7 +155,7 @@ export function HomeSection({
   })
 
   return (
-    <div className="p-4 sm:p-6 space-y-4 max-w-[1440px] w-full mx-auto">
+    <div className="p-4 sm:p-6 lg:px-8 space-y-4 max-w-[1440px] w-full mx-auto">
       {hasSectionErrors && (
         <div role="alert" className="rounded-lg border border-border bg-card p-3.5 flex items-center justify-between gap-3 text-sm">
           <span>Some portal sections could not be refreshed.</span>
@@ -282,10 +282,10 @@ export function HomeSection({
               centerValue={String(docs.length)}
               centerLabel="Shared Docs"
               slices={[
-                { name: 'Completed & Paid', value: completedDocsCount, displayValue: `${completedDocsCount} docs`, color: '#9FE000' },
-                { name: 'Pending Review', value: pendingDocsCount, displayValue: `${pendingDocsCount} docs`, color: '#C843B8' },
+                { name: 'Completed & Paid', value: completedDocsCount, displayValue: `${completedDocsCount} docs`, color: '#10B981' },
+                { name: 'Pending Review', value: pendingDocsCount, displayValue: `${pendingDocsCount} docs`, color: '#FA6528' },
                 { name: 'Revision / Alert', value: revisionDocsCount, displayValue: `${revisionDocsCount} docs`, color: '#E03E36' },
-                ...(otherDocsCount > 0 ? [{ name: 'Other', value: otherDocsCount, displayValue: `${otherDocsCount} docs`, color: '#4A4352' }] : []),
+                ...(otherDocsCount > 0 ? [{ name: 'Other', value: otherDocsCount, displayValue: `${otherDocsCount} docs`, color: '#71717A' }] : []),
               ]}
             />
           </div>
@@ -364,7 +364,7 @@ export function HomeSection({
         })
 
         const activeBiMode = biChartMode === 'campaigns' && adsReports.length > 0 ? 'campaigns' : 'pipeline'
-        const docCategoryColors = ['#9FE000', '#C843B8', '#3A1A48', '#E03E36']
+        const docCategoryColors = ['#10B981', '#FA6528', '#27272A', '#E03E36']
         const docCategorySlices = docTypesOrder
           .map((t, idx) => {
             const typeDocs = docs.filter((d) => d.type === t)
@@ -391,7 +391,7 @@ export function HomeSection({
           const pTs = workspaceTasks.filter((t) => t.project_id === proj.id)
           const pct = pTs.length > 0 || pMils.length > 0 ? calculateProjectProgress(pTs, pMils) : (proj.progress || 0)
           const doneMils = pMils.filter((m) => m.status === 'Completed').length
-          const colors = ['#9FE000', '#C843B8', '#3A1A48', '#E03E36']
+          const colors = ['#10B981', '#FA6528', '#27272A', '#E03E36']
           return {
             id: proj.id,
             name: proj.title,

@@ -70,7 +70,7 @@ export function KPICard({
     const pathData = `M ${points.join(' L ')}`
     const isUp = trend === 'up'
     const isDown = trend === 'down'
-    const strokeColor = isUp ? '#5F8A00' : isDown ? '#E03E36' : '#C843B8'
+    const strokeColor = isUp ? '#078562' : isDown ? '#E03E36' : '#FA6528'
 
     const areaPoints = [
       `${padding},${height}`,
@@ -118,7 +118,7 @@ export function KPICard({
                 </div>
               )}
             </div>
-            <p className="text-2xl font-semibold tracking-tight text-foreground tabular-nums truncate">
+            <p className="text-lg sm:text-2xl font-semibold tracking-tight text-foreground tabular-nums [overflow-wrap:anywhere]">
               {value}
             </p>
           </div>

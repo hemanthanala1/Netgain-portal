@@ -1237,13 +1237,15 @@ function AgreementsPageContent() {
         }}
       />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4">
         {[{ l: 'Total', v: agreements.length }, { l: 'Signed', v: agreements.filter(a => a.status === 'signed').length }, { l: 'Draft', v: agreements.filter(a => a.status === 'draft').length }, { l: 'Published', v: agreements.filter(a => a.published && a.visibility_status !== 'hidden').length }].map(s => (
           <Card key={s.l}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{s.l}</p><p className="text-2xl font-bold mt-1">{s.v}</p></CardContent></Card>
         ))}
       </div>
 
       <DataTable
+        compact={row => ({ title: row.docId, subtitle: row.client, value: row.value > 0 ? formatCurrency(row.value) : '–', status: documentStatusLabel(row.displayStatus) })}
+        tabletColumns={['docId', 'client', 'value', 'displayStatus', 'actions']}
         data={agreements.map(row => ({ ...row, displayStatus: documentStatus('Agreement', row) }))}
         columns={columns}
         searchPlaceholder="Search Client Agreements..."

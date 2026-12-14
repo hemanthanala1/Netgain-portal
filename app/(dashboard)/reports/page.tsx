@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { DataTable, StatusPill } from '@/components/ui/data-table'
 import { HeroKpiStrip } from '@/components/ui/hero-kpi-strip'
 import { ReferencePageHeader, UnderlineTabs, FilterRibbon } from '@/components/ui/reference-header'
 import { StackedBarCard, DonutDistributionCard } from '@/components/ui/reference-charts'
@@ -51,7 +52,7 @@ import {
   Upload, Sparkles, Eye, CheckCircle2, XCircle, FileSpreadsheet, Loader2, Trash2, ArrowLeft, ExternalLink, BarChart3, Search, Filter
 } from 'lucide-react'
 
-const CHART_COLORS = ['#9FE000', '#E03E36', '#3A1A48', '#C843B8', '#4A4352', '#7A4499', '#D9A817']
+const CHART_COLORS = ['#10B981', '#E03E36', '#27272A', '#FA6528', '#71717A', '#A1A1AA', '#D9A817']
 
 // CSV export helper
 function exportCSV(filename: string, headers: string[], rows: any[][]) {
@@ -163,10 +164,10 @@ function ReportsPageContent() {
   // ── Performance & Ads Reports States ──
   const [perfReports, setPerfReports] = useState<AdsReportRecord[]>([])
   const [loadingPerf, setLoadingPerf] = useState(false)
-  const [perfSearch, setPerfSearch] = useState('')
-  const [perfClientFilter, setPerfClientFilter] = useState(() => searchParams.get('clientId') || 'all')
-  const [perfPlatformFilter, setPerfPlatformFilter] = useState('all')
-  const [perfStatusFilter, setPerfStatusFilter] = useState('all')
+  const [reportFilters, setReportFilters] = useState<Record<string, string>>(() => ({
+    client_id: searchParams.get('clientId') || 'all',
+  }))
+  const perfClientFilter = reportFilters.client_id || 'all'
   const [showUploadModal, setShowUploadModal] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<AdsReportRecord | null>(null)
   const [deletingReport, setDeletingReport] = useState(false)
@@ -304,26 +305,16 @@ function ReportsPageContent() {
     )
   }, [perfReports, dateRange])
 
-  const filteredPerfReports = useMemo(() => {
-    return scopedPerfReports.filter(r => {
-      if (perfSearch.trim()) {
-        const q = perfSearch.trim().toLowerCase()
-        const matchesName = r.report_name?.toLowerCase().includes(q)
-        const matchesClient = r.client?.name?.toLowerCase().includes(q) || r.client?.business?.toLowerCase().includes(q)
-        if (!matchesName && !matchesClient) return false
-      }
-      if (perfClientFilter !== 'all' && r.client_id !== perfClientFilter) {
-        return false
-      }
-      if (perfPlatformFilter !== 'all' && r.platform !== perfPlatformFilter) {
-        return false
-      }
-      if (perfStatusFilter === 'published' && !r.published_to_client) return false
-      if (perfStatusFilter === 'draft' && r.published_to_client) return false
-
-      return true
-    })
-  }, [scopedPerfReports, perfSearch, perfClientFilter, perfPlatformFilter, perfStatusFilter])
+  const reportRows = useMemo(() => scopedPerfReports.map(report => ({
+    ...report,
+    clientName: report.client?.name || 'Unassigned',
+    business: report.client?.business,
+    visibility: report.published_to_client ? 'Published' : 'Draft',
+    spend: Number(report.summary_metrics?.spend) || 0,
+    impressions: Number(report.summary_metrics?.impressions) || 0,
+    clicks: Number(report.summary_metrics?.clicks) || 0,
+    roas: Number(report.summary_metrics?.roas) || 0,
+  })), [scopedPerfReports])
 
   const perfTotals = useMemo(() => {
     let totalSpend = 0
@@ -519,7 +510,7 @@ function ReportsPageContent() {
       id: inv.id || `inv-${idx}`,
       name: inv.client || 'Client',
       subtitle: `${inv.doc_id || 'Invoice'} · ${inv.status || 'draft'}`,
-      badgeColor: inv.status === 'paid' ? '#9FE000' : inv.status === 'overdue' ? '#E03E36' : '#C843B8',
+      badgeColor: inv.status === 'paid' ? '#10B981' : inv.status === 'overdue' ? '#E03E36' : '#FA6528',
       primaryMetric: formatDate(inv.created || inv.created_at),
       sharePct,
       secondaryMetric: formatCurrency(amt),
@@ -530,9 +521,20 @@ function ReportsPageContent() {
     <div className="space-y-4 print:space-y-4">
       <ReferencePageHeader
         title="Reports"
+        subtitle={activeTab === 'performance'
+          ? [reportRows.length + ' reports', getTimeframeOption(dateRange).label].join(' · ')
+          : getTimeframeOption(dateRange).label}
         icon={<BarChart3 className="h-5 w-5" />}
-        actions={
+        actions={activeTab === 'performance' ? (
           <div className="flex items-center gap-2">
+            <Button variant="outline" size="icon" aria-label="Sync reports" disabled={loadingPerf}
+              onClick={() => loadPerformanceReports({ showErrorToast: true })}>
+              <RefreshCw className={loadingPerf ? 'animate-spin' : ''} />
+            </Button>
+            {canManageAds && <Button variant="outline" size="sm" onClick={() => setShowUploadModal(true)}><Upload />New report</Button>}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -566,7 +568,7 @@ function ReportsPageContent() {
               Export CSV
             </Button>
           </div>
-        }
+        )}
       />
 
       {loading ? (
@@ -594,8 +596,6 @@ function ReportsPageContent() {
           />
 
           <FilterRibbon
-            dateLabel={getTimeframeOption(dateRange).label}
-            periodTag={activeTab.toUpperCase()}
             filters={
               <Select value={dateRange} onValueChange={setDateRange}>
                 <SelectTrigger className="h-8 w-40 text-xs border-border bg-card shadow-none">
@@ -1223,42 +1223,111 @@ function ReportsPageContent() {
           </TabsContent>
 
           {/* ── PERFORMANCE & ADS REPORTS ── */}
-          <TabsContent value="performance" className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
-                  <BarChart3 className="h-5 w-5 text-cyan-400" />
-                  Performance & Ads Reports
-                </h2>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Meta Ads & Google Ads campaign reports, KPI summaries, client publication, and interactive showcases.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => loadPerformanceReports({ showErrorToast: true })}
-                  disabled={loadingPerf}
-                  className="h-8 text-xs gap-1.5 border-border"
-                  title="Sync reports"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${loadingPerf ? 'animate-spin text-cyan-400' : ''}`} />
-                  Sync
-                </Button>
-                {canManageAds && (
-                  <Button
-                    size="sm"
-                    onClick={() => setShowUploadModal(true)}
-                    className="h-8 text-xs font-semibold gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-none"
-                  >
-                    <Upload className="h-3.5 w-3.5" /> Upload Performance Report
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            {/* Performance Hero KPI Strip */}
+          <TabsContent value="performance" className="space-y-4">
+            {loadingPerf && !reportRows.length ? <TableSkeleton rows={6} cols={5} /> : (
+              <DataTable
+                data={reportRows}
+                filters={reportFilters}
+                onFiltersChange={setReportFilters}
+                exportFileName="campaign_reports"
+                searchKeys={['report_name', 'clientName', 'business']}
+                searchPlaceholder="Search reports by name or client…"
+                emptyTitle="No campaign reports found"
+                emptyDescription="Check the date range and filters or upload a campaign report."
+                tabletColumns={['report_name', 'clientName', 'visibility', 'spend', 'actions']}
+                compact={row => ({
+                  title: row.report_name,
+                  subtitle: [row.clientName, formatDate(row.period_end || row.created_at)].join(' · '),
+                  value: formatCurrency(row.spend),
+                  status: row.visibility,
+                })}
+                filterDefs={[
+                  { key: 'visibility', label: 'Status', options: [
+                    { label: 'Published', value: 'Published' }, { label: 'Draft', value: 'Draft' },
+                  ] },
+                  { key: 'client_id', label: 'Client', options: crmClients.map(c => ({
+                    value: c.id, label: c.business ? c.name + ' (' + c.business + ')' : c.name,
+                  })) },
+                  { key: 'platform', label: 'Platform', options: [
+                    { label: 'Meta Ads', value: 'meta' }, { label: 'Google Ads', value: 'google' },
+                  ] },
+                ]}
+                columns={[
+                  { header: 'Report', accessor: 'report_name', sortable: true, cell: r => (
+                    <div className="max-w-[240px]">
+                      <Link className="block truncate font-semibold hover:underline" title={r.report_name} href={`/reports/${r.id}`}>{r.report_name}</Link>
+                      <p title={r.file_name} className="truncate text-[11px] text-muted-foreground">
+                        {r.period_start && r.period_end ? r.period_start + ' – ' + r.period_end : formatDate(r.created_at)}
+                        {r.file_name && ' · ' + r.file_name}
+                      </p>
+                    </div>
+                  ) },
+                  { header: 'Client', accessor: 'clientName', sortable: true, cell: r => (
+                    <div className="flex items-center gap-2">
+                      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent text-[11px] font-semibold">{r.clientName[0]}</span>
+                      <div>{r.clientName}<p className="text-[11px] text-muted-foreground">{r.business}</p></div>
+                    </div>
+                  ) },
+                  { header: 'Platform', accessor: 'platform', cell: r => <Badge variant="secondary" className="capitalize">{r.platform}</Badge> },
+                  { header: 'Impressions', accessor: 'impressions', sortable: true, className: 'text-right', cell: r => formatters.int(r.impressions) },
+                  { header: 'Clicks / CTR', accessor: 'clicks', className: 'text-right', cell: r => (
+                    <div>{formatters.int(r.clicks)}<p className="text-[11px] text-muted-foreground">{Number(r.summary_metrics?.ctr || 0).toFixed(2)}%</p></div>
+                  ) },
+                  { header: 'ROAS', accessor: 'roas', className: 'text-right', cell: r => r.roas ? r.roas.toFixed(2) + 'x' : '–' },
+                  { header: 'Status', accessor: 'visibility', sortable: true, cell: r => (
+                    <button type="button" disabled={togglingReportId === r.id}
+                      onClick={() => handleTogglePublish(r.id, r.published_to_client, r.report_name)}
+                      title="Toggle publication in the client portal">
+                      {togglingReportId === r.id ? <Loader2 className="size-4 animate-spin" /> : <StatusPill status={r.visibility} />}
+                    </button>
+                  ) },
+                  { header: 'Spend', accessor: 'spend', sortable: true, className: 'text-right', cell: r => <strong>{formatCurrency(r.spend)}</strong> },
+                  { header: 'Actions', accessor: 'actions', className: 'text-right', cell: r => (
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          asChild
+                          className="h-7 text-xs px-2 gap-1 text-foreground hover:bg-muted"
+                          title="View interactive report dashboard"
+                        >
+                          <Link href={`/reports/${r.id}`}>
+                            <Eye className="h-3.5 w-3.5" />
+                            <span className="sr-only">Showcase</span>
+                          </Link>
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                          title="Download raw file"
+                          onClick={async () => {
+                            try {
+                              const { downloadAuthorizedFile } = await import('@/lib/download-helper')
+                              await downloadAuthorizedFile(`/api/ads/reports/${r.id}/download`, r.file_name || `${r.report_name}.xlsx`)
+                            } catch (err: any) {
+                              toast({ title: 'Download Failed', description: err?.message || 'Unable to download report.', variant: 'destructive' })
+                            }
+                          }}
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                        </Button>
+                        {canManageAds && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => setDeleteTarget(r)}
+                            className="h-7 w-7 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
+                            title="Delete report"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                  ) },
+                ]}
+              />
+            )}
             <HeroKpiStrip
               items={[
                 { id: 'perf-total', label: 'Total Reports', value: perfTotals.totalReports, delta: `${perfTotals.publishedCount} published to clients`, deltaTone: 'positive', icon: <BarChart3 className="h-3.5 w-3.5" /> },
@@ -1268,253 +1337,6 @@ function ReportsPageContent() {
               ]}
             />
 
-            {/* Filters Bar */}
-            <Card className="bg-card border-border/50 p-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="relative flex-1 min-w-[200px]">
-                  <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-                  <Input
-                    placeholder="Search reports by name or client..."
-                    value={perfSearch}
-                    onChange={(e) => setPerfSearch(e.target.value)}
-                    className="pl-8 text-xs h-8 bg-background/50 border-border/60"
-                  />
-                </div>
-
-                <Select value={perfClientFilter} onValueChange={setPerfClientFilter}>
-                  <SelectTrigger className="w-48 text-xs h-8 bg-background/50 border-border/60">
-                    <SelectValue placeholder="All Clients" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Clients</SelectItem>
-                    {crmClients.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {c.name} {c.business ? `(${c.business})` : ''}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-
-                <Select value={perfPlatformFilter} onValueChange={setPerfPlatformFilter}>
-                  <SelectTrigger className="w-36 text-xs h-8 bg-background/50 border-border/60">
-                    <SelectValue placeholder="All Platforms" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Platforms</SelectItem>
-                    <SelectItem value="meta">Meta Ads</SelectItem>
-                    <SelectItem value="google">Google Ads</SelectItem>
-                  </SelectContent>
-                </Select>
-
-                <Select value={perfStatusFilter} onValueChange={setPerfStatusFilter}>
-                  <SelectTrigger className="w-36 text-xs h-8 bg-background/50 border-border/60">
-                    <SelectValue placeholder="All Status" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Statuses</SelectItem>
-                    <SelectItem value="published">Published</SelectItem>
-                    <SelectItem value="draft">Draft Only</SelectItem>
-                  </SelectContent>
-                </Select>
-
-                {(perfSearch || perfClientFilter !== 'all' || perfPlatformFilter !== 'all' || perfStatusFilter !== 'all') && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setPerfSearch('')
-                      setPerfClientFilter('all')
-                      setPerfPlatformFilter('all')
-                      setPerfStatusFilter('all')
-                    }}
-                    className="h-8 text-xs text-muted-foreground hover:text-foreground"
-                  >
-                    Reset Filters
-                  </Button>
-                )}
-              </div>
-            </Card>
-
-            {/* Reports List Table */}
-            <Card className="bg-card border-border/50">
-              <CardHeader className="pb-3 flex flex-row items-center justify-between">
-                <div>
-                  <CardTitle className="text-sm font-semibold text-gold">Uploaded Campaign Reports Register</CardTitle>
-                  <CardDescription className="text-xs">
-                    Showing {filteredPerfReports.length} of {scopedPerfReports.length} reports ({getTimeframeOption(dateRange).label})
-                  </CardDescription>
-                </div>
-              </CardHeader>
-              <CardContent className="p-0">
-                {loadingPerf ? (
-                  <div className="p-12 text-center flex flex-col items-center justify-center gap-2">
-                    <Loader2 className="h-6 w-6 animate-spin text-gold" />
-                    <p className="text-xs text-muted-foreground">Loading performance reports...</p>
-                  </div>
-                ) : filteredPerfReports.length === 0 ? (
-                  <div className="p-12 text-center space-y-3">
-                    <div className="inline-flex p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400">
-                      <BarChart3 className="h-8 w-8" />
-                    </div>
-                    <div className="max-w-md mx-auto space-y-1">
-                      <h4 className="text-sm font-bold text-foreground">No Performance Reports Found</h4>
-                      <p className="text-xs text-muted-foreground">
-                        {perfReports.length === 0
-                          ? 'Upload your first Meta Ads or Google Ads CSV / Excel report to generate rich KPI summaries and interactive recalculating funnels.'
-                          : `No reports match your active filters in ${getTimeframeOption(dateRange).label}. Try expanding the timeframe or clearing filters.`}
-                      </p>
-                    </div>
-                    {canManageAds && (
-                      <Button
-                        variant="gold"
-                        size="sm"
-                        onClick={() => setShowUploadModal(true)}
-                        className="text-xs font-bold gap-1.5"
-                      >
-                        <Upload className="h-3.5 w-3.5" /> Upload Performance Report
-                      </Button>
-                    )}
-                  </div>
-                ) : (
-                  <Table className="text-xs min-w-[850px]">
-                    <TableHeader>
-                      <TableRow className="border-b border-border/60 text-muted-foreground bg-muted/10 hover:bg-muted/10">
-                        <TableHead className="py-2.5 px-4 h-auto text-left font-semibold text-xs">Report Name</TableHead>
-                        <TableHead className="py-2.5 px-4 h-auto text-left font-semibold text-xs">Assigned Client</TableHead>
-                        <TableHead className="py-2.5 px-4 h-auto text-right font-semibold text-xs">Spend</TableHead>
-                        <TableHead className="py-2.5 px-4 h-auto text-right font-semibold text-xs">Impressions</TableHead>
-                        <TableHead className="py-2.5 px-4 h-auto text-right font-semibold text-xs">Clicks / CTR</TableHead>
-                        <TableHead className="py-2.5 px-4 h-auto text-right font-semibold text-xs">ROAS</TableHead>
-                        <TableHead className="py-2.5 px-4 h-auto text-center font-semibold text-xs">Client Visibility</TableHead>
-                        <TableHead className="py-2.5 px-4 h-auto text-right font-semibold text-xs">Actions</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody className="divide-y divide-border/30">
-                      {filteredPerfReports.map((r) => {
-                        const sm = r.summary_metrics || {}
-                        const clientTitle = r.client?.name || 'Unassigned'
-                        const clientBiz = r.client?.business
-                        return (
-                          <TableRow key={r.id} className="hover:bg-muted/10 transition-colors">
-                            <TableCell className="py-3 px-4">
-                              <div className="space-y-0.5">
-                                <div className="flex items-center gap-1.5">
-                                  <Badge className="text-[9px] uppercase px-1.5 py-0 bg-cyan-500/10 text-cyan-400 border-cyan-500/20 font-bold">
-                                    {r.platform || 'meta'}
-                                  </Badge>
-                                  <Link
-                                    href={`/reports/${r.id}`}
-                                    className="font-semibold text-foreground hover:text-gold transition-colors"
-                                  >
-                                    {r.report_name}
-                                  </Link>
-                                </div>
-                                <p className="text-[10px] text-muted-foreground">
-                                  {r.period_start && r.period_end ? (
-                                    <span>{r.period_start} → {r.period_end}</span>
-                                  ) : (
-                                    <span>Uploaded {formatDate(r.created_at)}</span>
-                                  )}
-                                  {r.file_name && <span className="ml-1 opacity-75">({r.file_name})</span>}
-                                </p>
-                              </div>
-                            </TableCell>
-                            <TableCell className="py-3 px-4">
-                              <div className="space-y-0.5">
-                                <p className="font-medium text-foreground">{clientTitle}</p>
-                                {clientBiz && <p className="text-[10px] text-muted-foreground">{clientBiz}</p>}
-                              </div>
-                            </TableCell>
-                            <TableCell className="py-3 px-4 text-right font-semibold text-gold">
-                              {formatCurrency(Number(sm.spend) || 0)}
-                            </TableCell>
-                            <TableCell className="py-3 px-4 text-right text-muted-foreground tabular-nums-lining text-[11px]">
-                              {formatters.int(Number(sm.impressions) || 0)}
-                            </TableCell>
-                            <TableCell className="py-3 px-4 text-right">
-                              <span className="font-semibold text-foreground tabular-nums-lining text-[11px]">
-                                {formatters.int(Number(sm.clicks) || 0)}
-                              </span>
-                              <span className="text-[10px] text-cyan-400 ml-1 tabular-nums-lining">
-                                ({Number(sm.ctr || 0).toFixed(2)}%)
-                              </span>
-                            </TableCell>
-                            <TableCell className="py-3 px-4 text-right font-semibold text-foreground tabular-nums-lining text-[11px]">
-                              {sm.roas ? `${Number(sm.roas).toFixed(2)}x` : '—'}
-                            </TableCell>
-                            <TableCell className="py-3 px-4 text-center">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={togglingReportId === r.id}
-                                onClick={() => handleTogglePublish(r.id, r.published_to_client, r.report_name)}
-                                className="h-6 px-2 text-[10px] gap-1 rounded-full font-semibold"
-                                title="Click to toggle publication in Client Portal"
-                              >
-                                {togglingReportId === r.id ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : r.published_to_client ? (
-                                  <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20 text-[9px] gap-1 cursor-pointer hover:bg-emerald-500/20">
-                                    <CheckCircle2 className="h-2.5 w-2.5" /> Published
-                                  </Badge>
-                                ) : (
-                                  <Badge className="bg-muted text-muted-foreground border-border text-[9px] gap-1 cursor-pointer hover:bg-muted/80">
-                                    <XCircle className="h-2.5 w-2.5" /> Draft
-                                  </Badge>
-                                )}
-                              </Button>
-                            </TableCell>
-                            <TableCell className="py-3 px-4 text-right">
-                              <div className="flex items-center justify-end gap-1">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  asChild
-                                  className="h-7 text-xs px-2 gap-1 text-cyan-400 hover:text-cyan-300 hover:bg-cyan-500/10"
-                                  title="View interactive report dashboard"
-                                >
-                                  <Link href={`/reports/${r.id}`}>
-                                    <Eye className="h-3.5 w-3.5" />
-                                    <span>Showcase</span>
-                                  </Link>
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                                  title="Download raw file"
-                                  onClick={async () => {
-                                    try {
-                                      const { downloadAuthorizedFile } = await import('@/lib/download-helper')
-                                      await downloadAuthorizedFile(`/api/ads/reports/${r.id}/download`, r.file_name || `${r.report_name}.xlsx`)
-                                    } catch (err: any) {
-                                      toast({ title: 'Download Failed', description: err?.message || 'Unable to download report.', variant: 'destructive' })
-                                    }
-                                  }}
-                                >
-                                  <Download className="h-3.5 w-3.5" />
-                                </Button>
-                                {canManageAds && (
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() => setDeleteTarget(r)}
-                                    className="h-7 w-7 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
-                                    title="Delete report"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </Button>
-                                )}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })}
-                    </TableBody>
-                  </Table>
-                )}
-              </CardContent>
-            </Card>
           </TabsContent>
         </Tabs>
       )}

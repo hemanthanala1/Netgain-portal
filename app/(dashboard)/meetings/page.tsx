@@ -545,6 +545,8 @@ function MeetingsListContent() {
           <TableSkeleton rows={5} cols={5} />
         ) : (
           <DataTable
+            compact={row => ({ title: row.client_name, subtitle: row.event_type, value: formatDate(row.meeting_date), status: row.status })}
+            tabletColumns={['client_name', 'meeting_date', 'status', 'id']}
             data={meetings}
             columns={columns}
             searchPlaceholder="Search client name, email, meeting type..."

@@ -491,8 +491,8 @@ function CRMPageContent() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Client Relationship Manager"
-        description="Manage leads, clients, and relationship pipeline."
+        title="Clients"
+        description="Manage leads, clients and deals."
         breadcrumbs={[
           { label: 'Dashboard', href: '/dashboard' },
           { label: 'CRM' }
@@ -523,7 +523,7 @@ function CRMPageContent() {
       />
 
       {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4">
         <KPICard title="Total Clients" value={stats.total} trend="neutral" tooltip="All leads and client accounts in CRM." />
         <KPICard title="Active Clients" value={stats.active} trend="up" tooltip="Clients currently marked Active." />
         <KPICard title="Deals Won" value={stats.won} trend="up" tooltip="Converted opportunities marked Won." />
@@ -545,6 +545,8 @@ function CRMPageContent() {
         />
       ) : (
         <DataTable
+          compact={row => ({ title: row.name, subtitle: row.business || row.email, value: row.revenue > 0 ? formatCurrency(row.revenue) : '–', status: statusLabels[row.status] })}
+          tabletColumns={['name', 'business', 'status', 'revenue', 'actions']}
           data={clients}
           columns={columns}
           searchPlaceholder="Search clients by name, business, email, city..."

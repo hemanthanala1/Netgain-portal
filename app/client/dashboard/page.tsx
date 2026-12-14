@@ -7,17 +7,15 @@ import useSWR from 'swr'
 import {
   BarChart3, Bell, BellRing, Briefcase, Calendar, ChevronLeft, ChevronRight,
   Cloud, Coins, FileSignature, FileText, FolderOpen, HardDrive, HelpCircle,
-  Home, LayoutDashboard, Loader2, Menu, Moon, Plus, RefreshCw, Settings,
+  Home, LayoutDashboard, Loader2, LogOut, Moon, Plus, RefreshCw, Settings,
   Sun, TrendingUp, Unlink, User, UserCheck, X,
 } from 'lucide-react'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { GlobalSearch } from '@/components/ui/global-search'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { WorkspaceNav } from '@/components/layout/workspace-nav'
 import { DocumentsBillingSection, DocumentViewerSection } from '@/components/client-portal/documents-billing-section'
 import { HomeSection } from '@/components/client-portal/home-section'
 import { MeetingsSection } from '@/components/client-portal/meetings-section'
@@ -72,7 +70,6 @@ function ClientDashboardContent() {
   }
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [manualProjectId, setManualProjectId] = useState<string | null>(null)
 
@@ -934,6 +931,16 @@ function ClientDashboardContent() {
     { id: 'profile', label: 'Company profile', icon: User },
   ]
 
+  const destinations = navigationItems.map(item => ({
+    ...item,
+    active: activeTab === item.id || (item.id === 'documents' && ['sow', 'agreements', 'quotations'].includes(activeTab)),
+    onSelect: () => {
+      setActiveTab(item.id)
+      setSelectedDoc(null)
+      setSelectedAdsReport(null)
+    },
+  }))
+
   const tabDocs = useMemo(() => {
     return docs.filter(d => {
       if (activeTab === 'quotations') return d.type === 'Quotation'
@@ -1025,302 +1032,59 @@ function ClientDashboardContent() {
       )}
 
       <div className="flex h-[100dvh] w-full overflow-hidden bg-background font-sans">
-        <div className="flex flex-1 min-w-0 overflow-hidden bg-background relative">
-          {mobileMenuOpen && (
-            <div className="fixed inset-0 bg-black/45 backdrop-blur-[1px] z-40 md:hidden transition-opacity duration-300" onClick={() => setMobileMenuOpen(false)} />
-          )}
-
-          {/* Rail 1 */}
-          <TooltipProvider delayDuration={150}>
-            <div className="hidden w-[52px] h-full flex-col items-center justify-between py-3 bg-[hsl(var(--sidebar-rail))] border-r border-[hsl(var(--sidebar-border))] shrink-0 select-none">
-              <div className="flex flex-col items-center gap-2.5">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button type="button" variant="ghost" size="icon" aria-label="Client Portal Home" onClick={() => { setActiveTab('dashboard'); setSelectedDoc(null); setSelectedAdsReport(null) }} className="h-9 w-9 rounded-xl bg-[#2C1338] text-white hover:bg-[#3D1B4D] p-1.5">
-                      <img src="/logo.png" className="h-full w-full object-contain brightness-110" alt="Netgain" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="right">Netgain Client Portal</TooltipContent>
-                </Tooltip>
-
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button type="button" variant="ghost" size="icon" aria-label="Company Profile" onClick={() => { setActiveTab('profile'); setSelectedDoc(null) }} className="h-8 w-8 rounded-full p-0 relative">
-                      <Avatar className="h-8 w-8 ring-1 ring-border">
-                        <AvatarFallback className="bg-orchid-soft text-primary text-[11px] font-semibold">
-                          {session ? getInitials(session.name || 'Client') : 'C'}
-                        </AvatarFallback>
-                      </Avatar>
-                      <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-[#9FE000] ring-2 ring-[hsl(var(--sidebar-rail))]" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="right">{session?.name || 'Client Profile'}</TooltipContent>
-                </Tooltip>
-
-                <div className="w-5 h-px bg-border/80 my-0.5" />
-
-                {[
-                  { id: 'dashboard', label: 'Overview', icon: Home },
-                  { id: 'projects', label: 'Projects', icon: Briefcase },
-                  { id: 'quotations', label: 'Documents', icon: FileText },
-                  { id: 'invoices', label: 'Invoices & Billing', icon: Coins },
-                  { id: 'workspace-reports', label: 'Reports', icon: BarChart3 },
-                  { id: 'support', label: 'Support Center', icon: HelpCircle },
-                ].map((railItem) => {
-                  const RailIcon = railItem.icon
-                  const active = activeTab === railItem.id ||
-                    (railItem.id === 'quotations' && ['sow', 'agreements', 'documents'].includes(activeTab)) ||
-                    (railItem.id === 'projects' && activeTab.startsWith('workspace-') && activeTab !== 'workspace-reports')
-                  return (
-                    <Tooltip key={railItem.id}>
-                      <TooltipTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label={railItem.label}
-                          onClick={() => { setActiveTab(railItem.id); setSelectedDoc(null); setSelectedAdsReport(null) }}
-                          className={cn(
-                            'h-9 w-9 rounded-xl transition-colors',
-                            active ? 'bg-orchid-soft text-primary dark:bg-orchid/20 dark:text-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-                          )}
-                        >
-                          <RailIcon className="h-[18px] w-[18px]" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent side="right">{railItem.label}</TooltipContent>
-                    </Tooltip>
-                  )
-                })}
+        <div className="flex flex-1 flex-col md:flex-row min-w-0 overflow-hidden relative">
+          <WorkspaceNav
+            name={session?.company || 'Netgain Studio'}
+            logo="/logo.png"
+            subtitle="Client workspace"
+            storageKey="nbos-client-sidebar-collapsed"
+            open={mobileMenuOpen}
+            onOpenChange={setMobileMenuOpen}
+            groups={[
+              { label: 'Workspace', items: destinations.slice(0, 5) },
+              { label: 'Operations', items: destinations.slice(5, -2) },
+              { label: 'Account', items: destinations.slice(-2) },
+            ]}
+            shortcuts={destinations.slice(0, 4)}
+            extra={projects.length > 0 && (
+              <div className="space-y-1 border-t pt-3">
+                <button className="px-2 text-[11px] uppercase text-muted-foreground" onClick={() => { setActiveTab('projects'); setMobileMenuOpen(false) }}>Projects</button>
+                {projects.slice(0, 3).map(project => (
+                  <button key={project.id} type="button" className="sidebar-item"
+                    onClick={() => { setActiveTab('projects', { project: project.id }); setMobileMenuOpen(false) }}>
+                    <span className="truncate">{project.title}</span>
+                    <span className="ml-auto text-xs">{project.progress || 0}%</span>
+                  </button>
+                ))}
               </div>
-
-              <div className="flex flex-col items-center gap-1.5">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button type="button" variant="ghost" size="icon" aria-label="Notifications" onClick={() => { setActiveTab('notifications'); setSelectedDoc(null) }} className="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted relative">
-                      <Bell className="h-4 w-4" />
-                      {statsSummary.latestNotifications > 0 && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-destructive" />}
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="right">Notifications</TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button type="button" variant="ghost" size="icon" aria-label={sidebarCollapsed ? 'Show sidebar menu' : 'Hide sidebar menu'} onClick={() => setSidebarCollapsed(!sidebarCollapsed)} className="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted">
-                      {sidebarCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="right">{sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}</TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button type="button" variant="ghost" size="icon" aria-label="Company Profile & Settings" onClick={() => { setActiveTab('profile'); setSelectedDoc(null) }} className="mt-1 h-9 w-9 rounded-xl bg-[#2C1338] text-white hover:bg-[#3D1B4D]">
-                      <Settings className="h-4 w-4" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="right">Profile & Cloud Settings</TooltipContent>
-                </Tooltip>
-              </div>
-            </div>
-          </TooltipProvider>
-
-          {/* Rail 2: Navigation Sidebar / Mobile Drawer */}
-          <aside className={cn(
-            'fixed inset-y-0 left-0 z-50 border-r border-[hsl(var(--sidebar-border))] bg-[hsl(var(--sidebar-bg))] flex flex-col shrink-0 transform transition-all duration-300 ease-in-out md:relative md:translate-x-0 overflow-hidden select-none',
-            mobileMenuOpen ? 'translate-x-0 w-[252px]' : '-translate-x-full md:translate-x-0',
-            (!mobileMenuOpen && sidebarCollapsed) ? 'md:w-0 md:border-r-0' : 'w-[244px] md:w-[232px]'
-          )}>
-            <div className="flex h-14 items-center justify-between px-3.5 shrink-0 border-b border-[hsl(var(--sidebar-border))]">
-              <div className="flex items-center gap-2.5 overflow-hidden min-w-0">
-                <div className="h-7 w-7 rounded-lg bg-[#2C1338] text-white flex items-center justify-center shrink-0 p-1">
-                  <img src="/logo.png" className="h-full w-full object-contain brightness-110" alt="Netgain Logo" />
-                </div>
-                <div className="overflow-hidden min-w-0">
-                  <p className="text-[13px] font-semibold text-foreground whitespace-nowrap tracking-tight truncate leading-tight">
-                    {session?.company || 'Client Workspace'}
-                  </p>
-                  <p className="text-[10.5px] text-muted-foreground whitespace-nowrap truncate leading-tight mt-0.5">
-                    Client Suite · {projects.length} projects
+            )}
+            footer={
+              <div className="flex items-center justify-center gap-2">
+                <div className="nav-copy min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold">{session?.name}</p>
+                  <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <span className={cn('size-1.5 rounded-full', realtimeConnected ? 'bg-emerald-500' : 'bg-muted-foreground')} />
+                    {realtimeConnected ? 'Connected' : 'Connection unavailable'}
                   </p>
                 </div>
-              </div>
-              <Button type="button" variant="ghost" size="icon" aria-label="Close navigation menu" onClick={() => setMobileMenuOpen(false)} className="md:hidden h-8 w-8 text-muted-foreground hover:text-foreground hover:bg-muted shrink-0">
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-
-            <div className="px-3 pt-3 pb-1.5 shrink-0">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setActiveTab('support')
-                  setIsSubmitModalOpen(true)
-                  setMobileMenuOpen(false)
-                }}
-                className="w-full h-8 justify-between px-2.5 rounded-lg border-border bg-card hover:bg-muted/70 text-xs font-medium text-foreground shadow-none"
-              >
-                <span className="flex items-center gap-1.5 truncate">
-                  <Plus className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                  <span className="truncate">New request</span>
-                </span>
-                <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground border border-border/80 leading-none shrink-0">N</kbd>
-              </Button>
-            </div>
-
-            <ScrollArea className="flex-1">
-              <nav aria-label="Client portal navigation" className="py-2 px-2.5 space-y-3">
-                <div className="space-y-0.5">
-                  {navigationItems.slice(0, 5).map(item => {
-                    const Icon = item.icon
-                    const active = activeTab === item.id
-                    return (
-                      <Button
-                        key={item.id}
-                        type="button"
-                        variant="ghost"
-                        onClick={() => { setActiveTab(item.id); setSelectedDoc(null); setSelectedAdsReport(null); setMobileMenuOpen(false) }}
-                        className={cn('sidebar-item w-full h-auto justify-between font-normal', active ? 'active' : 'text-muted-foreground hover:text-foreground')}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <Icon className="h-[15px] w-[15px] shrink-0" />
-                          <span className="whitespace-nowrap truncate">{item.label}</span>
-                        </div>
-                        {item.badge !== undefined && item.badge > 0 && (
-                          <span className="text-[11px] font-medium text-muted-foreground tabular-nums-lining shrink-0">{item.badge}</span>
-                        )}
-                      </Button>
-                    )
-                  })}
-                </div>
-
-                <div className="pt-2 border-t border-border/60 space-y-0.5">
-                  <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.07em] text-muted-foreground/80">Workspace</p>
-                  {navigationItems.slice(5, 10).map(item => {
-                    const Icon = item.icon
-                    const active = activeTab === item.id
-                    return (
-                      <Button
-                        key={item.id}
-                        type="button"
-                        variant="ghost"
-                        onClick={() => { setActiveTab(item.id); setSelectedDoc(null); setSelectedAdsReport(null); setMobileMenuOpen(false) }}
-                        className={cn('sidebar-item w-full h-auto justify-between font-normal', active ? 'active' : 'text-muted-foreground hover:text-foreground')}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <Icon className="h-[15px] w-[15px] shrink-0" />
-                          <span className="whitespace-nowrap truncate">{item.label}</span>
-                        </div>
-                        {item.badge !== undefined && item.badge > 0 && (
-                          <span className="text-[11px] font-medium text-muted-foreground tabular-nums-lining shrink-0">{item.badge}</span>
-                        )}
-                      </Button>
-                    )
-                  })}
-                </div>
-
-                <div className="pt-2 border-t border-border/60 space-y-0.5">
-                  <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.07em] text-muted-foreground/80">Account</p>
-                  {navigationItems.slice(10).map(item => {
-                    const Icon = item.icon
-                    const active = activeTab === item.id
-                    return (
-                      <Button
-                        key={item.id}
-                        type="button"
-                        variant="ghost"
-                        onClick={() => { setActiveTab(item.id); setSelectedDoc(null); setSelectedAdsReport(null); setMobileMenuOpen(false) }}
-                        className={cn('sidebar-item w-full h-auto justify-between font-normal', active ? 'active' : 'text-muted-foreground hover:text-foreground')}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <Icon className="h-[15px] w-[15px] shrink-0" />
-                          <span className="whitespace-nowrap truncate">{item.label}</span>
-                        </div>
-                        {item.badge !== undefined && item.badge > 0 && (
-                          <span className="text-[11px] font-medium text-muted-foreground tabular-nums-lining shrink-0">{item.badge}</span>
-                        )}
-                      </Button>
-                    )
-                  })}
-                </div>
-
-                {projects.length > 0 && (
-                  <div className="pt-2 border-t border-border/60 space-y-1">
-                    <div className="px-2.5 pb-0.5 flex items-center justify-between">
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.07em] text-muted-foreground/80">Projects</span>
-                      <Button type="button" variant="ghost" size="icon" aria-label="View all projects" onClick={() => { setActiveTab('projects'); setMobileMenuOpen(false) }} className="h-4 w-4 text-muted-foreground hover:text-foreground">
-                        <Plus className="h-3 w-3" />
-                      </Button>
-                    </div>
-                    {projects.slice(0, 3).map((proj, idx) => {
-                      const dotColors = ['#9FE000', '#E03E36', '#4A4352']
-                      return (
-                        <Button
-                          key={proj.id}
-                          type="button"
-                          variant="ghost"
-                          onClick={() => {
-                            setActiveTab('projects', { project: proj.id })
-                            setMobileMenuOpen(false)
-                          }}
-                          className="sidebar-item w-full h-auto justify-between font-normal"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="h-3 w-3 rounded-[3px] shrink-0" style={{ backgroundColor: dotColors[idx % dotColors.length] }} />
-                            <span className="truncate text-xs">{proj.title}</span>
-                          </div>
-                          <span className="text-[10.5px] text-muted-foreground tabular-nums-lining shrink-0">{proj.progress || 0}%</span>
-                        </Button>
-                      )
-                    })}
-                  </div>
-                )}
-              </nav>
-            </ScrollArea>
-
-            <div className="p-3 border-t border-[hsl(var(--sidebar-border))] space-y-2 shrink-0">
-              <div className="rounded-xl border border-border bg-muted/45 p-2.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className={cn('h-2 w-2 rounded-full shrink-0', realtimeConnected ? 'bg-[#9FE000]' : 'bg-muted-foreground')} />
-                    <span className="text-[11px] font-semibold text-foreground truncate">
-                      {realtimeConnected ? 'Portal Connected' : 'Connection unavailable'}
-                    </span>
-                  </div>
-                  <Badge variant="secondary" className="h-4 px-1.5 text-[9.5px] font-semibold bg-background border border-border text-muted-foreground">Client</Badge>
-                </div>
-                <div className="flex items-center justify-between text-[10.5px]">
-                  <span className="text-muted-foreground truncate">{session?.name}</span>
-                  <Button type="button" variant="link" onClick={handleLogout} disabled={signingOut} className="h-auto p-0 text-[10.5px] font-semibold text-orchid hover:text-destructive">
-                    Log out
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </aside>
-
-          {/* Main Content */}
-          <main className="flex-1 min-w-0 flex flex-col overflow-y-auto min-h-0 bg-background relative">
-            <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[hsl(var(--sidebar-border))] bg-card/95 backdrop-blur-sm px-3 sm:px-6">
-              <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
-                <Button type="button" variant="ghost" size="icon" aria-label="Open navigation menu" onClick={() => setMobileMenuOpen(true)} className="h-8 w-8 -ml-1 text-muted-foreground hover:text-foreground md:hidden shrink-0">
-                  <Menu className="h-5 w-5 text-primary" />
+                <Button type="button" variant="ghost" size="icon" aria-label="Log out" title="Log out" onClick={handleLogout} disabled={signingOut}>
+                  <LogOut />
                 </Button>
-                <div className="w-full max-w-sm hidden md:block">
-                  <GlobalSearch />
-                </div>
-                <span className="md:hidden text-xs text-foreground font-semibold truncate">{session?.company} Portal</span>
               </div>
-
+            }
+          />
+          <main className="flex-1 min-w-0 flex flex-col overflow-y-auto min-h-0 relative">
+            <header className="portal-toolbar sticky top-0 z-30 bg-background">
+              <button type="button" aria-label="Open navigation menu" onClick={() => setMobileMenuOpen(true)} className="flex min-w-0 items-center gap-2 md:hidden">
+                <img src="/logo.png" alt="" className="size-8 rounded-full bg-neutral-950 p-1" />
+                <span className="truncate text-left text-sm font-semibold">{session?.company || 'Netgain Studio'}
+                  <span className="block text-[10px] font-normal text-muted-foreground">Client workspace</span>
+                </span>
+              </button>
+              <div className="portal-crumb">Workspace <span>/</span><strong>{destinations.find(item => item.active)?.label || 'Projects'}</strong></div>
               <div className="flex items-center gap-2 shrink-0">
-                <div className="hidden lg:inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border border-border bg-card text-xs">
-                  <span className={`h-2 w-2 rounded-full ${realtimeConnected ? 'bg-destructive' : 'bg-muted-foreground'}`} />
-                  <span className="font-medium text-foreground truncate max-w-[120px]">{session?.company}</span>
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#9FE000]" />
-                  <span className="text-muted-foreground capitalize">{activeTab.replace('workspace-', '')}</span>
-                </div>
-
-                <Button onClick={() => { if (session) void refreshAllSections(true) }} disabled={refreshing} variant="outline" size="sm" className="border-border text-foreground bg-card hover:bg-muted h-8 px-2.5 text-xs gap-1.5 shadow-none">
+                <div className="hidden w-48 md:block xl:w-60"><GlobalSearch /></div>
+                <Button aria-label="Sync workspace" onClick={() => { if (session) void refreshAllSections(true) }} disabled={refreshing} variant="outline" size="sm" className="border-border text-foreground bg-card hover:bg-muted h-8 px-2.5 text-xs gap-1.5 shadow-none">
                   <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                   <span className="hidden sm:inline">Sync</span>
                 </Button>
@@ -1331,14 +1095,14 @@ function ClientDashboardContent() {
                   <span className="sr-only">Toggle theme</span>
                 </Button>
 
-                <Button type="button" size="sm" onClick={() => { setActiveTab('support'); setIsSubmitModalOpen(true) }} className="h-8 px-3 text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-none hidden sm:inline-flex rounded-lg">
-                  <HelpCircle className="h-3.5 w-3.5" />
-                  <span>Support</span>
+                <Button type="button" size="sm" onClick={() => { setActiveTab('support'); setIsSubmitModalOpen(true) }} className="h-8 px-3 text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-none rounded-full">
+                  <Plus className="h-3.5 w-3.5" />
+                  <span className="sr-only md:not-sr-only">New request</span>
                 </Button>
               </div>
             </header>
 
-            <div className="px-3 py-2 border-b border-[hsl(var(--sidebar-border))] bg-background md:hidden">
+            <div className="px-4 pt-2 md:hidden">
               <GlobalSearch />
             </div>
 
@@ -1462,9 +1226,9 @@ function ClientDashboardContent() {
             />
 
             {activeTab === 'profile' && !currentDoc && (
-              <div className="p-4 sm:p-6 space-y-6 max-w-3xl">
+              <div className="p-4 sm:p-6 lg:px-8 space-y-6 max-w-3xl">
                 <div>
-                  <h1 className="text-xl font-bold text-foreground">Company Profile</h1>
+                  <h1 className="workspace-title">Company Profile</h1>
                   <p className="text-xs text-muted-foreground mt-1">Review your business profiles, and authorized client contact configurations.</p>
                 </div>
 
@@ -1508,7 +1272,7 @@ function ClientDashboardContent() {
                   <CardHeader className="border-b border-border/40">
                     <CardTitle className="text-sm font-bold text-primary uppercase tracking-wider">Cloud Storage Connections</CardTitle>
                   </CardHeader>
-                  <CardContent className="p-4 sm:p-6 space-y-6">
+                  <CardContent className="p-4 sm:p-6 lg:px-8 space-y-6">
                     <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
                       <div className="flex items-start gap-3 sm:gap-4 min-w-0">
                         <div className="h-12 w-12 rounded-xl bg-orchid-soft border border-orchid/25 flex items-center justify-center shrink-0">

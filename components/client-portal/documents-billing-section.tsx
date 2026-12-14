@@ -137,9 +137,9 @@ export function DocumentsBillingSection({
   }
 
   return (
-    <div className="p-4 sm:p-6 space-y-4">
+    <div className="p-4 sm:p-6 lg:px-8 space-y-4">
       <div>
-        <h1 className="text-xl font-bold capitalize text-foreground">
+        <h1 className="workspace-title capitalize ">
           {activeTab === 'documents' ? 'Documents' : activeTab === 'invoices' ? 'Billing' : activeTab === 'sow' ? 'Scope of Work' : activeTab}
         </h1>
         <p className="text-xs text-muted-foreground mt-1">View shared documents by category, search, or status.</p>
@@ -150,21 +150,23 @@ export function DocumentsBillingSection({
       )}
 
       {activeTab !== 'invoices' && (
-        <nav aria-label="Document categories" className="flex flex-wrap gap-2">
+        <nav aria-label="Document categories" className="segments">
           {([
             ['documents', 'All documents', null],
             ['quotations', 'Quotations', 'Quotation'],
             ['sow', 'Scope of Work', 'SOW'],
             ['agreements', 'Agreements', 'Agreement'],
           ] as const).map(([tab, label, type]) => (
-            <Button key={tab} variant={activeTab === tab ? 'default' : 'outline'} size="sm" aria-pressed={activeTab === tab} onClick={() => onSelectTab(tab)}>
-              {label}<span className="ml-2 opacity-70">{docs.filter(d => type ? d.type === type : d.type !== 'Invoice').length}</span>
-            </Button>
+            <button key={tab} className="segment" aria-pressed={activeTab === tab} onClick={() => onSelectTab(tab)}>
+              {label}<span className="segment-count">{docs.filter(d => type ? d.type === type : d.type !== 'Invoice').length}</span>
+            </button>
           ))}
         </nav>
       )}
 
       <DataTable
+        compact={row => ({ title: row.title || row.docId, subtitle: row.docId, value: row.type !== 'Marketing' && row.amount > 0 ? formatCurrency(row.amount) : '–', status: documentStatusLabel(row.displayStatus) })}
+        tabletColumns={['title', 'amount', 'displayStatus', 'actions']}
         key={activeTab}
         filterDefs={[
           ...(activeTab === 'documents' ? [{
@@ -380,7 +382,7 @@ export function DocumentViewerSection({
   const timeline = buildDocumentTimeline(currentDoc)
 
   return (
-    <div className="p-4 sm:p-6 space-y-5 sm:space-y-6 max-w-6xl">
+    <div className="p-4 sm:p-6 lg:px-8 space-y-5 sm:space-y-6 max-w-6xl">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4 pb-4 border-b border-border">
         <div className="flex items-start sm:items-center gap-3 min-w-0">
           <Button onClick={onBack} variant="outline" size="sm" className="h-8 border-border bg-transparent text-foreground/90 gap-1.5 shrink-0">

@@ -221,10 +221,10 @@ export function SupportSection({
         ) : notificationsState.loading && tickets.length === 0 ? (
           <SectionLoadingState label="Loading support requests..." />
         ) : (
-          <div className="p-4 sm:p-6 space-y-6 sm:space-y-8 max-w-5xl">
+          <div className="p-4 sm:p-6 lg:px-8 space-y-6 sm:space-y-8 max-w-5xl">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
               <div>
-                <h1 className="text-xl font-bold text-foreground">Support Center</h1>
+                <h1 className="workspace-title">Support Center</h1>
                 <p className="text-xs text-muted-foreground mt-1">Raise bug reports, request design revisions, or check status of existing requests.</p>
               </div>
               <Button
@@ -408,7 +408,7 @@ export function SupportSection({
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleClientSubmitTicket} className="p-4 sm:p-6 space-y-4">
+          <form onSubmit={handleClientSubmitTicket} className="p-4 sm:p-6 lg:px-8 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1">
                 <Label>Request Category</Label>

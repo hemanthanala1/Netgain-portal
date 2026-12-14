@@ -1130,6 +1130,8 @@ function SOWPageContent() {
       </div>
 
       <DataTable
+        compact={row => ({ title: row.docId, subtitle: row.client, value: row.value > 0 ? formatCurrency(row.value) : '–', status: documentStatusLabel(row.displayStatus) })}
+        tabletColumns={['docId', 'client', 'value', 'displayStatus', 'actions']}
         data={sows.map(row => ({ ...row, displayStatus: documentStatus('SOW', row) }))}
         columns={columns}
         searchPlaceholder="Search Scope of Works..."

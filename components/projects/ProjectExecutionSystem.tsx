@@ -101,28 +101,28 @@ export function EmployeeDashboardView({
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="hero-kpi-strip p-4 sm:p-5 rounded-xl flex flex-wrap justify-between items-center gap-4 shadow-sm">
+      <div className="bg-card border border-border p-4 sm:p-5 rounded-xl flex flex-wrap justify-between items-center gap-4">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="h-10 w-10 rounded-full bg-white/10 border border-white/20 flex items-center justify-center text-[#A8EB12] font-bold text-lg shrink-0">
+          <div className="h-10 w-10 rounded-full bg-muted border border-border flex items-center justify-center text-foreground font-bold text-lg shrink-0">
             {(currentEmployee || 'U').charAt(0).toUpperCase()}
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-base font-bold text-white tracking-tight">
+              <h3 className="text-base font-bold text-foreground tracking-tight">
                 {currentEmployee ? `${currentEmployee}'s Productivity Workspace` : 'Employee Productivity Workspace'}
               </h3>
-              <Badge className="bg-[#9FE000]/15 text-[#A8EB12] border-[#9FE000]/30 text-[10px] font-semibold">Deliverable Mode</Badge>
+              <Badge className="bg-muted text-foreground border-border text-[10px] font-semibold">Deliverable Mode</Badge>
             </div>
-            <p className="text-xs text-[#C5BBD1] mt-0.5">Focus on completed deliverables, progress updates, and approved work logs.</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Focus on completed deliverables, progress updates, and approved work logs.</p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           {canSwitchEmployee && onChangeEmployee && teamMembers.length > 0 && (
             <div className="flex items-center gap-2">
-              <span className="text-[10px] uppercase tracking-wider text-[#C5BBD1] font-semibold">Acting As:</span>
+              <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Acting As:</span>
               <Select value={currentEmployee} onValueChange={onChangeEmployee}>
-                <SelectTrigger className="h-8 w-44 text-xs bg-white/10 text-white border-white/20 hover:bg-white/15">
+                <SelectTrigger className="h-8 w-44 text-xs bg-muted text-foreground border-border hover:bg-accent">
                   <SelectValue placeholder="Select employee" />
                 </SelectTrigger>
                 <SelectContent>
@@ -137,12 +137,12 @@ export function EmployeeDashboardView({
           )}
 
           {/* Quick Stats Pill */}
-          <div className="flex items-center gap-3 bg-white/10 px-3 py-1.5 rounded-lg border border-white/15 text-xs font-sans tabular-nums-lining text-white">
-            <div><span className="text-[#C5BBD1]">Assigned:</span> <span className="text-[#A8EB12] font-semibold">{myTasks.length}</span></div>
-            <div className="h-3 w-px bg-white/20" />
-            <div><span className="text-[#C5BBD1]">In Progress:</span> <span className="text-sky-300 font-semibold">{todayTasks.length}</span></div>
-            <div className="h-3 w-px bg-white/20" />
-            <div><span className="text-[#C5BBD1]">Done:</span> <span className="text-emerald-300 font-semibold">{completedTasks.length}</span></div>
+          <div className="flex flex-wrap items-center gap-3 bg-muted px-3 py-1.5 rounded-lg border border-border text-xs font-sans tabular-nums-lining text-foreground">
+            <div><span className="text-muted-foreground">Assigned:</span> <span className="text-foreground font-semibold">{myTasks.length}</span></div>
+            <div className="h-3 w-px bg-border" />
+            <div><span className="text-muted-foreground">In Progress:</span> <span className="text-sky-700 dark:text-sky-300 font-semibold">{todayTasks.length}</span></div>
+            <div className="h-3 w-px bg-border" />
+            <div><span className="text-muted-foreground">Done:</span> <span className="text-lime-text font-semibold">{completedTasks.length}</span></div>
           </div>
         </div>
       </div>

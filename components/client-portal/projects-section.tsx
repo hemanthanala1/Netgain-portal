@@ -254,10 +254,10 @@ export function ProjectsWorkspaceSection({
 
   if (activeTab === 'projects') {
     return (
-      <div className="p-4 sm:p-6 space-y-6">
+      <div className="p-4 sm:p-6 lg:px-8 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold text-foreground">Project Workspaces</h1>
+            <h1 className="workspace-title">Project Workspaces</h1>
             <p className="text-xs text-muted-foreground mt-1">Track sprint milestones, progress, and managers assigned to your executions.</p>
           </div>
           {projects.length > 1 && (
@@ -290,23 +290,23 @@ export function ProjectsWorkspaceSection({
 
           return (
             <div className="space-y-5">
-              <div className="hero-kpi-strip rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm">
+              <div className="bg-card border border-border rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div className="space-y-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <Badge className="bg-white/15 text-[#A8EB12] border-white/20 text-[9px] uppercase tracking-wider">{proj.type || 'Project'}</Badge>
-                    <Badge className={`text-[10px] capitalize ${proj.status === 'active' || proj.status === 'Active' ? 'bg-[#9FE000]/15 text-[#A8EB12] border-[#9FE000]/30' : proj.status === 'completed' || proj.status === 'Completed' ? 'bg-sky-500/20 text-sky-200 border-sky-400/30' : 'bg-white/10 text-white/80 border-white/20'}`}>{proj.status}</Badge>
+                    <Badge className="bg-accent text-foreground border-border text-[9px] uppercase tracking-wider">{proj.type || 'Project'}</Badge>
+                    <Badge className={`text-[10px] capitalize ${proj.status === 'active' || proj.status === 'Active' ? 'bg-[#10B981]/15 text-foreground border-[#10B981]/30' : proj.status === 'completed' || proj.status === 'Completed' ? 'bg-sky-500/20 text-sky-700 dark:text-sky-300 border-sky-400/30' : 'bg-muted text-foreground border-border'}`}>{proj.status}</Badge>
                   </div>
-                  <h2 className="text-base sm:text-lg font-bold text-white break-words">{proj.title}</h2>
-                  <p className="text-[10px] text-[#C5BBD1] font-sans tabular-nums-lining">Project ID: {proj.docId}</p>
+                  <h2 className="text-base sm:text-lg font-bold text-foreground break-words">{proj.title}</h2>
+                  <p className="text-[10px] text-muted-foreground font-sans tabular-nums-lining">Project ID: {proj.docId}</p>
                 </div>
-                <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto sm:text-right border-t sm:border-t-0 border-white/15 pt-3 sm:pt-0 shrink-0">
+                <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto sm:text-right border-t sm:border-t-0 border-border pt-3 sm:pt-0 shrink-0">
                   <div>
-                    <p className="text-[9px] uppercase text-[#C5BBD1] tracking-wider">Account Executive</p>
-                    <p className="text-sm font-bold text-white mt-0.5">{proj.pm || 'Netgain Team'}</p>
+                    <p className="text-[9px] uppercase text-muted-foreground tracking-wider">Account Executive</p>
+                    <p className="text-sm font-bold text-foreground mt-0.5">{proj.pm || 'Netgain Team'}</p>
                   </div>
                   <div className="text-right sm:text-center">
-                    <p className="text-[9px] uppercase text-[#C5BBD1] tracking-wider mb-0.5">Overall Progress</p>
-                    <span className="text-2xl sm:text-3xl font-black text-[#A8EB12] tabular-nums-lining">{overallProgress}%</span>
+                    <p className="text-[9px] uppercase text-muted-foreground tracking-wider mb-0.5">Overall Progress</p>
+                    <span className="text-2xl sm:text-3xl font-semibold text-foreground tabular-nums-lining">{overallProgress}%</span>
                   </div>
                 </div>
               </div>
@@ -585,10 +585,10 @@ export function ProjectsWorkspaceSection({
 
   if (activeTab === 'workspace-reqs') {
     return (
-      <div className="p-4 sm:p-6 space-y-6">
+      <div className="p-4 sm:p-6 lg:px-8 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold text-foreground">Project Requirements</h1>
+            <h1 className="workspace-title">Project Requirements</h1>
             <p className="text-xs text-muted-foreground mt-1">Provide information, logo assets, brand guidelines, and access credentials requested by Netgain Studio.</p>
           </div>
           {projects.length > 1 && (
@@ -719,10 +719,10 @@ export function ProjectsWorkspaceSection({
       : 0
 
     return (
-      <div className="p-4 sm:p-6 space-y-6">
+      <div className="p-4 sm:p-6 lg:px-8 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold text-foreground">Tasks & Sprints</h1>
+            <h1 className="workspace-title">Tasks & Sprints</h1>
             <p className="text-xs text-muted-foreground mt-1">Monitor the active milestones, checklists, and execution stages of your projects.</p>
             <p className="text-[10px] text-muted-foreground mt-1">Read-only in the client portal. Admin updates sync here in real time.</p>
           </div>
@@ -848,10 +848,10 @@ export function ProjectsWorkspaceSection({
 
   if (activeTab === 'workspace-files') {
     return (
-      <div className="p-4 sm:p-6 space-y-6">
+      <div className="p-4 sm:p-6 lg:px-8 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold text-foreground">Files & Document Workspace</h1>
+            <h1 className="workspace-title">Files & Document Workspace</h1>
             <p className="text-xs text-muted-foreground mt-1">Review shared project documents, or upload brand guidelines, logos, and assets directly.</p>
           </div>
           {projects.length > 1 && (
@@ -882,7 +882,7 @@ export function ProjectsWorkspaceSection({
 
   if (activeTab === 'workspace-reports') {
     return (
-      <div className="p-4 sm:p-6 space-y-6">
+      <div className="p-4 sm:p-6 lg:px-8 space-y-6">
         {selectedAdsReport ? (
           <div className="space-y-4">
             <Button variant="outline" size="sm" onClick={() => onSelectAdsReport(null)} className="text-xs h-8 gap-1.5">
@@ -1043,6 +1043,8 @@ export function ProjectsWorkspaceSection({
                     )}
 
                     <DataTable
+                      compact={row => ({ title: row.title, subtitle: row.report_type, value: formatDate(row.uploaded_at) })}
+                      tabletColumns={['title', 'report_type', 'uploaded_at', 'actions']}
                       data={workspaceReports.filter((rep) => (!selectedProjectId || rep.project_id === selectedProjectId) && rep.visibility === 'Published to Client')}
                       columns={reportsColumns}
                       searchPlaceholder="Search reports by title..."
@@ -1068,10 +1070,10 @@ export function ProjectsWorkspaceSection({
   const visibleApprovals = workspaceApprovals.filter(a => a.project_id === activeApprovalProjectId && authorizedProjectIds.has(a.project_id))
 
   return (
-    <div className="p-4 sm:p-6 space-y-6">
+    <div className="p-4 sm:p-6 lg:px-8 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-foreground">Approvals Queue</h1>
+          <h1 className="workspace-title">Approvals Queue</h1>
           <p className="text-xs text-muted-foreground mt-1">Review and sign-off on deliverables, requirements, and milestones.</p>
         </div>
         {projects.length > 1 && (

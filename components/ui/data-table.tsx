@@ -6,7 +6,8 @@ import { Badge } from './badge'
 import { Checkbox } from './checkbox'
 import { Label } from './label'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from './table'
-import { Pagination, PaginationContent, PaginationItem, PaginationLink, PaginationPrevious, PaginationNext, PaginationEllipsis } from './pagination'
+import { Popover, PopoverTrigger, PopoverContent } from './popover'
+import { ChevronLeft, ChevronRight, ListFilter, ArrowUpDown } from 'lucide-react'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger, DropdownMenuLabel, DropdownMenuSeparator } from './dropdown-menu'
 import { Search, Download, SlidersHorizontal, ChevronDown, ChevronUp, ChevronsUpDown, EyeOff, X, Calendar, Bookmark, Pin, Trash2, Clock } from 'lucide-react'
 import { EmptyState } from './empty-state'
@@ -48,6 +49,13 @@ const DATE_PRESETS = [
 ]
 
 interface DataTableProps<T = any> {
+  compact?: (row: T) => {
+    title: string
+    subtitle?: string
+    value?: React.ReactNode
+    status?: string
+  }
+  tabletColumns?: string[]
   data: T[]
   columns: ColumnDef<T>[]
   searchPlaceholder?: string
@@ -57,6 +65,8 @@ interface DataTableProps<T = any> {
   onRowClick?: (row: T) => void
   initialSort?: { key: string; direction: 'asc' | 'desc' }
   filterDefs?: FilterDef[]
+  filters?: Record<string, string>
+  onFiltersChange?: (filters: Record<string, string>) => void
   emptyTitle?: string
   emptyDescription?: string
   emptyIcon?: any
@@ -79,6 +89,8 @@ interface DataTableProps<T = any> {
 
 export function DataTable<T = any>({
   data,
+  compact,
+  tabletColumns,
   columns,
   searchPlaceholder = "Search...",
   searchKeys,
@@ -87,6 +99,8 @@ export function DataTable<T = any>({
   onRowClick,
   initialSort,
   filterDefs = [],
+  filters,
+  onFiltersChange,
   emptyTitle,
   emptyDescription,
   emptyIcon,
@@ -101,13 +115,17 @@ export function DataTable<T = any>({
 }: DataTableProps<T>) {
   // States
   const [searchQuery, setSearchQuery] = useState(initialSearch)
+  const previousSearch = React.useRef(initialSearch)
   const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(initialSort || null)
-  const [currentPage, setCurrentPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const [page, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(12)
+  const [expanded, setExpanded] = useState<string | null>(null)
   const [visibleColumns, setVisibleColumns] = useState<string[]>(() =>
     columns.map(c => String(c.accessor))
   )
-  const [activeFilters, setActiveFilters] = useState<Record<string, string>>({})
+  const [localFilters, setLocalFilters] = useState<Record<string, string>>({})
+  const activeFilters = filters ?? localFilters
+  const setActiveFilters = onFiltersChange ?? setLocalFilters
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
   const [datePreset, setDatePreset] = useState<string>('all')
 
@@ -139,7 +157,7 @@ export function DataTable<T = any>({
           const pinned = parsed.find(f => f.isPinned)
           if (pinned) {
             setPinnedFilter(pinned)
-            setSearchQuery(pinned.searchQuery)
+            if (!previousSearch.current) setSearchQuery(pinned.searchQuery)
             setActiveFilters(pinned.activeFilters)
             setDatePreset(pinned.datePreset)
           }
@@ -156,7 +174,7 @@ export function DataTable<T = any>({
     return () => {
       active = false
     }
-  }, [savedFiltersKey])
+  }, [savedFiltersKey, setActiveFilters])
 
   // Save to LocalStorage helper
   const persistSavedFilters = (filters: SavedFilter[]) => {
@@ -230,19 +248,25 @@ export function DataTable<T = any>({
   }, [searchQuery, activeFilters, datePreset, savedFiltersKey])
 
   React.useEffect(() => {
+    if (previousSearch.current === initialSearch) return
+    previousSearch.current = initialSearch
     let active = true
     queueMicrotask(() => {
-      if (active) setSearchQuery(initialSearch)
+      if (active) {
+        setSearchQuery(initialSearch)
+        setCurrentPage(1)
+        setSelectedKeys(new Set())
+      }
     })
     return () => {
       active = false
     }
   }, [initialSearch])
 
-  const getKey = useCallback((row: T, idx: number): string => {
+  const getKey = useCallback((row: T): string => {
     if (rowKey) return rowKey(row)
-    return String((row as any).id || (row as any).key || idx)
-  }, [rowKey])
+    return String((row as any).id ?? (row as any).key ?? data.indexOf(row))
+  }, [rowKey, data])
 
   // Reset page when search or filters change
   const handleSearchChange = (val: string) => {
@@ -252,7 +276,7 @@ export function DataTable<T = any>({
   }
 
   const handleFilterChange = (key: string, val: string) => {
-    setActiveFilters(prev => ({ ...prev, [key]: val }))
+    setActiveFilters({ ...activeFilters, [key]: val })
     setCurrentPage(1)
     setSelectedKeys(new Set())
   }
@@ -353,20 +377,25 @@ export function DataTable<T = any>({
     return sorted
   }, [filteredData, sortConfig])
 
+  const totalPages = Math.max(1, Math.ceil(sortedData.length / pageSize))
+  const currentPage = Math.min(page, totalPages)
+  const pageStart = (currentPage - 1) * pageSize
+  const pageWindow = Math.max(1, Math.min(currentPage - 1, totalPages - 2))
+
   // Paginated data
   const paginatedData = useMemo(() => {
     const start = (currentPage - 1) * pageSize
     return sortedData.slice(start, start + pageSize)
   }, [sortedData, currentPage, pageSize])
 
-  const totalPages = Math.ceil(sortedData.length / pageSize)
+
 
   // Bulk selection helpers
-  const pageKeys = useMemo(() => paginatedData.map((r, i) => getKey(r, i)), [paginatedData, getKey])
+  const pageKeys = useMemo(() => paginatedData.map(getKey), [paginatedData, getKey])
   const allPageSelected = pageKeys.length > 0 && pageKeys.every(k => selectedKeys.has(k))
   const somePageSelected = pageKeys.some(k => selectedKeys.has(k))
   const selectedRows = useMemo(() =>
-    sortedData.filter((r, i) => selectedKeys.has(getKey(r, i))),
+    sortedData.filter(r => selectedKeys.has(getKey(r))),
     [sortedData, selectedKeys, getKey]
   )
 
@@ -396,27 +425,27 @@ export function DataTable<T = any>({
   }
 
   // Active filter chips
-  const activeFilterChips = useMemo(() => {
+  const activeFilterChips = (() => {
     const chips: { label: string; onRemove: () => void }[] = []
-    if (searchQuery) chips.push({ label: `Search: "${searchQuery}"`, onRemove: () => handleSearchChange('') })
+
     if (datePreset !== 'all') {
       const preset = DATE_PRESETS.find(p => p.value === datePreset)
-      if (preset) chips.push({ label: preset.label, onRemove: () => setDatePreset('all') })
+      if (preset) chips.push({ label: preset.label, onRemove: () => setPeriod('all') })
     }
     for (const [key, val] of Object.entries(activeFilters)) {
       if (val && val !== 'all') {
         const def = filterDefs.find(f => f.key === key)
         const opt = def?.options.find(o => o.value === val)
-        if (def && opt) {
+        if (def) {
           chips.push({
-            label: `${def.label}: ${opt.label}`,
+            label: `${def.label}: ${opt?.label ?? val}`,
             onRemove: () => handleFilterChange(key, 'all')
           })
         }
       }
     }
     return chips
-  }, [searchQuery, datePreset, activeFilters, filterDefs])
+  })()
 
   // Export CSV
   const handleExportCSV = () => {
@@ -431,7 +460,7 @@ export function DataTable<T = any>({
         .filter(c => visibleColumns.includes(String(c.accessor)))
         .map(c => {
           const val = row[c.accessor as keyof T]
-          const str = val ? String(val).replace(/"/g, '""') : ''
+          const str = val != null ? String(val).replace(/"/g, '""') : ''
           return `"${str}"`
         })
         .join(',')
@@ -446,19 +475,37 @@ export function DataTable<T = any>({
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
+    URL.revokeObjectURL(url)
   }
 
-  const hasActiveFilters = activeFilterChips.length > 0
+  const primaryFilter = filterDefs.find(def => /status/i.test(def.key)) || filterDefs[0]
+  const shown = columns.filter(col => visibleColumns.includes(String(col.accessor)))
+  const secondary = shown.filter(col => tabletColumns && !tabletColumns.includes(String(col.accessor)))
+  const hasDetails = paginatedData.length > 0 && secondary.length > 0 && secondary.length < shown.length
+  const cell = (row: T, col: ColumnDef<T>) =>
+    col.cell ? col.cell(row) : String(row[col.accessor as keyof T] ?? '-')
+  const counts = new Map<string, number>()
+  if (primaryFilter) {
+    for (const row of data) {
+      const key = String(row[primaryFilter.key as keyof T]).toLowerCase()
+      counts.set(key, (counts.get(key) || 0) + 1)
+    }
+  }
+  function setPeriod(period: string) {
+    setDatePreset(period)
+    setCurrentPage(1)
+    setSelectedKeys(new Set())
+  }
 
   return (
     <div className="space-y-3">
       {/* Bulk Actions Bar */}
       {enableBulkSelect && selectedKeys.size > 0 && (
-        <div className="flex items-center gap-3 px-4 py-2.5 bg-gold/10 border border-gold/30 rounded-xl animate-in slide-in-from-top-2 duration-200">
+        <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 bg-card border border-border rounded-xl animate-in slide-in-from-top-2 duration-200">
           <span className="text-xs font-semibold text-gold">
             {selectedKeys.size} {selectedKeys.size === 1 ? 'record' : 'records'} selected
           </span>
-          <div className="flex items-center gap-2 ml-2">
+          <div className="flex flex-wrap items-center gap-2">
             {bulkActions.map(ba => {
               const Icon = ba.icon
               return (
@@ -489,477 +536,551 @@ export function DataTable<T = any>({
         </div>
       )}
 
-      {/* Search and Filters Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-card p-3 rounded-xl border border-border">
-        <div className="flex flex-1 flex-wrap items-center gap-2.5">
-          {searchKeys && searchKeys.length > 0 && (
-            <div className="relative w-full md:w-72">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-              <Input
-                className="pl-8 bg-background border-input text-xs h-8.5"
-                placeholder={searchPlaceholder}
-                value={searchQuery}
-                onChange={e => handleSearchChange(e.target.value)}
-                aria-label={searchPlaceholder}
-              />
-            </div>
-          )}
+      {primaryFilter && primaryFilter.options.length > 0 && (
+        <div className="segments" role="group" aria-label={primaryFilter.label}>
+          {[{ value: 'all', label: 'All' }, ...primaryFilter.options.filter(o => o.value !== 'all')].map(option => {
+            const active = (activeFilters[primaryFilter.key] || 'all') === option.value
+            return (
+              <button key={option.value} type="button" className="segment" aria-pressed={active}
+                onClick={() => handleFilterChange(primaryFilter.key, option.value)}>
+                {option.label}
+                <span className={cn('segment-count', !active && 'hidden sm:inline')}>
+                  {option.value === 'all' ? data.length : counts.get(option.value.toLowerCase()) || 0}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
 
-          {savedFiltersKey && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={cn(
-                    "h-8.5 border-border bg-background text-xs gap-1.5 font-normal",
-                    (pinnedFilter || searchQuery || Object.values(activeFilters).some(v => v && v !== 'all') || datePreset !== 'all') && "border-gold/50 text-gold-dark dark:text-gold"
-                  )}
-                  aria-label="Saved filters"
-                >
-                  <Bookmark className="h-3.5 w-3.5 text-gold" />
-                  {pinnedFilter ? `Filter: ${pinnedFilter.name}` : 'Saved Filters'}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-56 border-border bg-popover text-popover-foreground">
-                <DropdownMenuLabel className="text-xs font-semibold text-foreground">Saved Filters</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                {savedFilters.length === 0 ? (
-                  <div className="py-2 px-2.5 text-xs text-muted-foreground italic text-center">No saved filters yet</div>
-                ) : (
-                  savedFilters.map(f => (
-                    <div key={f.name} className="flex items-center justify-between px-1.5 py-0.5 hover:bg-gold/5 rounded transition-colors" onClick={e => e.stopPropagation()}>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => applySavedFilter(f)}
-                        className="h-7 px-1.5 text-xs text-left justify-start truncate flex-1 font-normal hover:text-gold hover:bg-transparent"
-                      >
-                        {f.name}
-                      </Button>
-                      <div className="flex items-center gap-0.5">
+      <div className="flex items-center gap-2">
+        {searchKeys && searchKeys.length > 0 && (
+          <div className="relative flex-1 min-w-0">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <Input
+              className="pl-9 bg-card border-border rounded-full text-[13px] h-10"
+              placeholder={searchPlaceholder}
+              value={searchQuery}
+              onChange={e => handleSearchChange(e.target.value)}
+              aria-label={searchPlaceholder}
+            />
+          </div>
+        )}
+
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline" aria-label="Filters and table options" className="relative size-10 p-0 sm:w-auto sm:px-4 border-border">
+              <ListFilter /><span className="hidden sm:inline">Filters</span>
+              {activeFilterChips.length > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-4 rounded-full bg-[hsl(var(--highlight))] px-1 text-[10px] text-black sm:static">
+                  {activeFilterChips.length}
+                </span>
+              )}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="max-h-[70dvh] w-64 overflow-y-auto rounded-2xl p-3">
+            <div className="flex flex-col gap-2">
+              <p className="text-xs font-semibold">Filters and table options</p>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm"><ArrowUpDown />Sort by</Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {columns.filter(c => c.sortable).map(col => (
+                    <DropdownMenuCheckboxItem key={String(col.accessor)} checked={sortConfig?.key === col.accessor}
+                      onCheckedChange={() => handleSort(String(col.accessor), true)}>
+                      {col.header} {sortConfig?.key === col.accessor && (sortConfig.direction === 'asc' ? '↑' : '↓')}
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {savedFiltersKey && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className={cn(
+                        "h-9 border-border bg-card text-xs gap-1.5 font-normal",
+                        (pinnedFilter || searchQuery || Object.values(activeFilters).some(v => v && v !== 'all') || datePreset !== 'all') && "border-gold/50 text-gold-dark dark:text-gold"
+                      )}
+                      aria-label="Saved filters"
+                    >
+                      <Bookmark className="h-3.5 w-3.5 text-gold" />
+                      {pinnedFilter ? `Filter: ${pinnedFilter.name}` : 'Saved Filters'}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-56 border-border bg-popover text-popover-foreground">
+                    <DropdownMenuLabel className="text-xs font-semibold text-foreground">Saved Filters</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    {savedFilters.length === 0 ? (
+                      <div className="py-2 px-2.5 text-xs text-muted-foreground italic text-center">No saved filters yet</div>
+                    ) : (
+                      savedFilters.map(f => (
+                        <div key={f.name} className="flex items-center justify-between px-1.5 py-0.5 hover:bg-gold/5 rounded transition-colors" onClick={e => e.stopPropagation()}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => applySavedFilter(f)}
+                            className="h-7 px-1.5 text-xs text-left justify-start truncate flex-1 font-normal hover:text-gold hover:bg-transparent"
+                          >
+                            {f.name}
+                          </Button>
+                          <div className="flex items-center gap-0.5">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handlePinFilter(f.name)}
+                              title={f.isPinned ? "Unpin filter" : "Pin as default"}
+                              className={cn("h-6 w-6 text-muted-foreground hover:text-gold", f.isPinned && "text-gold")}
+                            >
+                              <Pin className="h-3 w-3" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handleDeleteFilter(f.name)}
+                              title="Delete saved filter"
+                              className="h-6 w-6 text-muted-foreground hover:text-destructive"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </Button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+
+                    {recentFilters.length > 0 && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuLabel className="text-xs font-semibold text-muted-foreground flex items-center gap-1"><Clock className="h-3 w-3" /> Recents</DropdownMenuLabel>
+                        {recentFilters.map((rf, idx) => (
+                          <div key={idx} className="px-1 py-0.5" onClick={e => e.stopPropagation()}>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => applySavedFilter(rf)}
+                              className="h-7 px-1.5 text-xs text-left justify-start truncate w-full font-normal text-muted-foreground hover:text-gold"
+                            >
+                              Search: "{rf.searchQuery || 'None'}", Date: {rf.datePreset}
+                            </Button>
+                          </div>
+                        ))}
+                      </>
+                    )}
+
+                    <DropdownMenuSeparator />
+                    <div className="p-2 flex flex-col gap-1.5" onClick={e => e.stopPropagation()}>
+                      <Label className="text-[10px] text-muted-foreground">Save Current Setup</Label>
+                      <div className="flex gap-1">
+                        <Input
+                          placeholder="Filter name..."
+                          value={newFilterName}
+                          onChange={e => setNewFilterName(e.target.value)}
+                          className="h-7 text-xs bg-background border-input text-foreground flex-1"
+                        />
                         <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handlePinFilter(f.name)}
-                          title={f.isPinned ? "Unpin filter" : "Pin as default"}
-                          className={cn("h-6 w-6 text-muted-foreground hover:text-gold", f.isPinned && "text-gold")}
+                          size="sm"
+                          variant="gold"
+                          className="h-7 px-2 text-[10px]"
+                          onClick={() => handleSaveCurrentFilter(newFilterName)}
+                          disabled={!newFilterName.trim()}
                         >
-                          <Pin className="h-3 w-3" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleDeleteFilter(f.name)}
-                          title="Delete saved filter"
-                          className="h-6 w-6 text-muted-foreground hover:text-destructive"
-                        >
-                          <Trash2 className="h-3 w-3" />
+                          Save
                         </Button>
                       </div>
                     </div>
-                  ))
-                )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
 
-                {recentFilters.length > 0 && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuLabel className="text-xs font-semibold text-muted-foreground flex items-center gap-1"><Clock className="h-3 w-3" /> Recents</DropdownMenuLabel>
-                    {recentFilters.map((rf, idx) => (
-                      <div key={idx} className="px-1 py-0.5" onClick={e => e.stopPropagation()}>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => applySavedFilter(rf)}
-                          className="h-7 px-1.5 text-xs text-left justify-start truncate w-full font-normal text-muted-foreground hover:text-gold"
-                        >
-                          Search: "{rf.searchQuery || 'None'}", Date: {rf.datePreset}
-                        </Button>
-                      </div>
-                    ))}
-                  </>
-                )}
-
-                <DropdownMenuSeparator />
-                <div className="p-2 flex flex-col gap-1.5" onClick={e => e.stopPropagation()}>
-                  <Label className="text-[10px] text-muted-foreground">Save Current Setup</Label>
-                  <div className="flex gap-1">
-                    <Input 
-                      placeholder="Filter name..." 
-                      value={newFilterName} 
-                      onChange={e => setNewFilterName(e.target.value)}
-                      className="h-7 text-xs bg-background border-input text-foreground flex-1"
-                    />
-                    <Button 
-                      size="sm" 
-                      variant="gold" 
-                      className="h-7 px-2 text-[10px]" 
-                      onClick={() => handleSaveCurrentFilter(newFilterName)}
-                      disabled={!newFilterName.trim()}
+              {/* Dropdown filters */}
+              {filterDefs.map(def => (
+                <DropdownMenu key={def.key}>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className={cn(
+                        "h-9 border-border bg-card text-xs gap-1.5 font-normal",
+                        activeFilters[def.key] && activeFilters[def.key] !== 'all' && "border-gold/50 text-gold-dark dark:text-gold"
+                      )}
                     >
-                      Save
+                      <SlidersHorizontal className="h-3 w-3 text-muted-foreground" />
+                      {def.label}: {def.options.find(o => o.value === (activeFilters[def.key] || 'all'))?.label || 'All'}
                     </Button>
-                  </div>
-                </div>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-
-          {/* Dropdown filters */}
-          {filterDefs.map(def => (
-            <DropdownMenu key={def.key}>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={cn(
-                    "h-8.5 border-border bg-background text-xs gap-1.5 font-normal",
-                    activeFilters[def.key] && activeFilters[def.key] !== 'all' && "border-gold/50 text-gold-dark dark:text-gold"
-                  )}
-                >
-                  <SlidersHorizontal className="h-3 w-3 text-muted-foreground" />
-                  {def.label}: {def.options.find(o => o.value === (activeFilters[def.key] || 'all'))?.label || 'All'}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="border-border">
-                <DropdownMenuLabel className="text-xs font-semibold text-foreground">{def.label}</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuCheckboxItem
-                  checked={!activeFilters[def.key] || activeFilters[def.key] === 'all'}
-                  onCheckedChange={() => handleFilterChange(def.key, 'all')}
-                  className="text-xs"
-                >
-                  All
-                </DropdownMenuCheckboxItem>
-                {def.options.map(opt => (
-                  <DropdownMenuCheckboxItem
-                    key={opt.value}
-                    checked={activeFilters[def.key] === opt.value}
-                    onCheckedChange={() => handleFilterChange(def.key, opt.value)}
-                    className="text-xs"
-                  >
-                    {opt.label}
-                  </DropdownMenuCheckboxItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ))}
-
-          {/* Date preset filter */}
-          {dateKey && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={cn(
-                    "h-8.5 border-border bg-background text-xs gap-1.5 font-normal",
-                    datePreset !== 'all' && "border-gold/50 text-gold-dark dark:text-gold"
-                  )}
-                >
-                  <Calendar className="h-3 w-3 text-muted-foreground" />
-                  {datePreset === 'all' ? 'All Time' : DATE_PRESETS.find(p => p.value === datePreset)?.label}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="border-border">
-                <DropdownMenuLabel className="text-xs font-semibold text-foreground">Date Range</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuCheckboxItem checked={datePreset === 'all'} onCheckedChange={() => setDatePreset('all')} className="text-xs">
-                  All Time
-                </DropdownMenuCheckboxItem>
-                {DATE_PRESETS.map(p => (
-                  <DropdownMenuCheckboxItem
-                    key={p.value}
-                    checked={datePreset === p.value}
-                    onCheckedChange={() => setDatePreset(p.value)}
-                    className="text-xs"
-                  >
-                    {p.label}
-                  </DropdownMenuCheckboxItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-
-          {hasActiveFilters && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 text-xs text-muted-foreground hover:text-foreground gap-1"
-              onClick={clearFilters}
-              aria-label="Reset all filters"
-            >
-              <X className="h-3 w-3" />
-              Reset
-            </Button>
-          )}
-        </div>
-
-        {/* Right side: Columns + Export + custom actions */}
-        <div className="flex items-center gap-2 self-end md:self-auto">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="h-8.5 border-border bg-background text-xs gap-1.5" aria-label="Toggle columns">
-                <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />
-                Columns
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48 border-border">
-              <DropdownMenuLabel className="text-xs font-semibold text-foreground">Toggle Columns</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {columns.map(c => (
-                <DropdownMenuCheckboxItem
-                  key={String(c.accessor)}
-                  checked={visibleColumns.includes(String(c.accessor))}
-                  onCheckedChange={(checked) => {
-                    if (checked) {
-                      setVisibleColumns([...visibleColumns, String(c.accessor)])
-                    } else {
-                      if (visibleColumns.length > 1) {
-                        setVisibleColumns(visibleColumns.filter(vc => vc !== String(c.accessor)))
-                      }
-                    }
-                  }}
-                  className="text-xs"
-                >
-                  {c.header}
-                </DropdownMenuCheckboxItem>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="border-border">
+                    <DropdownMenuLabel className="text-xs font-semibold text-foreground">{def.label}</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuCheckboxItem
+                      checked={!activeFilters[def.key] || activeFilters[def.key] === 'all'}
+                      onCheckedChange={() => handleFilterChange(def.key, 'all')}
+                      className="text-xs"
+                    >
+                      All
+                    </DropdownMenuCheckboxItem>
+                    {def.options.map(opt => (
+                      <DropdownMenuCheckboxItem
+                        key={opt.value}
+                        checked={activeFilters[def.key] === opt.value}
+                        onCheckedChange={() => handleFilterChange(def.key, opt.value)}
+                        className="text-xs"
+                      >
+                        {opt.label}
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
 
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-9 border-border/60 bg-background/30 text-xs gap-1.5"
-            onClick={handleExportCSV}
-            aria-label={selectedKeys.size > 0 ? `Export ${selectedKeys.size} selected records` : 'Export all as CSV'}
-          >
-            <Download className="h-3.5 w-3.5 text-gold" />
-            {selectedKeys.size > 0 ? `Export (${selectedKeys.size})` : 'Export CSV'}
-          </Button>
+              {/* Date preset filter */}
+              {dateKey && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className={cn(
+                        "h-9 border-border bg-card text-xs gap-1.5 font-normal",
+                        datePreset !== 'all' && "border-gold/50 text-gold-dark dark:text-gold"
+                      )}
+                    >
+                      <Calendar className="h-3 w-3 text-muted-foreground" />
+                      {datePreset === 'all' ? 'All Time' : DATE_PRESETS.find(p => p.value === datePreset)?.label}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="border-border">
+                    <DropdownMenuLabel className="text-xs font-semibold text-foreground">Date Range</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuCheckboxItem checked={datePreset === 'all'} onCheckedChange={() => setPeriod('all')} className="text-xs">
+                      All Time
+                    </DropdownMenuCheckboxItem>
+                    {DATE_PRESETS.map(p => (
+                      <DropdownMenuCheckboxItem
+                        key={p.value}
+                        checked={datePreset === p.value}
+                        onCheckedChange={() => setPeriod(p.value)}
+                        className="text-xs"
+                      >
+                        {p.label}
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
 
-          {actions}
-        </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm" className="h-9 border-border bg-card text-xs gap-1.5" aria-label="Toggle columns">
+                    <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />
+                    Columns
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48 border-border">
+                  <DropdownMenuLabel className="text-xs font-semibold text-foreground">Toggle Columns</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {columns.map(c => (
+                    <DropdownMenuCheckboxItem
+                      key={String(c.accessor)}
+                      checked={visibleColumns.includes(String(c.accessor))}
+                      onCheckedChange={(checked) => {
+                        if (checked) {
+                          setVisibleColumns([...visibleColumns, String(c.accessor)])
+                        } else {
+                          if (visibleColumns.length > 1) {
+                            setVisibleColumns(visibleColumns.filter(vc => vc !== String(c.accessor)))
+                          }
+                        }
+                      }}
+                      className="text-xs"
+                    >
+                      {c.header}
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 border-border bg-card text-xs gap-1.5 sm:hidden"
+                onClick={handleExportCSV}
+                aria-label={selectedKeys.size > 0 ? `Export ${selectedKeys.size} selected records` : 'Export all as CSV'}
+              >
+                <Download className="h-3.5 w-3.5 text-gold" />
+                {selectedKeys.size > 0 ? `Export (${selectedKeys.size})` : 'Export CSV'}
+              </Button>
+
+            </div>
+          </PopoverContent>
+        </Popover>
+        <Button className="hidden h-10 border-border sm:inline-flex" variant="outline" onClick={handleExportCSV}>
+          <Download /> Export{selectedKeys.size > 0 && ' (' + selectedKeys.size + ')'}
+        </Button>
+        {actions}
       </div>
 
       {/* Active filter chips */}
-      {activeFilterChips.length > 0 && (
-        <div className="flex flex-wrap gap-2 px-1">
+      {(activeFilterChips.length > 0 || searchQuery) && (
+        <div className="flex flex-wrap items-center gap-2">
           {activeFilterChips.map((chip, i) => (
             <Badge
               key={i}
               variant="outline"
-              className="inline-flex items-center gap-1 text-[10px] bg-gold/10 text-gold border-gold/25 rounded-full px-2.5 py-0.5 font-medium"
+              className="gap-1 text-xs bg-card max-w-full rounded-full pl-3 pr-1 font-medium"
             >
-              {chip.label}
+              <span className="truncate">{chip.label}</span>
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 onClick={chip.onRemove}
-                className="h-3.5 w-3.5 p-0 ml-0.5 hover:bg-transparent hover:text-foreground transition-colors"
+                className="size-6 p-0 ml-0.5 hover:bg-transparent hover:text-foreground transition-colors"
                 aria-label={`Remove filter: ${chip.label}`}
               >
                 <X className="h-2.5 w-2.5" />
               </Button>
             </Badge>
           ))}
-          <span className="text-[10px] text-muted-foreground/60 self-center">
+          <button type="button" className="text-xs font-medium text-orchid" onClick={clearFilters}>Clear all</button>
+          <span className="ml-auto text-xs text-muted-foreground" aria-live="polite">
             {filteredData.length} of {data.length} records
           </span>
         </div>
       )}
 
       {/* Main Table */}
-      <div className="rounded-xl border border-border bg-card overflow-hidden">
-        <Table className="min-w-[700px]" role="grid">
-          <TableHeader>
-            <TableRow className="border-b border-border bg-muted/40 hover:bg-muted/40">
-              {/* Bulk select header checkbox */}
-              {enableBulkSelect && (
-                <TableHead className="py-3 px-3 w-10 h-auto">
-                  <Checkbox
-                    checked={allPageSelected ? true : somePageSelected ? 'indeterminate' : false}
-                    onCheckedChange={() => toggleSelectAll()}
-                    aria-label={allPageSelected ? 'Deselect all on page' : 'Select all on page'}
-                  />
-                </TableHead>
-              )}
-
-              {columns
-                .filter(c => visibleColumns.includes(String(c.accessor)))
-                .map((col, idx) => {
-                  const isSorted = sortConfig?.key === String(col.accessor)
-                  const isSortAsc = sortConfig?.direction === 'asc'
-                  return (
-                    <TableHead
-                      key={idx}
-                      onClick={() => handleSort(String(col.accessor), col.sortable)}
-                      className={cn(
-                        "py-3.5 px-4 h-auto text-left text-[10px] font-bold text-muted-foreground/80 uppercase tracking-wider select-none",
-                        col.sortable && "cursor-pointer hover:text-foreground",
-                        col.sticky && "sticky left-0 bg-card shadow-[2px_0_5px_-2px_rgba(0,0,0,0.3)] z-10",
-                        col.className
-                      )}
-                      scope="col"
-                    >
-                      <div className="flex items-center gap-1">
-                        {col.header}
-                        {col.sortable && (
-                          <span className="text-muted-foreground/60">
-                            {isSorted ? (
-                              isSortAsc ? <ChevronUp className="h-3.5 w-3.5 text-gold" /> : <ChevronDown className="h-3.5 w-3.5 text-gold" />
-                            ) : (
-                              <ChevronsUpDown className="h-3.5 w-3.5" />
-                            )}
-                          </span>
-                        )}
-                      </div>
-                    </TableHead>
-                  )
-                })}
-            </TableRow>
-          </TableHeader>
-          <TableBody className="divide-y divide-border/40">
-            {paginatedData.length === 0 ? (
-              <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={columns.length + (enableBulkSelect ? 1 : 0)} className="p-8">
-                  <EmptyState
-                    icon={emptyIcon || Search}
-                    title={emptyTitle || "No results found"}
-                    description={emptyDescription || "Try adjusting your search query or filters."}
-                    action={emptyAction}
-                  />
-                </TableCell>
-              </TableRow>
-            ) : (
-              paginatedData.map((row, rIdx) => {
-                const key = getKey(row, (currentPage - 1) * pageSize + rIdx)
-                const isSelected = selectedKeys.has(key)
-                return (
-                  <TableRow
-                    key={rIdx}
-                    data-state={isSelected ? 'selected' : undefined}
-                    className={cn(
-                      "border-b border-border/20 hover:bg-muted/15 transition-colors",
-                      onRowClick && "cursor-pointer",
-                      isSelected && "bg-gold/5 border-gold/20"
-                    )}
-                  >
-                    {enableBulkSelect && (
-                      <TableCell className="py-3.5 px-3" onClick={e => e.stopPropagation()}>
-                        <Checkbox
-                          checked={isSelected}
-                          onCheckedChange={() => toggleRow(key)}
-                          aria-label={isSelected ? 'Deselect row' : 'Select row'}
-                        />
-                      </TableCell>
-                    )}
-                    {columns
-                      .filter(c => visibleColumns.includes(String(c.accessor)))
-                      .map((col, cIdx) => {
-                        const val = row[col.accessor as keyof T]
-                        return (
-                          <TableCell
-                            key={cIdx}
-                            onClick={() => onRowClick?.(row)}
-                            className={cn(
-                              "py-3 px-4 text-[13px] font-normal text-foreground",
-                              col.sticky && "sticky left-0 bg-card group-hover:bg-muted/40 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)] z-10",
-                              col.className
-                            )}
-                          >
-                            {col.cell ? col.cell(row) : (val !== undefined && val !== null ? String(val) : '—')}
-                          </TableCell>
-                        )
-                      })}
-                  </TableRow>
-                )
-              })
+      <div className="overflow-hidden rounded-2xl border bg-card">
+        {compact && paginatedData.length > 0 && (
+          <div className="divide-y md:hidden">
+            {enableBulkSelect && (
+              <label className="flex items-center gap-2 bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+                <Checkbox checked={allPageSelected ? true : somePageSelected ? 'indeterminate' : false}
+                  onCheckedChange={toggleSelectAll} />Select page
+              </label>
             )}
-          </TableBody>
-        </Table>
+            {paginatedData.map(row => {
+              const key = getKey(row)
+              const { title, subtitle, value, status } = compact(row)
+              const open = expanded === key
+              return (
+                <div key={key} className={cn('px-3', selectedKeys.has(key) && 'bg-muted')}>
+                  <div className="flex items-center gap-2">
+                    {enableBulkSelect && <Checkbox aria-label={`Select ${title}`} checked={selectedKeys.has(key)} onCheckedChange={() => toggleRow(key)} />}
+                    <button type="button" aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 py-3 text-left"
+                      onClick={() => setExpanded(open ? null : key)}>
+                      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-xs font-semibold uppercase">
+                        {title?.slice(0, 1)}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px] font-semibold">{title}</span>
+                        <span className="block truncate text-[11px] text-muted-foreground">{subtitle}</span>
+                      </span>
+                      <span className="flex max-w-[42%] flex-col items-end gap-1 text-xs font-semibold tabular-nums [overflow-wrap:anywhere]">
+                        {value}
+                        {status && <StatusPill status={status} />}
+                      </span>
+                    </button>
+                  </div>
+                  {open && (
+                    <div className="pb-3">
+                      <RowDetails columns={shown} row={row} render={cell} />
+                      {onRowClick && <Button variant="outline" className="mt-2 w-full" onClick={() => onRowClick(row)}>Open record</Button>}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+        <div className={compact && paginatedData.length ? 'hidden md:block' : undefined}>
+          <Table className="record-table">
+            <TableHeader className={compact && !paginatedData.length ? "hidden md:table-header-group" : undefined}>
+              <TableRow className="border-b border-border bg-muted/40 hover:bg-muted/40">
+                {hasDetails && <TableHead className="w-8 xl:hidden"><span className="sr-only">Details</span></TableHead>}
+                {/* Bulk select header checkbox */}
+                {enableBulkSelect && (
+                  <TableHead className="py-3 px-3 w-10 h-auto">
+                    <Checkbox
+                      checked={allPageSelected ? true : somePageSelected ? 'indeterminate' : false}
+                      onCheckedChange={() => toggleSelectAll()}
+                      aria-label={allPageSelected ? 'Deselect all on page' : 'Select all on page'}
+                    />
+                  </TableHead>
+                )}
 
-        {/* Pagination Toolbar */}
-        {totalPages > 1 && (
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-2 px-5 py-3 border-t border-border bg-muted/20 text-xs text-muted-foreground">
-            <div>
-              Showing <span className="font-semibold text-foreground">{(currentPage - 1) * pageSize + 1}</span> to{" "}
-              <span className="font-semibold text-foreground">
-                {Math.min(currentPage * pageSize, sortedData.length)}
-              </span>{" "}
-              of <span className="font-semibold text-foreground">{sortedData.length}</span> entries
-            </div>
-            <Pagination className="mx-0 w-auto">
-              <PaginationContent className="gap-1">
-                <PaginationItem>
-                  <PaginationPrevious
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault()
-                      if (currentPage > 1) setCurrentPage(p => p - 1)
-                    }}
-                    aria-disabled={currentPage === 1}
-                    className={cn(
-                      "h-8 px-2.5 text-xs border border-border bg-background",
-                      currentPage === 1 && "pointer-events-none opacity-50"
-                    )}
-                  />
-                </PaginationItem>
-                {Array.from({ length: Math.min(totalPages, 7) }).map((_, i) => {
-                  const pNum = i + 1
-                  const active = currentPage === pNum
-                  return (
-                    <PaginationItem key={pNum}>
-                      <PaginationLink
-                        href="#"
-                        isActive={active}
-                        onClick={(e) => {
-                          e.preventDefault()
-                          setCurrentPage(pNum)
-                        }}
-                        aria-label={`Page ${pNum}`}
+                {columns
+                  .filter(c => visibleColumns.includes(String(c.accessor)))
+                  .map((col, idx) => {
+                    const isSorted = sortConfig?.key === String(col.accessor)
+                    const isSortAsc = sortConfig?.direction === 'asc'
+                    return (
+                      <TableHead
+                        key={idx}
+                        onClick={() => handleSort(String(col.accessor), col.sortable)}
                         className={cn(
-                          "h-8 w-8 text-xs",
-                          active
-                            ? "bg-primary text-primary-foreground border-primary hover:bg-primary/90 hover:text-primary-foreground"
-                            : "bg-background border border-border"
+                          "py-3 px-3 h-auto text-left text-[10px] font-semibold text-muted-foreground uppercase tracking-wider select-none",
+                          hasDetails && secondary.includes(col) && 'hidden xl:table-cell',
+                          col.sortable && "cursor-pointer hover:text-foreground",
+                          col.sticky && "sticky left-0 bg-card z-10",
+                          col.className
+                        )}
+                        scope="col"
+                        aria-sort={isSorted ? (isSortAsc ? 'ascending' : 'descending') : undefined}
+                        tabIndex={col.sortable ? 0 : undefined}
+                        onKeyDown={event => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault()
+                            handleSort(String(col.accessor), col.sortable)
+                          }
+                        }}
+                      >
+                        <div className="flex items-center gap-1">
+                          {col.header}
+                          {col.sortable && (
+                            <span className="text-muted-foreground/60">
+                              {isSorted ? (
+                                isSortAsc ? <ChevronUp className="h-3.5 w-3.5 text-gold" /> : <ChevronDown className="h-3.5 w-3.5 text-gold" />
+                              ) : (
+                                <ChevronsUpDown className="h-3.5 w-3.5" />
+                              )}
+                            </span>
+                          )}
+                        </div>
+                      </TableHead>
+                    )
+                  })}
+              </TableRow>
+            </TableHeader>
+            <TableBody className="divide-y divide-border/40">
+              {paginatedData.length === 0 ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={shown.length + (enableBulkSelect ? 1 : 0)} className="p-2 sm:p-8">
+                    <EmptyState
+                      icon={emptyIcon || Search}
+                      title={emptyTitle || "No results found"}
+                      description={emptyDescription || "Try adjusting your search query or filters."}
+                      action={emptyAction}
+                    />
+                  </TableCell>
+                </TableRow>
+              ) : (
+                paginatedData.map(row => {
+                  const key = getKey(row)
+                  const isSelected = selectedKeys.has(key)
+                  return (
+                    <React.Fragment key={key}>
+                      <TableRow
+                        data-state={isSelected ? 'selected' : undefined}
+                        className={cn(
+                          "border-b border-border/20 hover:bg-muted/15 transition-colors",
+                          onRowClick && "cursor-pointer",
+                          isSelected && "bg-gold/5 border-gold/20"
                         )}
                       >
-                        {pNum}
-                      </PaginationLink>
-                    </PaginationItem>
+                        {hasDetails && (
+                          <TableCell className="xl:hidden">
+                            <Button variant="ghost" size="icon" className="size-7" aria-label="Row details" aria-expanded={expanded === key} onClick={() => setExpanded(expanded === key ? null : key)}>
+                              <ChevronDown className={cn(expanded === key && 'rotate-180')} />
+                            </Button>
+                          </TableCell>
+                        )}
+                        {enableBulkSelect && (
+                          <TableCell className="py-2 px-3" onClick={e => e.stopPropagation()}>
+                            <Checkbox
+                              checked={isSelected}
+                              onCheckedChange={() => toggleRow(key)}
+                              aria-label={isSelected ? 'Deselect row' : 'Select row'}
+                            />
+                          </TableCell>
+                        )}
+                        {columns
+                          .filter(c => visibleColumns.includes(String(c.accessor)))
+                          .map(col => {
+                            const val = row[col.accessor as keyof T]
+                            return (
+                              <TableCell
+                                key={String(col.accessor)}
+                                onClick={() => onRowClick?.(row)}
+                                className={cn(
+                                  "py-2 px-3 text-[13px] font-normal text-foreground",
+                                  hasDetails && secondary.includes(col) && 'hidden xl:table-cell',
+                                  col.sticky && "sticky left-0 bg-card group-hover:bg-muted/40 z-10",
+                                  col.className
+                                )}
+                              >
+                                {col.cell ? col.cell(row) : (val !== undefined && val !== null ? String(val) : '—')}
+                              </TableCell>
+                            )
+                          })}
+                      </TableRow>
+                      {hasDetails && expanded === key && (
+                        <TableRow className="xl:hidden">
+                          <TableCell colSpan={shown.length + 2} className="px-5 py-3">
+                            <RowDetails columns={secondary} row={row} render={cell} />
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </React.Fragment>
                   )
-                })}
-                {totalPages > 7 && (
-                  <PaginationItem>
-                    <PaginationEllipsis className="h-8 w-8" />
-                  </PaginationItem>
-                )}
-                <PaginationItem>
-                  <PaginationNext
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault()
-                      if (currentPage < totalPages) setCurrentPage(p => p + 1)
-                    }}
-                    aria-disabled={currentPage === totalPages}
-                    className={cn(
-                      "h-8 px-2.5 text-xs border border-border bg-background",
-                      currentPage === totalPages && "pointer-events-none opacity-50"
-                    )}
-                  />
-                </PaginationItem>
-              </PaginationContent>
-            </Pagination>
+                })
+              )}
+            </TableBody>
+          </Table>
+
+        </div>
+        {sortedData.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
+            <label className="flex items-center gap-2">
+              <span className="hidden sm:inline">Rows per page</span>
+              <select aria-label="Rows per page" value={pageSize} className="h-8 rounded-lg border bg-card px-1 text-foreground"
+                onChange={event => { setPageSize(Number(event.target.value)); setCurrentPage(1) }}>
+                {[12, 24, 48, 96].map(size => <option key={size}>{size}</option>)}
+              </select>
+            </label>
+            <div className="flex items-center gap-1">
+              <span className="mr-1 tabular-nums">{pageStart + 1}–{pageStart + paginatedData.length} of {sortedData.length}</span>
+              <Button size="icon" variant="outline" className="size-8 rounded-lg" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setCurrentPage(currentPage - 1)}><ChevronLeft /></Button>
+              {Array.from({ length: Math.min(totalPages, 3) }, (_, i) => pageWindow + i).map(num => (
+                <Button key={num} variant={currentPage === num ? 'default' : 'outline'} size="icon"
+                  className={cn('size-8 rounded-lg text-xs', currentPage !== num && 'hidden sm:inline-flex')}
+                  aria-current={currentPage === num ? 'page' : undefined} onClick={() => setCurrentPage(num)}>{num}</Button>
+              ))}
+              <Button size="icon" variant="outline" className="size-8 rounded-lg" aria-label="Next page" disabled={currentPage === totalPages} onClick={() => setCurrentPage(currentPage + 1)}><ChevronRight /></Button>
+            </div>
           </div>
         )}
       </div>
     </div>
+  )
+}
+
+function RowDetails<T>({ columns, row, render }: { columns: ColumnDef<T>[]; row: T; render: (row: T, col: ColumnDef<T>) => React.ReactNode }) {
+  return (
+    <dl className="grid gap-3 rounded-xl bg-muted/60 p-3 text-xs [overflow-wrap:anywhere]">
+      {columns.map(col => (
+        <div key={String(col.accessor)} className="flex flex-wrap items-center justify-between gap-2">
+          <dt className="text-muted-foreground">{col.header}</dt>
+          <dd className="min-w-0 max-w-full">{render(row, col)}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+export function StatusPill({ status }: { status: string }) {
+  const tone = /^(paid|published|approved|signed|completed|active|won|converted)$/i.test(status)
+    ? 'bg-emerald-500'
+    : /overdue|cancel|reject|lost|failed/i.test(status) ? 'bg-orange-600'
+    : /pending|progress|revision|scheduled/i.test(status) ? 'bg-amber-500' : 'bg-zinc-400'
+  return (
+    <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border bg-card px-2 py-0.5 text-[11px] font-medium capitalize text-foreground">
+      <span className={cn('size-1.5 shrink-0 rounded-full', tone)} />{status}
+    </span>
   )
 }

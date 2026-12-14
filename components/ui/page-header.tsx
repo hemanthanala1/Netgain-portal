@@ -1,18 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
-import { cn } from '@/lib/utils'
 import { Button } from './button'
-import {
-  Breadcrumb,
-  BreadcrumbItem as ShadcnBreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from './breadcrumb'
-
 interface BreadcrumbItem {
   label: string
   href?: string
@@ -38,7 +27,6 @@ interface PageHeaderProps {
 export function PageHeader({
   title,
   description,
-  breadcrumbs,
   primaryAction,
   secondaryActions,
   searchSlot,
@@ -46,45 +34,19 @@ export function PageHeader({
   exportSlot,
 }: PageHeaderProps) {
   return (
-    <div className="space-y-4 mb-6">
-      {breadcrumbs && breadcrumbs.length > 0 && (
-        <Breadcrumb>
-          <BreadcrumbList className="text-xs">
-            {breadcrumbs.map((item, idx) => {
-              const isLast = idx === breadcrumbs.length - 1
-              return (
-                <React.Fragment key={idx}>
-                  <ShadcnBreadcrumbItem>
-                    {item.href && !isLast ? (
-                      <BreadcrumbLink asChild>
-                        <Link href={item.href}>{item.label}</Link>
-                      </BreadcrumbLink>
-                    ) : (
-                      <BreadcrumbPage className={cn(isLast && 'text-foreground font-medium')}>
-                        {item.label}
-                      </BreadcrumbPage>
-                    )}
-                  </ShadcnBreadcrumbItem>
-                  {!isLast && <BreadcrumbSeparator />}
-                </React.Fragment>
-              )
-            })}
-          </BreadcrumbList>
-        </Breadcrumb>
-      )}
-
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1 min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground leading-tight">{title}</h1>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1.5 min-w-0">
+          <h1 className="workspace-title">{title}</h1>
           {description && <p className="text-[13px] text-muted-foreground leading-relaxed">{description}</p>}
         </div>
 
         {(primaryAction || secondaryActions) && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 max-w-full">
             {secondaryActions}
             {primaryAction && (
               <Button
-                variant={primaryAction.variant || 'default'}
+                variant={primaryAction.variant === 'gold' ? 'outline' : primaryAction.variant}
                 size="default"
                 onClick={primaryAction.onClick}
                 disabled={primaryAction.disabled}

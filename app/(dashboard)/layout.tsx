@@ -62,34 +62,14 @@ function DashboardAuthGuard({ children }: { children: React.ReactNode }) {
     && (requiredModule === null || hasPermission(requiredModule, 'read'))
 
   return (
-    <div className="flex h-[100dvh] w-full overflow-hidden bg-background">
-      {/* Desktop Sidebar */}
-      <div className="hidden md:flex h-full shrink-0">
-        <Sidebar />
-      </div>
-
-      {/* Mobile Sidebar overlay */}
-      {mobileMenuOpen && (
-        <div
-          className="fixed inset-0 bg-black/50 backdrop-blur-[1px] z-40 md:hidden"
-          onClick={() => setMobileMenuOpen(false)}
-        />
-      )}
-
-      {/* Mobile Sidebar drawer */}
-      <div
-        className={`fixed inset-y-0 left-0 z-50 transform transition-transform duration-200 ease-out md:hidden ${
-          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
-      >
-        <Sidebar onMobileCloseAction={() => setMobileMenuOpen(false)} />
-      </div>
+    <div className="flex flex-col md:flex-row h-[100dvh] w-full overflow-hidden bg-background">
+      <Sidebar open={mobileMenuOpen} onOpenChange={setMobileMenuOpen} />
 
       {/* Main Content Workspace */}
       <div className="flex flex-1 flex-col overflow-hidden min-w-0 bg-background">
         <TopBar onMenuClickAction={() => setMobileMenuOpen(true)} />
         <main className="flex-1 overflow-y-auto bg-background">
-          <div className="px-4 sm:px-6 lg:px-7 py-5 max-w-[1440px] mx-auto">
+          <div className="px-4 sm:px-6 lg:px-8 pt-4 pb-8 md:pt-5 max-w-[1440px] mx-auto">
             {canAccessRoute ? children : <PermissionDeniedState />}
           </div>
         </main>

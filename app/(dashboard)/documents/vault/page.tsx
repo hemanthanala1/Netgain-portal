@@ -730,6 +730,8 @@ function VaultListContent() {
           </div>
 
           <DataTable
+            compact={row => ({ title: row.title, subtitle: row.client, value: row.amount > 0 ? formatCurrency(row.amount) : '–', status: documentStatusLabel(row.displayStatus) })}
+            tabletColumns={['title', 'client', 'amount', 'displayStatus', 'actions']}
             data={activeDocs.map(doc => ({ ...doc, displayStatus: documentStatus(doc.type, { ...doc.raw, status: doc.status }) }))}
             columns={columns}
             searchPlaceholder="Search documents by ID, client, title..."

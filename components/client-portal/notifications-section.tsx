@@ -26,10 +26,10 @@ export function NotificationsSection({ notifications, docs, onMarkRead, onMarkAl
     return <SectionLoadingState label="Loading notifications..." />
   }
   return (
-    <div className="p-4 sm:p-6 space-y-6 max-w-3xl">
+    <div className="p-4 sm:p-6 lg:px-8 space-y-6 max-w-3xl">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-foreground">Client Notifications</h1>
+          <h1 className="workspace-title">Client Notifications</h1>
           <p className="text-xs text-muted-foreground mt-1">Receive live system logs, publication schedules, and signature confirmations.</p>
         </div>
         {notifications.some(n => !n.is_read) && (

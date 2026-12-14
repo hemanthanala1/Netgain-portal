@@ -82,7 +82,7 @@ export function BreakdownTableCard({
       </CardHeader>
 
       <div className={cn('w-full min-w-0', fitViewport ? 'overflow-hidden' : 'overflow-x-auto')}>
-        <Table className={fitViewport ? 'table-fixed' : undefined}>
+        <Table className={cn('breakdown-table', fitViewport ? 'table-fixed' : undefined)}>
           <TableHeader>
             <TableRow className="hover:bg-transparent border-b border-border/70">
               <TableHead className={cn('pl-5', fitViewport ? 'w-[40%] min-w-0 whitespace-normal' : 'min-w-[240px]')}>{colHeaders[0]}</TableHead>
@@ -103,7 +103,7 @@ export function BreakdownTableCard({
               rows.map((row) => {
                 const isExpandable = row.subRows && row.subRows.length > 0
                 const isOpen = !!expanded[row.id]
-                const barColor = row.badgeColor || '#9FE000'
+                const barColor = row.badgeColor || '#10B981'
 
                 return (
                   <React.Fragment key={row.id}>

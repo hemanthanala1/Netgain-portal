@@ -3,15 +3,12 @@
 import { usePathname, useRouter } from 'next/navigation'
 import {
   Moon, Sun, Bell, Plus, Settings, User, LogOut, Shield,
-  X, Check, AlertCircle, Info, Menu, BellRing, ChevronDown
+  X, Check, AlertCircle, Info, BellRing, ChevronDown
 } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import {
-  Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator,
-} from '@/components/ui/breadcrumb'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -35,7 +32,7 @@ const breadcrumbMap: Record<string, { module: string; page: string }> = {
   '/crm/business-types': { module: 'Business', page: 'Business Types' },
   '/services': { module: 'Business', page: 'Services Library' },
   '/documents/quotations': { module: 'Business', page: 'Quotations' },
-  '/documents/invoices': { module: 'Business', page: 'Invoices' },
+  '/documents/invoices': { module: 'Documents', page: 'Invoices' },
   '/documents/sow': { module: 'Business', page: 'Scope of Work' },
   '/documents/agreements': { module: 'Business', page: 'Agreements' },
   '/documents/vault': { module: 'Business', page: 'Documents Vault' },
@@ -52,7 +49,7 @@ const breadcrumbMap: Record<string, { module: string; page: string }> = {
   '/campaign-strategy': { module: 'AI Studio', page: 'Campaign Strategy' },
   '/prd': { module: 'AI Studio', page: 'Development Blueprint' },
   '/marketing': { module: 'AI Studio', page: 'Marketing Intelligence' },
-  '/reports': { module: 'Analytics', page: 'Enterprise Reports' },
+  '/reports': { module: 'Workspace', page: 'Reports' },
   '/team': { module: 'Administration', page: 'Team Management' },
   '/settings': { module: 'Administration', page: 'Settings' },
   '/profile': { module: 'Account', page: 'My Profile' },
@@ -237,25 +234,10 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
     if (isSupabaseConfigured()) await supabase.from('notifications').delete().eq('id', id)
   }
 
-  const handleSignOut = async () => {
-    if (isSupabaseConfigured()) {
-      const { data: { session } } = await supabase.auth.getSession()
-      if (session?.user?.email) {
-        await supabase.from('system_activities').insert({ user_name: session.user.email, action: 'User signed out', module: 'auth' })
-      }
-      await supabase.auth.signOut()
-    }
-    document.cookie = 'nbos-session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;'
-    document.cookie = 'sb-access-token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;'
-    const { invalidateCache } = await import('@/lib/data-cache')
-    invalidateCache('user_profile')
-    router.push('/login')
-  }
-
   return (
     <>
       {showPushBanner && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 animate-in slide-in-from-bottom-4 duration-300">
+        <div className="fixed bottom-20 md:bottom-4 w-[min(94vw,384px)] left-1/2 -translate-x-1/2 z-50 animate-in slide-in-from-bottom-4 duration-300">
           <div className="flex items-center gap-3 bg-card border border-border shadow-lg rounded-xl px-4 py-3 max-w-sm">
             <div className="flex-shrink-0 h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center">
               <BellRing className="h-4 w-4 text-primary" />
@@ -283,68 +265,24 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
         </div>
       )}
 
-      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-card/95 backdrop-blur-sm px-4 sm:px-6 sticky top-0 z-30">
-        {/* Left: Mobile toggle + Left-Aligned Global Search (Reference Layout) */}
-        <div className="flex items-center gap-2.5 flex-1 min-w-0">
-          {onMenuClick && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="md:hidden h-8 w-8 shrink-0 -ml-1"
-              onClick={onMenuClick}
-              aria-label="Open menu"
-            >
-              <Menu className="h-4 w-4" />
-            </Button>
-          )}
-
-          <div className="w-full max-w-sm hidden md:block">
-            <GlobalSearch />
-          </div>
-
-          <Breadcrumb className="md:hidden truncate">
-            <BreadcrumbList className="text-[13px] flex-nowrap">
-              <BreadcrumbItem>
-                <span className="text-muted-foreground font-medium hidden sm:inline">{breadcrumb.module}</span>
-              </BreadcrumbItem>
-              <BreadcrumbSeparator className="text-muted-foreground/40 hidden sm:inline">/</BreadcrumbSeparator>
-              <BreadcrumbItem>
-                <BreadcrumbPage className="font-semibold tracking-tight truncate">{breadcrumb.page}</BreadcrumbPage>
-              </BreadcrumbItem>
-            </BreadcrumbList>
-          </Breadcrumb>
+      <header className="portal-toolbar">
+        <button type="button" onClick={onMenuClick} aria-label="Open workspace menu" className="flex min-w-0 items-center gap-2 text-left md:hidden">
+          <img src="/logo.png" alt="" className="size-8 rounded-full bg-neutral-950 p-1" />
+          <span className="truncate text-sm font-semibold tracking-tight">Netgain Studio
+            <span className="block text-[10px] font-normal text-muted-foreground">Team workspace</span>
+          </span>
+        </button>
+        <div className="portal-crumb">
+          <span>{breadcrumb.module}</span>
+          <span aria-hidden="true">/</span><strong>{breadcrumb.page}</strong>
         </div>
-
-        {/* Right: Active Context Pill, Share/Reports, Theme, Notifications, Deep Plum Primary CTA */}
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Active Context Pill matching reference top-right live pill */}
-          <div className="hidden lg:inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border border-border bg-card text-xs">
-            <span className="h-2 w-2 rounded-full bg-destructive shrink-0" />
-            <span className="font-medium text-foreground truncate max-w-[110px]">{breadcrumb.module}</span>
-            <span className="h-1.5 w-1.5 rounded-full bg-[#9FE000] shrink-0" />
-            <span className="text-muted-foreground truncate max-w-[130px]">{breadcrumb.page}</span>
-            <span className="h-4 w-4 rounded-full bg-[#2C1338] text-white flex items-center justify-center ml-0.5">
-              <span className="h-1.5 w-1.5 rounded-[1px] bg-white" />
-            </span>
-          </div>
-
-          {/* Quick Reports Link */}
-          <Button
-            variant="outline"
-            size="sm"
-            asChild
-            className="h-8 gap-1.5 px-2.5 text-xs hidden xl:inline-flex shadow-none border-border"
-          >
-            <Link href="/reports">
-              <span>Reports</span>
-            </Link>
-          </Button>
-
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="hidden w-52 md:block xl:w-60"><GlobalSearch /></div>
           {/* Theme Switcher */}
           <Button
             variant="outline"
             size="icon"
-            className="h-8 w-8 relative shadow-none border-border"
+            className="size-9 relative shadow-none border-border"
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
             aria-label="Toggle color theme"
             title="Switch Light / Dark Mode"
@@ -356,7 +294,7 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
           {/* Notifications */}
           <Popover>
             <PopoverTrigger asChild>
-              <Button variant="outline" size="icon" className="h-8 w-8 relative shadow-none border-border" aria-label="Notifications">
+              <Button variant="outline" size="icon" className="size-9 relative shadow-none border-border" aria-label="Notifications">
                 <Bell className="h-4 w-4" />
                 {unreadCount > 0 && (
                   <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-destructive text-destructive-foreground text-[9px] font-bold flex items-center justify-center ring-2 ring-card">
@@ -461,12 +399,12 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
             </PopoverContent>
           </Popover>
 
-          {/* Primary Deep Plum Quick Create CTA */}
+
           {visibleQuickAddItems.length > 0 && <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button size="sm" className="h-8 gap-1.5 px-3 text-xs hidden sm:inline-flex bg-primary text-primary-foreground hover:bg-primary/90 shadow-none rounded-lg">
+              <Button size="sm" className="size-9 p-0 md:w-auto md:px-3 md:bg-card md:border md:text-foreground md:hover:bg-muted md:order-first xl:order-none">
                 <Plus className="h-3.5 w-3.5" />
-                <span>Create</span>
+                <span className="sr-only md:not-sr-only">Create</span>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48">
@@ -482,64 +420,86 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
             </DropdownMenuContent>
           </DropdownMenu>}
 
-          {/* Profile Dropdown */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="h-auto flex items-center gap-2 rounded-lg hover:bg-accent px-1.5 py-1 border border-transparent hover:border-border">
-                <Avatar className="h-7 w-7 ring-1 ring-border">
-                  {user?.avatar_url && <AvatarImage src={user.avatar_url} />}
-                  <AvatarFallback className="bg-primary/10 text-primary text-[11px] font-semibold">
-                    {user ? getInitials(user.name) : 'U'}
-                  </AvatarFallback>
-                </Avatar>
-                <div className="hidden lg:flex flex-col items-start text-left">
-                  <span className="text-xs font-semibold leading-tight text-foreground">{user?.name || 'Staff Member'}</span>
-                  <span className="text-[10px] text-muted-foreground leading-tight">{user?.role || 'Staff'}</span>
-                </div>
-                <ChevronDown className="h-3.5 w-3.5 text-muted-foreground hidden lg:block" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-60 rounded-xl shadow-lg border-border p-1" sideOffset={8}>
-              <div className="px-2.5 py-2.5 mb-1 bg-muted/50 rounded-lg">
-                <div className="flex items-center gap-2.5">
-                  <Avatar className="h-9 w-9 ring-1 ring-border">
-                    {user?.avatar_url && <AvatarImage src={user.avatar_url} />}
-                    <AvatarFallback className="bg-primary text-primary-foreground text-xs font-semibold">
-                      {user ? getInitials(user.name) : 'U'}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-foreground truncate">{user?.name || 'Not Authenticated'}</p>
-                    <p className="text-[11px] text-muted-foreground truncate">{user?.email || ''}</p>
-                    <span className="inline-flex mt-1 px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider bg-primary/10 text-primary">
-                      {user?.role || 'No Role'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <DropdownMenuItem asChild className="rounded-md gap-2 cursor-pointer py-1.5 text-xs">
-                <Link href="/profile"><User className="h-3.5 w-3.5 text-muted-foreground" /> My Profile</Link>
-              </DropdownMenuItem>
-              {hasPermission('settings', 'read') && <DropdownMenuItem asChild className="rounded-md gap-2 cursor-pointer py-1.5 text-xs">
-                <Link href="/settings"><Settings className="h-3.5 w-3.5 text-muted-foreground" /> Workspace Settings</Link>
-              </DropdownMenuItem>}
-              {hasPermission('team', 'read') && <DropdownMenuItem asChild className="rounded-md gap-2 cursor-pointer py-1.5 text-xs">
-                <Link href="/team"><Shield className="h-3.5 w-3.5 text-muted-foreground" /> Manage Team</Link>
-              </DropdownMenuItem>}
-
-              <div className="h-px bg-border my-1 mx-1" />
-
-              <DropdownMenuItem
-                className="rounded-md gap-2 cursor-pointer py-1.5 text-xs text-destructive focus:text-destructive focus:bg-destructive/10"
-                onClick={handleSignOut}
-              >
-                <LogOut className="h-3.5 w-3.5" /> Sign Out
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
         </div>
       </header>
     </>
+  )
+}
+
+export function AccountMenu({ onNavigate }: { onNavigate: () => void }) {
+  const router = useRouter()
+  const { user } = useUser()
+  const { hasPermission } = usePermissions()
+  const handleSignOut = async () => {
+    if (isSupabaseConfigured()) {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (session?.user?.email) {
+        await supabase.from('system_activities').insert({ user_name: session.user.email, action: 'User signed out', module: 'auth' })
+      }
+      await supabase.auth.signOut()
+    }
+    document.cookie = 'nbos-session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;'
+    document.cookie = 'sb-access-token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;'
+    const { invalidateCache } = await import('@/lib/data-cache')
+    invalidateCache('user_profile')
+    router.push('/login')
+  }
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button aria-label="Account options" variant="ghost" className="h-11 w-full justify-center gap-2 rounded-xl p-1.5">
+          <Avatar className="h-7 w-7 ring-1 ring-border">
+            {user?.avatar_url && <AvatarImage src={user.avatar_url} />}
+            <AvatarFallback className="bg-primary text-primary-foreground text-[11px] font-semibold">
+              {user ? getInitials(user.name) : 'U'}
+            </AvatarFallback>
+          </Avatar>
+          <div className="nav-copy flex flex-1 min-w-0 flex-col items-start text-left">
+            <span className="w-full truncate text-xs font-semibold leading-tight text-foreground">{user?.name || 'Staff Member'}</span>
+            <span className="text-[10px] text-muted-foreground leading-tight">{user?.role || 'Staff'}</span>
+          </div>
+          <ChevronDown className="h-3.5 w-3.5 text-muted-foreground nav-copy" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60 rounded-xl shadow-lg border-border p-1" sideOffset={8}>
+        <div className="px-2.5 py-2.5 mb-1 bg-muted/50 rounded-lg">
+          <div className="flex items-center gap-2.5">
+            <Avatar className="h-9 w-9 ring-1 ring-border">
+              {user?.avatar_url && <AvatarImage src={user.avatar_url} />}
+              <AvatarFallback className="bg-primary text-primary-foreground text-xs font-semibold">
+                {user ? getInitials(user.name) : 'U'}
+              </AvatarFallback>
+            </Avatar>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-semibold text-foreground truncate">{user?.name || 'Not Authenticated'}</p>
+              <p className="text-[11px] text-muted-foreground truncate">{user?.email || ''}</p>
+              <span className="inline-flex mt-1 px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider bg-primary text-primary-foreground">
+                {user?.role || 'No Role'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <DropdownMenuItem onSelect={onNavigate} asChild className="rounded-md gap-2 cursor-pointer py-1.5 text-xs">
+          <Link href="/profile"><User className="h-3.5 w-3.5 text-muted-foreground" /> My Profile</Link>
+        </DropdownMenuItem>
+        {hasPermission('settings', 'read') && <DropdownMenuItem onSelect={onNavigate} asChild className="rounded-md gap-2 cursor-pointer py-1.5 text-xs">
+          <Link href="/settings"><Settings className="h-3.5 w-3.5 text-muted-foreground" /> Workspace Settings</Link>
+        </DropdownMenuItem>}
+        {hasPermission('team', 'read') && <DropdownMenuItem onSelect={onNavigate} asChild className="rounded-md gap-2 cursor-pointer py-1.5 text-xs">
+          <Link href="/team"><Shield className="h-3.5 w-3.5 text-muted-foreground" /> Manage Team</Link>
+        </DropdownMenuItem>}
+
+        <div className="h-px bg-border my-1 mx-1" />
+
+        <DropdownMenuItem
+          className="rounded-md gap-2 cursor-pointer py-1.5 text-xs text-destructive focus:text-destructive focus:bg-destructive/10"
+          onClick={handleSignOut}
+        >
+          <LogOut className="h-3.5 w-3.5" /> Sign Out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
