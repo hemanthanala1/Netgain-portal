@@ -20,7 +20,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { Plus, UserCog, Mail, Phone, Shield, MoreHorizontal, Edit, Trash2, Activity, Loader2 } from 'lucide-react'
 import { getInitials, formatDate, cn } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
-import { getCachedData, setCachedData } from '@/lib/data-cache'
+import { invalidateCache } from '@/lib/data-cache'
 import { useUser } from '@/components/user-provider'
 import { usePermissions } from '@/hooks/use-permissions'
 import { togglePermission } from '@/lib/permissions'
@@ -111,6 +111,8 @@ export default function TeamPage() {
   const [team, setTeam] = useState<any[]>([])
   const [roles, setRoles] = useState<Role[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [retry, setRetry] = useState(0)
   const [submitting, setSubmitting] = useState(false)
   const [showRoleCreate, setShowRoleCreate] = useState(false)
   const [roleForm, setRoleForm] = useState({ name: '', permissions: [] as string[] })
@@ -133,103 +135,52 @@ export default function TeamPage() {
   const [form, setForm] = useState({ name: '', email: '', phone: '', role: 'Employee', password: '', hourly_rate: 500 })
 
   useEffect(() => {
-    async function loadTeamData() {
-      const cached = getCachedData<{ team: any[]; roles: Role[] }>('team')
-      if (cached) {
-        setTeam(cached.team || [])
-        if (cached.roles?.length) {
-          setRoles(cached.roles)
-          setMatrixRoleId(cached.roles[0].id)
-        }
-        setLoading(false)
-      } else {
-        setLoading(true)
-      }
-      if (isSupabaseConfigured()) {
-        try {
-          const [
-            { data: dbRoles, error: rolesErr },
-            { data: profilesData, error: profilesErr },
-            { data: dbTeam, error: teamErr }
-          ] = await Promise.all([
-            supabase.from('custom_roles').select('*').order('created_at', { ascending: true }),
-            supabase.from('profiles').select('*').order('updated_at', { ascending: false }),
-            supabase.from('team_members').select('*').order('created_at', { ascending: true })
-          ])
-
-          let mappedRoles: Role[] = roles
-          if (rolesErr) {
-            toast({ title: 'Error loading custom roles', description: rolesErr.message, variant: 'destructive' })
-          } else if (dbRoles) {
-            mappedRoles = dbRoles.map((r: any) => ({
-              id: r.id,
-              name: r.name,
-              isSystem: r.is_system,
-              permissions: r.permissions || []
-            }))
-            setRoles(mappedRoles)
-            if (mappedRoles.length > 0) {
-              setMatrixRoleId(mappedRoles[0].id)
-            }
-          }
-
-          if (profilesErr) {
-            console.error('Error loading profiles:', profilesErr)
-          }
-          if (teamErr) {
-            toast({ title: 'Error loading team members', description: teamErr.message, variant: 'destructive' })
-          }
-
-          // Merge profiles and team_members, preferring profiles (auth-linked)
-          const mergedTeam: any[] = []
-          const seenIds = new Set()
-
-          // Add profiles first (auth-linked users)
-          if (profilesData) {
-            profilesData.forEach((profile: any) => {
-              seenIds.add(profile.id)
-              const matchingMember = dbTeam ? dbTeam.find((m: any) => m.id === profile.id || m.email === profile.email) : null
-              mergedTeam.push({
-                id: profile.id,
-                name: profile.full_name || profile.email?.split('@')[0] || 'Unknown',
-                email: profile.email,
-                phone: matchingMember?.phone || profile.settings?.phone || '',
-                role: profile.role || 'Employee',
-                permissions: matchingMember?.permissions ?? null,
-                team_member_id: matchingMember?.id || profile.id,
-                hourly_rate: Number(matchingMember?.hourly_rate || profile.settings?.hourly_rate) || 500,
-                status: matchingMember?.status || 'active',
-                joined: matchingMember?.joined || profile.updated_at?.split('T')[0] || new Date().toISOString().slice(0, 10),
-                projects: matchingMember?.projects || 0,
-                source: 'profiles',
-                avatar_url: profile.settings?.avatar_url || ''
-              })
-            })
-          }
-
-          // Add team_members not already in profiles
-          if (dbTeam) {
-            dbTeam.forEach((member: any) => {
-              if (!seenIds.has(member.id)) {
-                mergedTeam.push({
-                  ...member,
-                  hourly_rate: Number(member.hourly_rate) || 500
-                })
-              }
-            })
-          }
-
-          setTeam(mergedTeam)
-          setCachedData('team', { team: mergedTeam, roles: mappedRoles })
-        } catch (err: any) {
-          toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
-        }
-      }
-      setLoading(false)
+    invalidateCache('team')
+    if (!isSupabaseConfigured()) {
+      queueMicrotask(() => setLoading(false))
+      return
     }
-    loadTeamData()
+    const controller = new AbortController()
+    let latest = 0
+    async function loadTeamData() {
+      const current = ++latest
+      const stale = () => controller.signal.aborted || current !== latest
+      try {
+        const { data: { session } } = await supabase.auth.getSession()
+        if (stale()) return
+        const [response, { data: dbRoles, error: rolesErr }] = await Promise.all([
+          fetch('/api/team', {
+            cache: 'no-store',
+            signal: controller.signal,
+            headers: session?.access_token ? { Authorization: 'Bearer ' + session.access_token } : {},
+          }),
+          supabase.from('custom_roles').select('*').order('created_at', { ascending: true }).abortSignal(controller.signal),
+        ])
+        const result = await response.json()
+        if (stale()) return
+        if (rolesErr) {
+          toast({ title: 'Error loading custom roles', description: rolesErr.message, variant: 'destructive' })
+        } else if (dbRoles) {
+          const mappedRoles = dbRoles.map(r => ({
+            id: r.id, name: r.name, isSystem: r.is_system, permissions: r.permissions || [],
+          }))
+          setRoles(mappedRoles)
+          setMatrixRoleId(previous => mappedRoles.some(r => r.id === previous) ? previous : mappedRoles[0]?.id || '')
+        }
+        if (!response.ok || !Array.isArray(result.team)) throw new Error('Directory unavailable')
+        setTeam(result.team)
+        setLoadError(false)
+      } catch {
+        if (!stale()) {
+          setTeam([])
+          setLoadError(true)
+        }
+      } finally {
+        if (!stale()) setLoading(false)
+      }
+    }
+    void loadTeamData()
 
-    if (!isSupabaseConfigured()) return
     let teamTimer: ReturnType<typeof setTimeout> | null = null
     const scheduleTeamReload = () => {
       if (teamTimer) clearTimeout(teamTimer)
@@ -240,13 +191,17 @@ export default function TeamPage() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'team_members' }, scheduleTeamReload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'custom_roles' }, scheduleTeamReload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, scheduleTeamReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'client_accounts' }, scheduleTeamReload)
       .subscribe()
 
+    window.addEventListener('focus', scheduleTeamReload)
     return () => {
+      controller.abort()
+      window.removeEventListener('focus', scheduleTeamReload)
       if (teamTimer) clearTimeout(teamTimer)
       supabase.removeChannel(channel)
     }
-  }, [])
+  }, [retry, user?.id])
 
   const handleAddOrEdit = async () => {
     if (!form.name || !form.email) { toast({ title: 'Fill required fields', variant: 'destructive' }); return }
@@ -323,7 +278,7 @@ export default function TeamPage() {
             phone: form.phone,
             role: form.role,
             hourly_rate: Number(form.hourly_rate) || 500
-          }).eq('id', editId)
+          }).eq('id', member?.team_member_id || editId)
           if (error) {
             toast({ title: 'Error updating member', description: error.message, variant: 'destructive' })
             setSubmitting(false)
@@ -429,7 +384,8 @@ export default function TeamPage() {
     setSubmitting(true)
     if (isSupabaseConfigured()) {
       try {
-        const { error } = await supabase.from('team_members').delete().eq('id', deleteMember.id)
+        const member = team.find(t => t.id === deleteMember.id)
+        const { error } = await supabase.from('team_members').delete().eq('id', member?.team_member_id || deleteMember.id)
         if (error) {
           toast({ title: 'Error deleting member', description: error.message, variant: 'destructive' })
           setSubmitting(false)
@@ -516,7 +472,6 @@ export default function TeamPage() {
       ? { ...member, permissions: memberAccessPermissions }
       : member)
     setTeam(updatedTeam)
-    setCachedData('team', { team: updatedTeam, roles })
     toast({ title: 'Member permissions updated' })
     setPermissionMember(null)
     setSubmitting(false)
@@ -586,7 +541,14 @@ export default function TeamPage() {
         <TabsContent value="team">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-3">
-          {team.length === 0 && (
+          {loading && <p role="status" className="text-sm text-muted-foreground">Loading employees…</p>}
+          {loadError && !loading && (
+            <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border p-4 text-sm">
+              Could not load employees.
+              <Button variant="outline" size="sm" onClick={() => { setLoading(true); setRetry(n => n + 1) }}>Retry</Button>
+            </div>
+          )}
+          {!loading && !loadError && team.length === 0 && (
             <EmptyState
               icon={UserCog}
               title="No team members found"
