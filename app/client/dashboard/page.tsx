@@ -27,6 +27,7 @@ import type {
   ClientPortalSession, ClientProject,
 } from '@/components/client-portal/types'
 import { usePushNotifications } from '@/hooks/use-push-notifications'
+import { clearDocumentSession, clientPdfUrl, fetchDocumentPdf } from '@/lib/document-pdf-session'
 import { useToast } from '@/hooks/use-toast'
 import { getGoogleDriveErrorMessage } from '@/lib/google-drive-feedback'
 import { markClientNotificationsRead as saveNotificationReads } from '@/lib/client-notification-mutations'
@@ -595,13 +596,20 @@ function ClientDashboardContent() {
   const setSelectedProjectId = setManualProjectId
 
   // ── 4. Document & Payment Workflow Actions ───────────────────────────────
-  const handleDownloadPdf = useCallback((doc: ClientDoc) => {
-    const cacheBuster = `${doc.status || ''}-${doc.signed_at ? new Date(doc.signed_at).getTime() : Date.now()}-${pdfRevision}`
-    const url = doc.token
-      ? `/api/document-pdf?token=${doc.token}&v=${cacheBuster}&download=1`
-      : `/api/document-pdf?id=${doc.id}&type=${doc.type}&v=${cacheBuster}&download=1`
-    window.open(url, '_blank')
-  }, [pdfRevision])
+  useEffect(() => () => clearDocumentSession(), [sessionId])
+  const handleDownloadPdf = useCallback(async (doc: ClientDoc) => {
+    try {
+      const result = await fetchDocumentPdf(clientPdfUrl(doc) + '&download=1')
+      if (!result.ok) throw new Error()
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(await result.blob())
+      link.download = (doc.docId || doc.type) + '.pdf'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    } catch {
+      toast({title:'Could not download this document',variant:'destructive'})
+    }
+  }, [toast])
 
   const printDocument = () => {
     const iframe = document.getElementById('doc-viewer-iframe') as HTMLIFrameElement

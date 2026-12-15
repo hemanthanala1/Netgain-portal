@@ -49,8 +49,8 @@ export async function POST(request: NextRequest) {
     if (meetingsWithCalendarIds.length > 0) {
       const { data: existingData } = await supabase
         .from('company_settings')
-        .select('comm')
-        .eq('user_id', user.id)
+        .select('comm,id,updated_at')
+        .order('updated_at',{ascending:false}).limit(1)
         .maybeSingle()
 
       const comm = existingData?.comm || {}

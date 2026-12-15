@@ -1,3 +1,4 @@
+import {staffPasswordError} from '@/lib/workspace-settings'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
@@ -115,6 +116,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'The selected account is not a team member' }, { status: 404 })
     }
   }
+
+  const policy=await supabaseAdmin.from('company_settings').select('company').order('updated_at',{ascending:false}).limit(1).maybeSingle()
+  if(policy.error) return NextResponse.json({error:'Cannot verify password policy.'},{status:503})
+  const problem=staffPasswordError(password,policy.data?.company?.passwordPolicy||'strong',false)
+  if(problem) return NextResponse.json({error:problem},{status:400})
 
   const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(targetUserId, { password })
   if (updateError) {

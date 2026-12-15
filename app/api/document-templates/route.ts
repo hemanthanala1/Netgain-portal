@@ -2,7 +2,7 @@ import { authenticateStaffRequest } from '@/lib/ads/server-guard'
 import { NextRequest, NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 
-import { getAllTemplates, loadStoredTemplates, saveStoredTemplates } from '@/lib/document-templates/store'
+import { loadStoredTemplates, saveStoredTemplates } from '@/lib/document-templates/store'
 import type { DocumentCategory, DocumentTemplate } from '@/lib/document-templates/types'
 import { getOrSetServerCache, invalidateServerCachePrefix } from '@/lib/server-cache'
 import { sanitizeTemplateHtml } from '@/lib/document-templates/html'
@@ -20,13 +20,14 @@ export async function GET(request: NextRequest) {
     const category = categoryParam && VALID_CATEGORIES.includes(categoryParam) ? categoryParam : undefined
 
     const payload = await getOrSetServerCache(`doc_templates_${category || 'all'}`, 30, async () => {
-      const templates = await getAllTemplates(category)
-      const all = (await loadStoredTemplates()).filter(t => !t.archivedAt && t.isActive)
+      const registry = await loadStoredTemplates()
+      const templates = registry.filter(t => !t.archivedAt && (!category || category === t.category))
+      const all = registry.filter(t => !t.archivedAt && t.isActive)
       const defaults: Record<string, string> = {
-        Quotation: all.find(t => t.category === 'Quotation' && t.isDefault)?.id || 'quotation-classic-blue',
-        Invoice: all.find(t => t.category === 'Invoice' && t.isDefault)?.id || 'invoice-upi-payment',
-        SOW: all.find(t => t.category === 'SOW' && t.isDefault)?.id || 'sow-professional',
-        Agreement: all.find(t => t.category === 'Agreement' && t.isDefault)?.id || 'agreement-standard'
+        Quotation: all.find(t => t.category === 'Quotation' && t.isDefault)?.id || 'ng4-quotation-netgain',
+        Invoice: all.find(t => t.category === 'Invoice' && t.isDefault)?.id || 'ng4-invoice-netgain',
+        SOW: all.find(t => t.category === 'SOW' && t.isDefault)?.id || 'ng4-sow-netgain',
+        Agreement: all.find(t => t.category === 'Agreement' && t.isDefault)?.id || 'ng4-agreement-netgain'
       }
       return { templates, defaults }
     })

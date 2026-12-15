@@ -3,8 +3,9 @@ const nextConfig = {
   distDir: process.env.NEXT_BUILD_DIR || '.next',
   serverExternalPackages: ['puppeteer-core', '@sparticuz/chromium'],
   outputFileTracingIncludes: {
-    '/api/**': ['./public/fonts/*.ttf'],
+    '/api/**': ['./public/fonts/*.ttf', './public/icon-192.png'],
     '/api/generate-pdf': ['./node_modules/@sparticuz/chromium/bin/**'],
+    '/api/document-editions': ['./node_modules/@sparticuz/chromium/bin/**'],
     '/api/document-pdf': ['./node_modules/@sparticuz/chromium/bin/**'],
     '/api/meetings/send': ['./node_modules/@sparticuz/chromium/bin/**'],
   },

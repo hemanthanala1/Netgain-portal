@@ -1,45 +1,25 @@
-export const dynamic = 'force-dynamic'
-import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import {authenticateStaffRequest} from '@/lib/ads/server-guard'
+import {getGoogleOAuthAppUrl} from '@/lib/google-oauth-config'
+import {randomUUID,createHmac} from 'node:crypto'
+import {NextRequest,NextResponse} from 'next/server'
+export const dynamic='force-dynamic'
 
-let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-if (supabaseUrl && !supabaseUrl.startsWith('http://') && !supabaseUrl.startsWith('https://')) {
-  supabaseUrl = `https://${supabaseUrl}.supabase.co`
-}
-const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, supabaseServiceKey) : null
-
-export async function GET(request: NextRequest) {
-  try {
-    const token = request.nextUrl.searchParams.get('token') || ''
-    
-    // Validate that the request came from a valid session if Supabase is initialized
-    let userId = '00000000-0000-0000-0000-000000000000'
-    if (supabase && token) {
-      const { data: { user }, error } = await supabase.auth.getUser(token)
-      if (user) {
-        userId = user.id
-      }
-    }
-
-    const client_id = process.env.GOOGLE_CLIENT_ID
-    const redirect_uri = `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/google/callback`
-
-    if (!client_id) {
-      console.error('Google Client Credentials not configured.')
-      return NextResponse.redirect(`${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/settings?error=google_oauth_not_configured`)
-    }
-
-    const scope = [
-      'https://www.googleapis.com/auth/calendar.events',
-      'https://www.googleapis.com/auth/userinfo.email',
-      'https://www.googleapis.com/auth/userinfo.profile'
-    ].join(' ')
-    const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=${client_id}&redirect_uri=${encodeURIComponent(redirect_uri)}&scope=${encodeURIComponent(scope)}&access_type=offline&prompt=select_account%20consent&state=${encodeURIComponent(token || userId)}`
-    
-    return NextResponse.redirect(authUrl)
-  } catch (err: any) {
-    console.error('Google OAuth init error:', err)
-    return NextResponse.json({ error: err.message }, { status: 500 })
-  }
+export async function GET(request:NextRequest) {
+  const auth=await authenticateStaffRequest(request,'settings:update')
+  if(!auth.user) return auth.errorResponse!
+  const secret=process.env.GOOGLE_CLIENT_SECRET
+  const client_id=process.env.GOOGLE_CLIENT_ID
+  if(!secret || !client_id) return NextResponse.json({error:'Google Calendar OAuth is not configured.'},{status:503})
+  const app=getGoogleOAuthAppUrl(request.nextUrl.origin)
+  const redirect_uri=app+'/api/google/callback'
+  const state=randomUUID()
+  const bound=[state,auth.user.id,Date.now()+600000].join('.')
+  const mac=createHmac('sha256',secret).update(bound).digest('hex')
+  const scope=['https://www.googleapis.com/auth/calendar.events','https://www.googleapis.com/auth/userinfo.email','https://www.googleapis.com/auth/userinfo.profile'].join(' ')
+  const url='https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({
+    response_type:'code',client_id,redirect_uri,scope,access_type:'offline',prompt:'select_account consent',state
+  })
+  const res=NextResponse.json({url},{headers:{'Cache-Control':'no-store'}})
+  res.cookies.set('calendar_link',bound+'.'+mac,{path:'/api/google/callback',httpOnly:true,sameSite:'lax',secure:app.startsWith('https:'),maxAge:600})
+  return res
 }

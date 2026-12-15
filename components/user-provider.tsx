@@ -1,4 +1,5 @@
 'use client'
+import { clearDocumentSession } from '@/lib/document-pdf-session'
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
@@ -162,6 +163,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
 
     if (isSupabaseConfigured()) {
       const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'SIGNED_OUT' || event === 'SIGNED_IN') clearDocumentSession()
         if (session?.access_token) {
           syncAccessTokenCookie(session.access_token, session.expires_in)
         }

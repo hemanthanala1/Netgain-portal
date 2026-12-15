@@ -1,3 +1,4 @@
+import {staffPasswordError} from '@/lib/workspace-settings'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
@@ -74,6 +75,11 @@ export async function POST(request: NextRequest) {
     if (typeof password !== 'string' || password.trim().length < 12) {
       return NextResponse.json({ error: 'Set a unique password of at least 12 characters for the new team member' }, { status: 400 })
     }
+
+  const policy=await supabaseAdmin.from('company_settings').select('company').order('updated_at',{ascending:false}).limit(1).maybeSingle()
+  if(policy.error) return NextResponse.json({error:'Cannot verify password policy.'},{status:503})
+  const problem=staffPasswordError(password,policy.data?.company?.passwordPolicy||'strong',true)
+  if(problem) return NextResponse.json({error:problem},{status:400})
 
     // 1. Create the user in Supabase Auth
     const { data: authUser, error: dbAuthError } = await supabaseAdmin.auth.admin.createUser({

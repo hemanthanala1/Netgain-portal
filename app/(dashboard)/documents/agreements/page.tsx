@@ -3,7 +3,9 @@
 import { DOCUMENT_STATUS_LABELS as STATUS_LABELS, documentStatus, documentStatusLabel } from '@/lib/document-status'
 import { requireSavedRow } from '@/lib/confirmed-write'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
-import { useState, useEffect, useMemo, useRef, Suspense } from 'react'
+import { downloadDocumentEdition, publishDocumentEdition } from '@/lib/document-edition-client'
+import type { DocumentEdition } from '@/lib/document-edition'
+import { useState, useEffect, useEffectEvent, useMemo, useRef, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAdminDocumentPreview } from '@/hooks/use-admin-document-preview'
 import { DataTable } from '@/components/ui/data-table'
@@ -30,7 +32,9 @@ import { PublishDialog } from '@/components/ui/publish-dialog'
 import { UniversalTimeline } from '@/components/ui/version-timeline'
 import { useUser } from '@/components/user-provider'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
-import { fetchFounderProfile } from '@/lib/founder-helper'
+import Link from 'next/link'
+import { draftTemplate, withNetgainProjectPlan } from '@/lib/document-templates/defaults'
+import { agreementNarrativeFields, chooseDocumentPair, compatibleDocumentSources } from '@/lib/document-templates/narrative-layout'
 
 function buildAgreementCacheBuster(status?: string, signedAt?: string | null) {
   return `${status || ''}-${signedAt ? new Date(signedAt).getTime() : Date.now()}`
@@ -43,6 +47,8 @@ import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { ServiceAutocomplete } from '@/components/ui/service-autocomplete'
 import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
 import { LineItemsTable } from '@/components/ui/line-items-table'
+import { DocumentDetails } from '@/components/documents/document-details'
+import { readDetails, writeDetails } from '@/lib/document-templates/details'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
 import { LivePreviewPanel } from '@/components/ui/live-preview-panel'
 import { resolveConfiguredGstRate } from '@/lib/gst-utils'
@@ -60,7 +66,7 @@ type Agreement = {
   paymentTerms?: string; confidentiality?: string; liability?: string; revisions?: string; disputeResolution?: string
   ip: string; cancellation: string; jurisdiction: string;
   status: string; created: string
-  history: { date: string; action: string; canDownload?: boolean }[]
+  history: { date: string; action: string; canDownload?: boolean; edition?: DocumentEdition }[]
   customTerms?: string;
   published?: boolean
   published_by?: string
@@ -80,10 +86,10 @@ type Agreement = {
 const INITIAL: Agreement[] = []
 
 function compileDefaultAgreementTerms(companyDocs?: any) {
-  const paymentTermsOneTime = companyDocs?.paymentTermsOneTime || '50% advance to begin, 50% balance on final delivery'
+  const paymentTermsOneTime = companyDocs?.paymentTermsOneTime || '30% at kickoff, 20% midway and 50% at handover'
   const paymentTermsMonthly = companyDocs?.paymentTermsMonthly || 'Full monthly fee payable in advance each cycle'
   const extraTerms = companyDocs?.extraTerms || ''
-  const gstRate = companyDocs ? resolveConfiguredGstRate(companyDocs, 18) : 18
+  const gstRate = companyDocs ? resolveConfiguredGstRate(companyDocs, 0) : 0
   const lines = [
     `One-time services: ${paymentTermsOneTime}.`,
     `Monthly recurring services: ${paymentTermsMonthly}.`,
@@ -105,7 +111,7 @@ function getAgreementTerms(agr: Agreement | any, companyDocs?: any) {
 }
 
 function blank(companyDocs?: any): Omit<Agreement, 'id' | 'docId' | 'created' | 'history'> & { issueDate: string; items: any[] } {
-  return { client: '', contact: '', phone: '', email: '', clientAddress: '', type: 'Service Agreement', value: 0, duration: companyDocs?.agreementDuration || '', services: '', projectId: '', quotationRef: '', sowRef: '', issueDate: new Date().toISOString().slice(0, 10), effectiveDate: '', endDate: '', paymentTerms: companyDocs?.agreementPaymentTerms || 'Payment will be invoiced against the agreed project milestones in the approved Scope of Work.', confidentiality: companyDocs?.agreementConfidentiality || 'Both parties agree to protect confidential information shared for this engagement and use it only to perform this agreement.', liability: companyDocs?.agreementLiability || '', revisions: companyDocs?.agreementRevisions || '', disputeResolution: companyDocs?.agreementDisputeResolution || '', ip: companyDocs?.agreementIp || 'All intellectual property created during this engagement transfers to the Client upon receipt of final payment.', cancellation: companyDocs?.agreementCancellation || '30 days written notice required from either party to terminate this agreement.', jurisdiction: companyDocs?.agreementJurisdiction || 'Hyderabad, Telangana, India', status: 'draft', customTerms: compileDefaultAgreementTerms(companyDocs), items: [] }
+  return { client: '', contact: '', phone: '', email: '', clientAddress: '', type: 'Service Agreement', value: 0, duration: companyDocs?.agreementDuration || '', services: '', projectId: '', quotationRef: '', sowRef: '', issueDate: new Date().toISOString().slice(0, 10), effectiveDate: '', endDate: '', paymentTerms: [companyDocs?.agreementPaymentTerms ?? 'Payment will be invoiced against the agreed project milestones in the approved Scope of Work.',companyDocs?.paymentSchedule].filter(Boolean).join('\n'), confidentiality: companyDocs?.agreementConfidentiality || 'Both parties agree to protect confidential information shared for this engagement and use it only to perform this agreement.', liability: companyDocs?.agreementLiability || '', revisions: companyDocs?.agreementRevisions || '', disputeResolution: companyDocs?.agreementDisputeResolution || '', ip: companyDocs?.agreementIp || 'All intellectual property created during this engagement transfers to the Client upon receipt of final payment.', cancellation: companyDocs?.agreementCancellation || '30 days written notice required from either party to terminate this agreement.', jurisdiction: companyDocs?.agreementJurisdiction || 'Hyderabad, Telangana, India', status: 'draft', customTerms: compileDefaultAgreementTerms(companyDocs), items: [] }
 }
 
 function AgreementsPageContent() {
@@ -123,25 +129,17 @@ function AgreementsPageContent() {
   const { confirm: confirmDialog, ConfirmDialog } = useConfirmDialog()
   const [generating, setGenerating] = useState(false)
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
-  const [templateId, setTemplateId] = useState<TemplateId>('modern')
+  const [templateId, setTemplateId] = useState<TemplateId>(()=>draftTemplate('Agreement'))
   const { previewDoc, setPreviewDoc, previewBlobUrl, previewLoading, openPreview, closePreview } = useDocumentPreview<Agreement>()
   const [showPreviewPanel, setShowPreviewPanel] = useState(false)
   
   const [shareDoc, setShareDoc] = useState<{ id: string, title: string } | null>(null)
   const [historyDoc, setHistoryDoc] = useState<Agreement | null>(null)
   const [publishDoc, setPublishDoc] = useState<Agreement | null>(null)
+  const [previewBrand, setPreviewBrand] = useState({})
   const [companyDocs, setCompanyDocs] = useState<any>(null)
 
-  useEffect(() => {
-    if (companyDocs?.defaultTemplateIds?.Agreement || companyDocs?.defaultTemplateId) {
-      let active = true
-      const nextTpl = companyDocs.defaultTemplateIds?.Agreement || companyDocs.defaultTemplateId
-      queueMicrotask(() => {
-        if (active) setTemplateId(nextTpl)
-      })
-      return () => { active = false }
-    }
-  }, [companyDocs])
+
   const [form, setForm] = useState<ReturnType<typeof blank>>(blank())
 
   const searchParams = useSearchParams()
@@ -417,7 +415,7 @@ function AgreementsPageContent() {
         services: '',
         ip: docs?.agreementIp || 'All intellectual property created during this engagement transfers to the Client upon receipt of final payment.',
         cancellation: docs?.agreementCancellation || '30 days written notice required from either party to terminate this agreement.',
-        paymentTerms: docs?.agreementPaymentTerms || 'Payment will be invoiced against the agreed project milestones in the approved Scope of Work.',
+        paymentTerms: [docs?.agreementPaymentTerms ?? 'Payment will be invoiced against the agreed project milestones in the approved Scope of Work.',docs?.paymentSchedule].filter(Boolean).join('\n'),
         confidentiality: docs?.agreementConfidentiality || 'Both parties agree to protect confidential information shared for this engagement and use it only to perform this agreement.',
         liability: docs?.agreementLiability || '',
         revisions: docs?.agreementRevisions || '',
@@ -451,8 +449,8 @@ function AgreementsPageContent() {
         try {
           const [aRes, qRes, sRes, svRes, cRes] = await Promise.all([
             supabase.from('agreements').select('*, agreement_items(*)').order('created_at', { ascending: false }),
-            supabase.from('quotations').select('id, doc_id, client, contact, phone, email, client_address, project_title, project_id, amount, service_ids, status').order('created_at', { ascending: false }),
-            supabase.from('sows').select('id, doc_id, client, contact, phone, email, client_address, quotation_ref, project, project_id, value, deliverables, status, sow_items(*)').order('created_at', { ascending: false }),
+            supabase.from('quotations').select('id, doc_id, client, contact, phone, email, client_address, project_title, project_id, amount, service_ids, payment_terms_one_time, payment_schedule_id, quotation_items(*), status').order('created_at', { ascending: false }),
+            supabase.from('sows').select('id, doc_id, client, contact, phone, email, client_address, quotation_ref, project, project_id, value, deliverables, payment, custom_terms, revisions, exclusions, timeline, status, sow_items(*)').order('created_at', { ascending: false }),
             supabase.from('services').select('id, name, deliverables').eq('status', 'active'),
             supabase.from('company_settings').select('*').limit(1).maybeSingle()
           ])
@@ -469,13 +467,14 @@ function AgreementsPageContent() {
           let docsSettings: any = null
           if (cRes.data && cRes.data.docs) {
             docsSettings = cRes.data.docs
+            setPreviewBrand({companySettings:cRes.data.company,founderSettings:cRes.data.founder,bankSettings:cRes.data.bank})
             setCompanyDocs(docsSettings)
             setForm(prev => (prev.client || (prev.items && prev.items.length > 0) ? prev : blank(docsSettings)))
           }
 
           const docs: any[] = []
-          if (qRes.data) qRes.data.forEach((q: any) => docs.push({ type: 'Quotation', id: q.id, docId: q.doc_id, client: q.client, contact: q.contact, phone: q.phone, email: q.email, clientAddress: q.client_address || '', project: q.project_title, projectId: q.project_id || '', value: q.amount, status: q.status, serviceIds: q.service_ids || [] }))
-          if (sRes.data) sRes.data.forEach((s: any) => docs.push({ type: 'SOW', id: s.id, docId: s.doc_id, client: s.client, contact: s.contact, phone: s.phone, email: s.email, clientAddress: s.client_address || '', quotationRef: s.quotation_ref || '', project: s.project, projectId: s.project_id || '', value: s.value, status: s.status, items: s.sow_items || [], services: s.deliverables || '' }))
+          if (qRes.data) qRes.data.forEach((q: any) => docs.push({ type: 'Quotation', id: q.id, docId: q.doc_id, client: q.client, contact: q.contact, phone: q.phone, email: q.email, clientAddress: q.client_address || '', project: q.project_title, projectId: q.project_id || '', value: q.amount, status: q.status, serviceIds: q.service_ids || [], items:q.quotation_items||[], payment:q.payment_terms_one_time,scheduleId:q.payment_schedule_id }))
+          if (sRes.data) sRes.data.forEach((s: any) => docs.push({ type: 'SOW', id: s.id, docId: s.doc_id, client: s.client, contact: s.contact, phone: s.phone, email: s.email, clientAddress: s.client_address || '', quotationRef: s.quotation_ref || '', project: s.project, projectId: s.project_id || '', value: s.value, status: s.status, items: s.sow_items || [], services: s.deliverables || '', payment:s.payment||'',customTerms:s.custom_terms||'',revisions:s.revisions,timeline:s.timeline,exclusions:s.exclusions }))
           setSourceDocs(docs)
 
           let mappedAgreements: Agreement[] = []
@@ -563,54 +562,57 @@ function AgreementsPageContent() {
   }, [])
 
 
-  // Auto-fill founder details when creating new agreement
-  useEffect(() => {
-    if (showCreate && !editItem && !form.contact) {
-      fetchFounderProfile().then(founder => {
-        if (founder) {
-          setForm(prev => ({
-            ...prev,
-            contact: prev.contact || founder.name,
-            phone: prev.phone || founder.phone
-          }))
-        }
-      })
-    }
-  }, [showCreate, editItem, form.contact])
-
   function handleSourceDocSelect(docId: string) {
     const doc = sourceDocs.find(d => d.docId === docId)
     if (!doc) return
     
     // Build services list
-    let servicesStr = ''
-    if (doc.services) {
-      servicesStr = doc.services
-    } else if (doc.items && doc.items.length > 0) {
-      servicesStr = doc.items.map((item: any) => `${item.service_name || item.name}${item.description ? `\n${item.description}` : ''}`).join('\n')
-    } else if (doc.serviceIds && doc.serviceIds.length > 0) {
-      doc.serviceIds.forEach((id: string) => {
-        const svc = servicesMap[id]
-        if (svc) {
-          servicesStr += `${svc.name}\n`
-        }
-      })
-    }
-
-    setForm(prev => ({
-      ...prev,
-      sowRef: doc.type === 'SOW' ? doc.docId : prev.sowRef,
-      quotationRef: doc.type === 'SOW' && doc.quotationRef ? doc.quotationRef : (doc.type === 'Quotation' ? doc.docId : prev.quotationRef),
-      client: doc.client || '',
-      contact: doc.contact || '',
-      phone: doc.phone || '',
-      email: doc.email || '',
-      clientAddress: doc.clientAddress || prev.clientAddress,
-      projectId: doc.projectId || prev.projectId,
-      value: doc.value ? Number(doc.value) : prev.value,
-      services: servicesStr.trim() || prev.services
-    }))
+    setForm(prev => {
+      const linkedQuote = sourceDocs.find(d=>d.type==='Quotation' && d.docId===(doc.quotationRef || prev.quotationRef))
+      const previousSow = sourceDocs.find(d=>d.type==='SOW' && d.docId===prev.sowRef)
+      const selectedSow = doc.type==='SOW' ? doc : (previousSow && compatibleDocumentSources(doc,previousSow) ? previousSow : undefined)
+      const selectedQuote = doc.type==='Quotation' ? doc : (linkedQuote && compatibleDocumentSources(linkedQuote,doc) ? linkedQuote : undefined)
+      const source=selectedSow||doc
+      const scope = readDetails('SOW',selectedSow?.customTerms)
+      const plan = withNetgainProjectPlan<any>(companyDocs?.paymentSchedules).find(p=>p.id===selectedQuote?.scheduleId)
+      const terms = readDetails('Agreement',prev.customTerms)
+      const responsibilities = [scope['Client responsibilities'] && 'Client — '+scope['Client responsibilities'],
+        scope['Netgain responsibilities'] && 'Netgain — '+scope['Netgain responsibilities']].filter(Boolean).join('\n')
+      const scopedServices = [source.services, ...(source.items||[]).map((item:any)=>[item.service_name||item.name,item.description].filter(Boolean).join('\n'))].filter(Boolean).join('\n\n')
+      const catalogSummary=(source.serviceIds||[]).map((id:string)=>servicesMap[id]?.name).filter(Boolean).join('\n')
+      const value=selectedQuote?.value ?? selectedSow?.value ?? doc.value
+      return {
+        ...prev,...chooseDocumentPair(selectedQuote,selectedSow),
+        client:source.client||'',contact:source.contact||'',phone:source.phone||'',email:source.email||'',
+        clientAddress:source.clientAddress||'',projectId:source.projectId||selectedQuote?.projectId||'',
+        value:Number(value)||0,services:scopedServices||catalogSummary,
+        items:[],duration:selectedSow?.timeline||prev.duration,
+        revisions:[selectedSow?.revisions,scope['Change requests']].filter(Boolean).join('\n') || prev.revisions,
+        customTerms:writeDetails('Agreement',{...terms,Project:source.project||'',Responsibilities:responsibilities,
+          Handover:scope.Handover||'', 'Third-party expenses':terms['Third-party expenses'] || ''}),
+        paymentTerms:plan?.points.map((p:any)=>p.label+' ('+p.pct+'%)').join('\n') || selectedSow?.payment || selectedQuote?.payment || prev.paymentTerms,
+      }
+    })
   }
+
+  const applySowLink=useEffectEvent((id:string)=>{
+    const sow=sourceDocs.find(doc=>doc.type==='SOW'&&doc.id===id)
+    if(!sow) { toast({title:'Scope of Work not available',variant:'destructive'}); return }
+    resetForm(null,companyDocs)
+    setTemplateId(draftTemplate('Agreement',companyDocs?.defaultTemplateIds?.Agreement||companyDocs?.defaultTemplateId))
+    handleSourceDocSelect(sow.docId)
+    setEditItem(null)
+    setShowCreate(true)
+    setShowPreviewPanel(true)
+  })
+  const sowPrefillId=searchParams.get('fromSow')
+  const handledSow=useRef('')
+  useEffect(()=>{
+    if(!sowPrefillId||previewSourceState!=='ready'||handledSow.current===sowPrefillId)return
+    handledSow.current=sowPrefillId
+    applySowLink(sowPrefillId)
+    window.history.replaceState({},'',window.location.pathname)
+  },[sowPrefillId,previewSourceState])
 
   const sourceDocsForProject = (projectId: string) => {
     const projectQuotations = sourceDocs.filter(doc => doc.type === 'Quotation' && doc.projectId === projectId)
@@ -656,16 +658,16 @@ function AgreementsPageContent() {
         const approved = ['approved', 'accepted', 'signed', 'completed']
         return Number(approved.includes(String(b.status || '').toLowerCase())) - Number(approved.includes(String(a.status || '').toLowerCase()))
       })[0]
-    const quotation = preferred('Quotation')
     const sow = preferred('SOW')
+    const candidate = sow?.quotationRef ? relatedDocs.find(doc=>doc.type==='Quotation'&&doc.docId===sow.quotationRef) : preferred('Quotation')
+    const quotation = candidate && (!sow || compatibleDocumentSources(candidate,sow)) ? candidate : undefined
     if (quotation || sow) {
       let active = true
       queueMicrotask(() => {
         if (!active) return
         setForm(prev => prev.projectId !== projectId ? prev : ({
           ...prev,
-          quotationRef: prev.quotationRef || quotation?.docId || '',
-          sowRef: prev.sowRef || sow?.docId || '',
+          ...((prev.quotationRef || prev.sowRef) ? {quotationRef:prev.quotationRef,sowRef:prev.sowRef} : chooseDocumentPair(quotation,sow)),
         }))
       })
       return () => { active = false }
@@ -685,14 +687,23 @@ function AgreementsPageContent() {
         const approved = ['approved', 'accepted', 'signed', 'completed']
         return Number(approved.includes(String(b.status || '').toLowerCase())) - Number(approved.includes(String(a.status || '').toLowerCase()))
       })[0]
-    const quotation = preferred('Quotation')
     const sow = preferred('SOW')
+    const candidate = sow?.quotationRef ? relatedDocs.find(doc=>doc.type==='Quotation'&&doc.docId===sow.quotationRef) : preferred('Quotation')
+    const quotation = candidate && (!sow || compatibleDocumentSources(candidate,sow)) ? candidate : undefined
     setForm(prev => ({
       ...prev,
       projectId,
-      quotationRef: quotation?.docId || '',
-      sowRef: sow?.docId || '',
+      ...chooseDocumentPair(quotation,sow),
     }))
+  }
+
+  function sourceLinksMatch() {
+    const quote=sourceDocs.find(doc=>doc.type==='Quotation'&&doc.docId===form.quotationRef)
+    const sow=sourceDocs.find(doc=>doc.type==='SOW'&&doc.docId===form.sowRef)
+    const client=form.client.trim().toLowerCase()
+    const matches=(doc:any)=>!doc||(String(doc.client||'').trim().toLowerCase()===client
+      &&(!doc.projectId||!form.projectId||doc.projectId===form.projectId))
+    return matches(quote)&&matches(sow)&&(!quote||!sow||compatibleDocumentSources(quote,sow))
   }
 
   function buildContent(f: typeof form | any, client: string, calculatedValue: number, servicesStr: string) {
@@ -702,7 +713,7 @@ function AgreementsPageContent() {
       f.issueDate || f.created ? `**Issue Date:** ${f.issueDate || f.created}` : '',
       f.effectiveDate ? `**Effective Date:** ${f.effectiveDate}` : '',
       f.endDate ? `**End Date:** ${f.endDate}` : '',
-      f.quotationRef ? `**Approved Quotation:** ${f.quotationRef}` : '',
+      f.quotationRef ? `**Quotation Reference:** ${f.quotationRef}` : '',
       f.sowRef ? `**Scope of Work:** ${f.sowRef}` : '',
       `**Client Name:** ${f.contact || '-'}`,
       `**Business Name:** ${client}`,
@@ -741,7 +752,7 @@ function AgreementsPageContent() {
   }
 
   async function downloadPdf(agr: Agreement, forceClientSide = false, isPreview = false) {
-    if ((agr.status === 'signed' || agr.status === 'completed' || agr.signed_at) && !forceClientSide) {
+    if (!forceClientSide) {
       const cacheBuster = buildAgreementCacheBuster(agr.status, agr.signed_at)
       const res = await fetchStaffPdf(`/api/document-pdf?id=${agr.id}&type=Agreement&v=${cacheBuster}`, { cache: 'no-store' })
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || 'PDF failed') }
@@ -794,13 +805,7 @@ function AgreementsPageContent() {
       projectTitle: `${agr.type} - ${agr.client}`,
       companyName: agr.client,
       clientInfo: { business: agr.type, mobile: agr.phone, email: agr.email, address: agr.clientAddress },
-      templateFields: {
-        quotationRef: agr.quotationRef || '', sowRef: agr.sowRef || '', duration: agr.duration || '',
-        effectiveDate: agr.effectiveDate || '', endDate: agr.endDate || '', paymentTerms: agr.paymentTerms || '',
-        confidentiality: agr.confidentiality || '', liability: agr.liability || '', revisions: agr.revisions || '',
-        disputeResolution: agr.disputeResolution || '', governingLaw: agr.jurisdiction || '',
-        intellectualProperty: agr.ip || '', cancellation: agr.cancellation || '', status: agr.status || '',
-      },
+      templateFields: agreementNarrativeFields(agr),
       content: buildContent({ ...agr, value: tot }, agr.client, tot, servicesStr),
       items: pdfItems,
       subtotal: sub,
@@ -845,10 +850,12 @@ function AgreementsPageContent() {
   }
 
   async function handleGenerate() {
+    if (!sourceLinksMatch()) { toast({title:'The source documents do not match this client, project, or quote',description:'Review the references or remove the mismatched link before saving.',variant:'destructive'}); return }
+
     if (!form.client) { toast({ title: 'Client name required', variant: 'destructive' }); return }
     setGenerating(true)
     try {
-      const docId = generateDocId('NG-AGR')
+      const docId = generateDocId(String(companyDocs?.agreementPrefix || 'NG-AGR').trim().replace(/-+$/, ''))
       const targetId = nextAgreementId()
       const targetCreated = form.issueDate || new Date().toISOString().slice(0, 10)
       const targetHistory = [{ date: new Date().toISOString().split('T')[0], action: 'Document generated' }]
@@ -914,7 +921,7 @@ function AgreementsPageContent() {
         }
 
         if (form.items && form.items.length > 0) {
-          void supabase.from('agreement_items').insert(
+          const {error: itemsErr} = await supabase.from('agreement_items').insert(
             form.items.map((item, idx) => ({
               agreement_id: targetId,
               service_id: item.service_id || null,
@@ -927,11 +934,8 @@ function AgreementsPageContent() {
               total: item.total,
               sort_order: idx
             }))
-          ).then(({ error: itemsErr }) => {
-            if (itemsErr) {
-              toast({ title: 'Error saving agreement items', description: itemsErr.message, variant: 'destructive' })
-            }
-          })
+          )
+          if (itemsErr) throw new Error('Could not save the document items. Review this draft before publishing. '+itemsErr.message)
         }
       }
 
@@ -947,6 +951,8 @@ function AgreementsPageContent() {
 
 
   async function handleSaveEdit() {
+    if (!sourceLinksMatch()) { toast({title:'The source documents do not match this client, project, or quote',description:'Review the references or remove the mismatched link before saving.',variant:'destructive'}); return }
+
     if (!editItem) return
     const targetHistory = [...editItem.history, { date: new Date().toISOString().split('T')[0], action: 'Document updated' }]
     
@@ -973,8 +979,7 @@ function AgreementsPageContent() {
 
     if (isSupabaseConfigured()) {
       try {
-        const [{ error }] = await Promise.all([
-          supabase.from('agreements').update({
+        const { error } = await supabase.from('agreements').update({
             client: form.client,
             contact: form.contact,
             phone: form.phone,
@@ -1002,17 +1007,13 @@ function AgreementsPageContent() {
             history: targetHistory,
             custom_terms: form.customTerms,
             template_id: templateId
-          }).eq('id', editItem.id),
-          supabase.from('agreement_items').delete().eq('agreement_id', editItem.id)
-        ])
-
-        if (error) {
-          toast({ title: 'Error saving edit to database', description: error.message, variant: 'destructive' })
-          return
-        }
+          }).eq('id', editItem.id)
+        if (error) throw error
+        const {error: deleteError} = await supabase.from('agreement_items').delete().eq('agreement_id', editItem.id)
+        if (deleteError) throw deleteError
 
         if (form.items && form.items.length > 0) {
-          void supabase.from('agreement_items').insert(
+          const {error: itemsErr} = await supabase.from('agreement_items').insert(
             form.items.map((item, idx) => ({
               agreement_id: editItem.id,
               service_id: item.service_id || null,
@@ -1025,11 +1026,8 @@ function AgreementsPageContent() {
               total: item.total,
               sort_order: idx
             }))
-          ).then(({ error: itemsErr }) => {
-            if (itemsErr) {
-              toast({ title: 'Error saving agreement items', description: itemsErr.message, variant: 'destructive' })
-            }
-          })
+          )
+          if (itemsErr) throw new Error('Could not save the document items. Review this draft before publishing. '+itemsErr.message)
         }
       } catch (err: any) {
         toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
@@ -1173,10 +1171,14 @@ function AgreementsPageContent() {
     updates.history = updatedHistory
 
     if (isSupabaseConfigured()) {
-      requireSavedRow(await supabase
-        .from('agreements')
-        .update(updates)
-        .eq('id', id).select('id').maybeSingle())
+      if (action === 'publish' || action === 'republish' || action === 'replace') {
+        updates = await publishDocumentEdition('Agreement', id)
+      } else {
+        requireSavedRow(await supabase
+          .from('agreements')
+          .update(updates)
+          .eq('id', id).select('id').maybeSingle())
+      }
     }
 
     const updatedList = agreements.map(a => a.id === id ? { ...a, ...updates } : a)
@@ -1223,7 +1225,7 @@ function AgreementsPageContent() {
         ]}
         primaryAction={{
           label: 'New Agreement',
-          onClick: () => { resetForm(null, companyDocs); setShowCreate(true) },
+          onClick: () => { resetForm(null, companyDocs); setTemplateId(draftTemplate('Agreement',companyDocs?.defaultTemplateIds?.Agreement||companyDocs?.defaultTemplateId)); setShowPreviewPanel(true); setShowCreate(true) },
           icon: Plus,
           variant: 'gold'
         }}
@@ -1262,7 +1264,7 @@ function AgreementsPageContent() {
         emptyTitle="No agreements found"
         emptyDescription="Create your first client agreement or adjust your filters."
         emptyIcon={HandshakeIcon}
-        emptyAction={{ label: 'New Agreement', onClick: () => { resetForm(null, companyDocs); setShowCreate(true) }, icon: Plus }}
+        emptyAction={{ label: 'New Agreement', onClick: () => { resetForm(null, companyDocs); setTemplateId(draftTemplate('Agreement',companyDocs?.defaultTemplateIds?.Agreement||companyDocs?.defaultTemplateId)); setShowPreviewPanel(true); setShowCreate(true) }, icon: Plus }}
       />
 
       <Drawer
@@ -1325,13 +1327,7 @@ function AgreementsPageContent() {
                     projectTitle: 'Agreement Preview',
                     companyName: form.client || 'Preview Company',
                     clientInfo: { business: form.type, mobile: form.phone, email: form.email, address: form.clientAddress },
-                    templateFields: {
-                      quotationRef: form.quotationRef || '', sowRef: form.sowRef || '', duration: form.duration || '',
-                      effectiveDate: form.effectiveDate || '', endDate: form.endDate || '', paymentTerms: form.paymentTerms || '',
-                      confidentiality: form.confidentiality || '', liability: form.liability || '', revisions: form.revisions || '',
-                      disputeResolution: form.disputeResolution || '', governingLaw: form.jurisdiction || '',
-                      intellectualProperty: form.ip || '', cancellation: form.cancellation || '', status: form.status || '',
-                    },
+                    templateFields: agreementNarrativeFields(form),
                     items: previewItems,
                     subtotal: sub,
                     discountTotal: dAmt,
@@ -1468,8 +1464,7 @@ function AgreementsPageContent() {
                 <div className="space-y-1"><Label>Liability</Label><Textarea className="h-16 resize-none" value={form.liability || ''} onChange={e => setForm({ ...form, liability: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Dispute Resolution</Label><Textarea className="h-16 resize-none" value={form.disputeResolution || ''} onChange={e => setForm({ ...form, disputeResolution: e.target.value })} /></div>
                 <div className="space-y-1">
-                  <Label>Terms & Conditions Bottom Block (One per line)</Label>
-                  <Textarea className="h-28 font-mono text-xs" placeholder="Enter each term on a new line..." value={form.customTerms} onChange={e => setForm({ ...form, customTerms: e.target.value })} />
+                  <DocumentDetails category="Agreement" value={form.customTerms} onChange={customTerms => setForm({ ...form, customTerms })} />
                 </div>
               </div>
             </div>
@@ -1478,7 +1473,7 @@ function AgreementsPageContent() {
           {/* Right: Live Preview */}
           {showPreviewPanel && (
             <div className="order-first h-[62dvh] min-w-0 lg:sticky lg:top-4 lg:order-last lg:h-[calc(100dvh-13rem)]">
-              <LivePreviewPanel
+              <LivePreviewPanel brand={previewBrand}
                 payload={form.client ? (() => {
                   let sub = Number(form.value) || 0
                   let dAmt = 0
@@ -1514,14 +1509,9 @@ function AgreementsPageContent() {
                     subtotal: sub,
                     discountTotal: dAmt,
                     grandTotal: tot,
-                    templateFields: {
-                      quotationRef: form.quotationRef || '', sowRef: form.sowRef || '', duration: form.duration || '',
-                      effectiveDate: form.effectiveDate || '', endDate: form.endDate || '', paymentTerms: form.paymentTerms || '',
-                      confidentiality: form.confidentiality || '', liability: form.liability || '', revisions: form.revisions || '',
-                      disputeResolution: form.disputeResolution || '', governingLaw: form.jurisdiction || '',
-                      intellectualProperty: form.ip || '', cancellation: form.cancellation || '', status: form.status || '',
-                    },
+                    templateFields: agreementNarrativeFields(form),
                     content: buildContent({ ...form, value: tot }, form.client, tot, servicesStr),
+                    docsSettings:{customTerms:form.customTerms||getAgreementTerms(form,companyDocs)},
                   }
                 })() : null}
                 visible
@@ -1544,6 +1534,7 @@ function AgreementsPageContent() {
           </>
         }
       >
+        <TemplateSelector category="Agreement" value={templateId} onChange={setTemplateId} />
           <div className="space-y-5 py-2">
             <div>
               <p className="text-xs font-semibold text-gold mb-3 uppercase tracking-wide">Agreement Details</p>
@@ -1635,8 +1626,7 @@ function AgreementsPageContent() {
                 <div className="space-y-1"><Label>Liability</Label><Textarea className="h-16 resize-none" value={form.liability || ''} onChange={e => setForm({ ...form, liability: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Dispute Resolution</Label><Textarea className="h-16 resize-none" value={form.disputeResolution || ''} onChange={e => setForm({ ...form, disputeResolution: e.target.value })} /></div>
                 <div className="space-y-1">
-                  <Label>Terms & Conditions Bottom Block (One per line)</Label>
-                  <Textarea className="h-28 font-mono text-xs" placeholder="Enter each term on a new line..." value={form.customTerms} onChange={e => setForm({ ...form, customTerms: e.target.value })} />
+                  <DocumentDetails category="Agreement" value={form.customTerms} onChange={customTerms => setForm({ ...form, customTerms })} />
                 </div>
               </div>
             </div>
@@ -1657,7 +1647,7 @@ function AgreementsPageContent() {
         <DialogContent className="max-w-lg">
           <DialogHeader className="border-b border-border pb-3">
             <DialogTitle>Document History - {historyDoc?.docId}</DialogTitle>
-            <p className="text-xs text-muted-foreground mt-1">{historyDoc?.client} · Click any entry to download that version</p>
+            <p className="text-xs text-muted-foreground mt-1">{historyDoc?.client} · Saved PDF editions appear alongside activity</p>
           </DialogHeader>
           <div className="space-y-2 py-4 max-h-[50vh] overflow-y-auto">
             {/* Show revision notes prominently if status is needs revision */}
@@ -1672,9 +1662,7 @@ function AgreementsPageContent() {
               ) : null
             })()}
             {historyDoc?.history.slice().reverse().map((h, i) => (
-              <div key={i} className="flex items-center gap-3 p-3 rounded-lg border border-border hover:border-gold/30 hover:bg-gold/5 cursor-pointer group transition-all"
-                onClick={() => { if (historyDoc) handleDownload(historyDoc) }}
-              >
+              <div key={i} className="flex items-center gap-3 p-3 rounded-lg border border-border transition-colors hover:bg-muted/30">
                 <div className="flex-1 flex items-center gap-3">
                   <div className="w-2 h-2 rounded-full bg-gold/50 shrink-0" />
                   <div>
@@ -1682,14 +1670,11 @@ function AgreementsPageContent() {
                     <p className="text-xs text-muted-foreground">{h.date}</p>
                   </div>
                 </div>
-                <Button variant="ghost" size="icon" aria-label="Action"
-                  className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-gold hover:text-gold hover:bg-gold/10"
-                  disabled={downloadingId === historyDoc?.id}
-                  onClick={(e) => { e.stopPropagation(); if (historyDoc) handleDownload(historyDoc) }}
-                  title="Download document version"
-                >
-                  {downloadingId === historyDoc?.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-                </Button>
+                {h.edition && historyDoc ? (
+                  <Button variant="outline" size="sm" className="shrink-0 gap-1.5" onClick={() => {
+                    void downloadDocumentEdition('Agreement',historyDoc.id,historyDoc.docId,h.edition!).catch(error=>toast({title:'Could not download this PDF edition',description:error.message,variant:'destructive'}))
+                  }}><Download className="h-3.5 w-3.5" /> PDF v{h.edition.version}</Button>
+                ) : null}
               </div>
             ))}
           </div>
@@ -1781,11 +1766,12 @@ function AgreementsPageContent() {
               date: agr.created || new Date().toISOString().slice(0, 10),
               validUntil: agr.duration || '12 Months',
               status: agr.status,
-              templateId,
+              templateId:agr.template_id || 'modern',
+              templateFields:agreementNarrativeFields(agr),
               clientName: agr.contact || agr.client,
               projectTitle: `${agr.type} - ${agr.client}`,
               companyName: agr.client,
-              clientInfo: { business: agr.type, mobile: agr.phone, email: agr.email },
+              clientInfo: { business: agr.type, mobile: agr.phone, email: agr.email, address:agr.clientAddress },
               content: buildContent({ ...agr, value: calculatedValue }, agr.client, calculatedValue, servicesStr),
               items: pdfItems,
               subtotal: sub,
@@ -1834,6 +1820,7 @@ function AgreementsPageContent() {
                 recipient,
                 message,
                 subject: method === 'email' ? subject : undefined,
+                documentId: pdfPayload ? shareDoc.id : undefined,
                 pdfPayload,
                 pdfFilename: pdfPayload ? sharedPdfFilename : undefined,
               })
@@ -1868,7 +1855,10 @@ function AgreementsPageContent() {
         isOpen={!!previewDoc}
         onClose={closePreview}
         filename={['Agreement', previewDoc?.docId, previewDoc?.client].filter(Boolean).join('_').replace(/\s+/g, '_') + '.pdf'}
-        onDownload={() => { if (previewDoc) handleDownload(previewDoc) }}
+        actions={previewDoc && previewDoc.id!=='preview' ? <Button asChild size="sm" variant="outline">
+          <Link href={'/documents/invoices?fromAgreement='+encodeURIComponent(previewDoc.id)}>Create invoice draft</Link>
+        </Button> : undefined}
+        onDownload={() => { if (previewDoc && previewDoc.id !== 'preview') handleDownload(previewDoc) }}
         title={`Agreement - ${previewDoc?.client || ''}`}
         subTitle={previewDoc?.docId || ''}
         blobUrl={previewBlobUrl}

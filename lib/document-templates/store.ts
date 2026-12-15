@@ -7,7 +7,7 @@ import { supabaseAdmin } from '@/lib/ads/server-guard'
 import path from 'path'
 import fs from 'fs'
 import type { DocumentCategory, DocumentTemplate } from './types'
-import { SYSTEM_TEMPLATES } from './defaults'
+import { SYSTEM_TEMPLATES, currentTemplates } from './defaults'
 
 export { SYSTEM_TEMPLATES }
 
@@ -17,13 +17,13 @@ export async function loadStoredTemplates(): Promise<DocumentTemplate[]> {
   if (supabaseAdmin) {
     const { data, error } = await supabaseAdmin.from('document_template_registry').select('templates').eq('id', 'default').maybeSingle()
     if (error) throw new Error('Template storage unavailable. Apply the durable storage migration.')
-    if (data) return data.templates as DocumentTemplate[]
+    if (data) return currentTemplates(data.templates)
   } else if (process.env.NODE_ENV === 'production') {
     throw new Error('Durable template storage is required in production')
   }
   // Read legacy files only for explicit migration or local development.
   if (process.env.NODE_ENV !== 'production' && fs.existsSync(TEMPLATES_FILE)) {
-    return JSON.parse(fs.readFileSync(TEMPLATES_FILE, 'utf8'))
+    return currentTemplates(JSON.parse(fs.readFileSync(TEMPLATES_FILE, 'utf8')))
   }
   return [...SYSTEM_TEMPLATES]
 }
@@ -54,42 +54,13 @@ export async function getAllTemplates(category?: DocumentCategory, includeArchiv
  * Resolves a template by ID, with robust fallback to category defaults or system defaults
  */
 export async function getTemplateById(id: string, category?: DocumentCategory): Promise<DocumentTemplate> {
-  const all = (await loadStoredTemplates()).filter(t => !t.archivedAt)
-
-  // 1. Direct match with an active template (unless generic 'default')
-  if (id && id !== 'default' && id !== 'modern') {
-    const direct = all.find((t) => t.id === id)
-    if (direct && direct.isActive) return direct
-  }
-
-  // 2. Configured category active default
-  if (category) {
-    const catDefault = all.find((t) => t.category === category && t.isDefault && t.isActive)
-    if (catDefault) return catDefault
-  }
-
-  // 3. Legacy alias mapping (modern -> classic-blue / upi, etc.)
-  if (id === 'modern') {
-    const matched = all.find(t => t.id === (category === 'Invoice' ? 'invoice-upi-payment' : category === 'Agreement' ? 'agreement-standard' : 'quotation-classic-blue'))
-    if (matched) return matched
-  }
-  if (id === 'minimal') {
-    const matched = all.find(t => t.id === 'quotation-minimal')
-    if (matched) return matched
-  }
-  if (id === 'corporate' || id === 'elegant') {
-    const matched = all.find(t => t.id === (category === 'Invoice' ? 'invoice-classic-blue' : 'quotation-classic-blue'))
-    if (matched) return matched
-  }
-
-  // 4. Any active template in category
-  if (category) {
-    const firstActiveInCat = all.find((t) => t.category === category && t.isActive)
-    if (firstActiveInCat) return firstActiveInCat
-  }
-
-  // 5. Overall fallback to first system template
-  return SYSTEM_TEMPLATES[0]
+  const builtIn = SYSTEM_TEMPLATES.find(t => t.id === id && t.category === category)
+  if (builtIn) return builtIn
+  const all = (await loadStoredTemplates()).filter(t => !t.archivedAt && (!category || t.category === category))
+  return all.find(t => t.id === id && t.isActive)
+    || all.find(t => t.isDefault && t.isActive)
+    || SYSTEM_TEMPLATES.find(t => t.category === category)
+    || SYSTEM_TEMPLATES[0]
 }
 
 /**
@@ -105,6 +76,7 @@ export async function setDefaultTemplate(templateId: string): Promise<DocumentTe
       return {
         ...t,
         isDefault: t.id === templateId,
+        isActive: t.id === templateId || t.isActive,
         updatedAt: new Date().toISOString()
       }
     }

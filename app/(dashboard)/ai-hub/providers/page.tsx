@@ -39,12 +39,18 @@ const defaultProviders: AIProvider[] = [
 ]
 
 export default function AIProvidersPage() {
+  const [settings,setSettings]=useState<Record<string,any>>({})
   const [providers, setProviders] = useState<AIProvider[]>(defaultProviders)
 
   useEffect(() => {
     async function load() {
       if (isSupabaseConfigured()) {
         try {
+          const {data:{session}}=await supabase.auth.getSession()
+          if(session) {
+            const res=await fetch('/api/settings',{headers:{Authorization:'Bearer '+session.access_token}})
+            if(res.ok) setSettings((await res.json()).ai||{})
+          }
           const { data } = await supabase.from('ai_providers').select('*').order('created_at')
           if (data && data.length > 0) setProviders(data as AIProvider[])
         } catch { /* table may not exist */ }
@@ -57,7 +63,7 @@ export default function AIProvidersPage() {
     <div className="space-y-6">
       <PageHeader
         title="AI Providers"
-        description="Available AI integrations for document generation."
+        description="Drafting providers and workspace configuration."
         breadcrumbs={[
           { label: 'AI Studio', href: '/ai-hub' },
           { label: 'AI Providers' }
@@ -71,11 +77,9 @@ export default function AIProvidersPage() {
             <Clock className="h-4 w-4 text-gold" />
           </div>
           <div>
-            <p className="text-sm font-semibold">API Integrations Coming Soon</p>
+            <p className="text-sm font-semibold">Meeting follow-up drafts</p>
             <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-              Currently, AI documents are generated using Claude Skills manually. When API integrations go live,
-              you&apos;ll be able to generate documents directly inside the ERP with a single click.
-              The architecture is designed for seamless transition — your workflow won&apos;t change.
+              Select Claude, OpenAI or Gemini in Workspace Settings. Without a key, drafts use a built-in template.
             </p>
           </div>
         </CardContent>
@@ -84,7 +88,9 @@ export default function AIProvidersPage() {
       {/* Providers Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {providers.map(provider => {
-          const Icon = PROVIDER_ICONS[provider.icon] || Cpu
+          const key=provider.name.toLowerCase()
+            const supported=['claude','gemini','openai'].includes(key)
+            const Icon = PROVIDER_ICONS[provider.icon] || Cpu
           const colors = PROVIDER_COLORS[provider.name] || PROVIDER_COLORS['Netgain AI']
 
           return (
@@ -103,7 +109,7 @@ export default function AIProvidersPage() {
                     <Icon className={`h-6 w-6 ${colors.text}`} />
                   </div>
                   <Badge variant="outline" className="text-[10px] border-muted-foreground/20 text-muted-foreground">
-                    {provider.status === 'coming_soon' ? 'Coming Soon' : 'Active'}
+                    {supported ? (settings.defaultProvider===key?'Default · ':'')+(settings[key+'Key']?'Key saved':'No saved key') : provider.status === 'coming_soon' ? 'Coming Soon' : 'Active'}
                   </Badge>
                 </div>
 

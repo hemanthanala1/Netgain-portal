@@ -1,5 +1,6 @@
 'use client'
 
+import { clearDocumentSession } from '@/lib/document-pdf-session'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   Moon, Sun, Bell, Plus, Settings, User, LogOut, Shield,
@@ -16,7 +17,8 @@ import {
 import {
   Popover, PopoverContent, PopoverTrigger,
 } from '@/components/ui/popover'
-import { useState, useMemo, useEffect } from 'react'
+import {notificationEnabled, brandTokens} from '@/lib/workspace-settings'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { cn, getInitials } from '@/lib/utils'
 import Link from 'next/link'
 import { useUser } from '@/components/user-provider'
@@ -126,7 +128,32 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
   const router = useRouter()
   const { theme, setTheme } = useTheme()
   const breadcrumb = resolveBreadcrumb(pathname)
-  const [notifs, setNotifs] = useState<any[]>([])
+  const [allNotifications, setNotifs] = useState<any[]>([])
+  const [preferences,setPreferences]=useState<Record<string,any>>({})
+  const currentCompany=useRef<Record<string,any>>({})
+  useEffect(()=>{
+    let active=true, changed=false
+    function update(c:Record<string,any>) {
+      currentCompany.current=c
+      setPreferences(c)
+    }
+    function handleChange(event:Event) {changed=true; update((event as CustomEvent).detail)}
+    window.addEventListener('company-settings-updated',handleChange)
+    fetch('/api/settings',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(data=>{
+      if(active&&!changed&&data?.company) update(data.company)
+    }).catch(()=>{})
+    return ()=>{active=false;window.removeEventListener('company-settings-updated',handleChange)}
+  },[])
+  useEffect(()=>{
+    const {primary,slate}=brandTokens(preferences)
+    const root=document.documentElement
+    const keys:Record<string,string>={}
+    if(primary) Object.assign(keys,{'--primary':primary.css,'--primary-foreground':primary.text,'--ring':primary.css})
+    if(slate) Object.assign(keys,{'--workspace-slate':slate.css,'--workspace-slate-text':slate.text})
+    for(const [key,value] of Object.entries(keys)) root.style.setProperty(key,value)
+    return ()=>{for(const key of Object.keys(keys)) root.style.removeProperty(key)}
+  },[preferences])
+  const notifs=useMemo(()=>allNotifications.filter(n=>notificationEnabled(preferences,n)),[allNotifications,preferences])
   const [filterCategory, setFilterCategory] = useState('All')
   const unreadCount = notifs.filter(n => !n.read).length
   const { user } = useUser()
@@ -205,7 +232,7 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
             if (prev.some(n => n.id === newNotif.id)) return prev
             return [newNotif, ...prev].slice(0, 30)
           })
-          toast({ title: newNotif.title, description: newNotif.body })
+          if(notificationEnabled(currentCompany.current,newNotif)) toast({ title: newNotif.title, description: newNotif.body })
         } else if (payload.eventType === 'UPDATE') {
           setNotifs(prev => prev.map(n => n.id === payload.new.id ? payload.new : n))
         } else if (payload.eventType === 'DELETE') {
@@ -436,6 +463,7 @@ export function AccountMenu({ onNavigate }: { onNavigate: () => void }) {
       if (session?.user?.email) {
         await supabase.from('system_activities').insert({ user_name: session.user.email, action: 'User signed out', module: 'auth' })
       }
+      clearDocumentSession()
       await supabase.auth.signOut()
     }
     document.cookie = 'nbos-session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;'

@@ -4,9 +4,45 @@ import type { NextRequest } from 'next/server'
 const PUBLIC_EXACT = ['/', '/logo.png', '/favicon.ico', '/privacy', '/terms', '/sw.js', '/manifest.json', '/icon-192.png', '/icon-72.png']
 const PUBLIC_PREFIXES = ['/login', '/client', '/sign']
 
+import {createHash} from 'node:crypto'
+import {createBurstLimit} from './lib/workspace-throttle'
+
+const allowed=createBurstLimit()
+let cached:Promise<number>|undefined
+let validUntil=0
+async function readLimit() {
+  const endpoint=process.env.NEXT_PUBLIC_SUPABASE_URL
+  const key=process.env.SUPABASE_SERVICE_ROLE_KEY
+  if(!endpoint||!key) return 10
+  try {
+    const base=endpoint.startsWith('https://') || endpoint.startsWith('http://') ? endpoint : 'https://'+endpoint+'.supabase.co'
+    const res=await fetch(base+'/rest/v1/company_settings?select=rate:company->>rateLimitRps&order=updated_at.desc&limit=1',{
+      headers:{apikey:key,...(key.startsWith('eyJ')?{Authorization:'Bearer '+key}:{})},cache:'no-store',signal:AbortSignal.timeout(1800)
+    })
+    if(res.ok) {
+      const value=Number((await res.json())[0]?.rate)
+      if(Number.isSafeInteger(value)&&value>0) return value
+    }
+  } catch { /* retain the default while settings are unavailable */ }
+  return 10
+}
+async function throttle(request:NextRequest,token:string) {
+  if(!cached||validUntil<=Date.now()) {
+    validUntil=Date.now()+30000
+    cached=readLimit()
+  }
+  const id=createHash('sha256').update(token).digest('hex')
+  if(!allowed(id,await cached)) return NextResponse.json({error:'Too many requests. Retry shortly.'},{status:429,headers:{'Retry-After':'1'}})
+  return NextResponse.next()
+}
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
 
+  if(pathname.startsWith('/api/')) {
+    if(pathname.startsWith('/api/webhooks/') || pathname.endsWith('/cron') || pathname==='/api/settings/backup') return NextResponse.next()
+    const token=request.cookies.get('nbos_client_token')?.value || request.headers.get('authorization')?.replace(/^Bearer\s+/i,'') || request.cookies.get('sb-access-token')?.value
+    return token?throttle(request,token):NextResponse.next()
+  }
   // 1. Allow public static assets and public landing pages
   if (PUBLIC_EXACT.includes(pathname) || PUBLIC_PREFIXES.some(p => pathname.startsWith(p))) {
     // Explicitly opening staff login switches out of the client portal.
@@ -66,5 +102,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|logo.png|api).*)'],
+  matcher: ['/api/:path*', '/((?!_next/static|_next/image|favicon.ico|logo.png|api).*)'],
 }

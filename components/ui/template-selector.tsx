@@ -8,7 +8,7 @@ import { Eye, CheckCircle2 } from 'lucide-react'
 import { SYSTEM_TEMPLATES } from '@/lib/document-templates/defaults'
 import { getCachedData, setCachedData } from '@/lib/data-cache'
 
-export type TemplateId = 'modern' | 'corporate' | 'minimal' | 'elegant' | string
+export type TemplateId = string
 
 interface TemplateItem {
   id: TemplateId
@@ -22,53 +22,6 @@ interface TemplateItem {
   badge: string
   isDefault?: boolean
 }
-
-const FALLBACK_TEMPLATES: TemplateItem[] = [
-  {
-    id: 'modern',
-    name: 'Professional Modern',
-    description: 'Dark elegant theme with gold accents. Premium look for high-value clients.',
-    bg: '#0A1612',
-    accent: '#D4AF37',
-    text: '#F8FAFC',
-    cardBg: '#12241D',
-    border: '#1E3A2F',
-    badge: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-  },
-  {
-    id: 'corporate',
-    name: 'Corporate Blue',
-    description: 'Clean white & navy blue. Formal, trust-building layout for enterprises.',
-    bg: '#FFFFFF',
-    accent: '#1E3A5F',
-    text: '#0F172A',
-    cardBg: '#F1F5F9',
-    border: '#CBD5E1',
-    badge: 'bg-blue-500/15 text-blue-600 border-blue-500/30',
-  },
-  {
-    id: 'minimal',
-    name: 'Minimal Clean',
-    description: 'Pure white with subtle grey tones. Clean, distraction-free presentation.',
-    bg: '#FFFFFF',
-    accent: '#111827',
-    text: '#374151',
-    cardBg: '#FAFAFA',
-    border: '#E5E7EB',
-    badge: 'bg-gray-500/15 text-gray-600 border-gray-500/30',
-  },
-  {
-    id: 'elegant',
-    name: 'Executive Agreement',
-    description: 'Warm cream with deep forest green. Sophisticated, boutique-agency feel.',
-    bg: '#FEFDF8',
-    accent: '#1A3D2B',
-    text: '#1C1917',
-    cardBg: '#F5F0E8',
-    border: '#D6CFC0',
-    badge: 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30',
-  },
-]
 
 interface TemplateSelectorProps {
   value: TemplateId
@@ -107,7 +60,7 @@ interface CachedTemplateBundle {
 }
 
 export function TemplateSelector({ value, onChange, onPreview, disabled, category }: TemplateSelectorProps) {
-  const cacheKey = `doc_templates_${category || 'all'}`
+  const cacheKey = `doc_templates_v4_${category || 'all'}`
   const initialCached = getCachedData<CachedTemplateBundle>(cacheKey)
 
   const [items, setItems] = useState<TemplateItem[]>(() => {
@@ -142,7 +95,7 @@ export function TemplateSelector({ value, onChange, onPreview, disabled, categor
     const fetchTemplates = async () => {
       try {
         const url = category ? `/api/document-templates?category=${category}` : '/api/document-templates'
-        const res = await fetch(url)
+        const res = await fetch(url,{cache:"no-store"})
         if (!res.ok) return
         const data = await res.json()
         if (data.templates && Array.isArray(data.templates) && isMounted) {
@@ -179,7 +132,7 @@ export function TemplateSelector({ value, onChange, onPreview, disabled, categor
 
   if (loading && items.length === 0) {
     return (
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
         {[0, 1].map((idx) => (
           <div key={idx} className="h-36 rounded-xl border border-border bg-muted/40 animate-pulse" />
         ))}
@@ -189,7 +142,7 @@ export function TemplateSelector({ value, onChange, onPreview, disabled, categor
 
   return (
     <div className="space-y-2.5">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
         {items.map((t) => {
           const isSelected = value === t.id
             || (t.isDefault && (!value || value === 'default'))
@@ -220,7 +173,7 @@ export function TemplateSelector({ value, onChange, onPreview, disabled, categor
               </Button>
               {/* Mini document preview thumbnail */}
               <div
-                className="w-full h-16 relative flex-shrink-0"
+                className="w-full h-12 relative flex-shrink-0"
                 style={{ backgroundColor: t.bg, borderBottom: `2px solid ${t.accent}` }}
               >
                 {/* Header bar */}
@@ -286,5 +239,3 @@ export function TemplateSelector({ value, onChange, onPreview, disabled, categor
     </div>
   )
 }
-
-export { FALLBACK_TEMPLATES as TEMPLATES }

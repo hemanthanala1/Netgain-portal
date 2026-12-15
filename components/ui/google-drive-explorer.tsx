@@ -118,6 +118,8 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
   const [isClientSession, setIsClientSession] = useState(isInClientPortal)
   const [syncing, setSyncing] = useState(false)
   const [uploadModalOpen, setUploadModalOpen] = useState(false)
+  const [driveBatch,setDriveBatch]=useState<File[]>([])
+  const [previewId,setPreviewId]=useState('')
   const [selectedUploadFile, setSelectedUploadFile] = useState<File | null>(null)
   const [uploadTargetFolderId, setUploadTargetFolderId] = useState<string>('root')
 
@@ -368,10 +370,11 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
     }
   }, [projectId])
 
+  const canUploadDrive=adminSettings?.enableGoogleDrive!==false && (!isClientSession || adminSettings?.enableClientUpload===true)
   // Setup Default Upload Destination from Admin Settings & Workspace Connection
   useEffect(() => {
-    const canAutoProvisionDrive = Boolean(workspace?.googleConnected && (!isClientSession || workspace?.connectionOwnedByUser))
-    const canUseDrive = Boolean((workspace?.linked && workspace.verified) || canAutoProvisionDrive)
+    const canAutoProvisionDrive = Boolean(adminSettings?.autoCreateFolder && workspace?.googleConnected && (!isClientSession || workspace?.connectionOwnedByUser))
+    const canUseDrive = canUploadDrive && Boolean((workspace?.linked && workspace.verified) || canAutoProvisionDrive)
     const desired = adminSettings?.defaultLocation === 'google-drive' && canUseDrive ? 'google-drive' : null
     if (desired || !canUseDrive || adminSettings?.defaultLocation === 'internal') {
       let active = true
@@ -384,7 +387,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
         active = false
       }
     }
-  }, [adminSettings, workspace?.linked, workspace?.verified, workspace?.googleConnected, workspace?.connectionOwnedByUser, isClientSession])
+  }, [canUploadDrive, adminSettings, workspace?.linked, workspace?.verified, workspace?.googleConnected, workspace?.connectionOwnedByUser, isClientSession])
 
   // Handle Workspace Folder Creation (and Structure Template)
   const handleCreateWorkspace = async (selectDriveAfterCreate = false) => {
@@ -799,31 +802,39 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
         let parentId = uploadTargetFolderId === 'root' ? workspace?.folderId : uploadTargetFolderId
         if (!parentId || parentId === 'root') parentId = workspace?.folderId || 'root'
 
-        const formData = new FormData()
-        formData.append('file', selectedUploadFile)
-        formData.append('folderId', parentId)
-        formData.append('projectId', projectId)
-        formData.append('category', 'Other Documents')
-
-        const res = await fetch('/api/storage/google/drive', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-          body: formData
-        })
-
-        const data = await res.json()
-        if (res.ok && data.success) {
-          toast({ title: 'Uploaded to Google Drive!', description: selectedUploadFile.name })
-          setUploadModalOpen(false)
-          setSelectedUploadFile(null)
-          if (!workspace?.linked) {
-            await fetchWorkspaceStatus()
+        if(!canUploadDrive) throw Error('Drive uploads are disabled.')
+        const files=driveBatch.length?driveBatch:[selectedUploadFile]
+        if(!adminSettings?.allowLargeFiles && files.some(file=>file.size>100*1024*1024)) throw Error('Files over 100 MB are disabled.')
+        for(const file of files) {
+          const formData=new FormData()
+          formData.set('folderId',parentId)
+          formData.set('projectId',projectId)
+          formData.set('category','Other Documents')
+          if(file.webkitRelativePath) formData.set('directory',file.webkitRelativePath.split('/').slice(0,-1).join('/'))
+          if(file.size>3*1024*1024) {
+            formData.set('direct','1')
+            formData.set('type',file.type||'application/octet-stream')
+            formData.set('size',String(file.size))
+            formData.set('name',file.name)
+          } else formData.set('file',file)
+          const res=await fetch('/api/storage/google/drive',{method:'POST',headers:{Authorization:'Bearer '+token},body:formData})
+          const data=await res.json()
+          if(!res.ok) throw Error(data.error||'Upload failed.')
+          if(data.location) {
+            const sent=await fetch(data.location,{method:'PUT',body:file,headers:{'Content-Type':file.type||'application/octet-stream'},credentials:'omit'})
+            if(!sent.ok) throw Error('Direct upload failed for '+file.name)
           }
-          await fetchFiles()
-          fetchDashboardInfo()
-        } else {
-          toast({ title: 'Upload Failed', description: data.error || 'Google upload error', variant: 'destructive' })
+          if(driveBatch.length) {
+            setDriveBatch(list=>list.slice(1))
+            setSelectedUploadFile(files[files.indexOf(file)+1]||null)
+          }
         }
+        toast({title:'Uploaded to Google Drive',description:files.length+' file(s)'})
+        setUploadModalOpen(false)
+        setSelectedUploadFile(null)
+        if(!workspace?.linked) await fetchWorkspaceStatus()
+        await fetchFiles()
+        void fetchDashboardInfo()
       } else {
         // Upload to Netgain Internal Storage
         const formData = new FormData()
@@ -930,9 +941,9 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
       try {
         toast({ title: 'Downloading file...', description: `Fetching ${file.name} from Google Drive.` })
         const { token } = await resolveSessionAndToken()
-        const downloadUrl = `/api/storage/google/drive?action=download&fileId=${file.id}&projectId=${projectId}&token=${encodeURIComponent(token)}`
+        const downloadUrl = `/api/storage/google/drive?action=download&fileId=${file.id}&projectId=${projectId}`
         
-        const response = await fetch(downloadUrl)
+        const response = await fetch(downloadUrl,{headers:{Authorization:"Bearer "+token}})
         if (!response.ok) {
           const errJson = await response.json().catch(() => ({}))
           throw new Error(errJson.error || 'Failed to download file from Google Drive')
@@ -1421,6 +1432,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                                   <Share2 className="h-3.5 w-3.5" />
                                 </Button>
                               )}
+                              {adminSettings?.enablePreview && !file.isFolder && <Button variant="ghost" size="sm" onClick={()=>setPreviewId(file.id)}>Preview</Button>}
                               {file.webViewLink && (
                                 <a href={file.webViewLink} target="_blank" rel="noopener noreferrer">
                                   <Button variant="ghost" size="icon" aria-label="Open in Google Drive" className="h-7 w-7 text-muted-foreground hover:bg-muted" title="Open in Google Drive">
@@ -1588,6 +1600,13 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
       {/* ── MODALS (CREATE FOLDER, RENAME, MOVE, SHARE) ── */}
       
       {/* Create Folder Modal */}
+      <Dialog open={Boolean(previewId)} onOpenChange={open=>{if(!open)setPreviewId('')}}>
+        <DialogContent className="max-w-4xl">
+          <DialogTitle>Drive preview</DialogTitle>
+          <DialogDescription>Google Drive permissions apply. Sign in to the linked Google account if prompted.</DialogDescription>
+          {previewId && <iframe title="Drive preview" className="h-[70vh] w-full" src={'https://drive.google.com/file/d/'+encodeURIComponent(previewId)+'/preview'}/>}
+        </DialogContent>
+      </Dialog>
       <Dialog open={createFolderOpen} onOpenChange={setCreateFolderOpen}>
         <DialogContent className="max-w-xs">
           <DialogHeader>
@@ -1747,7 +1766,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
               <div className="relative flex items-center gap-3 p-2 rounded-lg border border-border bg-muted/30 hover:border-gold/40 transition-colors">
                 <Input
                   type="file"
-                  onChange={e => setSelectedUploadFile(e.target.files?.[0] || null)}
+                  onChange={e => {setDriveBatch([]);setSelectedUploadFile(e.target.files?.[0] || null)}}
                   className="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10"
                 />
                 <div className="h-8 px-3 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1.5 shrink-0 pointer-events-none">
@@ -1764,16 +1783,26 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
               </div>
             </div>
 
+            {uploadDestination==='google-drive' && canUploadDrive && adminSettings?.allowFolderUpload && (
+              <label className="cursor-pointer text-primary underline">
+                {driveBatch.length ? driveBatch.length+' files selected. Change folder' : 'Choose a folder'}
+                <input type="file" multiple className="sr-only" {...{webkitdirectory:''}} onChange={e=>{
+                  const files=Array.from(e.target.files||[])
+                  setDriveBatch(files)
+                  setSelectedUploadFile(files[0]||null)
+                }}/>
+              </label>
+            )}
             {/* Storage Location */}
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-foreground">Storage Location</Label>
-              <Select value={uploadDestination} onValueChange={(v: any) => setUploadDestination(v)}>
+              <Select value={uploadDestination} onValueChange={(v: any) => {if(driveBatch.length){setDriveBatch([]);setSelectedUploadFile(null)} setUploadDestination(v)}}>
                 <SelectTrigger className="h-9 text-xs bg-background border-input"><SelectValue /></SelectTrigger>
                 <SelectContent className="bg-popover border-border text-xs">
                   <SelectItem value="internal">Netgain Internal Storage</SelectItem>
                   <SelectItem
                     value="google-drive"
-                    disabled={!(workspace?.linked && workspace.verified) && !(workspace?.googleConnected && (!isClientSession || workspace?.connectionOwnedByUser))}
+                    disabled={!canUploadDrive || !(workspace?.linked && workspace.verified) && !(adminSettings?.autoCreateFolder && workspace?.googleConnected && (!isClientSession || workspace?.connectionOwnedByUser))}
                   >
                     Google Drive Workspace
                     {workspace?.linked && workspace.verified
@@ -1879,7 +1908,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
           </div>
 
           <DialogFooter className="gap-2 pt-2 border-t border-border/50">
-            <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => { setUploadModalOpen(false); setSelectedUploadFile(null); }}>
+            <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => { setUploadModalOpen(false); setSelectedUploadFile(null); setDriveBatch([]); }}>
               Cancel
             </Button>
             <Button variant="gold" size="sm" className="h-8 text-xs font-bold px-4" onClick={handleExecuteUpload} disabled={actioning || !selectedUploadFile}>

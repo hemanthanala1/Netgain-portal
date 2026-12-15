@@ -69,7 +69,7 @@ test('publishing and delivery do not overwrite paid or signed statuses across th
 test('the PDF request records only a successful GET, never failures or a HEAD', async () => {
   const recorded = [], callbacks = []
   let audience = 'client', renderFails = false
-  const db = { from: () => ({ select: () => ({ eq: () => ({
+  const db = { storage:{from:()=>({download:async()=>({data:null}),upload:async()=>({})})}, from: () => ({ select: () => ({ eq: () => ({
     maybeSingle: async () => ({ data: { id: 'example', published: true }, error: null })
   }) }) }) }
   class Response {
@@ -77,9 +77,14 @@ test('the PDF request records only a successful GET, never failures or a HEAD', 
     static json(body, init) { return new Response(body, init) }
   }
   const { GET } = load('app/api/document-pdf/route.ts', {
-    URL, console: { error() {}, warn() {} },
+    URL, Buffer, console: { error() {}, warn() {} },
     process: { env: { NEXT_PUBLIC_SUPABASE_URL: 'https://example.invalid', SUPABASE_SERVICE_ROLE_KEY: 'synthetic-key' } },
-    require(name) {
+    require: function dependency(name) {
+      if (name.endsWith('saved-document-pdf')) return load('lib/saved-document-pdf.ts',{require:dependency,Buffer})
+      if (name === 'node:crypto') return require(name)
+      if (name.endsWith('document-edition')) return load('lib/document-edition.ts')
+      if (name.endsWith('document-edition-path')) return {}
+      if (name.endsWith('pdf-render-cache')) return {cachedPdf: async (_p,_h,render) => render()}
       if (name === 'next/server') return { NextResponse: Response, after: fn => callbacks.push(fn) }
       if (name === '@supabase/supabase-js') return { createClient: () => db }
       if (name.endsWith('pdf-payload-builder')) return { buildPdfPayload: async () => ({}) }
@@ -93,19 +98,19 @@ test('the PDF request records only a successful GET, never failures or a HEAD', 
     },
   })
   const url = 'https://test.invalid/api/document-pdf?id=example&type=Invoice&download=1'
-  assert.equal((await GET({ method: 'HEAD', url })).status, 200)
+  assert.equal((await GET({ method: 'HEAD', headers:new Headers(), url })).status, 200)
   assert.deepEqual(recorded, [])
   renderFails = true
-  assert.equal((await GET({ method: 'GET', url })).status, 500)
+  assert.equal((await GET({ method: 'GET', headers:new Headers(), url })).status, 500)
   assert.deepEqual(recorded, [])
   renderFails = false
-  assert.equal((await GET({ method: 'GET', url })).status, 200)
+  assert.equal((await GET({ method: 'GET', headers:new Headers(), url })).status, 200)
   assert.equal(callbacks.length, 1)
   assert.deepEqual(recorded, [])
   await callbacks.shift()()
   assert.deepEqual(recorded, [['client', true]])
   audience = null
-  assert.equal((await GET({ method: 'GET', url })).status, 403)
+  assert.equal((await GET({ method: 'GET', headers:new Headers(), url })).status, 403)
   assert.equal(callbacks.length, 0)
   assert.equal(recorded.length, 1)
 })

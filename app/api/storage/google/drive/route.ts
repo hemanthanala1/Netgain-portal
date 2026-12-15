@@ -13,6 +13,12 @@ const supabaseAdmin = createClient(
   supabaseServiceKey
 )
 
+async function driveSettings() {
+  const {data,error}=await supabaseAdmin.from('company_settings').select('storage').order('updated_at',{ascending:false}).limit(1).maybeSingle()
+  if(error) throw Error('Cannot verify Drive settings')
+  return data?.storage || {}
+}
+
 // Helper to authenticate user
 async function authenticate(request: NextRequest, requestProjectId?: string | null, jsonAction?: string | null) {
   const authorization = request.headers.get('authorization') || ''
@@ -370,6 +376,8 @@ async function createAndLinkProjectWorkspace({
 // Helper to log google activity
 async function logGoogleActivity(userId: string, userName: string, projectId: string, action: string, fileName: string, fileId: string, details: string) {
   try {
+    // Unlink events also prevent unwanted automatic re-provisioning.
+    if(action!=='workspace_unlinked' && !(await driveSettings()).enableActivityLog) return
     // 1. Insert into Google activities log
     await supabaseAdmin.from('google_activity_logs').insert({
       user_id: userId,
@@ -407,6 +415,11 @@ export async function GET(request: NextRequest) {
     const action = searchParams.get('action') || 'list'
     const projectId = searchParams.get('projectId')
 
+    const config=await driveSettings()
+    if(config.enableGoogleDrive===false) {
+      if(request.method==='GET' && request.nextUrl.searchParams.get('action')==='workspace-status') return NextResponse.json({linked:false,verified:false,googleConnected:false,disabled:true})
+      return NextResponse.json({error:'Google Drive is disabled in Workspace Settings.'},{status:403})
+    }
     const connectionUserId = await resolveConnectionUserId(projectId, user.id)
     const client = new GoogleDriveClient(connectionUserId)
 
@@ -516,7 +529,7 @@ export async function GET(request: NextRequest) {
       }
 
       // Automatically provision project workspace once Google Drive is connected (Staff Settings or Client's own Company Profile connection)
-      const canAutoProvision = !checkOnly && Boolean(accessToken) && connectionOwnedByUser
+      const canAutoProvision = config.autoCreateFolder===true && !checkOnly && Boolean(accessToken) && connectionOwnedByUser
       if (canAutoProvision && !(await hasRecentWorkspaceUnlink(projectId))) {
         try {
           const [{ data: projRow }, { data: settingsRow }] = await Promise.all([
@@ -568,6 +581,12 @@ export async function GET(request: NextRequest) {
       }
 
       const permissions = await client.getPermissions(fileId)
+      if(config.syncPermissions && permissions.length) {
+        const synced=await supabaseAdmin.from('google_permissions').upsert(permissions.map(p=>({
+          file_id:fileId,permission_id:p.id,email_address:p.emailAddress||null,role:p.role,type:p.type
+        })),{onConflict:'file_id,permission_id'})
+        if(synced.error) throw Error('Drive access could not be synchronized.')
+      }
       return NextResponse.json({ permissions })
     }
 
@@ -711,6 +730,11 @@ export async function POST(request: NextRequest) {
     const user = await authenticate(request, projectId, body?.action || null)
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
+    const config=await driveSettings()
+    if(config.enableGoogleDrive===false) {
+      if(request.method==='GET' && request.nextUrl.searchParams.get('action')==='workspace-status') return NextResponse.json({linked:false,verified:false,googleConnected:false,disabled:true})
+      return NextResponse.json({error:'Google Drive is disabled in Workspace Settings.'},{status:403})
+    }
     const connectionUserId = await resolveConnectionUserId(projectId, user.id)
     const client = new GoogleDriveClient(connectionUserId)
 
@@ -721,7 +745,13 @@ export async function POST(request: NextRequest) {
       const category = (formData.get('category') as string) || 'Other Documents'
       const visibility = (formData.get('visibility') as string) || 'Published to Client'
 
-      if (!file) return NextResponse.json({ error: 'No file provided' }, { status: 400 })
+      if(user.isClient && !config.enableClientUpload) return NextResponse.json({error:'Client uploads to Drive are disabled.'},{status:403})
+      const direct=formData.get('direct')==='1'
+      const size=direct?Number(formData.get('size')):file?.size
+      if(!Number.isSafeInteger(size) || size==null || size<0 || (!direct && !file)) return NextResponse.json({error:'Select a file.'},{status:400})
+      if(size>100*1024*1024 && !config.allowLargeFiles) return NextResponse.json({error:'Files over 100 MB are disabled.'},{status:413})
+      const subfolders=String(formData.get('directory')||'').split('/').filter(Boolean)
+      if(subfolders.length && (!config.allowFolderUpload || subfolders.length>20 || subfolders.some(v=>v==='.'||v==='..'||v.length>255))) return NextResponse.json({error:'Folder upload is disabled or the path is invalid.'},{status:400})
       if (user.isClient && folderId && folderId !== 'root' && !(await isProjectWorkspaceFolder(client, projectId || '', folderId))) {
         return NextResponse.json({ error: 'Upload folder is outside this project workspace.' }, { status: 403 })
       }
@@ -735,7 +765,7 @@ export async function POST(request: NextRequest) {
           .maybeSingle()
         if (existingMap?.folder_id) {
           folderId = existingMap.folder_id
-        } else if (!user.isClient || connectionUserId === user.id) {
+        } else if (config.autoCreateFolder===true && (!user.isClient || connectionUserId === user.id)) {
           const { data: projRow } = await supabaseAdmin
             .from('projects')
             .select('title')
@@ -757,6 +787,26 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Upload folder is outside this project workspace.' }, { status: 403 })
       }
 
+      for(const name of subfolders) {
+        const children=await client.listFiles(folderId,name)
+        const existing=children.find(item=>item.name===name && item.mimeType==='application/vnd.google-apps.folder')
+        folderId=existing?.id || (await client.createFolder(name,folderId)).id
+      }
+      if(direct) {
+        const name=String(formData.get('name')||'')
+        const type=String(formData.get('type')||'application/octet-stream')
+        if(!name || /[\/\\\r\n]/.test(name) || !/^[\w.+-]+\/[\w.+-]+$/.test(type)) return NextResponse.json({error:'Invalid file metadata.'},{status:400})
+        const token=await client.getValidAccessToken()
+        const init=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size',{
+          method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Upload-Content-Type':type,'X-Upload-Content-Length':String(size)},
+          body:JSON.stringify({name,mimeType:type,parents:[folderId]})
+        })
+        const location=init.headers.get('location')
+        if(!init.ok || !location || new URL(location).origin!=='https://www.googleapis.com') throw Error('Could not prepare a direct Drive upload.')
+        if(projectId) await logGoogleActivity(user.id,user.email||'User',projectId,'upload_started',name,folderId,'Started direct upload')
+        return NextResponse.json({location},{headers:{'Cache-Control':'no-store'}})
+      }
+      if(!file) return NextResponse.json({error:'Choose a file.'},{status:400})
       const bytes = await file.arrayBuffer()
       const buffer = Buffer.from(bytes)
 
@@ -1024,8 +1074,8 @@ export async function POST(request: NextRequest) {
 
       const permission = await client.shareFile(fileId, email, driveRole)
 
-      // Cache permission
-      await supabaseAdmin.from('google_permissions').upsert({
+      // Cache only when permission synchronization is enabled
+      if(config.syncPermissions) await supabaseAdmin.from('google_permissions').upsert({
         file_id: fileId,
         permission_id: permission.id,
         email_address: email,

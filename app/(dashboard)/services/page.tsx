@@ -1004,8 +1004,11 @@ export default function ServicesPage() {
               <p className="mt-2 text-xs text-muted-foreground">Current categories: {categories.map(category => category.name).join(', ')}.</p>
             </details>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-medium">
+              <a href="/templates/services-library-template.xlsx" download className="inline-flex items-center gap-1 text-primary hover:underline">
+                <FileText className="h-3.5 w-3.5" /> Download Excel template
+              </a>
               <a href="/templates/services-library-template.csv" download className="inline-flex items-center gap-1 text-primary hover:underline">
-                <FileText className="h-3.5 w-3.5" /> Download spreadsheet template
+                <FileText className="h-3.5 w-3.5" /> Download CSV template
               </a>
               <a href="/api/generate-sample-services" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-muted-foreground hover:underline">
                 View sample pricing PDF

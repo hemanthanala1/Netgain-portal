@@ -4,24 +4,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 export const SETTINGS_PATH = path.join(process.cwd(), '.nbos-settings.json')
 
-export const SENSITIVE_FIELDS = {
-  comm: [
-    'smtpPass',
-    'waToken',
-    'resendApiKey',
-    'sendgridApiKey',
-    'twilioAuthToken',
-    'msg91Authkey',
-    'textlocalApiKey',
-    'twilioWaToken',
-    'googleAccessToken',
-    'googleRefreshToken',
-    'supabaseAnonKey',
-    'supabaseServiceKey'
-  ],
-  ai: ['claudeKey', 'openaiKey', 'geminiKey', 'openrouterKey'],
-  payment: ['razorpaySecretKey', 'razorpayWebhookSecret']
-} as const
+import { secretFields as SENSITIVE_FIELDS } from './workspace-settings'
+export { SENSITIVE_FIELDS }
 
 export type SensitiveSection = keyof typeof SENSITIVE_FIELDS
 
@@ -60,7 +44,7 @@ export function normalizeCommObject(comm: Record<string, any> | undefined): Reco
 
 export function normalizePaymentObject(payment: Record<string, any> | undefined): Record<string, any> {
   const out = { ...(payment || {}) }
-  out.razorpayEnabled = Boolean(out.razorpayEnabled)
+  if (payment?.razorpayEnabled !== undefined) out.razorpayEnabled = Boolean(out.razorpayEnabled)
   if (typeof out.razorpayMode === 'string') out.razorpayMode = out.razorpayMode.trim() || 'test'
   if (typeof out.razorpayKeyId === 'string') out.razorpayKeyId = out.razorpayKeyId.trim()
   if (typeof out.currency === 'string') out.currency = out.currency.trim().toUpperCase() || 'INR'

@@ -1,3 +1,4 @@
+import {smtpRelay} from '@/lib/workspace-smtp'
 import { validCronAuthorization } from '@/lib/meeting-webhook-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
@@ -23,13 +24,14 @@ async function dispatchMessage(supabaseClient: any, meeting: any, channel: 'emai
       if (provider === 'resend') {
         const apiKey = decrypt(commSettings.resendApiKey)
         if (!apiKey || apiKey.startsWith('mock_')) {
-          console.log('[CRON MOCK EMAIL - RESEND] To:', recipient, 'Subject:', subject)
+          dispatchError='Configure valid provider credentials before sending.'
+          status='failed'
         } else {
           const res = await fetch('https://api.resend.com/emails', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
             body: JSON.stringify({
-              from: commSettings.smtpUser || 'info@netgain.studio',
+              from: commSettings.fromEmail || commSettings.smtpUser || 'info@netgain.studio',
               to: recipient,
               subject,
               html: `<p>${message.replace(/\n/g, '<br>')}</p>`
@@ -44,14 +46,15 @@ async function dispatchMessage(supabaseClient: any, meeting: any, channel: 'emai
       } else if (provider === 'sendgrid') {
         const apiKey = decrypt(commSettings.sendgridApiKey)
         if (!apiKey || apiKey.startsWith('mock_')) {
-          console.log('[CRON MOCK EMAIL - SENDGRID] To:', recipient, 'Subject:', subject)
+          dispatchError='Configure valid provider credentials before sending.'
+          status='failed'
         } else {
           const res = await fetch('https://api.sendgrid.com/v3/mail/send', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
             body: JSON.stringify({
               personalizations: [{ to: [{ email: recipient }] }],
-              from: { email: commSettings.smtpUser || 'info@netgain.studio' },
+              from: { email: commSettings.fromEmail || commSettings.smtpUser || 'info@netgain.studio' },
               subject,
               content: [{ type: 'text/html', value: `<p>${message.replace(/\n/g, '<br>')}</p>` }]
             })
@@ -63,7 +66,7 @@ async function dispatchMessage(supabaseClient: any, meeting: any, channel: 'emai
           }
         }
       } else {
-        console.log('[CRON SIMULATED SMTP EMAIL] To:', recipient, 'Subject:', subject)
+        await smtpRelay(commSettings,decrypt(commSettings.smtpPass),{fromEmail:commSettings.fromEmail||commSettings.smtpUser,fromName:commSettings.fromName,recipient,subject,html:message.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>')})
       }
     } else if (channel === 'whatsapp') {
       const waResult = await dispatchWhatsAppMessage(commSettings, recipient, message)
@@ -77,8 +80,9 @@ async function dispatchMessage(supabaseClient: any, meeting: any, channel: 'emai
       if (provider === 'twilio') {
         const sid = commSettings.twilioAccountSid
         const tokenVal = decrypt(commSettings.twilioAuthToken)
-        if (!sid || !tokenVal || tokenVal.startsWith('mock_')) {
-          console.log('[CRON MOCK SMS - TWILIO] To:', recipient)
+        if (!sid || !commSettings.twilioSmsNumber || !tokenVal || tokenVal.startsWith('mock_')) {
+          dispatchError='Configure valid provider credentials before sending.'
+          status='failed'
         } else {
           const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
             method: 'POST',
@@ -88,7 +92,7 @@ async function dispatchMessage(supabaseClient: any, meeting: any, channel: 'emai
             },
             body: new URLSearchParams({
               To: recipient,
-              From: commSettings.twilioSmsNumber || '+15017122661',
+              From: commSettings.twilioSmsNumber,
               Body: message
             })
           })
@@ -107,7 +111,8 @@ async function dispatchMessage(supabaseClient: any, meeting: any, channel: 'emai
           dispatchError = 'MSG91 Template ID is not configured. Please add it in Settings > Communications.'
           status = 'failed'
         } else if (authKey.startsWith('mock_')) {
-          console.log('[CRON MOCK SMS - MSG91] To:', recipient, 'Message:', message)
+          dispatchError='Configure valid provider credentials before sending.'
+          status='failed'
         } else {
           let formattedMobile = recipient.replace(/\+/g, '').replace(/[-\s]/g, '')
           if (formattedMobile.length === 10) {
@@ -139,7 +144,11 @@ async function dispatchMessage(supabaseClient: any, meeting: any, channel: 'emai
             status = 'failed'
           }
         }
-      }
+      } else if(provider==='textlocal' && commSettings.textlocalApiKey) {
+        const res=await fetch('https://api.textlocal.in/send/',{method:'POST',body:new URLSearchParams({apiKey:decrypt(commSettings.textlocalApiKey),numbers:recipient,message})})
+        const data=await res.json().catch(()=>null)
+        if(!res.ok || data?.status!=='success') {status='failed';dispatchError='TextLocal delivery failed.'}
+      } else {status='failed';dispatchError='Select a configured SMS provider.'}
     }
 
     // Write log to DB
@@ -175,7 +184,7 @@ export async function POST(request: NextRequest) {
     // For automated background cron, we fetch settings using service role key
     const { data: allSettings, error: settingsError } = await supabase
       .from('company_settings')
-      .select('*')
+      .select('*').order('updated_at',{ascending:false}).limit(1)
     
     if (settingsError || !allSettings || allSettings.length === 0) {
       return NextResponse.json({ error: 'No company settings configured' }, { status: 400 })

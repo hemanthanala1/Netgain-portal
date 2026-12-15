@@ -21,6 +21,7 @@ import {
   RefreshCw,
   Pencil
 } from 'lucide-react'
+import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -35,7 +36,7 @@ import { invalidateCacheByPrefix } from '@/lib/data-cache'
 
 const CATEGORIES: DocumentCategory[] = ['Quotation', 'Invoice', 'SOW', 'Agreement']
 
-export function DocumentTemplatesTab() {
+export function DocumentTemplatesTab({onDefaultChange}:{onDefaultChange?:(category:string,id:string)=>void}) {
   const { toast } = useToast()
   const [templates, setTemplates] = useState<DocumentTemplate[]>([])
   const [defaults, setDefaults] = useState<Record<string, string>>({})
@@ -46,6 +47,9 @@ export function DocumentTemplatesTab() {
 
   // Preview modal state
   const [previewTemplate, setPreviewTemplate] = useState<DocumentTemplate | null>(null)
+  const [samplePdf,setSamplePdf] = useState('')
+  const previewRequest = useRef(0)
+  useEffect(()=>()=>{ if(samplePdf) URL.revokeObjectURL(samplePdf) },[samplePdf])
   const [previewHtml, setPreviewHtml] = useState<string>('')
   const [loadingPreview, setLoadingPreview] = useState(false)
 
@@ -69,7 +73,7 @@ export function DocumentTemplatesTab() {
     try {
       setLoading(true)
       invalidateCacheByPrefix('doc_templates_')
-      const res = await fetch('/api/document-templates')
+      const res = await fetchStaffPdf('/api/document-templates',{cache:'no-store'})
       if (!res.ok) throw new Error('Failed to load templates')
       const data = await res.json()
       setTemplates(data.templates || [])
@@ -114,11 +118,32 @@ export function DocumentTemplatesTab() {
 
   // Open Live Preview
   const handleOpenPreview = async (template: DocumentTemplate) => {
+    const request = ++previewRequest.current
+    setSamplePdf('')
     setPreviewTemplate(template)
     setLoadingPreview(true)
     setPreviewHtml('')
     try {
-      const res = await fetch('/api/document-templates/preview', {
+      if (template.layout && !template.htmlContent) {
+        const res = await fetchStaffPdf('/api/generate-pdf',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({
+            docType:template.category,templateId:template.id,docNumber:'SAMPLE-001',
+            date:'2026-12-14',validUntil:'2026-12-28',clientName:'Sample client',companyName:'Example Studio',
+            projectTitle:'Website design and development',clientInfo:{email:'client@example.com'},
+            items:[{serviceName:'Website implementation',quantity:1,finalPrice:30000,deliverables:['Responsive pages','Training and handover']}],
+            subtotal:30000,grandTotal:30000,
+            paymentScheduleObj:{points:[{label:'Kickoff',pct:30},{label:'Midway',pct:20},{label:'Handover',pct:50}]},
+            templateFields:{objectives:'Launch a responsive website.',timeline:'Four weeks',milestones:'Design review, testing and launch',
+              paymentTerms:'30% at kickoff, 20% midway and 50% at handover.',revisions:'Two rounds of revisions.'},
+          }),
+        })
+        if (!res.ok) throw new Error('Could not generate sample PDF')
+        const blob = await res.blob()
+        if (previewRequest.current===request) setSamplePdf(URL.createObjectURL(blob))
+        return
+      }
+      const res = await fetchStaffPdf('/api/document-templates/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -128,7 +153,7 @@ export function DocumentTemplatesTab() {
       })
       if (!res.ok) throw new Error('Failed to generate preview')
       const data = await res.json()
-      setPreviewHtml(data.html || '')
+      if (previewRequest.current===request) setPreviewHtml(data.html || '')
     } catch (err: any) {
       toast({
         title: 'Preview Error',
@@ -136,14 +161,14 @@ export function DocumentTemplatesTab() {
         variant: 'destructive'
       })
     } finally {
-      setLoadingPreview(false)
+      if (previewRequest.current===request) setLoadingPreview(false)
     }
   }
 
   // Set Default Template
   const handleSetDefault = async (template: DocumentTemplate) => {
     try {
-      const res = await fetch(`/api/document-templates/${template.id}`, {
+      const res = await fetchStaffPdf(`/api/document-templates/${template.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'set-default' })
@@ -152,6 +177,7 @@ export function DocumentTemplatesTab() {
         const d = await res.json()
         throw new Error(d.error || 'Failed to set default template')
       }
+      onDefaultChange?.(template.category,template.id)
       toast({
         title: 'Default Template Updated',
         description: `"${template.name}" is now the default template for all ${template.category} documents.`
@@ -169,7 +195,7 @@ export function DocumentTemplatesTab() {
   // Toggle Active/Inactive
   const handleToggleActive = async (template: DocumentTemplate) => {
     try {
-      const res = await fetch(`/api/document-templates/${template.id}`, {
+      const res = await fetchStaffPdf(`/api/document-templates/${template.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -198,7 +224,7 @@ export function DocumentTemplatesTab() {
   // Duplicate Template
   const handleDuplicate = async (template: DocumentTemplate) => {
     try {
-      const res = await fetch(`/api/document-templates/${template.id}`, {
+      const res = await fetchStaffPdf(`/api/document-templates/${template.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'duplicate' })
@@ -226,7 +252,7 @@ export function DocumentTemplatesTab() {
     if (!templateToDelete) return
     try {
       setDeleting(true)
-      const res = await fetch(`/api/document-templates/${templateToDelete.id}`, {
+      const res = await fetchStaffPdf(`/api/document-templates/${templateToDelete.id}`, {
         method: 'DELETE'
       })
       if (!res.ok) {
@@ -295,7 +321,7 @@ export function DocumentTemplatesTab() {
 
     try {
       setUploading(true)
-      const res = await fetch(editingTemplate ? `/api/document-templates/${editingTemplate.id}` : '/api/document-templates', {
+      const res = await fetchStaffPdf(editingTemplate ? `/api/document-templates/${editingTemplate.id}` : '/api/document-templates', {
         method: editingTemplate ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -312,6 +338,10 @@ export function DocumentTemplatesTab() {
         throw new Error(d.error || 'Failed to save template')
       }
 
+      if(!editingTemplate && uploadIsDefault) {
+        const {template}=await res.json()
+        onDefaultChange?.(template.category,template.id)
+      }
       toast({ title: editingTemplate ? 'Template Updated' : 'Template Saved', description: `"${uploadName}" is ready to use in ${uploadCategory} documents.` })
 
       // Reset modal state
@@ -720,6 +750,7 @@ export function DocumentTemplatesTab() {
                   variant="outline"
                   size="sm"
                   onClick={() => {
+                    if (samplePdf) { window.open(samplePdf,'_blank','noopener'); return }
                     const win = window.open('', '_blank')
                     if (win) {
                       win.document.write(previewHtml)
@@ -749,7 +780,7 @@ export function DocumentTemplatesTab() {
                   <Loader2 className="h-8 w-8 animate-spin text-gold" />
                   <p className="text-xs">Generating document preview...</p>
                 </div>
-              ) : previewHtml ? (
+              ) : samplePdf ? <iframe src={samplePdf} title="Sample PDF" className="h-full w-full bg-white" /> : previewHtml ? (
                 <iframe
                   srcDoc={previewHtml}
                   title="Document Preview Sandbox"

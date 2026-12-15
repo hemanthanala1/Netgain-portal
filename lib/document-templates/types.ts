@@ -10,6 +10,7 @@ export interface DocumentTemplate {
   name: string
   category: DocumentCategory
   description?: string
+  layout?: import('./defaults').Layout
   isSystem: boolean
   isActive: boolean
   isDefault: boolean

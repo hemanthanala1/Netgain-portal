@@ -6,7 +6,10 @@ import { Button } from '@/components/ui/button'
 import type { PdfPayload } from '@/lib/pdf-template'
 import { renderUploadedTemplate } from '@/lib/document-templates/client-render'
 
+import { DocumentLayout } from '@/lib/document-templates/layout'
+
 interface LivePreviewPanelProps {
+  brand?: Pick<PdfPayload,'companySettings'|'bankSettings'|'founderSettings'>
   payload: Partial<PdfPayload> | null
   /** Delay between edits. The first preview starts immediately. */
   debounceMs?: number
@@ -14,14 +17,15 @@ interface LivePreviewPanelProps {
   visible?: boolean
 }
 
-export function LivePreviewPanel({ payload, debounceMs = 300, visible = true }: LivePreviewPanelProps) {
+export function LivePreviewPanel({ payload, brand, debounceMs = 300, visible = true }: LivePreviewPanelProps) {
   const [result, setResult] = useState<{
     body: string; identity: string; url?: string; error?: string
   } | null>(null)
   const [zoom, setZoom] = useState(100)
   // Forms construct new objects on every render. Only changes to the request
   // body should schedule another preview.
-  const body = visible && payload?.docType && payload.clientName ? JSON.stringify(payload) : ''
+  const local = payload?.templateId?.startsWith('ng4-') || payload?.templateId === 'default'
+  const body = !local && visible && payload?.docType && payload.clientName ? JSON.stringify(payload) : ''
   const identity = JSON.stringify([payload?.docType, payload?.docNumber, payload?.companyName, payload?.clientName])
   const started = useRef(false)
   const loading = Boolean(body && body !== result?.body)
@@ -126,6 +130,15 @@ export function LivePreviewPanel({ payload, debounceMs = 300, visible = true }: 
             <p className="text-[11px] text-muted-foreground max-w-[180px]">
               Enter client name and select services to see a real-time document preview
             </p>
+          </div>
+        ) : local ? (
+          <div style={{containerType:'inline-size'}}>
+            <div className="mx-auto bg-white text-left shadow-sm" style={{
+              width:595,minHeight:842,padding:'32px 36px 52px',fontFamily:'NotoSans, Arial, sans-serif',
+              zoom:'calc(100cqw / 595px * '+zoom/100+')',colorScheme:'light',
+            }}>
+              <DocumentLayout payload={{...brand,...payload}} logo="/icon-192.png" />
+            </div>
           </div>
         ) : loading && !blobUrl ? (
           /* First-load spinner */

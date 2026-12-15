@@ -3,10 +3,10 @@ export const dynamic = 'force-dynamic'
 export const revalidate = 0
 export const fetchCache = 'force-no-store'
 import { createClient } from '@supabase/supabase-js'
-import { buildPdfPayload } from '@/lib/pdf-payload-builder'
-import { generatePdfBuffer, resolvePdfTemplate } from '@/lib/pdf-generator-server'
 import { documentReadAudience, resolveDocumentToken } from '@/lib/document-access'
 
+import { loadSavedPdf } from "@/lib/saved-document-pdf"
+import { currentUnsignedEdition, findEdition } from '@/lib/document-edition'
 import { recordServedDocumentPdf } from '@/lib/document-pdf-activity'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -79,17 +79,16 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Document unavailable' }, { status: 403 })
     }
 
-    // Fetch the active design alongside the line items and signatures.
-    const [payload, template] = await Promise.all([
-      buildPdfPayload(type, docRecord, supabase),
-      resolvePdfTemplate(type, docRecord.template_id || 'modern'),
-    ])
-    const { buffer, filename } = await generatePdfBuffer(payload, supabase, template)
-
-    // 5. Stream the PDF inline for iframe previewing or as attachment when download=1
+    const requestedEdition=searchParams.get('edition')
+    if(requestedEdition && (audience!=='staff' || token)) return NextResponse.json({error:'PDF edition unavailable'},{status:403})
+    const edition=requestedEdition ? findEdition(docRecord.history,requestedEdition) : currentUnsignedEdition(docRecord)
+    if(requestedEdition&&!edition) return NextResponse.json({error:'This earlier PDF was not saved'},{status:404})
     const isDownload = searchParams.get('download') === '1'
+    const {buffer,headers,filename,reuse} = await loadSavedPdf(
+      supabase,type,id,docRecord,edition,request.headers.get('if-none-match')
+    )
     // Next can route HEAD through GET; it must not create activity.
-    if (request.method === 'GET' && buffer.length && audience !== 'staff') {
+    if (request.method === 'GET' && (reuse || buffer?.length) && audience !== 'staff') {
       after(async () => {
         try {
           await recordServedDocumentPdf(supabase, tableName, docRecord, audience, isDownload)
@@ -98,13 +97,14 @@ export async function GET(request: NextRequest) {
         }
       })
     }
+    if (!buffer) return new NextResponse(null,{status:304,headers})
     return new NextResponse(buffer as any, {
       status: 200,
       headers: {
         'Content-Type': 'application/pdf',
         'Content-Disposition': `${isDownload ? 'attachment' : 'inline'}; filename="${filename}"`,
         'Content-Length': String(buffer.length),
-        'Cache-Control': 'no-store, no-cache, must-revalidate',
+        ...headers,
       },
     })
   } catch (err: any) {

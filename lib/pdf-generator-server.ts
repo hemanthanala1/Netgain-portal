@@ -1,3 +1,4 @@
+import { invoiceBalance } from './document-templates/layout'
 import { cachedPdf } from './pdf-render-cache'
 import { interpolateTemplateHtml } from './document-templates/html'
 import { convertPdfPayloadToRenderData } from './document-templates/renderer'
@@ -88,13 +89,12 @@ export async function generatePdfBuffer(
     website: rawCompany.website || 'netgain.studio',
     gst:     rawCompany.gst     || '',
     address: rawCompany.address || 'Hyderabad, Telangana, India',
-    signature: sigDisabledForDoc ? '' : (saved?.founder?.signature || rawCompany.signature || ''),
     stamp:   rawCompany.stamp   || '',
     primaryColor: resolvedTemplate.accentColor || rawCompany.primaryColor,
-    accentColor: resolvedTemplate.accentColor || rawCompany.accentColor,
+    accentColor: rawCompany.accentColor || resolvedTemplate.accentColor,
     // Payload companySettings always wins over saved for doc-specific overrides
     ...(payload.companySettings || {}),
-    ...(sigDisabledForDoc ? { signature: '' } : {}),
+    signature: sigDisabledForDoc ? '' : (payload.companySettings?.signature || rawCompany.signature || saved?.founder?.signature || ''),
   }
 
   // Bank details for invoice content
@@ -120,7 +120,7 @@ export async function generatePdfBuffer(
     quotationValidity:   saved?.docs?.quotationValidity   || '14',
     paymentTermsOneTime: saved?.docs?.paymentTermsOneTime || '50% advance to begin, 50% balance on final delivery',
     paymentTermsMonthly: saved?.docs?.paymentTermsMonthly || 'Full monthly fee payable in advance each cycle',
-    gstRate:             String(resolveConfiguredGstRate(saved?.docs, 18)),
+    gstRate:             String(resolveConfiguredGstRate(saved?.docs, 0)),
     extraTerms:          saved?.docs?.extraTerms          || '',
     paymentSchedule:     saved?.docs?.paymentSchedule     || '- 50% advance payment to commence work\n- Remaining balance due upon project completion / monthly for retainers\n- All amounts are exclusive of applicable GST',
     invoiceTerms:        saved?.docs?.invoiceTerms        || '',
@@ -131,9 +131,12 @@ export async function generatePdfBuffer(
     ...(payload.docsSettings || {}),
   }
 
+  const useCollection = ['Quotation','Invoice','SOW','Agreement'].includes(payload.docType)
+    && !payload.templateFields?.legacyIssued && !payload.templateFields?.legacyContent
   const enriched: PdfPayload = {
     ...payload,
-    templateId: resolvedTemplate.id,
+    templateId: useCollection ? resolvedTemplate.id : payload.templateId,
+    layout: useCollection ? resolvedTemplate.layout : undefined,
     companySettings: company,
     bankSettings: bank,
     founderSettings: founder,
@@ -143,15 +146,14 @@ export async function generatePdfBuffer(
   const buffer = await cachedPdf(enriched, resolvedTemplate.htmlContent, async () => {
     // Generate UPI QR code for Invoice documents
     let qrDataUrl = ''
-    if (bank.upiId && enriched.docType === 'Invoice') {
-      const docRef = enriched.clientName ? `${enriched.clientName.replace(/\s+/g, '-').toUpperCase()}-${new Date().getFullYear()}` : 'INV'
-      const invoiceAmt = enriched.grandTotal || enriched.subtotal || 0
+    if (bank.upiId && enriched.docType === 'Invoice' && invoiceBalance(enriched)>0) {
+      const docRef = enriched.docNumber || 'INV'
+      const invoiceAmt = invoiceBalance(enriched)
       const upiUri = `upi://pay?pa=${encodeURIComponent(bank.upiId)}&pn=${encodeURIComponent(bank.accountName || company.name)}&am=${(Math.round(invoiceAmt * 100) / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent('Invoice ' + docRef)}`
       try {
         qrDataUrl = await QRCode.toDataURL(upiUri, { width: 140, margin: 1, errorCorrectionLevel: 'M' })
       } catch (err) {
-        console.warn('[PDF Generator] Local QR code generation failed, using fallback:', err)
-        qrDataUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(upiUri)}`
+        console.warn('[PDF Generator] QR unavailable. Showing UPI ID only.', err)
       }
     }
 
@@ -198,7 +200,7 @@ export async function generatePdfBuffer(
     }
 
     // Render PDF buffer (pure JS, no Python)
-    if (resolvedTemplate.htmlContent) {
+    if (useCollection && resolvedTemplate.htmlContent) {
       const { renderHtmlPdf } = await import('./document-templates/pdf')
       const data = await convertPdfPayloadToRenderData(enriched)
       return renderHtmlPdf(interpolateTemplateHtml(resolvedTemplate.htmlContent, data))

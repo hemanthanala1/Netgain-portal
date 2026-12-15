@@ -1,3 +1,5 @@
+import {createHmac,timingSafeEqual} from 'node:crypto'
+import {getGoogleOAuthAppUrl} from '@/lib/google-oauth-config'
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
@@ -16,36 +18,20 @@ export async function GET(request: NextRequest) {
     const code = request.nextUrl.searchParams.get('code') || ''
     const state = request.nextUrl.searchParams.get('state') || ''
 
-    if (!code) {
-      return NextResponse.json({ error: 'Authorization code is missing' }, { status: 400 })
-    }
-
-    let userId = '00000000-0000-0000-0000-000000000000'
-    if (supabase && state) {
-      // First try to authenticate the user by token (if state was passed as token)
-      const { data: { user } } = await supabase.auth.getUser(state)
-      if (user) {
-        userId = user.id
-      } else {
-        // Fallback: treat state as user_id directly
-        userId = state
-      }
-    }
-
+    const appUrl=getGoogleOAuthAppUrl(request.nextUrl.origin)
+    const [nonce,userId,until,signature]=String(request.cookies.get('calendar_link')?.value||'').split('.')
+    const secret=process.env.GOOGLE_CLIENT_SECRET
+    if(!supabase || !secret || !state || state!==nonce || !userId || !(Number(until)>Date.now()) || !/^[a-f0-9]{64}$/.test(signature||'') ||
+       !timingSafeEqual(createHmac('sha256',secret).update([nonce,userId,until].join('.')).digest(),Buffer.from(signature,'hex')))
+      return NextResponse.redirect(appUrl+'/settings?tab=comms&error=invalid_state')
+    if(!code) return NextResponse.redirect(appUrl+'/settings?tab=comms&error=cancelled')
     let accessToken = ''
     let refreshToken = ''
     let expiresAt = ''
-
-    if (code === 'mock_google_oauth_code_xyz') {
-      // Mock Flow
-      accessToken = 'mock_google_access_token_value'
-      refreshToken = 'mock_google_refresh_token_value'
-      expiresAt = new Date(Date.now() + 3600 * 1000).toISOString()
-    } else {
-      // Real Flow
+    {
       const client_id = process.env.GOOGLE_CLIENT_ID
       const client_secret = process.env.GOOGLE_CLIENT_SECRET
-      const redirect_uri = `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/google/callback`
+      const redirect_uri = appUrl+'/api/google/callback'
 
       const res = await fetch('https://oauth2.googleapis.com/token', {
         method: 'POST',
@@ -70,7 +56,7 @@ export async function GET(request: NextRequest) {
     }
 
     let googleEmail = ''
-    if (code !== 'mock_google_oauth_code_xyz' && accessToken) {
+    if (accessToken) {
       try {
         const profileRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
           headers: { Authorization: `Bearer ${accessToken}` }
@@ -86,12 +72,13 @@ export async function GET(request: NextRequest) {
 
     if (supabase) {
       // Retrieve existing company settings to merge
-      const { data: existingData } = await supabase
+      const { data: existingData, error:readError } = await supabase
         .from('company_settings')
         .select('*')
-        .eq('user_id', userId)
+        .order('updated_at',{ascending:false}).limit(1)
         .maybeSingle()
 
+      if(readError || !accessToken || !refreshToken) throw Error('Could not save a renewable Calendar session')
       const existingComm = existingData?.comm || {}
 
       // Update tokens (encrypting access and refresh tokens)
@@ -111,7 +98,7 @@ export async function GET(request: NextRequest) {
       const { error: upsertError } = await supabase
         .from('company_settings')
         .upsert({
-          user_id: userId,
+          user_id: existingData?.user_id||userId,
           comm: updatedComm,
           updated_at: new Date().toISOString()
         }, { onConflict: 'user_id' })
@@ -123,11 +110,12 @@ export async function GET(request: NextRequest) {
     }
 
     // Redirect user back to the settings page with success flash
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
     const settingsUrl = `${appUrl}/settings?tab=comms&connected=google`
-    return NextResponse.redirect(settingsUrl)
+    const response=NextResponse.redirect(settingsUrl)
+    response.cookies.set('calendar_link','',{path:'/api/google/callback',maxAge:0})
+    return response
   } catch (err: any) {
     console.error('Google OAuth callback error:', err)
-    return NextResponse.json({ error: err.message }, { status: 500 })
+    return NextResponse.redirect(request.nextUrl.origin+'/settings?tab=comms&error=calendar_failed')
   }
 }

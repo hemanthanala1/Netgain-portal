@@ -1,3 +1,6 @@
+import { withNetgainProjectPlan } from './document-templates/defaults'
+import { agreementNarrativeFields } from './document-templates/narrative-layout'
+import { quotationFromHistory } from './quotation-invoice-source'
 import { SupabaseClient } from '@supabase/supabase-js'
 import { PdfPayload } from './pdf-template'
 import { getOrSetServerCache } from './server-cache'
@@ -21,10 +24,11 @@ export async function buildPdfPayload(
   let lineItems: any[] = []
   const [cResData, svResData, sigRes, itemsRes] = await Promise.all([
     getOrSetServerCache('portal:company_settings', 60, async () => {
-      const { data } = await supabase.from('company_settings').select('*').order('updated_at', { ascending: false }).limit(1).maybeSingle()
+      const { data, error } = await supabase.from('company_settings').select('*').order('updated_at', { ascending: false }).limit(1).maybeSingle()
+      if (error) throw new Error('Could not load document settings')
       return data || null
     }),
-    getOrSetServerCache('portal:services_active', 60, async () => {
+    !doc.service_ids?.length ? [] : getOrSetServerCache('portal:services_active', 60, async () => {
       const { data } = await supabase.from('services').select('*').neq('status', 'archived')
       return data || []
     }),
@@ -47,11 +51,14 @@ export async function buildPdfPayload(
     , doc.id).order('sort_order', { ascending: true })
   ])
 
+  if (['Quotation','SOW','Agreement','Invoice'].includes(docType) && (itemsRes.error || sigRes.error)) {
+    throw new Error('Could not load all document details')
+  }
   const cRes = { data: cResData }
   const svRes = { data: svResData }
 
   const companyDocs = cRes.data?.docs || {}
-  const paymentSchedules = companyDocs.paymentSchedules || []
+  const paymentSchedules = withNetgainProjectPlan<any>(companyDocs.paymentSchedules)
   const services = svRes.data || []
   const signature = sigRes.data && sigRes.data.length > 0 ? sigRes.data[0] : null
   if (itemsRes && itemsRes.data) {
@@ -70,7 +77,7 @@ export async function buildPdfPayload(
     gstRate: String(
       doc.gst_pct !== undefined && doc.gst_pct !== null && String(doc.gst_pct).trim() !== ''
         ? resolveGstRate(doc.gst_pct, 0)
-        : resolveConfiguredGstRate(companyDocs, 18)
+        : resolveConfiguredGstRate(companyDocs, 0)
     ),
     extraTerms: doc.extra_terms || companyDocs.extraTerms || '',
     customTerms: doc.custom_terms || '',
@@ -81,7 +88,7 @@ export async function buildPdfPayload(
     invoiceAdditionalText: doc.invoice_additional_text || companyDocs.invoiceAdditionalText || '',
   }
 
-  // 3. Map signature if present (or fallback to approved/signed timestamp if approved without drawn/typed signature row)
+  // 3. Map signature if present only when a signature was collected
   let signatureDetails: PdfPayload['signatureDetails'] = undefined
   if (signature) {
     signatureDetails = {
@@ -101,35 +108,23 @@ export async function buildPdfPayload(
       }),
       verificationId: signature.verification_id
     }
-  } else if (doc.signed_at || ['signed', 'approved'].includes(String(doc.status || '').toLowerCase())) {
-    const fallbackName = doc.signed_by || doc.contact || doc.client || 'Client'
-    const rawTs = doc.signed_at || doc.updated_at || doc.created_at
-    signatureDetails = {
-      clientName: fallbackName,
-      company: doc.client || undefined,
-      signatureType: 'typed',
-      signatureText: fallbackName,
-      signatureFont: 'DancingScript',
-      signedAt: rawTs
-        ? new Date(rawTs).toLocaleString('en-IN', {
-            day: '2-digit',
-            month: 'short',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: true
-          })
-        : 'Verified',
-      verificationId: String(doc.status || '').toLowerCase() === 'approved' ? 'CLIENT-APPROVED' : 'E-SIGNED'
-    }
+
   }
 
   // Base payload fields
   const basePayload: Partial<PdfPayload> = {
     docType: docType as any,
     docNumber: doc.doc_id || doc.invoice_number || doc.quotation_number || doc.sow_number || doc.agreement_number || doc.number || doc.id,
-    date: doc.created_at || doc.created || doc.date,
-    validUntil: doc.valid_until || doc.due || (doc.validity_days ? `${doc.validity_days} Days` : undefined),
+    date: doc.created || doc.date || doc.created_at,
+    templateFields: {
+      isPublished: doc.published === true,
+      legacyContent: !['Quotation','Invoice','SOW','Agreement'].includes(docType),
+      legacyIssued: Boolean((doc.published_at || doc.published || doc.signed_at || doc.paid_at) && !/^(ng4-|tpl_)/.test(doc.template_id || '')),
+      notes: doc.notes || '',
+    },
+    adBudget: Number(doc.ad_budget) || 0,
+    adBudgetBillThrough: !!doc.ad_budget_bill_through,
+    validUntil: doc.valid_until || doc.valid || doc.due || (doc.validity_days ? `${doc.validity_days} Days` : undefined),
     status: doc.status,
     templateId: doc.template_id || 'modern',
     clientName: doc.contact || doc.client || 'Client',
@@ -163,10 +158,10 @@ export async function buildPdfPayload(
 
       if (lineItems.length > 0) {
         const computedSub = lineItems.reduce((a, item) => a + (Number(item.unit_price) * Number(item.quantity || 1)), 0)
-        sub = doc.custom_subtotal !== null && doc.custom_subtotal !== undefined && Number(doc.custom_subtotal) > 0
+        sub = doc.custom_subtotal !== null && doc.custom_subtotal !== undefined
           ? Number(doc.custom_subtotal)
           : computedSub
-        const lineDisc = lineItems.reduce((a, item) => a + Number(item.discount), 0)
+        const lineDisc = lineItems.reduce((a, item) => a + Number(item.discount || 0), 0)
         const overallDiscAmt = roundToTwo((sub - lineDisc) * (doc.discount_pct || 0) / 100)
         dAmt = lineDisc + overallDiscAmt
         const aft = Math.max(0, sub - dAmt)
@@ -183,21 +178,21 @@ export async function buildPdfPayload(
             finalPrice: unitVal,
             quantity: qty,
             category: 'Service',
-            timeline: 'As per SOW',
-            pricing_model: 'fixed',
+            discount: Number(item.discount) || 0,
+            pricing_model: services.find(s=>s.id===item.service_id)?.pricing || 'fixed',
             deliverables: item.description ? item.description.split('\n').map((d: string) => d.trim()).filter(Boolean) : []
           }
         })
 
         breakdownLines = lineItems.flatMap((item: any, i: number) => [
           `### ${i + 1}. ${item.service_name}`,
-          `**Price:** ${formatCurrency(Number(item.unit_price))}${Number(item.discount) > 0 ? `  |  **Discount:** ${formatCurrency(Number(item.discount))}` : ''}  |  **Total:** ${formatCurrency(Number(item.total))}`,
+          `**Price:** ${formatCurrency(Number(item.unit_price))}${Number(item.discount || 0) > 0 ? `  |  **Discount:** ${formatCurrency(Number(item.discount || 0))}` : ''}  |  **Total:** ${formatCurrency(Number(item.total))}`,
           ''
         ])
       } else {
         const qServices = services.filter(s => (doc.service_ids || []).includes(s.id))
         const computedSub = qServices.reduce((a, s) => a + Number(s.quotation_price || s.price_max || s.base_price || 0), 0)
-        sub = doc.custom_subtotal !== null && doc.custom_subtotal !== undefined && Number(doc.custom_subtotal) > 0
+        sub = doc.custom_subtotal !== null && doc.custom_subtotal !== undefined
           ? Number(doc.custom_subtotal)
           : computedSub
         dAmt = roundToTwo(sub * (doc.discount_pct || 0) / 100)
@@ -210,7 +205,7 @@ export async function buildPdfPayload(
           finalPrice: Number(s.quotation_price || s.price_max || s.base_price || 0),
           category: s.category || 'Service',
           timeline: s.timeline || 'TBD',
-          pricing_model: s.pricing || 'monthly' ? 'Monthly Recurring' : 'One-Time Fixed',
+          pricing_model: s.pricing === 'monthly' ? 'Monthly Recurring' : 'One-Time Fixed',
           deliverables: s.deliverables || []
         }))
 
@@ -223,6 +218,17 @@ export async function buildPdfPayload(
         ])
       }
 
+      if (doc.ad_budget_bill_through && Number(doc.ad_budget)>0) {
+        const spend = Number(doc.ad_budget)
+        // Existing quotes may have shown an ad budget in their settings
+        // without including it in the signed price. Respect that saved amount.
+        const billed = roundToTwo((sub + spend - dAmt) * (1 + qGstPct / 100))
+        if (doc.amount == null || Math.abs(Number(doc.amount)-billed)<0.02) {
+          sub += spend
+          tot = billed
+          itemsList.push({serviceName:'Advertising budget',quantity:1,finalPrice:spend,pricing_model:'monthly'})
+        } else basePayload.adBudgetBillThrough = false
+      }
       const lines = [
         '## Why Netgain?',
         'We are a full-service digital growth agency specializing in high-converting digital experiences, data-driven marketing, and automation for modern businesses.',
@@ -247,8 +253,8 @@ export async function buildPdfPayload(
         items: itemsList,
         subtotal: sub,
         discountTotal: dAmt,
-        grandTotal: tot,
-        fullProjectTotal: tot,
+        grandTotal: doc.amount == null ? tot : Number(doc.amount),
+        fullProjectTotal: doc.amount == null ? tot : Number(doc.amount),
         fullSubtotal: sub,
         paymentScheduleObj: doc.payment_schedule_id ? paymentSchedules.find((p: any) => p.id === doc.payment_schedule_id) : null,
       } as PdfPayload
@@ -264,7 +270,7 @@ export async function buildPdfPayload(
       let pct = 100
       const paymentScheduleEntry = doc.payment_schedule_entry || ''
       if (paymentScheduleEntry) {
-        const match = paymentScheduleEntry.match(/\((\d+)%\)/)
+        const match = paymentScheduleEntry.match(/\((\d+(?:\.\d+)?)%\)/)
         if (match) {
           pct = Number(match[1])
         }
@@ -273,7 +279,7 @@ export async function buildPdfPayload(
 
       if (lineItems.length > 0) {
         sub = lineItems.reduce((a, item) => a + (Number(item.unit_price) * Number(item.quantity || 1)), 0)
-        const lineDisc = lineItems.reduce((a, item) => a + Number(item.discount), 0)
+        const lineDisc = lineItems.reduce((a, item) => a + Number(item.discount || 0), 0)
         const discType = doc.discount_type || 'percentage'
         const discVal = Number(doc.discount_value) || 0
         const overallDiscAmt = discType === 'percentage'
@@ -293,6 +299,7 @@ export async function buildPdfPayload(
           return {
             serviceName: paymentScheduleEntry ? `${item.service_name} - ${paymentScheduleEntry}` : item.service_name,
             finalPrice: scaledUnit,
+            discount: roundToTwo(Number(item.discount || 0) * scaleFactor),
             quantity: qty,
             category: 'Service',
             pricing_model: 'fixed',
@@ -322,6 +329,11 @@ export async function buildPdfPayload(
         })
       }
 
+      if (doc.custom_subtotal != null) sub = Number(doc.custom_subtotal)
+      if (doc.ad_budget_bill_through && Number(doc.ad_budget)>0) {
+        sub += Number(doc.ad_budget)
+        scaledItems.push({serviceName:'Advertising budget',finalPrice:roundToTwo(Number(doc.ad_budget)*scaleFactor),quantity:1})
+      }
       const scaledSub = roundToTwo(sub * scaleFactor)
       const scaledDAmt = roundToTwo(dAmt * scaleFactor)
       const scaledAft = Math.max(0, scaledSub - scaledDAmt)
@@ -356,11 +368,12 @@ export async function buildPdfPayload(
       return {
         ...basePayload,
         docType: 'Invoice',
+        templateFields: { ...basePayload.templateFields, paymentScheduleEntry, sourceQuotationRef: quotationFromHistory(doc.history)?.ref || '', notes: doc.notes || '' },
         content,
         items: scaledItems,
         subtotal: scaledSub,
         discountTotal: scaledDAmt,
-        grandTotal: scaledTot,
+        grandTotal: doc.amount == null ? scaledTot : Number(doc.amount),
         fullProjectTotal: tot,
         fullSubtotal: sub,
         paymentScheduleObj: doc.payment_schedule_id ? paymentSchedules.find((p: any) => p.id === doc.payment_schedule_id) : null,
@@ -376,10 +389,10 @@ export async function buildPdfPayload(
 
       if (lineItems.length > 0) {
         sub = lineItems.reduce((a, item) => a + (Number(item.unit_price) * Number(item.quantity)), 0)
-        const lineDisc = lineItems.reduce((a, item) => a + Number(item.discount), 0)
+        const lineDisc = lineItems.reduce((a, item) => a + Number(item.discount || 0), 0)
         const overallDiscAmt = Number(doc.discount_value) || 0
         dAmt = lineDisc + overallDiscAmt
-        const lineTax = lineItems.reduce((a, item) => a + roundToTwo(((Number(item.unit_price) * Number(item.quantity)) - Number(item.discount)) * (Number(item.tax) / 100)), 0)
+        const lineTax = lineItems.reduce((a, item) => a + roundToTwo(((Number(item.unit_price) * Number(item.quantity)) - Number(item.discount || 0)) * (Number(item.tax) / 100)), 0)
         tot = (sub - dAmt) + lineTax
 
         sowDeliverables = lineItems.map((item: any) => `**${item.service_name}**\n${item.description || ''}`).join('\n\n')
@@ -433,11 +446,17 @@ export async function buildPdfPayload(
       return {
         ...basePayload,
         docType: 'SOW',
+        templateFields: {
+          ...basePayload.templateFields, quotationRef:doc.quotation_ref||'', timeline:doc.timeline||'',
+          startDate:doc.start_date||'',endDate:doc.end_date||'',objectives:doc.objectives||'',deliverables:doc.deliverables||'',
+          milestones:doc.milestones||'',payment:doc.payment||'',revisions:doc.revisions||'',exclusions:doc.exclusions||'',
+          confidentiality:doc.confidentiality||'',jurisdiction:doc.jurisdiction||'',
+        },
         content,
         items: itemsList,
         subtotal: sub,
         discountTotal: dAmt,
-        grandTotal: tot,
+        grandTotal: doc.value == null ? tot : Number(doc.value),
       } as PdfPayload
     }
 
@@ -450,10 +469,10 @@ export async function buildPdfPayload(
 
       if (lineItems.length > 0) {
         sub = lineItems.reduce((a, item) => a + (Number(item.unit_price) * Number(item.quantity)), 0)
-        const lineDisc = lineItems.reduce((a, item) => a + Number(item.discount), 0)
+        const lineDisc = lineItems.reduce((a, item) => a + Number(item.discount || 0), 0)
         const overallDiscAmt = Number(doc.discount_value) || 0
         dAmt = lineDisc + overallDiscAmt
-        const lineTax = lineItems.reduce((a, item) => a + roundToTwo(((Number(item.unit_price) * Number(item.quantity)) - Number(item.discount)) * (Number(item.tax) / 100)), 0)
+        const lineTax = lineItems.reduce((a, item) => a + roundToTwo(((Number(item.unit_price) * Number(item.quantity)) - Number(item.discount || 0)) * (Number(item.tax) / 100)), 0)
         tot = (sub - dAmt) + lineTax
 
         servicesCovered = lineItems.map((item: any) => `- ${item.service_name}: ${item.description || ''}`).join('\n')
@@ -505,11 +524,17 @@ export async function buildPdfPayload(
       return {
         ...basePayload,
         docType: 'Agreement',
+        templateFields: { ...basePayload.templateFields, ...agreementNarrativeFields({
+          type:doc.type,services:doc.services,quotationRef:doc.quotation_ref,sowRef:doc.sow_ref,duration:doc.duration,
+          effectiveDate:doc.effective_date,endDate:doc.end_date,paymentTerms:doc.payment_terms,
+          confidentiality:doc.confidentiality,liability:doc.liability,revisions:doc.revisions,disputeResolution:doc.dispute_resolution,
+          jurisdiction:doc.jurisdiction,ip:doc.ip,cancellation:doc.cancellation,status:doc.status,published:doc.published,
+        }) },
         content,
         items: itemsList,
         subtotal: sub,
         discountTotal: dAmt,
-        grandTotal: tot,
+        grandTotal: doc.value == null ? tot : Number(doc.value),
       } as PdfPayload
     }
 

@@ -41,8 +41,10 @@ export function formatMoney(val: number, currency = 'INR'): string {
 
 export function amountInWords(num: number, currency = 'INR'): string {
   if (!Number.isFinite(num)) return ''
-  const n = Math.round(num)
-  if (n === 0) return 'Zero only'
+  const minor = Math.round(num * 100)
+  const n = Math.floor(minor / 100)
+  if (minor === 0) return 'Zero only'
+  if (n < 0) return 'Zero only'
   if (n > 999999999) return formatMoney(n, currency)
 
   const ones = [
@@ -95,7 +97,7 @@ export function amountInWords(num: number, currency = 'INR'): string {
   }
   const currLabel = currencyNames[currency] || 'Rupees'
 
-  return `${currLabel} ${out.trim()} Only`
+  return currLabel+' '+(out.trim() || 'Zero')+(minor%100 ? ' and '+under1000(minor%100)+(currency==='INR'?' Paise':' Cents'):'')+' Only'
 }
 
 export function generateUpiUri(params: {

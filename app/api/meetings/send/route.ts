@@ -1,8 +1,11 @@
+import {smtpRelay} from '@/lib/workspace-smtp'
 import { authenticateStaffRequest } from '@/lib/ads/server-guard'
 import { NextRequest, NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/crypto-helper'
+import { loadSavedPdf } from '@/lib/saved-document-pdf'
+import { currentUnsignedEdition, EDITION_TYPES } from '@/lib/document-edition'
 import { generatePdfBuffer } from '@/lib/pdf-generator-server'
 import { loadWorkspaceCommSettings, dispatchWhatsAppMessage } from '@/lib/comm-settings'
 
@@ -61,7 +64,19 @@ export async function POST(request: NextRequest) {
     let attachment: { content: string; filename: string } | null = null
     if ((channel === 'email' || channel === 'whatsapp') && pdfPayload) {
       try {
-        const { buffer, filename } = await generatePdfBuffer(pdfPayload, supabase)
+        const db = supabase
+        const { buffer, filename } = await (async () => {
+          if (!body.documentId) return generatePdfBuffer(pdfPayload,db)
+          const type = pdfPayload.docType
+          const access = await authenticateStaffRequest(request,'documents:read')
+          if (!access.user || typeof body.documentId !== 'string' || !Object.hasOwn(EDITION_TYPES,type)) {
+            throw new Error('Document unavailable')
+          }
+          const {data:doc,error} = await db.from(EDITION_TYPES[type]).select('*').eq('id',body.documentId).maybeSingle()
+          if (error || !doc || doc.doc_id !== pdfPayload.docNumber) throw new Error('Review the saved document before sharing')
+          return loadSavedPdf(db,type,doc.id,doc,currentUnsignedEdition(doc))
+        })()
+        if (!buffer?.length) throw new Error('No attachment generated')
         const preferredFilename = typeof pdfFilename === 'string' && pdfFilename.trim()
           ? (pdfFilename.trim().toLowerCase().endsWith('.pdf') ? pdfFilename.trim() : `${pdfFilename.trim()}.pdf`)
           : filename
@@ -87,7 +102,7 @@ export async function POST(request: NextRequest) {
             <p style="color: #94A3B8; margin: 5px 0 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: 2px;">Your Growth Partner, Powered by AI</p>
           </div>
           <div style="background-color: #12241D; border-left: 4px solid #D4AF37; padding: 25px; border-radius: 4px; margin-bottom: 25px; line-height: 1.6; color: #F8FAFC; font-size: 15px;">
-            ${message.replace(/\n/g, '<br>')}
+            ${String(message||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g, '<br>')}
           </div>
           ${attachment ? `
           <div style="text-align: center; margin-bottom: 30px; padding: 10px; border: 1px dashed #1E3A2F; background-color: #0F1F18; border-radius: 4px;">
@@ -107,8 +122,8 @@ export async function POST(request: NextRequest) {
           dispatchError = 'Resend API Key is not configured. Please add it in Settings > Communications.'
           status = 'failed'
         } else if (apiKey.startsWith('mock_')) {
-          console.log('[MOCK EMAIL - RESEND] To:', recipient, 'Subject:', subject, 'Message:', message, 'Has Attachment:', !!attachment)
-          status = 'sent'
+          dispatchError='Configure valid provider credentials before sending.'
+          status='failed'
         } else {
           // Use fromEmail from settings (must be verified domain in Resend)
           const fromEmail = comm.fromEmail || comm.smtpUser || 'onboarding@resend.dev'
@@ -141,7 +156,8 @@ export async function POST(request: NextRequest) {
       } else if (provider === 'sendgrid') {
         const apiKey = decrypt(comm.sendgridApiKey)
         if (!apiKey || apiKey.startsWith('mock_')) {
-          console.log('[MOCK EMAIL - SENDGRID] To:', recipient, 'Subject:', subject, 'Message:', message, 'Has Attachment:', !!attachment)
+          dispatchError='Configure valid provider credentials before sending.'
+          status='failed'
         } else {
           const fromEmail = comm.fromEmail || comm.smtpUser || 'noreply@netgain.studio'
           const fromName = comm.fromName || 'Netgain Studio'
@@ -171,8 +187,12 @@ export async function POST(request: NextRequest) {
           }
         }
       } else {
-        dispatchError = 'SMTP delivery is not configured by this server. Configure Resend or SendGrid before dispatching email.'
-        status = 'failed'
+        try {
+          await smtpRelay(comm,decrypt(comm.smtpPass),{fromEmail:comm.fromEmail||comm.smtpUser,fromName:comm.fromName,recipient,subject:subject||'Meeting update',html:emailHtml,attachment})
+        } catch(error) {
+          status='failed'
+          dispatchError=error instanceof Error?error.message:'SMTP delivery failed.'
+        }
       }
     } else if (status === 'failed') {
       // PDF generation failed
@@ -263,8 +283,9 @@ export async function POST(request: NextRequest) {
       if (provider === 'twilio') {
         const sid = comm.twilioAccountSid
         const tokenVal = decrypt(comm.twilioAuthToken)
-        if (!sid || !tokenVal || tokenVal.startsWith('mock_')) {
-          console.log('[MOCK SMS - TWILIO] To:', recipient, 'Message:', message)
+        if (!sid || !comm.twilioSmsNumber || !tokenVal || tokenVal.startsWith('mock_')) {
+          dispatchError='Configure valid provider credentials before sending.'
+          status='failed'
         } else {
           const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
             method: 'POST',
@@ -274,7 +295,7 @@ export async function POST(request: NextRequest) {
             },
             body: new URLSearchParams({
               To: recipient,
-              From: comm.twilioSmsNumber || '+15017122661',
+              From: comm.twilioSmsNumber,
               Body: message
             })
           })
@@ -293,7 +314,8 @@ export async function POST(request: NextRequest) {
           dispatchError = 'MSG91 Template ID is not configured. Please add it in Settings > Communications.'
           status = 'failed'
         } else if (authKey.startsWith('mock_')) {
-          console.log('[MOCK SMS - MSG91] To:', recipient, 'Message:', message)
+          dispatchError='Configure valid provider credentials before sending.'
+          status='failed'
         } else {
           let formattedMobile = recipient.replace(/\+/g, '').replace(/[-\s]/g, '')
           if (formattedMobile.length === 10) {
@@ -338,11 +360,12 @@ export async function POST(request: NextRequest) {
       } else if (provider === 'textlocal') {
         const apiKey = decrypt(comm.textlocalApiKey)
         if (!apiKey || apiKey.startsWith('mock_')) {
-          console.log('[MOCK SMS - TEXTLOCAL] To:', recipient, 'Message:', message)
+          dispatchError='Configure valid provider credentials before sending.'
+          status='failed'
         } else {
           const res = await fetch(`https://api.textlocal.in/send/?apiKey=${encodeURIComponent(apiKey)}&numbers=${encodeURIComponent(recipient)}&message=${encodeURIComponent(message)}`)
           const data = await res.json().catch(() => ({}))
-          if (data.status === 'failure') {
+          if (!res.ok || data.status !== 'success') {
             dispatchError = data.errors?.[0]?.message || 'TextLocal sending failed'
             status = 'failed'
           }

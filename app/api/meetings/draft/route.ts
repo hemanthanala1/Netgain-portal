@@ -1,3 +1,4 @@
+import {draftWithProvider} from '@/lib/workspace-ai'
 import { authenticateStaffRequest } from '@/lib/ads/server-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
@@ -9,27 +10,6 @@ if (supabaseUrl && !supabaseUrl.startsWith('http://') && !supabaseUrl.startsWith
   supabaseUrl = `https://${supabaseUrl}.supabase.co`
 }
 const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, supabaseServiceKey) : null
-
-// Direct lightweight fetch call to Gemini
-async function callGemini(apiKey: string, prompt: string): Promise<string> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { maxOutputTokens: 500, temperature: 0.7 }
-    })
-  })
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    throw new Error(err.error?.message || 'Gemini API call failed')
-  }
-
-  const data = await res.json()
-  return data.candidates?.[0]?.content?.parts?.[0]?.text || ''
-}
 
 export async function POST(request: NextRequest) {
   const staffAccess = await authenticateStaffRequest(request, 'communications:create')
@@ -55,18 +35,12 @@ export async function POST(request: NextRequest) {
     }
 
     // Retrieve AI configuration
-    const { data: settings } = await supabase
-      .from('company_settings')
-      .select('ai')
-      .eq('user_id', user.id)
-      .maybeSingle()
-
-    const ai = settings?.ai || {}
-    let geminiKey = decrypt(ai.geminiKey || '')
-    if (!geminiKey) {
-      geminiKey = process.env.GEMINI_API_KEY || ''
-    }
-
+    const {data:settings,error}=await supabase.from('company_settings').select('ai').order('updated_at',{ascending:false}).limit(1).maybeSingle()
+    if(error) throw Error('Could not read AI settings.')
+    const ai=settings?.ai||{}
+    const provider=ai.defaultProvider||'gemini'
+    const envKeys:Record<string,string|undefined>={claude:process.env.ANTHROPIC_API_KEY,openai:process.env.OPENAI_API_KEY,gemini:process.env.GEMINI_API_KEY}
+    const key=decrypt(ai[provider+'Key']||'')||envKeys[provider]||''
     const promptText = `
       You are an AI assistant for Netgain Studio ERP.
       Draft a follow-up ${channel} message to the client.
@@ -86,7 +60,7 @@ export async function POST(request: NextRequest) {
     `
 
     let draftContent = ''
-    if (!geminiKey || geminiKey.startsWith('mock_')) {
+    if (!key || key.startsWith('mock_')) {
       // High-quality Fallback template generator if API key is not configured
       console.log('[MOCK DRAFT GENERATOR] Generating template-based follow-up...')
       if (channel === 'email') {
@@ -97,10 +71,10 @@ export async function POST(request: NextRequest) {
         draftContent = `Hi ${clientName}, thanks for meeting with us today for the ${eventType}. Notes: ${notes || 'We will share the next steps soon.'} - Netgain Team`
       }
     } else {
-      draftContent = await callGemini(geminiKey, promptText)
+      draftContent = await draftWithProvider(provider,key,promptText)
     }
 
-    return NextResponse.json({ success: true, draft: draftContent.trim() })
+    return NextResponse.json({ success: true, provider:key && !key.startsWith('mock_')?provider:'template', draft: draftContent.trim() })
   } catch (err: any) {
     console.error('Draft generation error:', err)
     return NextResponse.json({ error: err.message }, { status: 500 })

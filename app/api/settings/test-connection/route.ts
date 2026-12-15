@@ -4,7 +4,7 @@ import { decrypt } from '@/lib/crypto-helper'
 import { loadWorkspaceCommSettings, cleanMetaAccessToken } from '@/lib/comm-settings'
 import { loadLatestCompanySettings } from '@/lib/settings-security'
 import { getStaffPermissions, serverHasPermission } from '@/lib/server-permissions'
-import net from 'net'
+import {smtpRelay} from '@/lib/workspace-smtp'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -12,26 +12,6 @@ if (supabaseUrl && !supabaseUrl.startsWith('http://') && !supabaseUrl.startsWith
   supabaseUrl = `https://${supabaseUrl}.supabase.co`
 }
 const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, supabaseServiceKey) : null
-
-// Helper to test SMTP connection (socket ping)
-function testSmtpSocket(host: string, port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = new net.Socket()
-    socket.setTimeout(4000)
-    socket.on('connect', () => {
-      socket.destroy()
-      resolve(true)
-    })
-    socket.on('error', () => {
-      resolve(false)
-    })
-    socket.on('timeout', () => {
-      socket.destroy()
-      resolve(false)
-    })
-    socket.connect(port, host)
-  })
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -52,7 +32,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Forbidden: Settings update permission required' }, { status: 403 })
       }
       userId = user?.id
-    } else if (supabase) {
+    } else {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     const existingComm = await loadWorkspaceCommSettings(supabase, userId)
@@ -73,23 +53,21 @@ export async function POST(request: NextRequest) {
 
     if (channel === 'email') {
       if (provider === 'smtp') {
-        const host = credentials.smtpHost || ''
-        const port = Number(credentials.smtpPort) || 587
-        const success = await testSmtpSocket(host, port)
-        if (!success) {
-          return NextResponse.json({ success: false, error: `Could not connect to SMTP server ${host}:${port}` })
+        if(isMaskedValue(credentials.smtpPass) && (credentials.smtpHost!==existingComm.smtpHost || credentials.smtpUser!==existingComm.smtpUser)) {
+          return NextResponse.json({success:false,error:'Re-enter the SMTP password for the changed server or account.'})
         }
-        return NextResponse.json({ success: true, message: 'SMTP Port is open and reachable!' })
-      } 
-      
+        await smtpRelay(credentials,getCredValue(credentials.smtpPass,'smtpPass'))
+        return NextResponse.json({success:true,message:'SMTP login verified over TLS. No email was sent.'})
+      }
+
       if (provider === 'resend') {
         const key = getCredValue(credentials.resendApiKey, 'resendApiKey')
         if (!key) return NextResponse.json({ success: false, error: 'Resend API Key is required' })
         const res = await fetch('https://api.resend.com/emails', {
           headers: { Authorization: `Bearer ${key}` }
         })
-        if (res.status === 401) {
-          return NextResponse.json({ success: false, error: 'Invalid Resend API Key' })
+        if (!res.ok) {
+          return NextResponse.json({ success: false, error: 'Resend could not verify email access. Check key permissions and provider status.' })
         }
         return NextResponse.json({ success: true, message: 'Resend API Key is valid!' })
       }
@@ -100,8 +78,8 @@ export async function POST(request: NextRequest) {
         const res = await fetch('https://api.sendgrid.com/v3/scopes', {
           headers: { Authorization: `Bearer ${key}` }
         })
-        if (res.status === 401) {
-          return NextResponse.json({ success: false, error: 'Invalid SendGrid API Key' })
+        if (!res.ok) {
+          return NextResponse.json({ success: false, error: 'SendGrid could not verify account access. Check key permissions and provider status.' })
         }
         return NextResponse.json({ success: true, message: 'SendGrid API Key is valid!' })
       }
@@ -164,23 +142,9 @@ export async function POST(request: NextRequest) {
       if (provider === 'msg91') {
         const key = getCredValue(credentials.msg91Authkey, 'msg91Authkey')
         if (!key) return NextResponse.json({ success: false, error: 'MSG91 Authkey is required' })
-        const res = await fetch('https://control.msg91.com/api/v5/subscriptions/fetchPrepaidBalance', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            authkey: key
-          },
-          body: JSON.stringify({
-            integrated_number: '919999999999',
-            service: 'whatsapp'
-          })
-        })
-        if (res.status === 401) {
-          const errData = await res.json().catch(() => ({}))
-          const errMsg = errData.errors || errData.message || 'Unauthorized'
-          console.error('[MSG91 CONNECTION TEST ERROR]', { status: res.status, body: errData })
-          return NextResponse.json({ success: false, error: `Invalid MSG91 Authkey: ${errMsg}` })
-        }
+        const res=await fetch('https://control.msg91.com/api/balance.php?type=4',{headers:{authkey:key},cache:'no-store'})
+        const balance=(await res.text()).trim()
+        if(!res.ok || !/^\d+(\.\d+)?$/.test(balance)) return NextResponse.json({success:false,error:'Could not verify MSG91 SMS balance. Check the API key and permissions.'})
         return NextResponse.json({ success: true, message: 'MSG91 credentials are valid!' })
       }
 
@@ -189,7 +153,7 @@ export async function POST(request: NextRequest) {
         if (!key) return NextResponse.json({ success: false, error: 'TextLocal API Key is required' })
         const res = await fetch(`https://api.textlocal.in/get_balance?apiKey=${encodeURIComponent(key)}`)
         const data = await res.json().catch(() => ({}))
-        if (data.status === 'failure') {
+        if (!res.ok || data.status !== 'success') {
           return NextResponse.json({ success: false, error: data.errors?.[0]?.message || 'Invalid TextLocal API Key' })
         }
         return NextResponse.json({ success: true, message: 'TextLocal credentials are valid!' })
@@ -199,9 +163,10 @@ export async function POST(request: NextRequest) {
     if (channel === 'payment') {
       if (provider === 'razorpay') {
         const keyId = String(credentials?.razorpayKeyId || '').trim()
+        if(!['test','live'].includes(credentials.razorpayMode) || !keyId.startsWith('rzp_'+credentials.razorpayMode+'_')) return NextResponse.json({success:false,error:'Razorpay environment and key ID do not match.'})
         let keySecret = String(credentials?.razorpaySecretKey || '').trim()
         if (isMaskedValue(keySecret)) {
-          const { data: settingsRow } = await loadLatestCompanySettings(supabase, userId)
+          const { data: settingsRow } = await loadLatestCompanySettings(supabase)
           const encryptedSecret = settingsRow?.payment?.razorpaySecretKey || ''
           keySecret = encryptedSecret ? String(decrypt(encryptedSecret) || '').trim() : ''
         }

@@ -142,9 +142,15 @@ function MeetingsListContent() {
     try {
       const { data: { session } } = await supabase.auth.getSession()
       const token = session?.access_token || ''
-      const authUrl = new URL('/api/google/auth', window.location.origin)
-      authUrl.searchParams.set('token', token)
-      window.location.assign(authUrl.toString())
+      try {
+        const res=await fetch('/api/google/auth',{headers:{Authorization:'Bearer '+session?.access_token},cache:'no-store'})
+        const data=await res.json()
+        if(!res.ok || !data.url) throw Error(data.error||'Could not start Calendar connection.')
+        window.location.assign(data.url)
+      } catch(error) {
+        toast({title:'Calendar connection failed',description:error instanceof Error?error.message:'Try again.',variant:'destructive'})
+        setConnectingGoogle(false)
+      }
     } catch (err: any) {
       toast({ title: 'Error', description: err.message, variant: 'destructive' })
       setConnectingGoogle(false)

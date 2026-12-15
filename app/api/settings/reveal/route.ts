@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid credential field' }, { status: 400, headers: NO_STORE_HEADERS })
     }
 
-    const { data, error } = await loadLatestCompanySettings(supabase, user.id)
+    const { data, error } = await loadLatestCompanySettings(supabase)
     if (error) {
       return NextResponse.json({ error: error.message || 'Failed to read settings' }, { status: 500, headers: NO_STORE_HEADERS })
     }

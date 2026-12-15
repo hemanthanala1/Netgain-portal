@@ -1,3 +1,4 @@
+import {authenticateStaffRequest} from '@/lib/ads/server-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { invalidateServerCache } from '@/lib/server-cache'
@@ -11,35 +12,12 @@ const supabase = supabaseUrl && supabaseServiceKey ? createClient(supabaseUrl, s
 
 export async function POST(request: NextRequest) {
   try {
-    const authHeader = request.headers.get('authorization')
-    const token = authHeader?.replace('Bearer ', '')
-
-    if (!supabase || !token) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-
-    const { data: { user }, error: authError } = await supabase.auth.getUser(token)
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-
-    let { data: existingData, error: fetchError } = await supabase
-      .from('company_settings')
-      .select('user_id, comm')
-      .eq('user_id', user.id)
-      .maybeSingle()
-
-    if (!existingData && !fetchError) {
-      const latest = await supabase
-        .from('company_settings')
-        .select('user_id, comm')
-        .order('updated_at', { ascending: false })
-        .limit(1)
-        .maybeSingle()
-      existingData = latest.data
-      fetchError = latest.error
-    }
-
+    const auth=await authenticateStaffRequest(request,'settings:update')
+    if(!auth.user) return auth.errorResponse!
+    if(!supabase) return NextResponse.json({error:'Settings unavailable'},{status:503})
+    const {data:existingData,error:fetchError}=await supabase.from('company_settings').select('user_id, comm')
+      .order('updated_at',{ascending:false}).limit(1).maybeSingle()
+    const updatedAt=new Date().toISOString()
     if (fetchError) {
       throw new Error(fetchError.message)
     }
@@ -58,7 +36,7 @@ export async function POST(request: NextRequest) {
         .from('company_settings')
         .update({
           comm,
-          updated_at: new Date().toISOString()
+          updated_at:updatedAt
         })
         .eq('user_id', existingData.user_id)
 
@@ -68,7 +46,7 @@ export async function POST(request: NextRequest) {
       await invalidateServerCache('portal:company_settings')
     }
 
-    return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true, updatedAt })
   } catch (err: any) {
     console.error('Google disconnect error:', err)
     return NextResponse.json({ error: err.message }, { status: 500 })

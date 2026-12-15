@@ -29,7 +29,7 @@ interface LineItemsTableProps {
   onChange: (items: LineItem[]) => void
   label?: string
   /** full = qty/tax/deliverables (SOW, agreements); simple = service, price, discount, total only */
-  variant?: 'full' | 'simple'
+  variant?: 'full' | 'simple' | 'commercial'
 }
 
 function getServicePrice(svc: {
@@ -64,6 +64,7 @@ export function LineItemsTable({
   variant = 'full',
 }: LineItemsTableProps) {
   const [showSearch, setShowSearch] = useState(false)
+  const lineTax = variant === 'full'
   const isSimple = variant === 'simple'
 
   const handleAddService = (svc: any) => {
@@ -72,7 +73,7 @@ export function LineItemsTable({
       id: Math.random().toString(36).substring(2, 9),
       service_id: svc.id,
       service_name: svc.name,
-      description: isSimple ? '' : (svc.deliverables && Array.isArray(svc.deliverables) ? svc.deliverables.join('\n') : ''),
+      description: (svc.deliverables && Array.isArray(svc.deliverables) ? svc.deliverables.join('\n') : ''),
       quantity: 1,
       unit_price: price,
       discount: 0,
@@ -140,7 +141,7 @@ export function LineItemsTable({
     (sum, item) => sum + roundToTwo(lineTotal(item) * (item.tax / 100)),
     0
   )
-  const grandTotal = items.reduce((sum, item) => sum + item.total, 0) + (isSimple ? 0 : taxTotal)
+  const grandTotal = items.reduce((sum, item) => sum + item.total, 0) + (lineTax ? taxTotal : 0)
 
   return (
     <div className="space-y-4">
@@ -197,7 +198,7 @@ export function LineItemsTable({
                   {!isSimple && <TableHead className="py-2.5 px-3 min-w-[80px] w-20 text-right text-xs h-auto">Qty</TableHead>}
                   <TableHead className="py-2.5 px-3 min-w-[100px] w-28 text-right text-xs h-auto">{isSimple ? 'Price (₹)' : 'Unit Price (₹)'}</TableHead>
                   <TableHead className="py-2.5 px-3 min-w-[100px] w-28 text-right text-xs h-auto">Discount (₹)</TableHead>
-                  {!isSimple && <TableHead className="py-2.5 px-3 min-w-[70px] w-20 text-right text-xs h-auto">Tax (%)</TableHead>}
+                  {lineTax && <TableHead className="py-2.5 px-3 min-w-[70px] w-20 text-right text-xs h-auto">Tax (%)</TableHead>}
                   <TableHead className="py-2.5 px-3 min-w-[100px] w-28 text-right text-xs h-auto">Total (₹)</TableHead>
                   <TableHead className="py-2.5 px-3 w-10 text-center text-xs h-auto">Actions</TableHead>
                 </TableRow>
@@ -283,7 +284,7 @@ export function LineItemsTable({
                           className="h-8 text-xs text-right tabular-nums"
                         />
                       </TableCell>
-                      {!isSimple && (
+                      {lineTax && (
                         <TableCell data-field="Tax (%)" className="align-top py-3 px-3">
                           <Input
                             type="number"
@@ -318,7 +319,7 @@ export function LineItemsTable({
             </Table>
           </div>
 
-          {!isSimple && (
+          {lineTax && (
             <div className="flex justify-end">
               <div className="w-full max-w-72 rounded-lg border border-border bg-muted/20 p-4 space-y-2 text-xs">
                 <div className="flex justify-between">

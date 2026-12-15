@@ -1,4 +1,5 @@
 'use client'
+import { safeSettings, settingsError, sections, auditCsv, filterAudit } from '@/lib/workspace-settings'
 import NextLink from 'next/link'
 import { useState, useEffect, useRef, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -24,7 +25,7 @@ import {
 } from '@/lib/whatsapp-client'
 import { useToast } from '@/hooks/use-toast'
 import { supabase } from '@/lib/supabase'
-import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
+import { invalidateCache, invalidateCacheByPrefix } from '@/lib/data-cache'
 import { invalidateSharedSettingsCache } from '@/lib/download-helper'
 import { TemplateSelector, type TemplateId } from '@/components/ui/template-selector'
 import { DocumentTemplatesTab } from '@/components/settings/document-templates-tab'
@@ -94,6 +95,7 @@ const SecretField = ({
         type={isRevealed ? 'text' : 'password'}
         placeholder={placeholder}
         value={displayValue}
+        onFocus={e => { if (masked && !isRevealed) e.currentTarget.select() }}
         onChange={e => onChange(e.target.value)}
         autoComplete="new-password"
         data-lpignore="true"
@@ -125,6 +127,17 @@ const SecretField = ({
       </Button>
     </div>
   )
+}
+
+function downloadSettingsFile(name:string,contents:string,type:string) {
+  const url=URL.createObjectURL(new Blob([contents],{type:type+';charset=utf-8'}))
+  const link=document.createElement('a')
+  link.href=url
+  link.download=name
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
 
 const SETTINGS_DRAFT_KEY = 'nbos_settings_draft'
@@ -237,10 +250,10 @@ function SettingsPageContent() {
   })
 
   const [founder, setFounder] = useState({
-    name: 'Devon Shah',
+    name: '',
     designation: 'Founder & CEO',
-    email: 'devon@netgain.studio',
-    phone: '9876543210',
+    email: '',
+    phone: '',
     signature: '',
   })
 
@@ -248,7 +261,7 @@ function SettingsPageContent() {
     accountName: 'Netgain Studio',
     accountNumber: '',
     ifsc: '',
-    bank: 'HDFC Bank',
+    bank: '',
     upiId: '',
   })
 
@@ -261,7 +274,7 @@ function SettingsPageContent() {
     waToken: '', waPhoneId: '',
     twilioWaSid: '', twilioWaToken: '', twilioWaPhoneNumber: '',
     smsProvider: 'MSG91',
-    twilioAccountSid: '', twilioAuthToken: '',
+    twilioAccountSid: '', twilioAuthToken: '', twilioSmsNumber: '',
     msg91Authkey: '', msg91TemplateId: '', textlocalApiKey: '',
     supabaseUrl: '', supabaseAnonKey: '', supabaseServiceKey: ''
   })
@@ -275,7 +288,7 @@ function SettingsPageContent() {
     quotationValidity: '14',
     paymentTermsOneTime: '50% advance to begin, 50% balance on final delivery',
     paymentTermsMonthly: 'Full monthly fee payable in advance each cycle',
-    gstRate: '18',
+    gstRate: '0',
     extraTerms: '',
     paymentSchedule: '- 50% advance payment to commence work\n- Remaining balance due upon project completion / monthly for retainers\n- All amounts are exclusive of applicable GST',
     paymentSchedules: [
@@ -357,6 +370,8 @@ function SettingsPageContent() {
   const [auditLogs, setAuditLogs] = useState<any[]>([])
   const [auditSearch, setAuditSearch] = useState('')
   const [auditFilter, setAuditFilter] = useState('all')
+  const revision=useRef<string|null>(null)
+  const draftKey=useRef('')
   const hasUnsavedRef = useRef(false)
   const hydratedRef = useRef(false)
   const authedLoadDoneRef = useRef(false)
@@ -384,16 +399,19 @@ function SettingsPageContent() {
 
     const isDirty = currentSnapshot !== baselineSnapshotRef.current
     if (isDirty) {
+      setSaved(false)
       if (!hasUnsavedRef.current) {
         hasUnsavedRef.current = true
         setHasUnsavedChanges(true)
       }
       try {
-        sessionStorage.setItem(SETTINGS_DRAFT_KEY, currentSnapshot)
+        sessionStorage.setItem(draftKey.current,JSON.stringify({revision:revision.current,values:safeSettings({company,founder,bank,comm,ai,docs,payment,storage})}))
       } catch { /* ignore storage quota errors */ }
-    } else if (!hasUnsavedRef.current) {
+    } else {
+      hasUnsavedRef.current=false
+      setHasUnsavedChanges(false)
       try {
-        sessionStorage.removeItem(SETTINGS_DRAFT_KEY)
+        sessionStorage.removeItem(draftKey.current)
       } catch { /* ignore */ }
     }
   }, [company, founder, bank, comm, ai, docs, payment, storage])
@@ -425,7 +443,7 @@ function SettingsPageContent() {
     if (options?.markBaseline) {
       skipNextDirtyCheckRef.current = true
     }
-    if (bundle.company)  setCompany(c => ({ ...c, ...bundle.company }))
+    if (bundle.company)  setCompany(bundle.company)
     if (bundle.founder)  setFounder(f => ({ ...f, ...bundle.founder }))
     if (bundle.bank)     setBank(b => ({ ...b, ...bundle.bank }))
     if (bundle.comm)     setComm(c => ({ ...c, ...bundle.comm }))
@@ -472,81 +490,54 @@ function SettingsPageContent() {
     }
   }
 
+  const [loadError,setLoadError]=useState('')
+  const loadId=useRef(0)
+  const initial=useRef({company,founder,bank,comm,ai,docs,payment,storage})
   const loadSettings = async (overrideToken?: string) => {
-    const cached = getCachedData<any>('admin_settings_bundle')
-    if (cached && !cached.error && !hasUnsavedRef.current) {
-      applySettingsBundle(cached, { markBaseline: true })
-      if (cached.auditLogs) setAuditLogs(cached.auditLogs)
-      setLoading(false)
-    }
-
-    let restoredDraft = false
-    if (typeof window !== 'undefined' && !hydratedRef.current) {
-      try {
-        const rawDraft = sessionStorage.getItem(SETTINGS_DRAFT_KEY)
-        if (rawDraft) {
-          const parsedDraft = JSON.parse(rawDraft)
-          applySettingsBundle(parsedDraft, { markBaseline: false })
-          baselineSnapshotRef.current = ''
-          hasUnsavedRef.current = true
-          setHasUnsavedChanges(true)
-          restoredDraft = true
-          setLoading(false)
-        }
-      } catch { /* ignore malformed draft */ }
-    }
-
+    const requestId=++loadId.current
     try {
       const { data: { session } } = await supabase.auth.getSession()
       const token = overrideToken || session?.access_token
-
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`
-      }
-
-      const [res, logsRes] = await Promise.all([
-        fetch('/api/settings', { headers }),
-        supabase
-          .from('system_activities')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(50)
+      if(!token || !session?.user) throw new Error('Sign in again to load workspace settings.')
+      const [res,logs,registry]=await Promise.all([
+        fetch('/api/settings',{headers:{Authorization:'Bearer '+token},cache:'no-store'}),
+        supabase.from('system_activities').select('*').order('created_at',{ascending:false}).limit(500),
+        fetch('/api/document-templates',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null)
       ])
-      const logsData = logsRes?.data || []
-      setAuditLogs(logsData)
-
-      if (!res.ok) {
-        hydratedRef.current = true
-        setLoading(false)
-        return
+      const data=await res.json()
+      if(requestId!==loadId.current) return
+      if(!res.ok || !data?.comm || !data?.company) throw new Error(data?.error || 'Full workspace settings could not be loaded.')
+      setAuditLogs(logs.data || [])
+      if(logs.error) toast({title:'Audit history unavailable',description:logs.error.message,variant:'destructive'})
+      authedLoadDoneRef.current=true
+      setLoadError('')
+      if(hasUnsavedRef.current) return
+      revision.current=data.updatedAt??null
+      draftKey.current=SETTINGS_DRAFT_KEY+':'+session.user.id
+      const base=Object.fromEntries(sections.map(k=>[k,{...initial.current[k],...data[k]}]))
+      if(registry?.defaults) base.docs.defaultTemplateIds=registry.defaults
+      const snapshot=JSON.stringify(base)
+      let restored=false
+      if(!hydratedRef.current) {
+        try {
+          sessionStorage.removeItem(SETTINGS_DRAFT_KEY)
+          const draft=JSON.parse(sessionStorage.getItem(draftKey.current)||'null')
+          if(draft?.values && draft.revision===revision.current) {
+            const safe=safeSettings(draft.values)
+            for(const k of sections) Object.assign(base[k],safe[k])
+            restored=JSON.stringify(base)!==snapshot
+          } else sessionStorage.removeItem(draftKey.current)
+        } catch { /* Optional tab storage may be disabled. */ }
       }
-
-      const data = await res.json()
-      if (!data || data.error) {
-        hydratedRef.current = true
-        setLoading(false)
-        return
-      }
-
-      if (token && data.comm !== undefined) {
-        authedLoadDoneRef.current = true
-      }
-
-      // Do not overwrite unsaved user edits or a restored navigation draft
-      if (!hasUnsavedRef.current && !restoredDraft) {
-        applySettingsBundle(data, { markBaseline: true })
-      }
-
-      // Only cache complete authenticated settings responses (never partial public responses)
-      if (data.comm !== undefined) {
-        setCachedData('admin_settings_bundle', { ...data, auditLogs: logsData })
-      }
-    } catch (err) {
-      console.error('Error loading settings:', err)
+      baselineSnapshotRef.current=snapshot
+      hasUnsavedRef.current=restored
+      setHasUnsavedChanges(restored)
+      applySettingsBundle({...data,...base},{markBaseline:!restored})
+      hydratedRef.current=true
+    } catch(err) {
+      if(requestId===loadId.current) setLoadError(err instanceof Error?err.message:'Settings unavailable.')
     } finally {
-      hydratedRef.current = true
-      setLoading(false)
+      if(requestId===loadId.current) setLoading(false)
     }
   }
 
@@ -576,6 +567,7 @@ function SettingsPageContent() {
   }
 
   const handleConnectGoogleDrive = async () => {
+    if (hasUnsavedChanges) return toast({ title: 'Save or discard your changes before connecting Google.' })
     setActioningDriveConn(true)
     try {
       const { data: { session } } = await supabase.auth.getSession()
@@ -654,6 +646,10 @@ function SettingsPageContent() {
         if (!active) return
         if (tab === 'comms') {
           setDefaultTab('comms')
+          if(error && error!=='google_oauth_not_configured') {
+            toast({title:'Calendar connection incomplete',description:error==='cancelled'?'Sign-in was canceled.':'Start the connection again from Settings.',variant:'destructive'})
+            window.history.replaceState({},'', '/settings?tab=comms')
+          }
         } else if (tab === 'storage') {
           setDefaultTab('storage')
         }
@@ -765,7 +761,7 @@ function SettingsPageContent() {
       } else if (channel === 'payment') {
         provider = 'razorpay'
         credentials = {
-          razorpayKeyId: payment.razorpayKeyId,
+          razorpayKeyId: payment.razorpayKeyId, razorpayMode:payment.razorpayMode,
           razorpaySecretKey: payment.razorpaySecretKey,
         }
       }
@@ -778,9 +774,9 @@ function SettingsPageContent() {
 
       const data = await res.json()
       if (data.success) {
-        const autoSaved = await persistSettings({ silentToast: true })
+
         toast({
-          title: autoSaved ? '✅ Connection Verified & Saved!' : '✅ Connection Successful!',
+          title: 'Connection verified. Save to apply changes.',
           description: data.message,
         })
       } else {
@@ -806,6 +802,8 @@ function SettingsPageContent() {
 
       const res = await fetch('/api/google/disconnect', { method: 'POST', headers })
       if (res.ok) {
+        const result=await res.json()
+        revision.current=result.updatedAt
         setIsGoogleConnected(false)
         setGoogleEmail(null)
         invalidateCache('admin_settings_bundle')
@@ -822,6 +820,11 @@ function SettingsPageContent() {
   }
 
   const persistSettings = async (options?: { silentToast?: boolean }): Promise<boolean> => {
+    const problem=settingsError({company,docs,storage,payment,ai})
+    if(problem || !authedLoadDoneRef.current) {
+      toast({title:'Check workspace settings',description:problem||'Reload settings before saving.',variant:'destructive'})
+      return false
+    }
     setSaving(true)
     try {
       const { data: { session } } = await supabase.auth.getSession()
@@ -832,10 +835,13 @@ function SettingsPageContent() {
         headers['Authorization'] = `Bearer ${token}`
       }
 
+      const defaults=(docs as any).defaultTemplateIds||{}
+      const prior=JSON.parse(baselineSnapshotRef.current||'{}')?.docs?.defaultTemplateIds||{}
+      const changedDefaults=Object.fromEntries(Object.entries(defaults).filter(([category,id])=>id!==prior[category]))
       const res = await fetch('/api/settings', {
         method: 'POST',
         headers,
-        body: JSON.stringify({ company, founder, bank, comm, ai, docs, payment, storage }),
+        body: JSON.stringify({ company, founder, bank, comm, ai, docs, payment, storage, changedDefaults, expectedRevision:revision.current }),
       })
       const savedData = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(savedData?.error || 'Save failed')
@@ -843,7 +849,8 @@ function SettingsPageContent() {
       // Sync masked credentials & update cache immediately so returning to Settings keeps everything intact
       if (savedData && savedData.comm) {
         applySettingsBundle(savedData, { markBaseline: true })
-        setCachedData('admin_settings_bundle', { ...savedData, auditLogs })
+        revision.current=savedData.updatedAt
+        invalidateCache('admin_settings_bundle')
       } else {
         baselineSnapshotRef.current = JSON.stringify({ company, founder, bank, comm, ai, docs, payment, storage })
         invalidateCache('admin_settings_bundle')
@@ -853,18 +860,14 @@ function SettingsPageContent() {
       invalidateSharedSettingsCache()
 
       if (typeof window !== 'undefined') {
-        try { sessionStorage.removeItem(SETTINGS_DRAFT_KEY) } catch { /* ignore */ }
+        try { sessionStorage.removeItem(draftKey.current) } catch { /* ignore */ }
       }
 
-      // Log audit trail
-      await supabase.from('system_activities').insert({
-        user_name: session?.user?.email || 'System',
-        action: 'Company and system settings updated',
-        module: 'system'
-      })
+      if (savedData.activity) setAuditLogs(prev=>[savedData.activity,...prev].slice(0,500))
+      if (savedData.warning) toast({title:'Settings saved with a warning',description:savedData.warning,variant:'destructive'})
 
       window.dispatchEvent(new CustomEvent('company-settings-updated', { 
-        detail: { name: company.name, logo: company.logo } 
+        detail: { ...company, storage }
       }))
 
       invalidateCache('company_settings_shared')
@@ -873,11 +876,13 @@ function SettingsPageContent() {
       invalidateCache('sows')
       invalidateCache('agreements')
       invalidateCache('vault')
+      invalidateCacheByPrefix('projects')
+      invalidateCacheByPrefix('doc_templates_')
       hasUnsavedRef.current = false
       setSaved(true)
       setHasUnsavedChanges(false)
-      if (!options?.silentToast) {
-        toast({ title: '✅ Settings Saved!', description: 'All PDF documents and integrations will use the updated settings.' })
+      if (!options?.silentToast && !savedData.warning) {
+        toast({ title: '✅ Settings Saved!', description: 'Updated workspace settings and defaults for new documents.' })
       }
       setTimeout(() => setSaved(false), 3000)
       return true
@@ -897,13 +902,15 @@ function SettingsPageContent() {
 
   const handleDiscardDraft = () => {
     if (typeof window !== 'undefined') {
-      try { sessionStorage.removeItem(SETTINGS_DRAFT_KEY) } catch { /* ignore */ }
+      try { sessionStorage.removeItem(draftKey.current) } catch { /* ignore */ }
     }
     hasUnsavedRef.current = false
     setHasUnsavedChanges(false)
     authedLoadDoneRef.current = false
-    loadSettings()
-    toast({ title: 'Draft discarded', description: 'Restored last saved settings.' })
+    setLoading(true)
+    setShowKey({})
+    setRevealedSecrets({})
+    void loadSettings()
   }
 
   useEffect(() => {
@@ -925,6 +932,8 @@ function SettingsPageContent() {
     )
   }
 
+  if (loadError) return <Card className="p-6 space-y-3"><p role="alert">{loadError}</p><Button onClick={()=>{setLoading(true);void loadSettings()}}>Retry</Button></Card>
+  const visibleLogs=filterAudit(auditLogs,auditSearch,auditFilter)
   const settingsGroups = [
     {
       group: 'General',
@@ -975,9 +984,9 @@ function SettingsPageContent() {
             <div className="inline-flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/25 text-xs font-medium text-amber-700 dark:text-amber-400">
                 <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                Unsaved draft preserved
+                Unsaved changes
               </span>
-              <Button type="button" variant="ghost" size="sm" onClick={handleDiscardDraft} className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground">
+              <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={handleDiscardDraft} className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground">
                 Discard
               </Button>
             </div>
@@ -1000,12 +1009,9 @@ function SettingsPageContent() {
       </div>
 
       <Tabs
-        value={defaultTab}
+        value={settingsGroups.some(g=>g.items.some(t=>t.id===defaultTab))?defaultTab:'company'}
         onValueChange={setDefaultTab}
-        onChangeCapture={() => {
-          hasUnsavedRef.current = true
-          setHasUnsavedChanges(true)
-        }}
+        inert={saving || undefined}
         className="flex flex-col lg:flex-row gap-6 items-start"
       >
         {/* Secondary Vertical Settings Navigation */}
@@ -1024,7 +1030,7 @@ function SettingsPageContent() {
                         key={item.id}
                         type="button"
                         variant="ghost"
-                        onClick={() => setDefaultTab(item.id)}
+                        onClick={() => {setDefaultTab(item.id);window.history.replaceState(null,"","/settings?tab="+item.id)}}
                         className={cn(
                           'w-auto lg:w-full justify-start gap-2 px-2.5 py-2 h-auto text-xs font-medium rounded-lg shadow-none shrink-0',
                           isActive
@@ -1159,7 +1165,7 @@ function SettingsPageContent() {
                     <TemplateSelector
                       category={category}
                       value={(docs as any).defaultTemplateIds?.[category] || 'modern'}
-                      onChange={id => setDocs({ ...docs, defaultTemplateIds: { ...((docs as any).defaultTemplateIds || {}), [category]: id } } as any)}
+                      onChange={id => setDocs(prev=>({ ...prev, defaultTemplateIds: { ...((prev as any).defaultTemplateIds || {}), [category]: id } }))}
                     />
                   </div>
                 ))}
@@ -1171,7 +1177,7 @@ function SettingsPageContent() {
             <CardHeader><CardTitle className="text-sm flex items-center gap-2"><FileText className="h-4 w-4 text-gold" />Document Policies & Terms</CardTitle></CardHeader>
             <CardContent className="space-y-4">
               <p className="text-xs text-muted-foreground bg-muted/40 rounded-lg p-3">Configure standard clauses, terms, and conditions that will automatically appear at the bottom of generated PDFs (Quotations, Agreements, Invoices).</p>
-              <FieldRow label="Brand Tagline" hint="Appears under company name in Header & Footer">
+              <FieldRow label="Brand Tagline" hint="Shown with the company name on branded documents">
                 <Input value={docs.tagline} onChange={e => setDocs({ ...docs, tagline: e.target.value })} placeholder="Your Growth Partner, Powered by AI" />
               </FieldRow>
               <FieldRow label="Quotation Validity" hint="In Days">
@@ -1193,9 +1199,9 @@ function SettingsPageContent() {
                   <span className="text-sm text-muted-foreground">%</span>
                 </div>
               </FieldRow>
-              <FieldRow label="TDS Rate">
+              <FieldRow label="TDS Rate" hint="Reference rate for invoice estimates. It does not reduce the payment due.">
                 <div className="flex items-center gap-2">
-                  <Input className="w-24" type="number" value={(docs as any).taxRateTDS || '10'} onChange={e => setDocs({ ...docs, taxRateTDS: e.target.value })} placeholder="10" />
+                  <Input className="w-24" type="number" value={docs.taxRateTDS ?? '10'} onChange={e => setDocs({ ...docs, taxRateTDS: e.target.value })} placeholder="10" />
                   <span className="text-sm text-muted-foreground">%</span>
                 </div>
               </FieldRow>
@@ -1208,19 +1214,19 @@ function SettingsPageContent() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">Quotation Prefix</Label>
-                    <Input value={(docs as any).quotationPrefix || 'QT-'} onChange={e => setDocs({ ...docs, quotationPrefix: e.target.value })} placeholder="QT-" />
+                    <Input value={(docs as any).quotationPrefix ?? 'QT-'} onChange={e => setDocs({ ...docs, quotationPrefix: e.target.value })} placeholder="QT-" />
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">Invoice Prefix</Label>
-                    <Input value={(docs as any).invoicePrefix || 'INV-'} onChange={e => setDocs({ ...docs, invoicePrefix: e.target.value })} placeholder="INV-" />
+                    <Input value={(docs as any).invoicePrefix ?? 'INV-'} onChange={e => setDocs({ ...docs, invoicePrefix: e.target.value })} placeholder="INV-" />
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">SOW Prefix</Label>
-                    <Input value={(docs as any).sowPrefix || 'SOW-'} onChange={e => setDocs({ ...docs, sowPrefix: e.target.value })} placeholder="SOW-" />
+                    <Input value={(docs as any).sowPrefix ?? 'SOW-'} onChange={e => setDocs({ ...docs, sowPrefix: e.target.value })} placeholder="SOW-" />
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">Agreement Prefix</Label>
-                    <Input value={(docs as any).agreementPrefix || 'AGR-'} onChange={e => setDocs({ ...docs, agreementPrefix: e.target.value })} placeholder="AGR-" />
+                    <Input value={(docs as any).agreementPrefix ?? 'AGR-'} onChange={e => setDocs({ ...docs, agreementPrefix: e.target.value })} placeholder="AGR-" />
                   </div>
                 </div>
               </div>
@@ -1240,6 +1246,9 @@ function SettingsPageContent() {
                 <FieldRow label="Default Exclusions"><Textarea rows={2} value={(docs as any).sowExclusions || ''} onChange={e => setDocs({ ...docs, sowExclusions: e.target.value })} /></FieldRow>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <FieldRow label="Revision Policy"><Textarea rows={2} value={(docs as any).sowRevisions || ''} onChange={e => setDocs({ ...docs, sowRevisions: e.target.value })} /></FieldRow>
+                  {Object.entries({sowClientResponsibilities:'Client responsibilities',sowStudioResponsibilities:'Netgain responsibilities',sowChanges:'Change requests',sowHandover:'Handover'}).map(([key,label]) =>
+                    <FieldRow key={key} label={label}><Textarea rows={2} value={(docs as any)[key] || ''} onChange={e=>setDocs({...docs,[key]:e.target.value})}/></FieldRow>
+                  )}
                   <FieldRow label="Confidentiality"><Textarea rows={2} value={(docs as any).sowConfidentiality || ''} onChange={e => setDocs({ ...docs, sowConfidentiality: e.target.value })} /></FieldRow>
                 </div>
                 <FieldRow label="Jurisdiction"><Input value={(docs as any).sowJurisdiction || ''} onChange={e => setDocs({ ...docs, sowJurisdiction: e.target.value })} /></FieldRow>
@@ -1302,13 +1311,13 @@ function SettingsPageContent() {
                   <div key={schedule.id} className="border border-border rounded-lg p-4 bg-muted/10 space-y-3">
                     <div className="flex items-center justify-between">
                       <Input className="font-semibold max-w-[200px] h-8" value={schedule.name} onChange={e => {
-                        const newSchedules = [...docs.paymentSchedules];
+                        const newSchedules = structuredClone(docs.paymentSchedules);
                         newSchedules[sIdx].name = e.target.value;
                         setDocs({ ...docs, paymentSchedules: newSchedules });
                       }} placeholder="Schedule Name" />
                       {docs.paymentSchedules.length > 1 && (
                         <Button variant="ghost" size="sm" className="h-8 text-red-400 hover:text-red-400" onClick={() => {
-                          const newSchedules = [...docs.paymentSchedules];
+                          const newSchedules = structuredClone(docs.paymentSchedules);
                           newSchedules.splice(sIdx, 1);
                           setDocs({ ...docs, paymentSchedules: newSchedules });
                         }}>Remove</Button>
@@ -1318,27 +1327,27 @@ function SettingsPageContent() {
                       {schedule.points.map((pt: any, pIdx: number) => (
                         <div key={pIdx} className="flex gap-2 items-center">
                           <Input className="h-8" value={pt.label} onChange={e => {
-                            const newSchedules = [...docs.paymentSchedules];
+                            const newSchedules = structuredClone(docs.paymentSchedules);
                             newSchedules[sIdx].points[pIdx].label = e.target.value;
                             setDocs({ ...docs, paymentSchedules: newSchedules });
                           }} placeholder="e.g. Advance to begin" />
                           <div className="flex items-center gap-1 shrink-0 w-24">
                             <Input type="number" className="h-8 text-right" value={pt.pct || ''} placeholder="0" onChange={e => {
-                              const newSchedules = [...docs.paymentSchedules];
+                              const newSchedules = structuredClone(docs.paymentSchedules);
                               newSchedules[sIdx].points[pIdx].pct = Number(e.target.value);
                               setDocs({ ...docs, paymentSchedules: newSchedules });
                             }} />
                             <span className="text-xs text-muted-foreground">%</span>
                           </div>
                           <Button variant="ghost" size="icon" aria-label="Action" className="h-8 w-8 text-muted-foreground hover:text-red-400 shrink-0" onClick={() => {
-                            const newSchedules = [...docs.paymentSchedules];
+                            const newSchedules = structuredClone(docs.paymentSchedules);
                             newSchedules[sIdx].points.splice(pIdx, 1);
                             setDocs({ ...docs, paymentSchedules: newSchedules });
                           }}><Trash2 className="h-3 w-3" /></Button>
                         </div>
                       ))}
                       <Button variant="outline" size="sm" className="h-7 text-xs border-dashed w-full" onClick={() => {
-                        const newSchedules = [...docs.paymentSchedules];
+                        const newSchedules = structuredClone(docs.paymentSchedules);
                         newSchedules[sIdx].points.push({ label: 'New Milestone', pct: 0 });
                         setDocs({ ...docs, paymentSchedules: newSchedules });
                       }}>+ Add Milestone</Button>
@@ -1350,7 +1359,7 @@ function SettingsPageContent() {
                     </div>
                   </div>
                 ))}
-                {(!docs.paymentSchedules || docs.paymentSchedules.length < 3) && (
+                {(
                   <Button variant="outline" size="sm" className="border-dashed w-full gap-2 text-gold hover:text-gold" onClick={() => {
                     setDocs({
                       ...docs, 
@@ -1365,7 +1374,7 @@ function SettingsPageContent() {
 
         {/* ── DOCUMENT TEMPLATES ──────────────────────── */}
         <TabsContent value="templates">
-          <DocumentTemplatesTab />
+          <DocumentTemplatesTab onDefaultChange={(category,id)=>setDocs(prev=>({...prev,defaultTemplateIds:{...(prev as any).defaultTemplateIds,[category]:id}}))} />
         </TabsContent>
 
         {/* ── COMMUNICATIONS ─────────────────────────── */}
@@ -1434,7 +1443,7 @@ function SettingsPageContent() {
                           onChange={(e) => setComm({ ...comm, smtpHost: e.target.value })}
                         />
                       </FieldRow>
-                      <FieldRow label="SMTP Port">
+                      <FieldRow label="SMTP Port" hint="Use 465 for TLS, or 587 or 2525 for STARTTLS.">
                         <Input
                           placeholder="587"
                           value={comm.smtpPort || ''}
@@ -1986,7 +1995,8 @@ function SettingsPageContent() {
 
                   {comm.smsProvider === 'Twilio' && (
                     <>
-                      <FieldRow label="Account SID">
+                      <FieldRow label="Twilio SMS sender"><Input value={comm.twilioSmsNumber} onChange={e=>setComm({...comm,twilioSmsNumber:e.target.value})} placeholder="+1…" /></FieldRow>
+                    <FieldRow label="Account SID">
                         <Input
                           placeholder="AC..."
                           value={(comm as any).twilioAccountSid || ''}
@@ -2094,9 +2104,16 @@ function SettingsPageContent() {
                         size="sm"
                         onClick={async () => {
                           const { data: { session } } = await supabase.auth.getSession()
-                          const authUrl = new URL('/api/google/auth', window.location.origin)
-                          authUrl.searchParams.set('token', session?.access_token || '')
-                          window.location.assign(authUrl.toString())
+                          if (hasUnsavedChanges) return toast({ title: 'Save or discard your changes before connecting Google.' })
+                          try {
+        const res=await fetch('/api/google/auth',{headers:{Authorization:'Bearer '+session?.access_token},cache:'no-store'})
+        const data=await res.json()
+        if(!res.ok || !data.url) throw Error(data.error||'Could not start Calendar connection.')
+        window.location.assign(data.url)
+      } catch(error) {
+        toast({title:'Calendar connection failed',description:error instanceof Error?error.message:'Try again.',variant:'destructive'})
+
+      }
                         }}
                         className="text-xs h-9 shrink-0 gap-1.5 font-medium"
                       >
@@ -2123,7 +2140,7 @@ function SettingsPageContent() {
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="claude">Claude (Anthropic)</SelectItem>
-                    <SelectItem value="openai">GPT-4 (OpenAI)</SelectItem>
+                    <SelectItem value="openai">OpenAI</SelectItem>
                     <SelectItem value="gemini">Gemini (Google)</SelectItem>
                   </SelectContent>
                 </Select>
@@ -2156,20 +2173,20 @@ function SettingsPageContent() {
               <p className="text-xs text-muted-foreground bg-muted/40 rounded-lg p-3">Customize the UI theme colors and portal aesthetics to align with your organization branding.</p>
               <FieldRow label="Primary Accent Color" hint="Used for active states, borders, and buttons">
                 <div className="flex items-center gap-3">
-                  <Input type="color" className="w-12 h-9 p-0.5 border cursor-pointer rounded" value={company.primaryColor || '#D4AF37'} onChange={e => setCompany({ ...company, primaryColor: e.target.value })} />
-                  <Input className="w-36" value={company.primaryColor || '#D4AF37'} onChange={e => setCompany({ ...company, primaryColor: e.target.value })} placeholder="#D4AF37" />
+                  <Input type="color" className="w-12 h-9 p-0.5 border cursor-pointer rounded" value={company.primaryColor ?? '#D4AF37'} onChange={e => setCompany({ ...company, primaryColor: e.target.value })} />
+                  <Input className="w-36" value={company.primaryColor ?? '#D4AF37'} onChange={e => setCompany({ ...company, primaryColor: e.target.value })} placeholder="#D4AF37" />
                 </div>
               </FieldRow>
               <FieldRow label="Secondary Slate Color" hint="Used for layouts, panels, and dark surfaces">
                 <div className="flex items-center gap-3">
-                  <Input type="color" className="w-12 h-9 p-0.5 border cursor-pointer rounded" value={company.secondaryColor || '#1A1A1A'} onChange={e => setCompany({ ...company, secondaryColor: e.target.value })} />
-                  <Input className="w-36" value={company.secondaryColor || '#1A1A1A'} onChange={e => setCompany({ ...company, secondaryColor: e.target.value })} placeholder="#1A1A1A" />
+                  <Input type="color" className="w-12 h-9 p-0.5 border cursor-pointer rounded" value={company.secondaryColor ?? '#1A1A1A'} onChange={e => setCompany({ ...company, secondaryColor: e.target.value })} />
+                  <Input className="w-36" value={company.secondaryColor ?? '#1A1A1A'} onChange={e => setCompany({ ...company, secondaryColor: e.target.value })} placeholder="#1A1A1A" />
                 </div>
               </FieldRow>
               <FieldRow label="Accent Color" hint="Used for PDF headers, borders, and highlights">
                 <div className="flex items-center gap-3">
-                  <Input type="color" className="w-12 h-9 p-0.5 border cursor-pointer rounded" value={company.accentColor || '#3B82F6'} onChange={e => setCompany({ ...company, accentColor: e.target.value })} />
-                  <Input className="w-36" value={company.accentColor || '#3B82F6'} onChange={e => setCompany({ ...company, accentColor: e.target.value })} placeholder="#3B82F6" />
+                  <Input type="color" className="w-12 h-9 p-0.5 border cursor-pointer rounded" value={company.accentColor ?? '#3B82F6'} onChange={e => setCompany({ ...company, accentColor: e.target.value })} />
+                  <Input className="w-36" value={company.accentColor ?? '#3B82F6'} onChange={e => setCompany({ ...company, accentColor: e.target.value })} placeholder="#3B82F6" />
                 </div>
               </FieldRow>
               <Separator />
@@ -2192,25 +2209,25 @@ function SettingsPageContent() {
             <CardContent className="space-y-4">
               <p className="text-xs text-muted-foreground bg-muted/40 rounded-lg p-3">Hardening settings, access guards, rate-limiting variables, and manual storage backups.</p>
               
-              <FieldRow label="Password Complexity" hint="Sets strength constraints for new users">
+              <FieldRow label="Password Complexity" hint="Applies to staff creation and administrator password resets">
                 <Select value={company.passwordPolicy || 'strong'} onValueChange={v => setCompany({ ...company, passwordPolicy: v })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="standard">Standard (Min 6 chars)</SelectItem>
-                    <SelectItem value="strong">Strong (Min 8 chars, numbers & uppercase)</SelectItem>
-                    <SelectItem value="enterprise">Enterprise (Min 12 chars, special characters)</SelectItem>
+                    <SelectItem value="standard">Standard (12 for new staff, 8 for resets)</SelectItem>
+                    <SelectItem value="strong">Strong (standard plus uppercase and number)</SelectItem>
+                    <SelectItem value="enterprise">Enterprise (12+, uppercase, number and symbol)</SelectItem>
                   </SelectContent>
                 </Select>
               </FieldRow>
 
-              <FieldRow label="API Rate Limiting" hint="Maximum Requests Per Second (RPS) per user">
+              <FieldRow label="API Rate Limiting" hint="Per signed-in session and server instance. Changes take up to 30 seconds.">
                 <div className="flex items-center gap-2">
-                  <Input type="number" className="w-28" value={company.rateLimitRps || '10'} onChange={e => setCompany({ ...company, rateLimitRps: e.target.value })} placeholder="10" />
+                  <Input type="number" className="w-28" value={company.rateLimitRps ?? '10'} onChange={e => setCompany({ ...company, rateLimitRps: e.target.value })} placeholder="10" />
                   <span className="text-xs text-muted-foreground">Requests/sec</span>
                 </div>
               </FieldRow>
 
-              <FieldRow label="Backup Schedule Frequency" hint="Saves system settings logs to Supabase buckets">
+              <FieldRow label="Backup Schedule Frequency" hint="Private settings snapshots without API secrets. Scheduled daily or on Mondays. Requires the deployment cron secret.">
                 <Select value={company.backupFrequency || 'daily'} onValueChange={v => setCompany({ ...company, backupFrequency: v })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -2226,7 +2243,7 @@ function SettingsPageContent() {
               <div className="space-y-4">
                 <div>
                   <Label className="text-xs font-semibold text-gold">Supabase System Access (Credentials)</Label>
-                  <p className="text-[10px] text-muted-foreground mt-0.5">Allows automated migrations and background backups from node clients.</p>
+                  <p className="text-[10px] text-muted-foreground mt-0.5">Stored integration credentials. Server connections and backups use the deployment environment.</p>
                 </div>
                 <FieldRow label="Supabase Project URL">
                   <Input value={comm.supabaseUrl || ''} onChange={e => setComm({ ...comm, supabaseUrl: e.target.value })} placeholder="https://your-project.supabase.co" />
@@ -2243,21 +2260,14 @@ function SettingsPageContent() {
 
               <div className="p-4 rounded-lg bg-red-500/5 border border-red-500/20 space-y-3">
                 <div className="space-y-0.5">
-                  <p className="text-xs font-semibold text-red-400">🚨 Disaster Recovery Backup Tool</p>
-                  <p className="text-[10px] text-muted-foreground">Compile and download a full JSON copy of all local configurations, preferences, billing rates, and credentials.</p>
+                  <p className="text-sm font-semibold">Export workspace settings</p>
+                  <p className="text-xs text-muted-foreground">Includes all eight configuration sections and bank details. Passwords, access tokens and API keys are excluded. Keep the downloaded file private.</p>
                 </div>
                 <Button type="button" variant="outline" size="sm" className="text-xs border-red-500/30 text-red-400 hover:bg-red-500/10" onClick={() => {
-                  const backupObj = { company, founder, bank, comm, ai, docs }
-                  const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(backupObj, null, 2))
-                  const downloadAnchor = document.createElement('a')
-                  downloadAnchor.setAttribute("href", dataStr)
-                  downloadAnchor.setAttribute("download", `nbos_system_backup_${new Date().toISOString().slice(0,10)}.json`)
-                  document.body.appendChild(downloadAnchor)
-                  downloadAnchor.click()
-                  downloadAnchor.remove()
-                  toast({ title: "Backup Exported", description: "System configuration JSON file downloaded successfully." })
+                  const backupObj=safeSettings({company,founder,bank,comm,ai,docs,payment,storage})
+                  downloadSettingsFile('netgain-settings-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(backupObj,null,2),'application/json')
                 }}>
-                  Trigger System Backup Export
+                  Download settings JSON
                 </Button>
               </div>
             </CardContent>
@@ -2269,13 +2279,13 @@ function SettingsPageContent() {
           <Card>
             <CardHeader><CardTitle className="text-sm flex items-center gap-2"><Bell className="h-4 w-4 text-gold" />Notification Channels & Rules</CardTitle></CardHeader>
             <CardContent className="space-y-4">
-              <p className="text-xs text-muted-foreground bg-muted/40 rounded-lg p-3">Select which actions trigger real-time notification logs and email alerts to team leads.</p>
+              <p className="text-xs text-muted-foreground bg-muted/40 rounded-lg p-3">Choose alerts for the team notification bell and popups. Audit records are always retained.</p>
               
               <div className="space-y-3">
                 <div className="flex items-center justify-between border-b border-border/40 pb-2">
                   <div className="space-y-0.5">
                     <Label className="text-xs font-semibold">User Activity Toggles</Label>
-                    <p className="text-[10px] text-muted-foreground">Record login successes and logout audit trails.</p>
+                    <p className="text-[10px] text-muted-foreground">Show sign-in and sign-out alerts.</p>
                   </div>
                   <Switch checked={!!company.notifyOnLogin} onCheckedChange={checked => setCompany({ ...company, notifyOnLogin: checked })} />
                 </div>
@@ -2283,7 +2293,7 @@ function SettingsPageContent() {
                 <div className="flex items-center justify-between border-b border-border/40 pb-2">
                   <div className="space-y-0.5">
                     <Label className="text-xs font-semibold">Billing & Invoices Toggles</Label>
-                    <p className="text-[10px] text-muted-foreground">Record activities when invoices are paid, overdue, or drafted.</p>
+                    <p className="text-[10px] text-muted-foreground">Show alerts when invoices are paid, overdue, or drafted.</p>
                   </div>
                   <Switch checked={!!company.notifyOnInvoice} onCheckedChange={checked => setCompany({ ...company, notifyOnInvoice: checked })} />
                 </div>
@@ -2291,7 +2301,7 @@ function SettingsPageContent() {
                 <div className="flex items-center justify-between border-b border-border/40 pb-2">
                   <div className="space-y-0.5">
                     <Label className="text-xs font-semibold">Project Deliverables Toggles</Label>
-                    <p className="text-[10px] text-muted-foreground">Record activities on delays, milestones, and requirement uploads.</p>
+                    <p className="text-[10px] text-muted-foreground">Show alerts on delays, milestones, and requirement uploads.</p>
                   </div>
                   <Switch checked={!!company.notifyOnProject} onCheckedChange={checked => setCompany({ ...company, notifyOnProject: checked })} />
                 </div>
@@ -2299,7 +2309,7 @@ function SettingsPageContent() {
                 <div className="flex items-center justify-between pb-2">
                   <div className="space-y-0.5">
                     <Label className="text-xs font-semibold">Support Tickets Toggles</Label>
-                    <p className="text-[10px] text-muted-foreground">Record activities on customer support issues creations or closures.</p>
+                    <p className="text-[10px] text-muted-foreground">Show alerts on customer support issues creations or closures.</p>
                   </div>
                   <Switch checked={!!company.notifyOnSupport} onCheckedChange={checked => setCompany({ ...company, notifyOnSupport: checked })} />
                 </div>
@@ -2315,22 +2325,12 @@ function SettingsPageContent() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <CardTitle className="text-sm flex items-center gap-2"><History className="h-4 w-4 text-gold" />Enterprise Security Audit Trail</CardTitle>
-                  <p className="text-xs text-muted-foreground mt-0.5">A complete chronological history of system activity, security incidents, and CRUD operations.</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Search the latest 500 events. CSV export includes the matching rows.</p>
                 </div>
                 <Button type="button" variant="outline" size="sm" className="text-xs gap-1.5 h-8 font-medium" onClick={() => {
-                  const headers = ["ID", "User / Actor", "Action Triggered", "Module Affected", "Timestamp"]
-                  const rows = auditLogs.map(l => [l.id, l.user_name, l.action, l.module, l.created_at])
-                  const csvContent = "data:text/csv;charset=utf-8," 
-                    + [headers.join(','), ...rows.map(r => r.map(val => `"${String(val).replace(/"/g, '""')}"`).join(','))].join('\n')
-                  const encodedUri = encodeURI(csvContent)
-                  const downloadAnchor = document.createElement('a')
-                  downloadAnchor.setAttribute("href", encodedUri)
-                  downloadAnchor.setAttribute("download", `nbos_security_audit_logs_${new Date().toISOString().slice(0,10)}.csv`)
-                  document.body.appendChild(downloadAnchor)
-                  downloadAnchor.click()
-                  downloadAnchor.remove()
+                  downloadSettingsFile('audit-'+new Date().toISOString().slice(0,10)+'.csv',auditCsv(visibleLogs),'text/csv')
                 }}>
-                  Export Logs CSV
+                  Export {visibleLogs.length} rows
                 </Button>
               </div>
             </CardHeader>
@@ -2367,14 +2367,7 @@ function SettingsPageContent() {
                       </TableRow>
                     </TableHeader>
                     <TableBody className="divide-y divide-border/20">
-                      {auditLogs
-                        .filter(l => {
-                          const matchesSearch = !auditSearch || 
-                            l.user_name?.toLowerCase().includes(auditSearch.toLowerCase()) || 
-                            l.action?.toLowerCase().includes(auditSearch.toLowerCase())
-                          const matchesModule = auditFilter === 'all' || l.module === auditFilter
-                          return matchesSearch && matchesModule
-                        })
+                      {visibleLogs
                         .map((log, idx) => (
                           <TableRow key={idx} className="hover:bg-muted/5 transition-colors">
                             <TableCell className="py-2.5 px-3 font-semibold text-foreground truncate max-w-[120px]" title={log.user_name}>{log.user_name}</TableCell>
@@ -2505,8 +2498,8 @@ function SettingsPageContent() {
                   )}
                 </div>
               </div>
-              <FieldRow label="Enable Google Drive Integration" hint="Allow users and clients to connect and link Google Drive Folders">
-                <Select value={storage.enableGoogleDrive ? 'true' : 'false'} onValueChange={(v) => setStorage({ ...storage, enableGoogleDrive: v === 'true' })}>
+              <FieldRow label="Enable Google Drive Integration" hint="Allow access to connected Drive workspaces. Disabling keeps existing links intact.">
+                <Select value={storage.enableGoogleDrive ? 'true' : 'false'} onValueChange={(v) => setStorage({ ...storage, enableGoogleDrive: v === 'true', defaultLocation:v==='true'?storage.defaultLocation:'internal' })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="true">Enabled</SelectItem>
@@ -2561,7 +2554,7 @@ function SettingsPageContent() {
                   </SelectContent>
                 </Select>
               </FieldRow>
-              <FieldRow label="Sync Collaborator Permissions" hint="Automatically synchronize project access roles to Google Drive permissions">
+              <FieldRow label="Sync Collaborator Permissions" hint="Sync Drive sharing roles into the portal when opening permissions. This never grants access automatically.">
                 <Select value={storage.syncPermissions ? 'true' : 'false'} onValueChange={(v) => setStorage({ ...storage, syncPermissions: v === 'true' })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>

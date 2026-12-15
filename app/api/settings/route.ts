@@ -1,3 +1,6 @@
+import {loadStoredTemplates,saveStoredTemplates} from '@/lib/document-templates/store'
+import {invalidateServerCachePrefix} from '@/lib/server-cache'
+import { settingsError } from '@/lib/workspace-settings'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import fs from 'fs'
@@ -29,7 +32,7 @@ const NO_STORE_HEADERS = {
 
 function buildPublicClientSettings(source: Record<string, any>) {
   return {
-    company: source.company || {},
+    company: Object.fromEntries(['name','logo','website','address','email','phone','calBookingUrl','primaryColor','secondaryColor','accentColor','notifyOnLogin','notifyOnInvoice','notifyOnProject','notifyOnSupport'].map(k=>[k,source.company?.[k]])),
     payment: {
       razorpayEnabled: Boolean(source.payment?.razorpayEnabled),
       razorpayMode: source.payment?.razorpayMode || 'test',
@@ -85,29 +88,10 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: 'Forbidden: Settings read permission required' }, { status: 403, headers: NO_STORE_HEADERS })
       }
 
-      let { data, error } = await supabase
-        .from('company_settings')
-        .select('*')
-        .eq('user_id', user.id)
-        .maybeSingle()
-
-      if ((!data || error?.code === 'PGRST116') && !error) {
-        const latestRes = await supabase
-          .from('company_settings')
-          .select('*')
-          .order('updated_at', { ascending: false })
-          .limit(1)
-          .maybeSingle()
-        if (latestRes.data) {
-          data = latestRes.data
-        }
-      }
-
-      if (error && error.code !== 'PGRST116') {
-        console.error('Supabase fetch error:', error)
-        return NextResponse.json({ error: error.message }, { status: 500, headers: NO_STORE_HEADERS })
-      }
-
+      const {data,error}=await supabase.from('company_settings').select('*')
+        .order('updated_at',{ascending:false}).limit(1).maybeSingle()
+      if(error) throw error
+      if(!data && canReadSettings) return NextResponse.json({company:{},comm:{},updatedAt:null},{headers:NO_STORE_HEADERS})
       if (data) {
         const masked = maskSensitiveData(data.comm || {}, data.ai || {}, data.payment || {})
         if (!canReadSettings) {
@@ -166,7 +150,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { company, founder, bank, comm, ai, docs, payment, storage } = body
+    let { company, founder, bank, comm, ai, docs, payment, storage } = body
 
     const authHeader = request.headers.get('authorization')
     const token = authHeader?.replace('Bearer ', '')
@@ -191,35 +175,26 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Forbidden: Settings update permission required' }, { status: 403 })
       }
 
-      let { data: existingData } = await supabase
-        .from('company_settings')
-        .select('comm, ai, payment')
-        .eq('user_id', user.id)
-        .maybeSingle()
-
-      if (!existingData) {
-        const { data: latestRow } = await supabase
-          .from('company_settings')
-          .select('comm, ai, payment')
-          .order('updated_at', { ascending: false })
-          .limit(1)
-          .maybeSingle()
-        if (latestRow) {
-          existingData = latestRow
-        }
+      const {data:existingData,error:readError}=await supabase.from('company_settings').select('*')
+        .order('updated_at',{ascending:false}).limit(1).maybeSingle()
+      if(readError) throw readError
+      const conflict=()=>NextResponse.json({error:'Workspace settings changed since you opened this page. Reload before saving.'},{status:409})
+      if('expectedRevision' in body && body.expectedRevision!==(existingData?.updated_at??null)) return conflict()
+      existingComm=existingData?.comm||{}
+      existingAi=existingData?.ai||{}
+      existingPayment=existingData?.payment||{}
+      company={...existingData?.company,...company}
+      bank={...existingData?.bank,...bank}
+      founder={...existingData?.founder,...founder}
+      docs={...existingData?.docs,...docs}
+      storage={...existingData?.storage,...storage}
+      const problem=settingsError({company,docs,storage,ai,payment:{...existingPayment,...payment}})
+      if(problem) return NextResponse.json({error:problem},{status:400})
+      // OAuth fields are written exclusively by the connection and disconnect routes.
+      comm=Object.fromEntries(Object.entries(comm||{}).filter(([key])=>!key.startsWith('google')))
+      if(isMaskedValue(comm.smtpPass) && (comm.smtpHost!==existingComm.smtpHost || comm.smtpUser!==existingComm.smtpUser)) {
+        return NextResponse.json({error:'Re-enter the SMTP password after changing the server or account.'},{status:400})
       }
-
-      let localMirror: any = {}
-      if (fs.existsSync(SETTINGS_PATH)) {
-        try {
-          localMirror = JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf-8'))
-        } catch (_) {}
-      }
-
-      existingComm = { ...(localMirror.comm || {}), ...(existingData?.comm || {}) }
-      existingAi = { ...(localMirror.ai || {}), ...(existingData?.ai || {}) }
-      existingPayment = { ...(localMirror.payment || {}), ...(existingData?.payment || {}) }
-
       const processedComm = processSensitiveSection(
         SENSITIVE_FIELDS.comm,
         normalizeCommObject(comm || {}),
@@ -232,40 +207,49 @@ export async function POST(request: NextRequest) {
         existingPayment
       )
 
-      const { error } = await supabase
-        .from('company_settings')
-        .upsert({
-          user_id: user.id,
-          company: company || {},
-          founder: founder || {},
-          bank: bank || {},
-          comm: processedComm,
-          ai: processedAi,
-          payment: processedPayment,
-          docs: docs || {},
-          storage: storage || {},
-          updated_at: new Date().toISOString()
-        }, { onConflict: 'user_id' })
-
-      if (error) {
-        console.error('Supabase upsert error:', error)
-        return NextResponse.json({ error: error.message }, { status: 500 })
+      const changed=Object.entries(body.changedDefaults||{})
+      const registry=changed.length?await loadStoredTemplates():[]
+      for(const [category,id] of changed) {
+        if(!registry.some(t=>t.category===category && t.id===id && t.isActive && !t.archivedAt))
+          return NextResponse.json({error:'Select an active template for '+category},{status:400})
+        for(const t of registry) if(t.category===category) t.isDefault=t.id===id
       }
+      const savedAt=new Date().toISOString()
+      const row={company,founder,bank,comm:processedComm,ai:processedAi,payment:processedPayment,docs,storage,updated_at:savedAt}
+      const table=supabase.from('company_settings')
+      const update = existingData ? table.update(row).eq('id', existingData.id) : null
+      const query = update
+        ? (existingData?.updated_at == null ? update.is('updated_at', null) : update.eq('updated_at', existingData.updated_at))
+        : table.insert({ ...row, user_id: user.id })
+      const saved=await query.select('updated_at').maybeSingle()
+      if(saved.error) throw saved.error
+      if(!saved.data) return conflict()
       await invalidateServerCache('portal:company_settings')
-
+      const log=await supabase.from('system_activities').insert({
+        user_name:user.email||'Staff',action:'Workspace settings updated',module:'system',
+      }).select('*').maybeSingle()
+      let warning=log.error?'The audit entry could not be saved.':''
+      if(changed.length) {
+        try {
+          await saveStoredTemplates(registry)
+          await invalidateServerCachePrefix('doc_templates_')
+        } catch {
+          warning='Template defaults could not be synchronized. Reopen Document Templates to retry.'
+        }
+      }
       // Sync founder details
-      if (founder) {
+      if (body.founder && founder.name && founder.email && JSON.stringify(founder)!==JSON.stringify(existingData?.founder)) {
         try {
           const { data: founderProfile } = await supabase
             .from('profiles')
-            .select('id, settings')
+            .select('id, settings, email')
             .eq('role', 'Founder')
             .maybeSingle()
 
           if (founderProfile) {
             const currentSettings = founderProfile.settings || {}
 
-            await supabase
+            const profileSync=await supabase
               .from('profiles')
               .update({
                 full_name: founder.name,
@@ -278,36 +262,18 @@ export async function POST(request: NextRequest) {
               })
               .eq('id', founderProfile.id)
 
-            await supabase
+            const teamSync=await supabase
               .from('team_members')
               .update({
                 name: founder.name,
                 phone: founder.phone
               })
-              .eq('email', founder.email)
+              .eq('email', founderProfile.email)
+            if(profileSync.error || teamSync.error) throw Error('Profile update failed')
           }
         } catch (syncErr) {
-          console.error('Error syncing founder settings:', syncErr)
+          warning='The founder profile could not be synced.'
         }
-      }
-
-      // Mirror to local file (with encrypted credentials so local operations stay secure)
-      const savedAt = new Date().toISOString()
-      try {
-        const mirror = { 
-          company: company || {}, 
-          founder: founder || {}, 
-          bank: bank || {}, 
-          comm: processedComm, 
-          ai: processedAi, 
-          payment: processedPayment,
-          docs: docs || {}, 
-          storage: storage || {},
-          updatedAt: savedAt 
-        }
-        if (process.env.NODE_ENV !== 'production') fs.writeFileSync(SETTINGS_PATH, JSON.stringify(mirror, null, 2), 'utf-8')
-      } catch (mirrorErr) {
-        console.warn('Could not mirror settings to local file:', mirrorErr)
       }
 
       const masked = maskSensitiveData(processedComm, processedAi, processedPayment)
@@ -324,7 +290,7 @@ export async function POST(request: NextRequest) {
         storage: storage || {},
         isGoogleConnected: !!(processedComm?.googleRefreshToken || processedComm?.googleAccessToken),
         googleEmail: processedComm?.googleEmail || null,
-        updatedAt: savedAt,
+        updatedAt: saved.data.updated_at, activity:log.data, warning,
       })
     }
 

@@ -1,3 +1,4 @@
+import {paymentError} from '@/lib/workspace-settings'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import Razorpay from 'razorpay'
@@ -37,6 +38,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Razorpay is disabled in Admin Settings' }, { status: 400 })
     }
 
+    const problem=paymentError({...settings.payment,razorpayMode:settings.payment.razorpayMode||'test',currency:configuredCurrency||'INR'})
+    if(problem) return NextResponse.json({error:problem},{status:400})
     const cleanKeyId = String(razorpayKeyId || '').trim()
     const decryptedSecret = razorpaySecretKey && !isMaskedValue(razorpaySecretKey)
       ? String(decrypt(String(razorpaySecretKey)) || '').trim()

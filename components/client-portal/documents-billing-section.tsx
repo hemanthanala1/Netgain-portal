@@ -1,7 +1,8 @@
 'use client'
 
 import { documentStatus, documentStatusLabel } from '@/lib/document-status'
-import { useMemo, useRef, useState } from 'react'
+import { clientPdfUrl, fetchDocumentPdf } from '@/lib/document-pdf-session'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, ArrowLeft, Check, CheckCircle2, Download, Eye, FileSignature,
   Globe, Loader2, PenTool, Printer, RefreshCw, Type, X,
@@ -380,6 +381,28 @@ export function DocumentViewerSection({
   ]
   const vParam = `${Math.max(...times)}-${currentDoc.status || 'v'}-${pdfRevision}`
   const timeline = buildDocumentTimeline(currentDoc)
+  const pdfUrl = clientPdfUrl(currentDoc)
+  const identity = JSON.stringify([pdfUrl,vParam,documentRetryKey])
+  const [preview,setPreview] = useState<{identity:string;url:string}>()
+  useEffect(() => {
+    const controller = new AbortController()
+    let url = ''
+    fetchDocumentPdf(pdfUrl,{signal:controller.signal}).then(async result => {
+      if (!result.ok) throw new Error()
+      const blob = await result.blob()
+      if (controller.signal.aborted) return
+      url = URL.createObjectURL(blob)
+      setPreview({identity,url})
+    }).catch(() => {
+      if (controller.signal.aborted) return
+      setDocumentLoading(false)
+      setDocumentError('The document is unavailable. Please retry or contact Netgain.')
+    })
+    return () => {
+      controller.abort()
+      if (url) URL.revokeObjectURL(url)
+    }
+  },[identity,pdfUrl,setDocumentError,setDocumentLoading])
 
   return (
     <div className="p-4 sm:p-6 lg:px-8 space-y-5 sm:space-y-6 max-w-6xl">
@@ -453,12 +476,10 @@ export function DocumentViewerSection({
               </Button>
             </div>
           )}
-          <iframe
-            key={`${currentDoc.type}-${currentDoc.id}-${vParam}-${documentRetryKey}`}
+          {preview?.identity === identity && <iframe
+            key={identity}
             id="doc-viewer-iframe"
-            src={currentDoc.token
-              ? `/api/document-pdf?token=${currentDoc.token}&v=${vParam}#toolbar=0&view=FitH`
-              : `/api/document-pdf?id=${currentDoc.id}&type=${currentDoc.type}&v=${vParam}#toolbar=0&view=FitH`}
+            src={preview.url+'#toolbar=0&view=FitH'}
             className="w-full h-full border-0 bg-white"
             style={{ colorScheme: 'light' }}
             title={currentDoc.title}
@@ -471,7 +492,7 @@ export function DocumentViewerSection({
               setDocumentLoading(false)
               setDocumentError('The document service returned an error. Please try again.')
             }}
-          />
+          />}
         </div>
 
         <div className="lg:col-span-1 space-y-6">

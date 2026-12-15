@@ -1,4 +1,5 @@
 'use client'
+import { clearDocumentSession } from '@/lib/document-pdf-session'
 import { useState, useRef, useEffect, Suspense } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -344,6 +345,7 @@ function ProfileContent() {
 
   const handleSignOut = async () => {
     if (isSupabaseConfigured()) {
+      clearDocumentSession()
       await supabase.auth.signOut()
     }
     document.cookie = 'nbos-session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;'

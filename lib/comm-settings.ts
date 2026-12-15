@@ -49,30 +49,12 @@ export async function loadWorkspaceCommSettings(
   let comm: Record<string, any> = {}
 
   if (supabase) {
-    if (userId) {
-      const { data } = await supabase
-        .from('company_settings')
-        .select('comm')
-        .eq('user_id', userId)
-        .maybeSingle()
-      if (data?.comm) {
-        comm = data.comm
-      }
-    }
-
-    if (!hasConfiguredCommKeys(comm)) {
-      const { data: latest } = await supabase
-        .from('company_settings')
-        .select('comm')
-        .order('updated_at', { ascending: false })
-        .limit(1)
-        .maybeSingle()
-      if (latest?.comm && hasConfiguredCommKeys(latest.comm)) {
-        comm = { ...latest.comm, ...comm }
-      }
-    }
+    const {data,error}=await supabase.from('company_settings').select('comm')
+      .order('updated_at',{ascending:false}).limit(1).maybeSingle()
+    if(error) throw error
+    return data?.comm || {}
   }
-
+  if(process.env.NODE_ENV==='production') return {}
   if (!hasConfiguredCommKeys(comm)) {
     const localComm = readLocalSettingsComm()
     if (hasConfiguredCommKeys(localComm)) {
@@ -164,8 +146,7 @@ export async function dispatchWhatsAppMessage(
     const waPhoneId = String(comm?.waPhoneId || '').trim()
 
     if (waToken.startsWith('mock_')) {
-      console.log('[MOCK WHATSAPP - META] To:', recipient, 'Message:', message)
-      return { ok: true, status: 'sent', provider: 'meta', mock: true }
+      return { ok: false, status: 'failed', provider: 'meta', error: 'Replace test credentials in Workspace Settings before sending WhatsApp messages.' }
     }
 
     if (!waToken || !waPhoneId) {
@@ -234,8 +215,7 @@ export async function dispatchWhatsAppMessage(
   const tokenVal = decrypt(comm?.twilioWaToken || '').trim()
 
   if (tokenVal.startsWith('mock_')) {
-    console.log('[MOCK WHATSAPP - TWILIO] To:', recipient, 'Message:', message)
-    return { ok: true, status: 'sent', provider: 'twilio', mock: true }
+    return { ok: false, status: 'failed', provider: 'twilio', error: 'Replace test credentials in Workspace Settings before sending WhatsApp messages.' }
   }
 
   if (!sid || !tokenVal) {
