@@ -146,7 +146,7 @@ function ClientDashboardContent() {
       if (e.key.toLowerCase() === 'n' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const target = e.target as HTMLElement | null
         const tag = target?.tagName?.toLowerCase()
-        if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return
+        if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable || document.querySelector('[role="dialog"], [role="alertdialog"]')) return
         setActiveTab('support')
         setIsSubmitModalOpen(true)
       }
@@ -430,21 +430,27 @@ function ClientDashboardContent() {
   // 2b. Independent Notifications & Support section
   const {
     data: notifData,
+    error: notificationsLoadError,
     isLoading: notifLoading,
     mutate: mutateNotifications,
   } = useSWR(
     session?.clientId ? ['client_notifications', session.clientId] : null,
-    () => fetchPortalSection('/api/client/notifications'),
-    { revalidateOnFocus: true, dedupingInterval: 30000 }
+    async () => {
+      const result = await fetchPortalSection('/api/client/notifications')
+      if (result.error || !Array.isArray(result.data)) throw new Error('Notifications unavailable')
+      return result
+    },
+    { revalidateOnFocus: true, dedupingInterval: activeTab === 'support' ? 3000 : 30000,
+      refreshInterval: activeTab === 'support' ? 15000 : 0 }
   )
 
   const notifications: ClientNotification[] = useMemo(
-    () => (notifData && Array.isArray(notifData.data) ? notifData.data : []),
+    // Support stores the team's read flag. The client's own messages are not new alerts.
+    () => (notifData?.data || []).map((row: ClientNotification) =>
+      row.type === 'support' && !row.is_read ? { ...row, is_read: true } : row),
     [notifData]
   )
-  const notifError = notifData && (notifData.error || !Array.isArray(notifData.data))
-    ? (notifData.error || 'Notifications unavailable')
-    : null
+  const notifError = notificationsLoadError ? 'Notifications unavailable' : null
 
   // 2c. Independent Meetings section
   const {
@@ -930,7 +936,7 @@ function ClientDashboardContent() {
     { id: 'projects', label: 'Projects', icon: Briefcase, badge: projects.length },
     { id: 'documents', label: 'Documents', icon: FileText, badge: docs.filter(d => d.type !== 'Invoice').length },
     { id: 'invoices', label: 'Billing', icon: Coins, badge: docs.filter(d => d.type === 'Invoice').length },
-    { id: 'support', label: 'Support', icon: HelpCircle },
+    { id: 'support', label: 'Support', icon: HelpCircle, badge: notifications.filter(n => n.type === 'support' && n.status === 'waiting_for_client').length },
     { id: 'workspace-reqs', label: 'Requirements', icon: FileSignature },
     { id: 'workspace-approvals', label: 'Client approvals', icon: UserCheck },
     { id: 'workspace-files', label: 'Project files', icon: FolderOpen },
@@ -1106,10 +1112,10 @@ function ClientDashboardContent() {
                   <span className="sr-only">Toggle theme</span>
                 </Button>
 
-                <Button type="button" size="sm" onClick={() => { setActiveTab('support'); setIsSubmitModalOpen(true) }} className="h-8 px-3 text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-none rounded-full">
+                {activeTab !== 'support' && <Button type="button" size="sm" onClick={() => { setActiveTab('support'); setIsSubmitModalOpen(true) }} className="h-8 px-3 text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-none rounded-full">
                   <Plus className="h-3.5 w-3.5" />
                   <span className="sr-only md:not-sr-only">New request</span>
-                </Button>
+                </Button>}
               </div>
             </header>
 
@@ -1217,6 +1223,7 @@ function ClientDashboardContent() {
                 onMarkRead={markClientNotificationRead}
                 onMarkAllRead={markAllClientNotificationsRead}
                 onOpenDocument={openDoc}
+                onOpenRequest={ticket => { setActiveTab('support'); setSelectedTicket(ticket) }}
                 loading={notifLoading}
                 error={notifError}
                 onRetry={() => void mutateNotifications()}
@@ -1233,7 +1240,12 @@ function ClientDashboardContent() {
               setSelectedTicket={setSelectedTicket}
               isSubmitModalOpen={isSubmitModalOpen}
               setIsSubmitModalOpen={setIsSubmitModalOpen}
-              onRefreshNotifications={async () => { await mutateNotifications() }}
+              onRefreshNotifications={patch => {
+                if (!patch) { void mutateNotifications(); return }
+                void mutateNotifications(prev => prev && Array.isArray(prev.data)
+                  ? { ...prev, data: prev.data.map((row: ClientNotification) => row.id === patch.id ? { ...row, ...patch } : row) }
+                  : prev, { revalidate: true })
+              }}
             />
 
             {activeTab === 'profile' && !currentDoc && (

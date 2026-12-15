@@ -659,9 +659,9 @@ export function HomeSection({
                       {openTicketsList.length > 0 ? `${openTicketsList.length} Active` : 'Clear'}
                     </Badge>
                   </div>
-                  <p className="text-xl font-semibold text-foreground tabular-nums-lining">{openTicketsList.length} Tickets · {statsSummary.latestNotifications} Unread</p>
+                  <p className="text-xl font-semibold text-foreground tabular-nums-lining">{openTicketsList.length} active · {statsSummary.latestNotifications} unread</p>
                   <div className="flex items-center gap-2 pt-1">
-                    <Button type="button" variant="outline" size="sm" onClick={() => onNavigate('support')} className="h-7 text-[11px] shadow-none">Support Center</Button>
+                    <Button type="button" variant="outline" size="sm" onClick={() => onNavigate('support')} className="h-7 text-[11px] shadow-none">Support</Button>
                     <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate('notifications')} className="h-7 text-[11px]">Notifications</Button>
                   </div>
                 </CardContent>

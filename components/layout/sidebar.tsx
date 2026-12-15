@@ -15,7 +15,7 @@ const navGroups = [
     items: [
       { href: '/dashboard', icon: LayoutDashboard, label: 'Overview' },
       { href: '/reports', icon: PieChart, label: 'Reports', permission: 'ads' },
-      { href: '/support', icon: LifeBuoy, label: 'Support & approvals', permission: 'support' },
+      { href: '/support', icon: LifeBuoy, label: 'Support', permission: 'support' },
     ],
   },
   {

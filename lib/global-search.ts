@@ -25,7 +25,7 @@ export const searchSources = [
   documentSource('agreements', 'Agreements', '/documents/agreements'),
   documentSource('sows', 'SOWs', '/documents/sow'),
   { table: 'meetings', category: 'Meetings', module: 'meetings', fields: ['event_type', 'client'], extraFields: ['meeting_date'], format: (r: Row) => ({ title: value(r, 'event_type', 'Consultation Meeting'), subtitle: value(r, 'meeting_date'), link: '/meetings/' + pathId(r) }) },
-  { table: 'client_notifications', category: 'Support Tickets', module: 'support', fields: ['title', 'message'], supportOnly: true, format: (r: Row) => ({ title: value(r, 'title'), subtitle: value(r, 'message').slice(0, 60), link: '/support' }) },
+  { table: 'client_notifications', category: 'Support Tickets', module: 'support', fields: ['title', 'message'], supportOnly: true, format: (r: Row) => ({ title: value(r, 'title'), subtitle: value(r, 'message').slice(0, 60), link: '/support?ticket=' + pathId(r) }) },
   { table: 'services', category: 'Services', module: 'services', fields: ['name'], format: (r: Row) => ({ title: value(r, 'name'), subtitle: 'Services Catalog', link: '/services' }) },
   { table: 'team_members', category: 'Team Members', module: 'team', fields: ['name', 'role', 'email'], format: (r: Row) => ({ title: value(r, 'name'), subtitle: value(r, 'role', 'Member'), link: '/team' }) },
   { table: 'profiles', category: 'Staff Profiles', module: 'team', fields: ['full_name', 'email'], format: (r: Row) => ({ title: value(r, 'full_name', 'Staff profile'), subtitle: value(r, 'email'), link: '/team' }) },

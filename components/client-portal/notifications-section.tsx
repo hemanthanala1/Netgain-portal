@@ -13,12 +13,13 @@ interface NotificationsSectionProps {
   onMarkRead: (id: string) => Promise<void>
   onMarkAllRead: () => Promise<void>
   onOpenDocument: (doc: ClientDoc) => void
+  onOpenRequest: (ticket: ClientNotification) => void
   loading?: boolean
   error?: string | null
   onRetry?: () => void
 }
 
-export function NotificationsSection({ notifications, docs, onMarkRead, onMarkAllRead, onOpenDocument, loading, error, onRetry }: NotificationsSectionProps) {
+export function NotificationsSection({ notifications, docs, onMarkRead, onMarkAllRead, onOpenDocument, onOpenRequest, loading, error, onRetry }: NotificationsSectionProps) {
   if (error) {
     return <SectionErrorBanner message={error} onRetry={onRetry} />
   }
@@ -62,7 +63,8 @@ export function NotificationsSection({ notifications, docs, onMarkRead, onMarkAl
                   <p className={`text-xs font-semibold ${notif.is_read ? 'text-foreground/90' : 'text-foreground'}`}>{notif.title}</p>
                   {!notif.is_read && <span className="h-2 w-2 rounded-full bg-primary shrink-0" />}
                 </div>
-                <p className="text-xs text-muted-foreground mt-1 leading-relaxed whitespace-pre-line">{notif.message}</p>
+                <p className="text-xs text-muted-foreground mt-1 leading-relaxed whitespace-pre-line">{notif.type === 'support' && notif.reply || notif.message}</p>
+                {notif.type === 'support' && <Button size="sm" variant="link" className="relative z-20 px-0" onClick={() => onOpenRequest(notif)}>Open request</Button>}
                 {linkedDoc && <Button size="sm" variant="link" className="relative z-20 px-0" onClick={() => { if (!notif.is_read) onMarkRead(notif.id); onOpenDocument(linkedDoc) }}>Open document</Button>}
                 <p className="text-[10px] text-muted-foreground mt-2 font-sans tabular-nums-lining">{formatDate(notif.created_at)}</p>
               </div>
