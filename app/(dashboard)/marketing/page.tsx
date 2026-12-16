@@ -1,5 +1,6 @@
 'use client'
 
+import { DocumentActivitySummary, DocumentVisibilityHint } from '@/components/ui/document-activity-summary'
 import { requireSavedRow } from '@/lib/confirmed-write'
 import { Suspense, useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
@@ -376,19 +377,8 @@ function MarketingIntelligencePageContent() {
             <CardContent className="p-5">
               <div className="flex items-start justify-between">
                 <div>
-                  <span className="font-sans tabular-nums-lining text-xs text-cyan-400">{r.docId}</span>
-                  {r.published ? (
-                    <div className="flex items-center gap-1.5 mt-1 text-[10px]">
-                      <span className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${r.visibility_status === 'hidden' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-purple-500/10 text-purple-400 border-purple-500/20'}`} title={r.visibility_status === 'hidden' ? 'Hidden from Client Portal' : 'Published to Client Portal'}>
-                        <Globe className="h-2.5 w-2.5" />
-                        {r.visibility_status === 'hidden' ? 'Hidden' : `Published · V${r.published_version || 1}`}
-                      </span>
-                      {r.viewed_at && <span className="text-blue-400 font-medium border border-blue-500/20 bg-blue-500/5 px-1 py-0.5 rounded" title={`Viewed at ${formatDate(r.viewed_at)}`}>Opened</span>}
-                      {r.downloaded_at && <span className="text-green-400 font-medium border border-green-500/20 bg-green-500/5 px-1 py-0.5 rounded" title={`Downloaded at ${formatDate(r.downloaded_at)}`}>Download served</span>}
-                    </div>
-                  ) : (
-                    <div className="text-[10px] text-muted-foreground mt-1">Not Published</div>
-                  )}
+                  <span className="font-sans tabular-nums-lining text-xs font-semibold text-foreground">{r.docId}</span>
+                  <DocumentVisibilityHint document={r} />
                   <h3 className="font-semibold text-sm mt-1">{r.client}</h3>
                   <p className="text-xs text-muted-foreground">Period: {r.period}</p>
                   <div className="flex gap-1 mt-2 flex-wrap">
@@ -523,6 +513,7 @@ function MarketingIntelligencePageContent() {
               <TabsTrigger value="versions" className="hidden sm:block">Versions</TabsTrigger>
             </TabsList>
             <TabsContent value="overview" className="mt-4 space-y-4">
+            {detailReport && <DocumentActivitySummary document={detailReport} />}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <Card><CardContent className="p-3"><p className="text-[10px] text-muted-foreground">Client</p><p className="text-sm font-bold">{detailReport?.client}</p></CardContent></Card>
                 <Card><CardContent className="p-3"><p className="text-[10px] text-muted-foreground">Period</p><p className="text-sm font-bold">{detailReport?.period}</p></CardContent></Card>

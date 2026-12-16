@@ -1,5 +1,6 @@
 'use client'
 
+import { DocumentActivitySummary, DocumentVisibilityHint } from '@/components/ui/document-activity-summary'
 import { DOCUMENT_STATUS_LABELS as STATUS_LABELS, documentStatus, documentStatusLabel } from '@/lib/document-status'
 import { requireSavedRow } from '@/lib/confirmed-write'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
@@ -152,20 +153,8 @@ function AgreementsPageContent() {
       sticky: true,
       cell: (a: Agreement) => (
         <div>
-          <span className="font-sans tabular-nums-lining text-xs text-primary dark:text-orchid font-semibold">{a.docId}</span>
-          {a.published ? (
-            <div className="mt-1 flex max-w-56 flex-wrap items-center gap-1 text-[10px] [&>span]:whitespace-nowrap">
-              <span className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${a.visibility_status === 'hidden' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-purple-500/10 text-purple-400 border-purple-500/20'}`} title={a.visibility_status === 'hidden' ? 'Hidden from Client Portal' : 'Published to Client Portal'}>
-                <Globe className="h-2.5 w-2.5" />
-                {a.visibility_status === 'hidden' ? 'Hidden' : `Published · V${a.published_version || 1}`}
-              </span>
-              {a.viewed_at && <span className="text-blue-400 font-medium border border-blue-500/20 bg-blue-500/5 px-1 py-0.5 rounded" title={`PDF opened at ${formatDate(a.viewed_at)}`} >Opened</span>}
-              {a.downloaded_at && <span className="text-green-400 font-medium border border-green-500/20 bg-green-500/5 px-1 py-0.5 rounded" title={`Downloaded at ${formatDate(a.downloaded_at)}`}>Download served</span>}
-              {a.signed_at && <span className="text-emerald-400 font-medium border border-emerald-500/20 bg-emerald-500/5 px-1 py-0.5 rounded" title={`Signed at ${formatDate(a.signed_at)}`}>Signed</span>}
-            </div>
-          ) : (
-            <div className="text-[10px] text-muted-foreground mt-1">Not Published</div>
-          )}
+          <span className="font-sans tabular-nums-lining text-xs font-semibold text-foreground">{a.docId}</span>
+          <DocumentVisibilityHint document={a} />
           {a.status === 'needs revision' && (
             <div className="mt-1.5 text-[10px] bg-amber-500/10 border border-amber-500/20 rounded px-2 py-1 text-amber-400 font-semibold flex items-center gap-1">
               <AlertTriangle className="inline-block size-4 shrink-0 align-text-bottom" /> Client requested changes
@@ -1650,6 +1639,7 @@ function AgreementsPageContent() {
             <p className="text-xs text-muted-foreground mt-1">{historyDoc?.client} · Saved PDF editions appear alongside activity</p>
           </DialogHeader>
           <div className="space-y-2 py-4 max-h-[50vh] overflow-y-auto">
+            {historyDoc && <DocumentActivitySummary document={historyDoc} />}
             {/* Show revision notes prominently if status is needs revision */}
             {historyDoc?.status === 'needs revision' && (() => {
               const revEntry = historyDoc.history.slice().reverse().find(h => h.action.startsWith('Client requested changes'))

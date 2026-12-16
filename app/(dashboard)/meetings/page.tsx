@@ -426,23 +426,17 @@ function MeetingsListContent() {
         title="Meetings"
         description="Schedule Google Meet calls, sync Google Calendar, and manage all client meetings in one place."
         breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Meetings' }]}
-        primaryAction={{
-          label: syncing ? 'Syncing...' : 'Sync Calendar',
-          onClick: handleSyncGoogle,
-          icon: RefreshCw,
-          disabled: syncing || loading || !googleConnected,
-        }}
         secondaryActions={
-          <div className="flex items-center gap-2">
-            <Button variant="default" onClick={() => setShowAddModal(true)}>
-              <Plus className="h-4 w-4 mr-2" />
+          <div className="flex w-full min-w-0 flex-wrap items-stretch gap-2 sm:w-auto">
+            <Button variant="default" onClick={() => setShowAddModal(true)}
+              className="h-11 min-w-0 flex-[1_1_10rem] whitespace-normal sm:h-9 sm:flex-none">
+              <Plus className="h-4 w-4" />
               Schedule Meeting
             </Button>
             {bookingUrl && (
-              <Button variant="outline" asChild className="border-primary/25 text-primary dark:text-orchid hover:bg-primary/10">
+              <Button variant="outline" asChild className="h-11 min-w-0 flex-[1_1_7rem] whitespace-normal border-primary/25 text-primary hover:bg-primary/10 dark:text-orchid sm:h-9 sm:flex-none">
                 <a href={bookingUrl} target="_blank" rel="noopener noreferrer">
-                  <Calendar className="mr-2 h-4 w-4" />
-                  Booking Page
+                  <Calendar className="h-4 w-4" />Booking Page
                 </a>
               </Button>
             )}

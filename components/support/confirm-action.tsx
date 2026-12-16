@@ -1,5 +1,6 @@
 'use client'
 
+import { FormActions } from '@/components/ui/form-actions'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 
@@ -15,10 +16,10 @@ export function ConfirmAction({ action, cancel, confirm }: {
         <DialogDescription>
           {close ? 'You can still read the conversation. To get more help, you’ll need a new request.' : 'Your draft will be lost.'}
         </DialogDescription>
-        <div className="flex flex-wrap justify-end gap-2">
+        <FormActions>
           <Button variant="outline" onClick={cancel}>Cancel</Button>
           <Button variant="destructive" onClick={confirm}>{close ? 'Close request' : 'Discard'}</Button>
-        </div>
+        </FormActions>
       </DialogContent>
     </Dialog>
   )

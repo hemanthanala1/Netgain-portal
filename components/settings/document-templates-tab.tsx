@@ -1,5 +1,6 @@
 'use client'
 
+import { FormActions } from '@/components/ui/form-actions'
 import { UploadPicker } from '@/components/ui/upload-picker'
 
 import React, { useState, useEffect, useMemo, useRef } from 'react'
@@ -914,7 +915,7 @@ export function DocumentTemplatesTab({onDefaultChange}:{onDefaultChange?:(catego
               </div>}
             </div>
 
-            <div className="px-5 py-3 border-t border-border flex items-center justify-end gap-2 bg-muted/20">
+            <FormActions className="px-5 py-3 border-t border-border bg-muted/20">
               <Button
                 variant="ghost"
                 size="sm"
@@ -942,7 +943,7 @@ export function DocumentTemplatesTab({onDefaultChange}:{onDefaultChange?:(catego
                   </>
                 )}
               </Button>
-            </div>
+            </FormActions>
           </div>
         </div>
       )}
@@ -966,7 +967,7 @@ export function DocumentTemplatesTab({onDefaultChange}:{onDefaultChange?:(catego
               </div>
             </div>
 
-            <div className="px-5 py-3 border-t border-border flex items-center justify-end gap-2 bg-muted/20">
+            <FormActions className="px-5 py-3 border-t border-border bg-muted/20">
               <Button
                 variant="ghost"
                 size="sm"
@@ -992,7 +993,7 @@ export function DocumentTemplatesTab({onDefaultChange}:{onDefaultChange?:(catego
                   'Confirm Removal'
                 )}
               </Button>
-            </div>
+            </FormActions>
           </div>
         </div>
       )}
