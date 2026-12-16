@@ -702,7 +702,7 @@ function VaultListContent() {
       ) : (
         <>
           {/* Folder Grouping Tabs */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="Document folders" className="flex flex-wrap items-center gap-2">
             {folders.map(folder => {
               const Icon = folder.icon
               const isActive = selectedFolder === folder.id
@@ -713,16 +713,17 @@ function VaultListContent() {
                   type="button"
                   size="sm"
                   variant="outline"
+                  aria-pressed={isActive}
                   onClick={() => setSelectedFolder(folder.id)}
                   className={`flex items-center gap-2 h-8 px-3.5 rounded-lg text-xs font-medium whitespace-nowrap ${
                     isActive 
-                      ? 'bg-primary/10 border-primary/40 text-primary font-semibold hover:bg-primary/15 hover:text-primary' 
+                      ? 'bg-orchid/10 border-orchid/60 text-orchid font-semibold hover:bg-orchid/20 hover:text-orchid'
                       : 'bg-card border-border text-muted-foreground hover:text-foreground hover:bg-accent'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
                   {folder.label}
-                  <Badge variant="secondary" className={`ml-0.5 text-[10px] px-1.5 py-0 border-0 ${isActive ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'}`}>
+                  <Badge variant="secondary" className={`ml-0.5 text-[10px] px-1.5 py-0 border-0 ${isActive ? 'bg-orchid/10 text-orchid' : 'bg-muted text-muted-foreground'}`}>
                     {count}
                   </Badge>
                 </Button>
