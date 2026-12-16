@@ -19,10 +19,6 @@ import { FormInput, FormTextarea, FormSelect } from '@/components/ui/form-inputs
 import { DeleteDialog } from '@/components/ui/dialog-variants'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Progress } from '@/components/ui/progress'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Slider } from '@/components/ui/slider'
@@ -2911,31 +2907,22 @@ function CampaignStrategyPageContent() {
                 ))}
               </TabsList>
               {viewRoleMode === 'admin' && (
-                <DropdownMenu modal={false}>
-                  <DropdownMenuTrigger asChild>
-                    <Button type="button" variant="outline" size="sm" className={workspaceStyles.more} data-selected={Boolean(activeSecondary)}>
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{activeSecondary?.label ?? 'More sections'}</span>
-                      {pendingWorkLogs > 0 && <span aria-label={pendingWorkLogs + ' pending work logs'} className="rounded-full bg-orchid/10 px-1.5 text-[10px] text-orchid">{pendingWorkLogs}</span>}
-                      <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" sideOffset={6} className="max-h-[min(65dvh,var(--radix-dropdown-menu-content-available-height))] w-60 max-w-[calc(100vw-2rem)] overflow-y-auto">
-                    <DropdownMenuLabel className="text-xs">Workspace &amp; Execution</DropdownMenuLabel>
-                    {secondaryStaffTabs.slice(0, 4).map(tab => (
-                      <DropdownMenuItem key={tab.value} onSelect={() => setActiveTab(tab.value)}>{tab.label}</DropdownMenuItem>
-                    ))}
-                    <DropdownMenuSeparator />
-                    <DropdownMenuLabel className="text-xs">Internal Staff Views</DropdownMenuLabel>
-                    {secondaryStaffTabs.slice(4).map(tab => (
-                      <DropdownMenuItem key={tab.value} onSelect={() => setActiveTab(tab.value)}>
-                        {tab.label}
-                        {tab.value === 'workspace-approvals' && pendingWorkLogs > 0 && (
-                          <span className="ml-auto rounded-full bg-orchid/10 px-1.5 text-xs text-orchid">{pendingWorkLogs}</span>
-                        )}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                <div className="relative min-w-0 max-w-[42%] shrink-0">
+                  <select aria-label="More workspace sections" value={activeSecondary?.value ?? ''} onChange={event => setActiveTab(event.target.value)} className={workspaceStyles.more} data-selected={Boolean(activeSecondary)}>
+                    <option value="" disabled>More sections</option>
+                    <optgroup label="Workspace &amp; Execution">
+                      {secondaryStaffTabs.slice(0, 4).map(tab => <option key={tab.value} value={tab.value}>{tab.label}</option>)}
+                    </optgroup>
+                    <optgroup label="Internal Staff Views">
+                      {secondaryStaffTabs.slice(4).map(tab => (
+                        <option key={tab.value} value={tab.value}>
+                          {tab.label}{tab.value === 'workspace-approvals' && pendingWorkLogs > 0 ? ' (' + pendingWorkLogs + ' pending)' : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                  <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                </div>
               )}
             </div>
 

@@ -52,7 +52,7 @@
 }
 .roleOptions button.roleOption[data-state="on"],
 .desktopNavigation button.tab[data-state="active"],
-.desktopNavigation button.more[data-selected="true"] {
+.desktopNavigation .more[data-selected="true"] {
   background: hsl(var(--orchid-soft));
   color: hsl(var(--orchid));
   border-color: hsl(var(--orchid) / .38);
@@ -61,7 +61,24 @@
 .roleOptions button.roleOption[data-state="on"] { box-shadow: inset 0 0 0 1px hsl(var(--orchid) / .32); }
 .desktopNavigation { display: flex; gap: .55rem; min-width: 0; align-items: flex-start; }
 .desktopNavigation button.tab { min-height: 36px; padding-inline: .7rem; border-radius: .55rem; box-shadow: none; }
-.desktopNavigation button.more { flex: none; max-width: 32%; min-height: 46px; height: auto; white-space: normal; text-align: left; padding: .45rem .7rem; }
+.desktopNavigation .more {
+  width: 100%;
+  min-height: 46px;
+  min-width: 0;
+  max-width: min(14rem, 100%);
+  padding: .45rem 2rem .45rem .7rem;
+  appearance: none;
+  border: 1px solid hsl(var(--input));
+  border-radius: .7rem;
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  text-overflow: ellipsis;
+  font-size: .8rem;
+  font-weight: 600;
+}
+.desktopNavigation .more option,
+.desktopNavigation .more optgroup { color: hsl(var(--foreground)); background: hsl(var(--card)); }
+.desktopNavigation .more:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .mobileNavigation { display: none; }
 .sectionSelect {
   display: block;
