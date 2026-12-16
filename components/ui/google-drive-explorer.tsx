@@ -1751,8 +1751,8 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
 
       {/* Upload File Modal */}
       <Dialog open={uploadModalOpen} onOpenChange={setUploadModalOpen}>
-        <DialogContent className="max-h-[85dvh] max-w-md grid-cols-[minmax(0,1fr)] overflow-y-auto overscroll-contain border-border bg-card p-4 shadow-2xl sm:p-6">
-          <DialogHeader className="border-b border-border/50 pb-3 pr-8 text-left">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-md grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden border-border bg-card p-0 shadow-2xl sm:max-h-[85dvh]">
+          <DialogHeader className="border-b border-border/50 px-4 py-3 pr-12 text-left sm:px-6 sm:pr-12">
             <DialogTitle className="text-sm font-bold text-foreground flex items-start gap-2 leading-snug">
               <Upload className="h-4 w-4 text-gold" /> Upload File to Workspace
             </DialogTitle>
@@ -1761,7 +1761,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
             </DialogDescription>
           </DialogHeader>
 
-          <div className="min-w-0 space-y-4 text-xs">
+          <div data-upload-scroll className="min-h-0 min-w-0 space-y-4 overflow-y-auto overscroll-contain px-4 py-3 text-xs sm:px-6 sm:py-4">
             {!driveBatch.length && <FileUpload
               busy={actioning}
               label="Choose a file"
@@ -1896,8 +1896,8 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
             )}
           </div>
 
-          <DialogFooter className="grid grid-cols-1 gap-2 border-t border-border/50 pt-3 sm:grid-cols-[auto_auto] sm:justify-end sm:space-x-0">
-            <Button variant="outline" size="sm" className="order-last h-11 w-full text-xs sm:order-none sm:h-9 sm:w-auto" onClick={() => { setUploadModalOpen(false); setSelectedUploadFile(null); setDriveBatch([]); }}>
+          <DialogFooter className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 border-t border-border/50 bg-card px-4 py-3 sm:grid-cols-[auto_auto] sm:justify-end sm:space-x-0 sm:px-6">
+            <Button variant="outline" size="sm" className="h-11 w-full text-xs sm:h-9 sm:w-auto" onClick={() => { setUploadModalOpen(false); setSelectedUploadFile(null); setDriveBatch([]); }}>
               Cancel
             </Button>
             <Button variant="gold" size="sm" className="h-11 w-full px-4 text-xs font-bold sm:h-9 sm:w-auto" onClick={handleExecuteUpload} disabled={actioning || !selectedUploadFile}>

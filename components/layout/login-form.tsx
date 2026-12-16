@@ -42,8 +42,8 @@ export function LoginForm({ client, loading, email, password, setEmail, setPassw
   return (
     <main className="relative isolate flex min-h-[100svh] flex-col bg-[#f5f6f4] dark:bg-[#0a100f]">
       <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden" aria-hidden="true">
-        <img src="/netgain-landscape.webp" alt="" fetchPriority="low"
-          className="absolute bottom-0 left-1/2 h-[clamp(210px,30vw,48vh)] w-full min-w-[700px] -translate-x-1/2 max-sm:h-[245px] max-sm:left-0 max-sm:translate-x-0 dark:brightness-[.36] dark:hue-rotate-[66deg] dark:saturate-50" />
+        <div style={{ backgroundImage: 'url("/netgain-landscape.webp")' }}
+          className="absolute bottom-0 left-1/2 h-[clamp(210px,30vw,48vh)] w-full min-w-[700px] -translate-x-1/2 bg-no-repeat bg-[length:100%_100%] max-sm:h-[245px] max-sm:left-0 max-sm:translate-x-0 dark:brightness-[.36] dark:hue-rotate-[66deg] dark:saturate-50" />
       </div>
       <header className="mx-auto grid w-full max-w-screen-2xl grid-cols-[1fr_auto_1fr] items-center px-4 py-4 sm:px-10 sm:py-7">
         <Button type="button" variant="ghost" size="icon" aria-label="Switch theme"

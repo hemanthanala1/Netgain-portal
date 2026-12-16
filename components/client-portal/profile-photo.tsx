@@ -13,7 +13,6 @@ const endpoint = '/api/client/avatar'
 export function useProfilePhoto(accountId?: string) {
   const [photo, setPhoto] = useState<{ id: string; src: string }>()
   const [error, setError] = useState('')
-  const [status, setStatus] = useState('')
   const [action, setAction] = useState<'upload' | 'remove' | null>(null)
   const busy = !!action
   const current = photo?.id === accountId ? photo?.src : ''
@@ -36,26 +35,26 @@ export function useProfilePhoto(accountId?: string) {
   }, [current])
 
   async function update(file: File | null) {
-    if (!accountId || busy) return
-    setStatus('')
+    if (!accountId || busy) return false
     setError('')
     if (file && (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 3 * 1024 * 1024)) {
       setError('Choose a JPEG, PNG or WebP photo up to 3 MB.')
-      return
+      return false
     }
     setAction(file ? 'upload' : 'remove')
     try {
       const res = await fetch(endpoint, { method: file ? 'POST' : 'DELETE', body: file })
       if (!res.ok) throw new Error((await res.json()).error)
       setPhoto({ id: accountId, src: file ? URL.createObjectURL(await res.blob()) : '' })
-      setStatus(file ? 'Photo saved' : 'Photo removed')
+      return true
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update photo')
+      return false
     } finally {
       setAction(null)
     }
   }
-  return { src: current || '', busy, uploading: action === 'upload', removing: action === 'remove', error, status, update, loading: !!accountId && photo?.id !== accountId && !error }
+  return { src: current || '', busy, uploading: action === 'upload', removing: action === 'remove', error, update, loading: !!accountId && photo?.id !== accountId && !error }
 }
 
 export function ProfilePicture({ src, name, small = false }: { src: string; name: string; small?: boolean }) {
@@ -66,21 +65,28 @@ export function ProfilePicture({ src, name, small = false }: { src: string; name
 }
 
 export function PhotoEditor({ photo, name }: { photo: ReturnType<typeof useProfilePhoto>; name: string }) {
-  const justRemoved = photo.status === 'Photo removed'
-  const [dismissed, setDismissed] = useState(false)
+  // Action feedback belongs to the editor, not the shared account photo state.
+  const [notice, setNotice] = useState<'Photo saved' | 'Photo removed' | null>(null)
+  const justRemoved = notice === 'Photo removed'
   const uploadButton = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
   useEffect(() => {
-    if (!justRemoved) return
-    if (restoreFocus.current) {
+    if (!notice) return
+    if (justRemoved && restoreFocus.current) {
       uploadButton.current?.focus()
       restoreFocus.current = false
     }
-    const timer = window.setTimeout(() => setDismissed(true), 850)
+    const timer = window.setTimeout(() => setNotice(null), justRemoved ? 850 : 1500)
     return () => window.clearTimeout(timer)
-  }, [justRemoved])
+  }, [justRemoved, notice])
 
-  const showingRemoval = !!photo.src || photo.removing || (justRemoved && !dismissed)
+  async function updatePhoto(file: File | null) {
+    setNotice(null)
+    const saved = await photo.update(file)
+    if (saved) setNotice(file ? 'Photo saved' : 'Photo removed')
+  }
+
+  const showingRemoval = !!photo.src || photo.removing || justRemoved
   const removalPhase = photo.removing ? 'removing' : justRemoved ? 'removed' : 'idle'
 
   return <div className="grid min-w-0 gap-4 rounded-2xl border bg-card p-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start sm:gap-5 sm:p-5">
@@ -91,14 +97,13 @@ export function PhotoEditor({ photo, name }: { photo: ReturnType<typeof useProfi
       <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap">
         <UploadPicker compact fullWidth accept="image/jpeg,image/png,image/webp" label={photo.src ? 'Change photo' : 'Upload photo'}
           busy={photo.uploading} disabled={photo.busy || photo.loading} busyLabel="Updating photo…" buttonRef={uploadButton}
-          count={photo.src && photo.status === 'Photo saved' ? 1 : 0} onPick={files => void photo.update(files[0])} />
+          count={photo.src && notice === 'Photo saved' ? 1 : 0} onPick={files => void updatePhoto(files[0])} />
         {showingRemoval && <Button type="button" size="sm" variant="outline"
           className="min-h-12 w-full justify-start gap-2 rounded-xl px-3 text-destructive hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive disabled:opacity-100 sm:w-auto"
           aria-busy={photo.removing} disabled={photo.busy || justRemoved}
           onClick={event => {
             restoreFocus.current = event.detail === 0
-            setDismissed(false)
-            void photo.update(null)
+            void updatePhoto(null)
           }}>
           <span className={styles.scene} aria-hidden="true" data-phase={removalPhase}>
             {justRemoved ? <span className={styles.done}><Check /></span> : <>
@@ -110,7 +115,7 @@ export function PhotoEditor({ photo, name }: { photo: ReturnType<typeof useProfi
         </Button>}
       </div>
       {photo.error && <p role="alert" className="text-xs text-destructive">{photo.error}</p>}
-      <p role="status" className="text-xs text-orchid">{photo.status}</p>
+      <p role="status" className="text-xs text-orchid">{notice}</p>
     </div>
   </div>
 }
