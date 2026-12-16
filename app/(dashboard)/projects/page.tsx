@@ -2882,7 +2882,7 @@ function CampaignStrategyPageContent() {
                 <span className={`rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${statusColors[detailProject?.status || 'planned']}`}>{detailProject?.status}</span>
               </div>
             </div>
-          <Tabs value={activeTab} onValueChange={setActiveTab} aria-label="Project workspace" className="w-full min-w-0">
+          <Tabs value={activeTab} onValueChange={setActiveTab} activationMode="manual" aria-label="Project workspace" className="w-full min-w-0">
             <div className={workspaceStyles.mobileNavigation}>
               <label htmlFor="project-workspace-section" className="text-xs font-semibold text-muted-foreground">Workspace section</label>
               <div className="relative">
@@ -2911,7 +2911,7 @@ function CampaignStrategyPageContent() {
                 ))}
               </TabsList>
               {viewRoleMode === 'admin' && (
-                <DropdownMenu>
+                <DropdownMenu modal={false}>
                   <DropdownMenuTrigger asChild>
                     <Button type="button" variant="outline" size="sm" className={workspaceStyles.more} data-selected={Boolean(activeSecondary)}>
                       <span className="min-w-0 [overflow-wrap:anywhere]">{activeSecondary?.label ?? 'More sections'}</span>

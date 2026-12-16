@@ -1207,9 +1207,9 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
         
         {/* Explorer Toolbar controls */}
         <div className="p-4 border-b border-border space-y-3">
-          <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+          <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
             {/* Search */}
-            <div className="relative min-w-0 flex-1 md:basis-52">
+            <div className="relative min-w-0 flex-1 lg:basis-52">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input 
                 placeholder="Search project files..." 
@@ -1220,12 +1220,12 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
             </div>
 
             {/* Filter buttons row */}
-            <div className="grid min-w-0 grid-cols-2 gap-2 text-xs md:flex md:flex-wrap md:justify-end">
+            <div className="grid min-w-0 grid-cols-2 gap-2 text-xs lg:flex lg:flex-wrap lg:justify-end">
               
               {/* Provider Filter */}
               {workspace?.linked && workspace.verified && (
                 <Select value={providerFilter} onValueChange={(v: any) => setProviderFilter(v)}>
-                  <SelectTrigger aria-label="Storage source" className="min-h-11 md:min-h-9 w-full min-w-0 md:w-36"><SelectValue placeholder="Storage Source" /></SelectTrigger>
+                  <SelectTrigger aria-label="Storage source" className="min-h-11 lg:min-h-9 w-full min-w-0 lg:w-36"><SelectValue placeholder="Storage Source" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Storage</SelectItem>
                     <SelectItem value="internal">Netgain Internal</SelectItem>
@@ -1236,7 +1236,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
 
               {/* Type Filter */}
               <Select value={fileTypeFilter} onValueChange={setFileTypeFilter}>
-                <SelectTrigger aria-label="File type" className="min-h-11 md:min-h-9 w-full min-w-0 md:w-32"><SelectValue placeholder="File Type" /></SelectTrigger>
+                <SelectTrigger aria-label="File type" className="min-h-11 lg:min-h-9 w-full min-w-0 lg:w-32"><SelectValue placeholder="File Type" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Files</SelectItem>
                   <SelectItem value="folders">Folders Only</SelectItem>
@@ -1248,7 +1248,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
 
               {/* Sort By */}
               <Select value={sortBy} onValueChange={(v: any) => setSortBy(v)}>
-                <SelectTrigger aria-label="Sort files" className="min-h-11 md:min-h-9 w-full min-w-0 md:w-32"><SelectValue placeholder="Sort By" /></SelectTrigger>
+                <SelectTrigger aria-label="Sort files" className="min-h-11 lg:min-h-9 w-full min-w-0 lg:w-32"><SelectValue placeholder="Sort By" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="name">Name</SelectItem>
                   <SelectItem value="date">Date</SelectItem>
@@ -1257,12 +1257,12 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
               </Select>
 
               {/* Grid/List switch */}
-              <div className="flex min-w-0 overflow-hidden rounded-lg border border-border md:shrink-0">
+              <div className="flex min-w-0 overflow-hidden rounded-lg border border-border lg:shrink-0">
                 <Button 
                   variant={viewMode === 'list' ? 'secondary' : 'ghost'} 
                   size="icon" 
                   onClick={() => setViewMode('list')}
-                  className="min-h-11 min-w-0 flex-1 rounded-none md:size-9 md:min-h-9 md:flex-none"
+                  className="min-h-11 min-w-0 flex-1 rounded-none lg:size-9 lg:min-h-9 lg:flex-none"
                   aria-label="List view"
                 >
                   <List className="h-4 w-4" />
@@ -1271,7 +1271,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                   variant={viewMode === 'grid' ? 'secondary' : 'ghost'} 
                   size="icon" 
                   onClick={() => setViewMode('grid')}
-                  className="min-h-11 min-w-0 flex-1 rounded-none md:size-9 md:min-h-9 md:flex-none"
+                  className="min-h-11 min-w-0 flex-1 rounded-none lg:size-9 lg:min-h-9 lg:flex-none"
                   aria-label="Grid view"
                 >
                   <Grid className="h-4 w-4" />
@@ -1285,7 +1285,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                   size="sm"
                   onClick={handleSyncFromDrive}
                   disabled={loading || syncing}
-                  className="col-span-2 min-h-11 min-w-0 whitespace-normal border-border text-xs hover:bg-orchid-soft hover:text-orchid md:min-h-9"
+                  className="col-span-2 min-h-11 min-w-0 whitespace-normal border-border text-xs hover:bg-orchid-soft hover:text-orchid lg:min-h-9"
                   title="Sync live files & folders from Google Drive"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
@@ -1299,7 +1299,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                 size="sm"
                 onClick={() => setUploadModalOpen(true)}
                 disabled={actioning}
-                className="col-span-2 min-h-11 min-w-0 whitespace-normal text-xs font-semibold md:min-h-9"
+                className="col-span-2 min-h-11 min-w-0 whitespace-normal text-xs font-semibold lg:min-h-9"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Upload File
@@ -1311,7 +1311,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                   variant="outline" 
                   size="sm" 
                   onClick={() => setCreateFolderOpen(true)}
-                  className="col-span-2 min-h-11 min-w-0 whitespace-normal border-orchid/40 text-xs font-semibold text-orchid hover:bg-orchid-soft hover:text-orchid md:min-h-9"
+                  className="col-span-2 min-h-11 min-w-0 whitespace-normal border-orchid/40 text-xs font-semibold text-orchid hover:bg-orchid-soft hover:text-orchid lg:min-h-9"
                 >
                   <Folder className="h-3.5 w-3.5" />
                   New Folder
