@@ -39,7 +39,9 @@ export function renderClientDocumentStatusBadge(status: string) {
     ? 'text-emerald-700 dark:text-emerald-400 border-emerald-500/25 bg-emerald-500/10'
     : ['overdue', 'needs revision', 'rejected'].includes(status)
       ? 'text-rose-700 dark:text-rose-400 border-rose-500/25 bg-rose-500/10'
-      : 'text-muted-foreground border-border bg-muted'
+      : status === 'payment due'
+        ? 'text-amber-800 dark:text-amber-400 border-amber-500/30 bg-amber-500/10'
+        : 'text-muted-foreground border-border bg-muted'
   return <Badge className={`text-[10px] ${color}`}>{documentStatusLabel(status)}</Badge>
 }
 

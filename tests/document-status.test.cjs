@@ -136,3 +136,14 @@ test('a resolved PDF link stays bound to one visible document and expires before
   assert.equal(await documentReadAudience({}, doc, 'Invoice', { ...link, expires_at: '2000-01-01' }), null)
   assert.equal(lookups, 1)
 })
+
+test('client billing does not mix paid, due and void invoices', () => {
+  const { clientInvoicePaymentState, documentStatus } = load('lib/document-status.ts');
+  const paid = { status: 'Sent', paid_at: '2026-12-08' };
+  assert.equal(clientInvoicePaymentState(paid), 'paid');
+  assert.equal(clientInvoicePaymentState({ status: ' PAID ' }), 'paid');
+  assert.equal(clientInvoicePaymentState({ status: 'Published', due_date: '2050-12-10' }), 'unpaid');
+  assert.equal(clientInvoicePaymentState({ status: 'Overdue' }), 'unpaid');
+  assert.equal(clientInvoicePaymentState({ ...paid, status: 'Void' }), 'other');
+  assert.equal(documentStatus('Invoice', { ...paid, status: 'Canceled' }, true), 'cancelled');
+});

@@ -24,6 +24,10 @@ interface StackedBarCardProps {
   subtitle?: string
   primaryLabel?: string
   secondaryLabel?: string
+  showSecondary?: boolean
+  layout?: 'stacked' | 'grouped'
+  primaryColorClass?: string
+  secondaryColorClass?: string
   data: StackedBarPoint[]
   rightSlot?: React.ReactNode
   valueFormatter?: (v: number) => string
@@ -36,6 +40,10 @@ export function StackedBarCard({
   subtitle,
   primaryLabel = 'Primary',
   secondaryLabel = 'Secondary',
+  showSecondary,
+  layout = 'stacked',
+  primaryColorClass = 'bg-[#27272A] dark:bg-[#71717a]',
+  secondaryColorClass = 'bg-[#087f70]',
   data,
   rightSlot,
   valueFormatter = (v) => String(v),
@@ -43,16 +51,16 @@ export function StackedBarCard({
   className,
 }: StackedBarCardProps) {
   const maxVal = React.useMemo(() => {
-    const m = Math.max(...data.map((d) => (d.primary || 0) + (d.secondary || 0)), 1)
+    const m = Math.max(...data.map((d) => layout === 'grouped' ? Math.max(d.primary || 0, d.secondary || 0) : (d.primary || 0) + (d.secondary || 0)), 1)
     return m
-  }, [data])
+  }, [data, layout])
 
   const yTicks = React.useMemo(() => {
     return [1, 0.75, 0.5, 0.25, 0].map(ratio => valueFormatter(maxVal * ratio))
   }, [maxVal, valueFormatter])
 
   const hasValues = data.some(point => point.primary > 0 || (point.secondary || 0) > 0)
-  const hasSecondary = data.some((d) => (d.secondary || 0) > 0)
+  const hasSecondary = showSecondary ?? data.some((d) => (d.secondary || 0) > 0)
 
   return (
     <Card className={cn('bg-card', className)}>
@@ -71,12 +79,12 @@ export function StackedBarCard({
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-[2px] bg-[#27272A] dark:bg-[#71717a]" />
+              <span className={cn('h-2 w-2 rounded-[2px]', primaryColorClass)} />
               {primaryLabel}
             </span>
             {hasSecondary && (
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-[2px] bg-[#087f70]" />
+                <span className={cn('h-2 w-2 rounded-[2px]', secondaryColorClass)} />
                 {secondaryLabel}
               </span>
             )}
@@ -118,12 +126,20 @@ export function StackedBarCard({
                   return (
                     <Tooltip key={`${point.label}-${idx}`}>
                       <TooltipTrigger asChild>
-                        <div className="relative h-full flex flex-col justify-end group cursor-default z-10">
+                        <div
+                          className="relative flex h-full flex-col justify-end group cursor-default z-10"
+                          tabIndex={layout === 'grouped' ? 0 : undefined}
+                          aria-label={layout === 'grouped' ? `${point.label}: ${primaryLabel} ${valueFormatter(point.primary)}${hasSecondary ? `, ${secondaryLabel} ${valueFormatter(point.secondary || 0)}` : ''}` : undefined}
+                        >
                           {/* Hatched full-height slot track */}
                           <div className="absolute inset-0 rounded-t-[8px] hatched-bar-track opacity-80 group-hover:opacity-100 transition-opacity" />
 
-                          {/* Filled Stacked Bar */}
-                          {total > 0 && (
+                          {layout === 'grouped' ? (
+                            <div className="relative flex h-full items-end justify-center gap-1 px-1 sm:gap-2" aria-hidden="true">
+                              <div className={cn('w-full max-w-8 rounded-t-md motion-safe:transition-[height]', primaryColorClass)} style={{ height: `${point.primary / maxVal * 100}%`, minHeight: point.primary > 0 ? 2 : 0 }} />
+                              {hasSecondary && <div className={cn('w-full max-w-8 rounded-t-md motion-safe:transition-[height]', secondaryColorClass)} style={{ height: `${(point.secondary || 0) / maxVal * 100}%`, minHeight: (point.secondary || 0) > 0 ? 2 : 0 }} />}
+                            </div>
+                          ) : total > 0 && (
                             <div
                               className="relative w-full rounded-t-[7px] overflow-hidden flex flex-col justify-end transition-all duration-300 shadow-xs"
                               style={{ height: `${Math.min(100, totalPct)}%` }}
@@ -152,7 +168,7 @@ export function StackedBarCard({
                         <p className="text-muted-foreground tabular-nums-lining">
                           {primaryLabel}: {valueFormatter(point.primary)}
                         </p>
-                        {(point.secondary || 0) > 0 && (
+                        {(layout === 'grouped' ? hasSecondary : (point.secondary || 0) > 0) && (
                           <p className="text-orchid tabular-nums-lining">
                             {secondaryLabel}: {valueFormatter(point.secondary || 0)}
                           </p>

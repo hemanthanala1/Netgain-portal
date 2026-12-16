@@ -67,15 +67,16 @@ export function FileUpload({
   }
 
   return (
-    <div className={cn('space-y-3', className)}>
+    <div className={cn('min-w-0 max-w-full space-y-3', className)}>
       <UploadPicker
+        fullWidth
         accept={accept}
         multiple={multiple}
         compact={compact}
         count={files.length}
         busy={!!files.length && (busy || processing)}
         disabled={disabled || busy || processing}
-        label={files.length ? (files.length === 1 ? 'File selected' : 'Files selected') : label}
+        label={files.length ? (multiple ? 'Add more files' : 'Change file') : label}
         description={compact ? undefined : description + (maxSizeMB === null ? '' : ' - Max ' + maxSizeMB + ' MB per file')}
         onPick={handleFiles}
       />
@@ -86,7 +87,7 @@ export function FileUpload({
           {files.map((file, i) => {
             const Icon = getFileIcon(file.name)
             return (
-              <div key={i} className="flex items-center gap-3 rounded-lg border border-border bg-muted/20 p-2.5 group">
+              <div key={i} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg border border-border bg-muted/20 px-2 py-1.5 sm:gap-3 sm:px-3">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gold/10 shrink-0">
                   <Icon className="h-4 w-4 text-gold" />
                 </div>
@@ -101,7 +102,7 @@ export function FileUpload({
                   size="icon"
                   onClick={(e) => { e.stopPropagation(); removeFile(i) }}
                   aria-label={`Remove ${file.name}`}
-                  className="h-6 w-6 rounded-full text-muted-foreground hover:text-destructive hover:bg-destructive/10 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
+                  className="size-11 shrink-0 rounded-full text-muted-foreground hover:text-destructive hover:bg-destructive/10 sm:size-9"
                 >
                   <X className="h-3.5 w-3.5" />
                 </Button>

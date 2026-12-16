@@ -1,5 +1,7 @@
 'use client'
 
+import { clientInvoicePaymentState } from '@/lib/document-status'
+
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useTheme } from 'next-themes'
@@ -1002,7 +1004,7 @@ function ClientDashboardContent() {
       && !d.signed_at
       && ['sent', 'published', 'viewed', 'pending'].includes(d.status.toLowerCase())
     ).length,
-    unpaidInvoices: docs.filter(d => d.type === 'Invoice' && d.status.toLowerCase() !== 'paid').length,
+    unpaidInvoices: docs.filter(d => d.type === 'Invoice' && clientInvoicePaymentState({ ...d.raw, status: d.status, signed_at: d.signed_at }) === 'unpaid').length,
     activeProjects: projects.filter(p => p.status?.toLowerCase() === 'active').length,
     latestNotifications: notifications.filter(n => !n.is_read).length,
   }

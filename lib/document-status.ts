@@ -13,7 +13,7 @@ export const DOCUMENT_STATUS_LABELS: Record<string, string> = {
   draft: 'Draft', published: 'Published', hidden: 'Hidden', 'internal review': 'In Review',
   'needs revision': 'Changes Requested', approved: 'Approved', rejected: 'Declined',
   signed: 'Signed', paid: 'Paid', 'payment due': 'Payment Due', overdue: 'Overdue',
-  archived: 'Archived', completed: 'Completed', expired: 'Expired', converted: 'Converted',
+  archived: 'Archived', cancelled: 'Cancelled', void: 'Void', refunded: 'Refunded', completed: 'Completed', expired: 'Expired', converted: 'Converted',
 }
 
 export function normalizeDocumentStatus(value: unknown): string {
@@ -32,6 +32,11 @@ export function documentStatus(type: string, doc: DocumentStatusRecord, client =
   const status = normalizeDocumentStatus(doc.status)
   const visibility = portalVisibility(doc)
   if (!client && status === 'archived') return 'archived'
+  if (client && type === 'Invoice') {
+    if (status === 'cancelled' || status === 'canceled') return 'cancelled'
+    if (status === 'void' || status === 'voided') return 'void'
+    if (status === 'refunded' || status === 'archived') return status
+  }
   if (type === 'Invoice' && (status === 'paid' || doc.paid_at || doc.payment_date)) return 'paid'
   if (status === 'signed' || doc.signed_at) return 'signed'
   if (['completed', 'expired', 'rejected', 'needs revision', 'converted'].includes(status)) return status
@@ -46,3 +51,8 @@ export function documentStatus(type: string, doc: DocumentStatusRecord, client =
 }
 
 export const documentStatusLabel = (status: string) => DOCUMENT_STATUS_LABELS[status] ?? 'Draft'
+
+export function clientInvoicePaymentState(doc: DocumentStatusRecord): 'paid' | 'unpaid' | 'other' {
+  const status = documentStatus('Invoice', doc, true)
+  return status === 'paid' ? 'paid' : status === 'payment due' || status === 'overdue' ? 'unpaid' : 'other'
+}

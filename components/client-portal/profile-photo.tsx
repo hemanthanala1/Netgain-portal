@@ -1,11 +1,12 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
-import { Trash2 } from '@/components/ui/icons'
+import { Check, Image as PhotoIcon, Trash2 } from '@/components/ui/icons'
 import { UploadPicker } from '@/components/ui/upload-picker'
 import { getInitials } from '@/lib/utils'
+import styles from './photo-removal.module.css'
 
 const endpoint = '/api/client/avatar'
 
@@ -54,7 +55,7 @@ export function useProfilePhoto(accountId?: string) {
       setAction(null)
     }
   }
-  return { src: current || '', busy, uploading: action === 'upload', error, status, update, loading: !!accountId && photo?.id !== accountId && !error }
+  return { src: current || '', busy, uploading: action === 'upload', removing: action === 'remove', error, status, update, loading: !!accountId && photo?.id !== accountId && !error }
 }
 
 export function ProfilePicture({ src, name, small = false }: { src: string; name: string; small?: boolean }) {
@@ -65,16 +66,48 @@ export function ProfilePicture({ src, name, small = false }: { src: string; name
 }
 
 export function PhotoEditor({ photo, name }: { photo: ReturnType<typeof useProfilePhoto>; name: string }) {
-  return <div className="flex flex-wrap items-center gap-5 rounded-2xl border bg-card p-5">
+  const justRemoved = photo.status === 'Photo removed'
+  const [dismissed, setDismissed] = useState(false)
+  const uploadButton = useRef<HTMLButtonElement>(null)
+  const restoreFocus = useRef(false)
+  useEffect(() => {
+    if (!justRemoved) return
+    if (restoreFocus.current) {
+      uploadButton.current?.focus()
+      restoreFocus.current = false
+    }
+    const timer = window.setTimeout(() => setDismissed(true), 850)
+    return () => window.clearTimeout(timer)
+  }, [justRemoved])
+
+  const showingRemoval = !!photo.src || photo.removing || (justRemoved && !dismissed)
+  const removalPhase = photo.removing ? 'removing' : justRemoved ? 'removed' : 'idle'
+
+  return <div className="grid min-w-0 gap-4 rounded-2xl border bg-card p-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start sm:gap-5 sm:p-5">
     <ProfilePicture name={name} src={photo.src} />
-    <div className="space-y-2">
+    <div className="min-w-0 space-y-2">
       <h2 className="text-sm font-semibold">Profile photo</h2>
       <p className="text-xs text-muted-foreground">JPEG, PNG or WebP up to 3 MB. Photos are cropped to a square.</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <UploadPicker compact accept="image/jpeg,image/png,image/webp" label={photo.src ? 'Change photo' : 'Upload photo'}
-          busy={photo.uploading} disabled={photo.busy || photo.loading} busyLabel="Updating photo..."
-          count={photo.src && photo.status ? 1 : 0} onPick={files => void photo.update(files[0])} />
-        {photo.src && <Button size="sm" variant="outline" disabled={photo.busy} onClick={() => photo.update(null)}><Trash2 />Remove</Button>}
+      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap">
+        <UploadPicker compact fullWidth accept="image/jpeg,image/png,image/webp" label={photo.src ? 'Change photo' : 'Upload photo'}
+          busy={photo.uploading} disabled={photo.busy || photo.loading} busyLabel="Updating photo…" buttonRef={uploadButton}
+          count={photo.src && photo.status === 'Photo saved' ? 1 : 0} onPick={files => void photo.update(files[0])} />
+        {showingRemoval && <Button type="button" size="sm" variant="outline"
+          className="min-h-12 w-full justify-start gap-2 rounded-xl px-3 text-destructive hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive disabled:opacity-100 sm:w-auto"
+          aria-busy={photo.removing} disabled={photo.busy || justRemoved}
+          onClick={event => {
+            restoreFocus.current = event.detail === 0
+            setDismissed(false)
+            void photo.update(null)
+          }}>
+          <span className={styles.scene} aria-hidden="true" data-phase={removalPhase}>
+            {justRemoved ? <span className={styles.done}><Check /></span> : <>
+              <span className={styles.photo}><PhotoIcon /></span>
+              <span className={styles.bin}><Trash2 /></span>
+            </>}
+          </span>
+          {photo.removing ? 'Removing photo…' : justRemoved ? 'Removed' : 'Remove photo'}
+        </Button>}
       </div>
       {photo.error && <p role="alert" className="text-xs text-destructive">{photo.error}</p>}
       <p role="status" className="text-xs text-orchid">{photo.status}</p>
