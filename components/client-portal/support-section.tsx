@@ -1,5 +1,6 @@
 'use client'
 
+import { FormActions } from '@/components/ui/form-actions'
 import { useRef, useState } from 'react'
 import { Loader2, Plus } from '@/components/ui/icons'
 import { Button } from '@/components/ui/button'
@@ -119,12 +120,12 @@ function NewRequest({ projects, dismiss, created }: {
               </details>
             </fieldset>
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-            <div className="flex justify-end gap-2 border-t pt-4">
+            <FormActions className="border-t pt-4">
               <Button type="button" variant="outline" disabled={busy} onClick={() => void cancel()}>Cancel</Button>
               <Button type="submit" disabled={busy || !subject.trim() || !message.trim()}>
                 {busy && <Loader2 className="animate-spin" />}Send request
               </Button>
-            </div>
+            </FormActions>
           </form>
         </DialogContent>
       </Dialog>

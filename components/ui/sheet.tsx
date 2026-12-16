@@ -5,6 +5,7 @@ import * as SheetPrimitive from "@radix-ui/react-dialog"
 import { cva, type VariantProps } from "class-variance-authority"
 import { X } from "@/components/ui/icons"
 
+import { FormActions } from './form-actions'
 import { cn } from "@/lib/utils"
 
 const Sheet = SheetPrimitive.Root
@@ -92,11 +93,8 @@ const SheetFooter = ({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div
-    className={cn(
-      "flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2",
-      className
-    )}
+  <FormActions
+    className={className}
     {...props}
   />
 )

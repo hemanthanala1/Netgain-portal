@@ -437,3 +437,43 @@
   .portal-mobile-nav [aria-current=page] .studio-art { scale: 1.08; }
   .portal-button:active:not(:disabled), .portal-mobile-nav > *:active { scale: .98; }
 }
+
+@layer components {
+  .portal-form-actions > :where(button, a, input[type="submit"]) {
+    min-width: 0;
+    max-width: 100%;
+    min-height: 2.25rem;
+    white-space: normal;
+  }
+
+  /* Only dialogs with a form footer get these bounds; previews keep their
+     own layout. The existing form owns its submit buttons and keyboard order. */
+  .portal-dialog:where(:has(.portal-dialog-actions)) {
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scroll-padding-bottom: 4rem;
+  }
+
+  .portal-dialog-actions {
+    position: sticky;
+    z-index: 1;
+    bottom: 0;
+    background-color: hsl(var(--card));
+    padding-block-start: .5rem;
+    padding-block-end: .125rem;
+  }
+
+  @media (max-width: 639px) {
+    .portal-form-actions > :where(button, a, input[type="submit"]) {
+      flex: 1 1 7rem;
+      min-height: 44px;
+      height: auto;
+      padding-block: .5rem;
+    }
+
+    .portal-dialog-actions {
+      padding-block-end: max(.25rem, env(safe-area-inset-bottom));
+    }
+  }
+}

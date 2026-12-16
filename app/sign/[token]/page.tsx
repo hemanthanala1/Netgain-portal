@@ -1,4 +1,5 @@
 'use client'
+import { FormActions } from '@/components/ui/form-actions'
 import { useParams } from 'next/navigation'
 import { useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
@@ -766,7 +767,7 @@ export default function ClientSigningPortal() {
                 className="text-sm focus-visible:ring-primary"
               />
             </div>
-            <div className="flex gap-2 justify-end pt-2">
+            <FormActions className="pt-2">
               <Button
                 type="button"
                 variant="outline"
@@ -784,7 +785,7 @@ export default function ClientSigningPortal() {
               >
                 {rejecting ? 'Submitting...' : 'Decline & Submit'}
               </Button>
-            </div>
+            </FormActions>
           </div>
         </DialogContent>
       </Dialog>

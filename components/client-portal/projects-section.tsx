@@ -1,5 +1,6 @@
 'use client'
 
+import { FormActions } from '@/components/ui/form-actions'
 import { useMemo, useState } from 'react'
 import { FileUpload } from '@/components/ui/file-upload'
 import dynamic from 'next/dynamic'
@@ -608,12 +609,12 @@ export function ProjectsWorkspaceSection({
                     <Label>Additional Notes for Netgain Team</Label>
                     <Input placeholder="Any extra comments..." value={clientSubmissionNotes} onChange={e => setClientSubmissionNotes(e.target.value)} className="bg-muted/10 border-border text-foreground" />
                   </div>
-                  <div className="flex gap-2 justify-end border-t border-border pt-3">
+                  <FormActions className="border-t border-border pt-3">
                     <Button variant="outline" onClick={() => setActiveSubmittingReq(null)}>Cancel</Button>
                     <Button onClick={handleSubmitRequirement} disabled={submittingRequirementState}>
                       {submittingRequirementState ? 'Submitting...' : 'Submit Information'}
                     </Button>
-                  </div>
+                  </FormActions>
                 </div>
               </Card>
             )}

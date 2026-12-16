@@ -42,7 +42,7 @@ export function PageHeader({
         </div>
 
         {(primaryAction || secondaryActions) && (
-          <div className="flex flex-wrap items-center gap-2 max-w-full">
+          <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 sm:w-auto">
             {secondaryActions}
             {primaryAction && (
               <Button

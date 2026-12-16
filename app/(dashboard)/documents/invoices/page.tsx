@@ -1,5 +1,6 @@
 'use client'
 
+import { FormActions } from '@/components/ui/form-actions'
 import { DOCUMENT_STATUS_LABELS as STATUS_LABELS, documentStatus, documentStatusLabel } from '@/lib/document-status'
 import { requireSavedRow } from '@/lib/confirmed-write'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
@@ -2393,7 +2394,7 @@ function InvoicesPageContent() {
               {businessTypes.map((type, idx) => (
                 <div key={idx} className="flex items-center justify-between p-2.5 hover:bg-muted/10">
                   {editingBusinessTypeIndex === idx ? (
-                    <div className="flex items-center gap-2 w-full pr-2">
+                    <FormActions className="w-full">
                       <Input 
                         value={editingBusinessTypeName} 
                         onChange={e => setEditingBusinessTypeName(e.target.value)}
@@ -2402,7 +2403,7 @@ function InvoicesPageContent() {
                       />
                       <Button size="sm" className="h-8 px-2" onClick={() => handleEditBusinessType(idx)}>Save</Button>
                       <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => setEditingBusinessTypeIndex(null)}>Cancel</Button>
-                    </div>
+                    </FormActions>
                   ) : (
                     <>
                       <span className="text-sm font-medium">{type}</span>

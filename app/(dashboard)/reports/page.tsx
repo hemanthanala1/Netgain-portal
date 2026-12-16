@@ -43,7 +43,7 @@ import type { AdsReportRecord } from '@/lib/ads/types'
 import { formatters } from '@/lib/ads/aggregator'
 
 import {
-  BarChart, Bar, LineChart, Line, PieChart, Pie,
+  BarChart, Bar, LineChart, Line,
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from 'recharts'
 import {
@@ -673,27 +673,17 @@ function ReportsPageContent() {
               ]}
             />
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <Card className="bg-card border-border/50">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold text-gold">Pipeline by Status</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <ResponsiveContainer width="100%" height={220}>
-                    <PieChart>
-                      <Pie
-                        data={clientStatusData.map((entry, i) => ({ ...entry, fill: CHART_COLORS[i % CHART_COLORS.length] }))}
-                        cx="50%"
-                        cy="50%"
-                        outerRadius={80}
-                        dataKey="value"
-                        label={({ name, percent }) => `${name ?? ''} ${((percent ?? 0) * 100).toFixed(0)}%`}
-                        labelLine={false}
-                      />
-                      <Tooltip contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 11 }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </CardContent>
-              </Card>
+              <DonutDistributionCard
+                title="Pipeline by Status"
+                centerValue={String(derived.scopedClients.length)}
+                centerLabel="Total records"
+                slices={clientStatusData.map((entry: { name: string; value: number }, index: number) => ({
+                  name: entry.name,
+                  value: entry.value,
+                  displayValue: String(entry.value),
+                  color: CHART_COLORS[index % CHART_COLORS.length],
+                }))}
+              />
               <Card className="bg-card border-border/50">
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm font-semibold text-gold">Lead Sources by Business Type</CardTitle>
@@ -740,27 +730,17 @@ function ReportsPageContent() {
               ]}
             />
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <Card className="bg-card border-border/50">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold text-gold">Projects by Status</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <ResponsiveContainer width="100%" height={220}>
-                    <PieChart>
-                      <Pie
-                        data={derived.projectsByStatus.map((entry: any, i: number) => ({ ...entry, fill: CHART_COLORS[i % CHART_COLORS.length] }))}
-                        cx="50%"
-                        cy="50%"
-                        outerRadius={80}
-                        dataKey="value"
-                        label={({ name, percent }) => `${name ?? ''} ${((percent ?? 0) * 100).toFixed(0)}%`}
-                        labelLine={false}
-                      />
-                      <Tooltip contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 11 }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </CardContent>
-              </Card>
+              <DonutDistributionCard
+                title="Projects by Status"
+                centerValue={String(derived.projectsByStatus.reduce((sum: number, entry: { value: number }) => sum + entry.value, 0))}
+                centerLabel="Total projects"
+                slices={derived.projectsByStatus.map((entry: { name: string; value: number }, index: number) => ({
+                  name: entry.name,
+                  value: entry.value,
+                  displayValue: String(entry.value),
+                  color: CHART_COLORS[index % CHART_COLORS.length],
+                }))}
+              />
               <Card className="bg-card border-border/50">
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm font-semibold text-gold">Budget vs Spent — Top Projects</CardTitle>
@@ -862,27 +842,17 @@ function ReportsPageContent() {
                   </ResponsiveContainer>
                 </CardContent>
               </Card>
-              <Card className="bg-card border-border/50">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold text-gold">Expense by Category</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <ResponsiveContainer width="100%" height={220}>
-                    <PieChart>
-                      <Pie
-                        data={expenseChartData.map((entry, i) => ({ ...entry, fill: CHART_COLORS[i % CHART_COLORS.length] }))}
-                        cx="50%"
-                        cy="50%"
-                        outerRadius={80}
-                        dataKey="value"
-                        label={({ name, percent }) => `${name ?? ''} ${((percent ?? 0) * 100).toFixed(0)}%`}
-                        labelLine={false}
-                      />
-                      <Tooltip formatter={(v) => formatCurrency(Number(v ?? 0))} contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 11 }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </CardContent>
-              </Card>
+              <DonutDistributionCard
+                title="Expense by Category"
+                centerValue={formatCurrency(expenseChartData.reduce((sum, entry) => sum + entry.value, 0))}
+                centerLabel="Total expenses"
+                slices={expenseChartData.map((entry: { name: string; value: number }, index: number) => ({
+                  name: entry.name,
+                  value: entry.value,
+                  displayValue: formatCurrency(entry.value),
+                  color: CHART_COLORS[index % CHART_COLORS.length],
+                }))}
+              />
             </div>
           </TabsContent>
 
@@ -1351,7 +1321,7 @@ function ReportsPageContent() {
               Are you sure you want to delete <span className="font-semibold text-foreground">{deleteTarget?.report_name}</span>? This will permanently remove all parsed metrics and original files.
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="gap-2 sm:gap-0 pt-2">
+          <DialogFooter className="pt-2">
             <Button
               variant="outline"
               size="sm"

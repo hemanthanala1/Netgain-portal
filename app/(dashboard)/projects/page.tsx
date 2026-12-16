@@ -1,4 +1,5 @@
 'use client'
+import { FormActions } from '@/components/ui/form-actions'
 import { saveProjectNotification } from '@/lib/project-notifications'
 import { requireSavedRow } from '@/lib/confirmed-write'
 import { useState, useEffect, useRef, Suspense, useMemo } from 'react'
@@ -3391,10 +3392,10 @@ function CampaignStrategyPageContent() {
                           </label>
                         </div>
                       </div>
-                      <div className="flex gap-2 justify-end border-t border-border pt-3">
+                      <FormActions className="border-t border-border pt-3">
                         <Button variant="outline" size="sm" onClick={() => setShowReqForm(false)}>Cancel</Button>
                         <Button variant="gold" size="sm" onClick={() => handleCreateRequirement(detailProject.id, detailProject.client)}>Submit Request</Button>
-                      </div>
+                      </FormActions>
                     </Card>
                   )}
 
@@ -5152,7 +5153,7 @@ function CampaignStrategyPageContent() {
               {projectTypes.map((type, idx) => (
                 <div key={idx} className="flex items-center justify-between py-1 border-b border-border last:border-0">
                   {editingTypeIndex === idx ? (
-                    <div className="flex items-center gap-2 w-full mr-2">
+                    <FormActions className="w-full">
                       <Input
                         value={editingTypeName}
                         onChange={e => setEditingTypeName(e.target.value)}
@@ -5161,7 +5162,7 @@ function CampaignStrategyPageContent() {
                       />
                       <Button size="sm" className="h-8 px-2" onClick={() => handleEditProjectType(idx)}>Save</Button>
                       <Button variant="ghost" size="sm" className="h-8 px-2 text-muted-foreground" onClick={() => setEditingTypeIndex(null)}>Cancel</Button>
-                    </div>
+                    </FormActions>
                   ) : (
                     <>
                       <span className="text-sm">{type}</span>
@@ -5241,7 +5242,7 @@ function CampaignStrategyPageContent() {
           <p className="text-xs text-muted-foreground">
             Are you sure you want to delete <span className="font-semibold text-foreground">{deletePerfTarget?.report_name}</span>? This will permanently remove all parsed metrics and delete the original upload.
           </p>
-          <DialogFooter className="gap-2 sm:gap-0 pt-2">
+          <DialogFooter className="pt-2">
             <Button
               variant="outline"
               size="sm"
@@ -5276,7 +5277,7 @@ function CampaignStrategyPageContent() {
           <p className="text-xs text-muted-foreground">
             Are you sure you want to delete <span className="font-semibold text-foreground">{deleteManualReportTarget?.title}</span>? This action cannot be undone.
           </p>
-          <DialogFooter className="gap-2 sm:gap-0 pt-2">
+          <DialogFooter className="pt-2">
             <Button
               variant="outline"
               size="sm"

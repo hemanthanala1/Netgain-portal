@@ -1,5 +1,6 @@
 'use client'
 
+import { FormActions } from '@/components/ui/form-actions'
 import { documentStatus, documentStatusLabel, normalizeDocumentStatus, portalVisibility } from '@/lib/document-status'
 import { buildDocumentTimeline, formatTimelineTimestamp } from '@/lib/date-format'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
@@ -1161,7 +1162,7 @@ function VaultListContent() {
                 className="text-sm resize-none"
               />
             </div>
-            <div className="flex gap-2 justify-end pt-2">
+            <FormActions className="pt-2">
               <Button
                 type="button"
                 variant="outline"
@@ -1180,7 +1181,7 @@ function VaultListContent() {
               >
                 Submit Notes
               </Button>
-            </div>
+            </FormActions>
           </div>
         </DialogContent>
       </Dialog>

@@ -20,6 +20,7 @@ import { useToast } from '@/hooks/use-toast'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { useCRMClients } from '@/hooks/use-crm-clients'
+import { acknowledgeWhatsAppSnapshot } from '@/lib/whatsapp-read-receipt'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { PageHeader } from '@/components/ui/page-header'
 import {
@@ -221,6 +222,8 @@ export default function CommunicationsPage() {
   const [loadingMessages, setLoadingMessages] = useState(false)
   const activeId = useRef<string | null>(null)
   const messageRequest = useRef(0)
+  const inboxRequest = useRef(0)
+  const [communicationsTab, setCommunicationsTab] = useState("inbox")
   const replyButton = useRef<HTMLButtonElement>(null)
   const threadRef = useRef<HTMLDivElement>(null)
   const inboxReplyText = drafts[selectedConvoId || ''] || ''
@@ -292,13 +295,14 @@ export default function CommunicationsPage() {
 
   const loadWhatsAppInbox = async () => {
     if (!isSupabaseConfigured()) return
+    const request = ++inboxRequest.current
     try {
       const { data: convos } = await supabase
         .from('whatsapp_conversations')
         .select('*')
         .order('last_message_at', { ascending: false, nullsFirst: false })
         .limit(100)
-      if (convos) {
+      if (convos && request === inboxRequest.current) {
         setWaConversations(convos)
         setSelectedConvoId(prev => convos.some(c => c.id === prev) ? prev : convos[0]?.id || null)
       }
@@ -307,6 +311,7 @@ export default function CommunicationsPage() {
 
   const loadConversationMessages = async (convoId: string | null) => {
     if (!convoId || activeId.current !== convoId || !isSupabaseConfigured()) return
+    const snapshot = waConversations.find(row => row.id === convoId)
     const request = ++messageRequest.current
     setLoadingMessages(true)
     setMessageError(false)
@@ -318,7 +323,23 @@ export default function CommunicationsPage() {
         .order('message_timestamp', { ascending: false })
         .limit(200)
       if (error) throw error
-      if (request === messageRequest.current) setWaMessages((data || []).reverse())
+      if (request !== messageRequest.current || activeId.current !== convoId) return
+      setWaMessages((data || []).reverse())
+      setLoadingMessages(false)
+      // The list may preselect a thread on a phone, and hidden tabs do not count as read.
+      if (snapshot?.unread_count > 0 && snapshot.updated_at &&
+          document.visibilityState === 'visible' && threadRef.current?.getClientRects().length) {
+        // Set only the count we fetched. A newer webhook or another staff member wins the race.
+        const acknowledgement = await Promise.resolve(acknowledgeWhatsAppSnapshot(supabase, snapshot)).catch(() => null)
+        if (!acknowledgement || acknowledgement.error) return
+        const { data: receipt } = acknowledgement
+        if (receipt) {
+          ++inboxRequest.current
+          setWaConversations(rows => rows.map(row => row.id === convoId && row.updated_at === snapshot.updated_at
+            ? { ...row, ...receipt } : row))
+        }
+        void loadWhatsAppInbox()
+      }
     } catch {
       if (request === messageRequest.current) setMessageError(true)
     } finally {
@@ -420,6 +441,22 @@ export default function CommunicationsPage() {
     })
     return () => { activeId.current = null; messageRequest.current++ }
   }, [selectedConvoId])
+
+  // Re-check unread threads after mobile open, a newer message, or foregrounding the inbox.
+  const visibleUnreadRevision = activeConvo?.unread_count > 0 ? activeConvo.updated_at : null
+  useEffect(() => {
+    if (communicationsTab !== 'inbox' || !visibleUnreadRevision) return
+    const refreshVisibleThread = () => {
+      if (document.visibilityState === 'visible' && threadRef.current?.getClientRects().length)
+        void loadConversationMessages(selectedConvoId)
+    }
+    const frame = requestAnimationFrame(refreshVisibleThread)
+    document.addEventListener('visibilitychange', refreshVisibleThread)
+    return () => {
+      cancelAnimationFrame(frame)
+      document.removeEventListener('visibilitychange', refreshVisibleThread)
+    }
+  }, [communicationsTab, mobileThread, selectedConvoId, visibleUnreadRevision])
 
   useEffect(() => {
     if (!isSupabaseConfigured()) return
@@ -940,7 +977,7 @@ export default function CommunicationsPage() {
         }
       />
 
-      <Tabs defaultValue="inbox">
+      <Tabs value={communicationsTab} onValueChange={setCommunicationsTab}>
         <TabsList>
           <TabsTrigger value="inbox">WhatsApp Inbox</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
