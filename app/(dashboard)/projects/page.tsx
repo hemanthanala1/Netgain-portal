@@ -1,4 +1,5 @@
 'use client'
+import workspaceStyles from '@/components/projects/workspace-layout.module.css'
 import { FormActions } from '@/components/ui/form-actions'
 import { saveProjectNotification } from '@/lib/project-notifications'
 import { requireSavedRow } from '@/lib/confirmed-write'
@@ -90,6 +91,34 @@ import {
   mergeMonthlyDraftIfPresent,
 } from '@/components/projects/MonthlyBudgetManager'
 
+const primaryStaffTabs = [
+  { value: 'overview', label: 'Overview' }, { value: 'workspace-tasks', label: 'Delivery' },
+  { value: 'workspace-files', label: 'Files' }, { value: 'workspace-client-approvals', label: 'Client Approvals' },
+]
+
+const roleTabs = {
+  client: [
+    { value: 'workspace-client-portal', label: 'Client Portal Summary' }, { value: 'workspace-reqs', label: 'Requirements' },
+    { value: 'workspace-files', label: 'Files & Docs' }, { value: 'workspace-reports', label: 'Reports' },
+    { value: 'workspace-links', label: 'Links' }, { value: 'workspace-client-approvals', label: 'Approvals' },
+  ],
+  employee: [
+    { value: 'workspace-employee', label: 'My Workspace & Daily Log' }, { value: 'workspace-tasks', label: 'All Tasks' },
+    { value: 'workspace-files', label: 'Files' }, { value: 'workspace-timeline', label: 'Timeline' },
+    { value: 'workspace-risks', label: 'Risks' }, { value: 'workspace-dependencies', label: 'Dependencies' },
+    { value: 'workspace-notes', label: 'Internal Notes' },
+  ],
+}
+
+const secondaryStaffTabs = [
+  { value: 'workspace-reqs', label: 'Requirements' }, { value: 'workspace-reports', label: 'Reports' },
+  { value: 'workspace-links', label: 'Links' }, { value: 'workspace-timeline', label: 'Activity Timeline' },
+  { value: 'workspace-approvals', label: 'Work Log Queue' }, { value: 'workspace-analytics', label: 'Detailed Budgets & Costing' },
+  { value: 'workspace-productivity', label: 'Employee Productivity' }, { value: 'workspace-client-portal', label: 'Client View Preview' },
+  { value: 'workspace-risks', label: 'Risks' }, { value: 'workspace-dependencies', label: 'Dependencies' },
+  { value: 'workspace-notes', label: 'Internal Notes' }, { value: 'workspace-future', label: 'Future Integrations' },
+]
+
 type Project = {
   id: string; title: string; client: string; type: string; budget: number; spent: number;
   budgetMode?: BudgetMode; monthlyBudgets?: MonthlyBudgetEntry[];
@@ -132,8 +161,8 @@ function mapDbProjectRow(p: any): Project {
 }
 
 const statusColors: Record<string, string> = {
-  active: 'text-emerald-400 bg-emerald-500/10', planned: 'text-blue-400 bg-blue-500/10',
-  completed: 'text-muted-foreground bg-muted', paused: 'text-yellow-400 bg-yellow-500/10'
+  active: 'text-emerald-700 dark:text-emerald-400 bg-emerald-500/10', planned: 'text-blue-700 dark:text-blue-400 bg-blue-500/10',
+  completed: 'text-muted-foreground bg-muted', paused: 'text-amber-700 dark:text-amber-400 bg-amber-500/10'
 }
 
 function CampaignStrategyPageContent() {
@@ -146,6 +175,12 @@ function CampaignStrategyPageContent() {
   const [detailProject, setDetailProject] = useState<Project | null>(null)
   const [generatedPrompt, setGeneratedPrompt] = useState('')
   const [activeTab, setActiveTab] = useState('overview')
+  const workspaceBody = useRef<HTMLDivElement>(null)
+  const activeSecondary = secondaryStaffTabs.find(tab => tab.value === activeTab)
+
+  useEffect(() => {
+    workspaceBody.current?.scrollTo({ top: 0 })
+  }, [activeTab, detailProject?.id])
   const [currentStep, setCurrentStep] = useState(0)
   const [newVersion, setNewVersion] = useState('')
   const [categories, setCategories] = useState<string[]>(['Digital Marketing', 'E-Commerce', 'SaaS', 'Real Estate', 'Healthcare', 'Education', 'F&B', 'Fashion', 'Technology', 'Professional Services', 'Other'])
@@ -890,8 +925,7 @@ function CampaignStrategyPageContent() {
             aria-label="Project Reports"
             className="h-7 w-7 text-sky-700 dark:text-sky-400 hover:bg-sky-500/10"
             onClick={() => {
-              openDetail(project)
-              setActiveTab('workspace-reports')
+              openDetail(project, 'workspace-reports')
             }}
             title="Reports (Performance Showcase & Audit Reports)"
           >
@@ -1042,6 +1076,8 @@ function CampaignStrategyPageContent() {
   const [workspaceReports, setWorkspaceReports] = useState<any[]>([])
   const [workspaceTimeline, setWorkspaceTimeline] = useState<any[]>([])
   const [workspaceApprovals, setWorkspaceApprovals] = useState<any[]>([])
+  const pendingClientApprovals = workspaceApprovals.filter(approval => approval.status === 'Pending').length
+  const pendingWorkLogs = staffLogs.filter(log => log.status === 'Pending').length
   const [workspaceRisks, setWorkspaceRisks] = useState<any[]>([])
   const [workspaceDependencies, setWorkspaceDependencies] = useState<any[]>([])
   const [workspaceNotes, setWorkspaceNotes] = useState<any[]>([])
@@ -2556,12 +2592,15 @@ function CampaignStrategyPageContent() {
   }
 
 
-  const openDetail = (p: Project) => {
+  const openDetail = (p: Project, section?: 'workspace-reports') => {
     setDetailProject(p)
     if (p.businessDetails) setForm(p.businessDetails)
     setGeneratedPrompt(p.prompt || '')
     
-    if (viewRoleMode === 'client') {
+    if (section) {
+      if (viewRoleMode === 'employee') setViewRoleMode('admin')
+      setActiveTab(section)
+    } else if (viewRoleMode === 'client') {
       setActiveTab('workspace-client-portal')
     } else if (viewRoleMode === 'employee') {
       setActiveTab('workspace-employee')
@@ -2693,7 +2732,7 @@ function CampaignStrategyPageContent() {
           searchPlaceholder="Search projects by title, client, type..."
           searchKeys={['title', 'client', 'type']}
           exportFileName="projects"
-          onRowClick={openDetail}
+          onRowClick={project => openDetail(project)}
           initialSearch={searchParams.get('search') || searchParams.get('client') || ''}
           savedFiltersKey="projects"
           enableBulkSelect={true}
@@ -2804,20 +2843,17 @@ function CampaignStrategyPageContent() {
 
       {/* ── DETAIL DIALOG ──────────────────────────────────────────────── */}
       <Dialog open={!!detailProject} onOpenChange={open => { if (!open) { setDetailProject(null); setGeneratedPrompt('') } }}>
-        <DialogContent className="w-[calc(100%-2rem)] max-w-6xl max-h-[92vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6">
-          <DialogHeader className="min-w-0">
-            <DialogTitle className="flex items-center gap-2 min-w-0 pr-6 font-semibold tracking-tight">
-              <TrendingUp className="h-5 w-5 text-primary dark:text-orchid shrink-0" />
-              <span className="truncate">{detailProject?.title}</span>
+        <DialogContent className={workspaceStyles.workspaceDialog} aria-describedby={undefined}>
+          <DialogHeader className={workspaceStyles.workspaceHeader}>
+            <DialogTitle className="flex min-w-0 items-center gap-2 font-semibold leading-snug tracking-tight">
+              <TrendingUp aria-hidden="true" className="size-5 shrink-0 text-orchid" />
+              <span className="truncate" title={detailProject?.title}>{detailProject?.title}</span>
             </DialogTitle>
-            {detailProject?.approvalStatus && detailProject.approvalStatus !== 'draft' && (
-              <div className="flex items-center gap-2 mt-1">
-                <ApprovalBadge status={detailProject.approvalStatus} />
-              </div>
-            )}
-            <div className="flex flex-wrap items-center justify-between gap-2 mt-2 pt-2.5 border-t border-border">
-              <div className="flex flex-wrap items-center gap-1.5 bg-muted/60 p-1 rounded-xl border border-border">
-                <span className="text-[11px] font-sans font-semibold text-muted-foreground tracking-wide px-2">Role View</span>
+          </DialogHeader>
+          <div ref={workspaceBody} className={workspaceStyles.workspaceBody}>
+            <div className={workspaceStyles.roleBar}>
+              <div className={workspaceStyles.roleControl}>
+                <span className="text-xs font-semibold text-muted-foreground">Role view</span>
                 <ToggleGroup
                   type="single"
                   value={viewRoleMode}
@@ -2826,119 +2862,85 @@ function CampaignStrategyPageContent() {
                     else if (val === 'employee') { setViewRoleMode('employee'); setActiveTab('workspace-employee') }
                     else if (val === 'client') { setViewRoleMode('client'); setActiveTab('workspace-client-portal') }
                   }}
-                  className="gap-1"
+                  aria-label="Role view"
+                  className={workspaceStyles.roleOptions}
                 >
-                  <ToggleGroupItem value="admin" size="sm" className="h-7 text-xs px-3 rounded-lg font-medium whitespace-nowrap text-muted-foreground hover:text-foreground hover:bg-transparent data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:font-semibold">
+                  <ToggleGroupItem value="admin" size="sm" className={workspaceStyles.roleOption}>
                     Admin / PM
                   </ToggleGroupItem>
-                  <ToggleGroupItem value="employee" size="sm" className="h-7 text-xs px-3 rounded-lg font-medium whitespace-nowrap text-muted-foreground hover:text-foreground hover:bg-transparent data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:font-semibold">
+                  <ToggleGroupItem value="employee" size="sm" className={workspaceStyles.roleOption}>
                     Employee View
                   </ToggleGroupItem>
-                  <ToggleGroupItem value="client" size="sm" className="h-7 text-xs px-3 rounded-lg font-medium whitespace-nowrap text-muted-foreground hover:text-foreground hover:bg-transparent data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:font-semibold">
+                  <ToggleGroupItem value="client" size="sm" className={workspaceStyles.roleOption}>
                     Client Portal
                   </ToggleGroupItem>
                 </ToggleGroup>
               </div>
 
-              <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full capitalize ${statusColors[detailProject?.status || 'planned']}`}>{detailProject?.status}</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {detailProject?.approvalStatus && detailProject.approvalStatus !== 'draft' && <ApprovalBadge status={detailProject.approvalStatus} />}
+                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${statusColors[detailProject?.status || 'planned']}`}>{detailProject?.status}</span>
+              </div>
             </div>
-          </DialogHeader>
-
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full min-w-0">
-            <TabsList className="w-full flex flex-wrap justify-start h-auto gap-1 bg-muted/60 border border-border p-1.5 rounded-xl">
-              {viewRoleMode === 'client' ? (
-                <>
-                  <TabsTrigger value="workspace-client-portal" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Client Portal Summary</TabsTrigger>
-                  <TabsTrigger value="workspace-reqs" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Requirements</TabsTrigger>
-                  <TabsTrigger value="workspace-files" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Files & Docs</TabsTrigger>
-                  <TabsTrigger value="workspace-reports" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Reports</TabsTrigger>
-                  <TabsTrigger value="workspace-links" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Links</TabsTrigger>
-                  <TabsTrigger value="workspace-client-approvals" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Approvals</TabsTrigger>
-                </>
-              ) : viewRoleMode === 'employee' ? (
-                <>
-                  <TabsTrigger value="workspace-employee" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">My Workspace & Daily Log</TabsTrigger>
-                  <TabsTrigger value="workspace-tasks" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">All Tasks</TabsTrigger>
-                  <TabsTrigger value="workspace-files" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Files</TabsTrigger>
-                  <TabsTrigger value="workspace-timeline" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Timeline</TabsTrigger>
-                  <TabsTrigger value="workspace-risks" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Risks</TabsTrigger>
-                  <TabsTrigger value="workspace-dependencies" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Dependencies</TabsTrigger>
-                  <TabsTrigger value="workspace-notes" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Internal Notes</TabsTrigger>
-                </>
-              ) : (
-                <>
-                  <TabsTrigger value="overview" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Overview</TabsTrigger>
-                  <TabsTrigger value="workspace-tasks" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Delivery</TabsTrigger>
-                  <TabsTrigger value="workspace-files" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs">Files</TabsTrigger>
-                  <TabsTrigger value="workspace-client-approvals" className="text-xs px-3 py-1.5 rounded-lg text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:border data-[state=active]:border-border data-[state=active]:shadow-xs relative">
-                    Client Approvals
-                    {workspaceApprovals.filter(a => a.status === 'Pending').length > 0 && (
-                      <span className="ml-1.5 px-1.5 py-0.2 rounded-full bg-primary text-primary-foreground font-bold text-[9px]">
-                        {workspaceApprovals.filter(a => a.status === 'Pending').length}
-                      </span>
+          <Tabs value={activeTab} onValueChange={setActiveTab} aria-label="Project workspace" className="w-full min-w-0">
+            <div className={workspaceStyles.mobileNavigation}>
+              <label htmlFor="project-workspace-section" className="text-xs font-semibold text-muted-foreground">Workspace section</label>
+              <div className="relative">
+                <select id="project-workspace-section" value={activeTab} onChange={event => setActiveTab(event.target.value)} className={workspaceStyles.sectionSelect}>
+                  {(viewRoleMode === 'admin' ? primaryStaffTabs : roleTabs[viewRoleMode]).map(tab => (
+                    <option key={tab.value} value={tab.value}>{tab.label}</option>
+                  ))}
+                  {viewRoleMode === 'admin' && (
+                    <optgroup label="More workspace sections">
+                      {secondaryStaffTabs.map(tab => <option key={tab.value} value={tab.value}>{tab.label}</option>)}
+                    </optgroup>
+                  )}
+                </select>
+                <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              </div>
+            </div>
+            <div className={workspaceStyles.desktopNavigation}>
+              <TabsList aria-label="Workspace sections" className="h-auto min-w-0 w-full flex-1 flex-wrap gap-1 overflow-visible rounded-xl border border-border bg-muted/60 p-1.5">
+                {(viewRoleMode === 'admin' ? primaryStaffTabs : roleTabs[viewRoleMode]).map(tab => (
+                  <TabsTrigger key={tab.value} value={tab.value} className={workspaceStyles.tab}>
+                    {tab.label}
+                    {tab.value === 'workspace-client-approvals' && viewRoleMode === 'admin' && pendingClientApprovals > 0 && (
+                      <span className="ml-1 rounded-full bg-orchid/10 px-1.5 text-[10px] text-orchid">{pendingClientApprovals}</span>
                     )}
                   </TabsTrigger>
-                  {(() => {
-                    const secondaryStaffTabs = [
-                      { value: 'workspace-reqs', label: 'Requirements' },
-                      { value: 'workspace-reports', label: 'Reports' },
-                      { value: 'workspace-links', label: 'Links' },
-                      { value: 'workspace-timeline', label: 'Activity Timeline' },
-                      { value: 'workspace-approvals', label: 'Work Log Queue' },
-                      { value: 'workspace-analytics', label: 'Detailed Budgets & Costing' },
-                      { value: 'workspace-productivity', label: 'Employee Productivity' },
-                      { value: 'workspace-client-portal', label: 'Client View Preview' },
-                      { value: 'workspace-risks', label: 'Risks' },
-                      { value: 'workspace-dependencies', label: 'Dependencies' },
-                      { value: 'workspace-notes', label: 'Internal Notes' },
-                      { value: 'workspace-future', label: 'Future Integrations' },
-                    ]
-                    const activeSecondary = secondaryStaffTabs.find(t => t.value === activeTab)
-                    return (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className={`h-8 text-xs px-3 rounded-lg gap-1.5 ${activeSecondary ? 'bg-card text-foreground font-semibold border border-border shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}
-                          >
-                            <span>{activeSecondary ? activeSecondary.label : 'Staff & Internal Views'}</span>
-                            {staffLogs.filter(w => w.status === 'Pending').length > 0 && (
-                              <span className="px-1.5 py-0.2 rounded-full bg-orchid text-white dark:text-black font-bold text-[9px]">
-                                {staffLogs.filter(w => w.status === 'Pending').length}
-                              </span>
-                            )}
-                            <ChevronDown className="h-3.5 w-3.5 opacity-70" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start" className="w-56">
-                          <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">Workspace & Execution</DropdownMenuLabel>
-                          {secondaryStaffTabs.slice(0, 4).map(t => (
-                            <DropdownMenuItem key={t.value} className="text-xs cursor-pointer" onClick={() => setActiveTab(t.value)}>{t.label}</DropdownMenuItem>
-                          ))}
-                          <DropdownMenuSeparator />
-                          <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">Internal Staff Views</DropdownMenuLabel>
-                          {secondaryStaffTabs.slice(4).map(t => (
-                            <DropdownMenuItem key={t.value} className="text-xs cursor-pointer" onClick={() => setActiveTab(t.value)}>
-                              {t.label}
-                              {t.value === 'workspace-approvals' && staffLogs.filter(w => w.status === 'Pending').length > 0 && (
-                                <span className="ml-auto px-1.5 rounded-full bg-orchid text-white dark:text-black font-bold text-[9px]">
-                                  {staffLogs.filter(w => w.status === 'Pending').length}
-                                </span>
-                              )}
-                            </DropdownMenuItem>
-                          ))}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )
-                  })()}
-                </>
+                ))}
+              </TabsList>
+              {viewRoleMode === 'admin' && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button type="button" variant="outline" size="sm" className={workspaceStyles.more} data-selected={Boolean(activeSecondary)}>
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{activeSecondary?.label ?? 'More sections'}</span>
+                      {pendingWorkLogs > 0 && <span aria-label={pendingWorkLogs + ' pending work logs'} className="rounded-full bg-orchid/10 px-1.5 text-[10px] text-orchid">{pendingWorkLogs}</span>}
+                      <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" sideOffset={6} className="max-h-[min(65dvh,var(--radix-dropdown-menu-content-available-height))] w-60 max-w-[calc(100vw-2rem)] overflow-y-auto">
+                    <DropdownMenuLabel className="text-xs">Workspace &amp; Execution</DropdownMenuLabel>
+                    {secondaryStaffTabs.slice(0, 4).map(tab => (
+                      <DropdownMenuItem key={tab.value} onSelect={() => setActiveTab(tab.value)}>{tab.label}</DropdownMenuItem>
+                    ))}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel className="text-xs">Internal Staff Views</DropdownMenuLabel>
+                    {secondaryStaffTabs.slice(4).map(tab => (
+                      <DropdownMenuItem key={tab.value} onSelect={() => setActiveTab(tab.value)}>
+                        {tab.label}
+                        {tab.value === 'workspace-approvals' && pendingWorkLogs > 0 && (
+                          <span className="ml-auto rounded-full bg-orchid/10 px-1.5 text-xs text-orchid">{pendingWorkLogs}</span>
+                        )}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
-            </TabsList>
+            </div>
 
             {/* ── OVERVIEW TAB ── */}
-            <TabsContent value="overview" className="mt-4 space-y-4">
+            <TabsContent value="overview" className="min-w-0 mt-4 space-y-4">
               {detailProject && (() => {
                 const budgetSummary = getProjectBudgetSummary(detailProject)
                 const approvedLogs = staffLogs.filter(w => w.status === 'Approved')
@@ -3219,7 +3221,7 @@ function CampaignStrategyPageContent() {
             </TabsContent>
 
             {/* ── TASKS TAB (Milestones & Deliverables Breakdown) ── */}
-            <TabsContent value="workspace-tasks" className="mt-4 space-y-4">
+            <TabsContent value="workspace-tasks" className="min-w-0 mt-4 space-y-4">
               <MilestonesTaskTree
                 milestones={executionMilestones}
                 tasks={executionTasks}
@@ -3235,7 +3237,7 @@ function CampaignStrategyPageContent() {
             </TabsContent>
 
             {/* ── MANAGER APPROVALS QUEUE TAB ── */}
-            <TabsContent value="workspace-approvals" className="mt-4 space-y-4">
+            <TabsContent value="workspace-approvals" className="min-w-0 mt-4 space-y-4">
               <ManagerApprovalsQueue
                 workLogs={staffLogs}
                 tasks={executionTasks}
@@ -3247,7 +3249,7 @@ function CampaignStrategyPageContent() {
             </TabsContent>
 
             {/* ── EMPLOYEE WORKSPACE TAB ── */}
-            <TabsContent value="workspace-employee" className="mt-4 space-y-4">
+            <TabsContent value="workspace-employee" className="min-w-0 mt-4 space-y-4">
               <EmployeeDashboardView
                 currentEmployee={currentEmployee}
                 tasks={executionTasks}
@@ -3262,7 +3264,7 @@ function CampaignStrategyPageContent() {
             </TabsContent>
 
             {/* ── PROJECT ANALYTICS & COSTING TAB ── */}
-            <TabsContent value="workspace-analytics" className="mt-4 space-y-4">
+            <TabsContent value="workspace-analytics" className="min-w-0 mt-4 space-y-4">
               {(() => {
                 const bSummary = detailProject ? getProjectBudgetSummary(detailProject) : null
                 const budgetLabel =
@@ -3289,12 +3291,12 @@ function CampaignStrategyPageContent() {
             </TabsContent>
 
             {/* ── EMPLOYEE PRODUCTIVITY TAB ── */}
-            <TabsContent value="workspace-productivity" className="mt-4 space-y-4">
+            <TabsContent value="workspace-productivity" className="min-w-0 mt-4 space-y-4">
               <EmployeeProductivityCard workLogs={staffLogs} tasks={executionTasks} teamMembers={teamMembersList} />
             </TabsContent>
 
             {/* ── CLIENT PORTAL VIEW TAB ── */}
-            <TabsContent value="workspace-client-portal" className="mt-4 space-y-4">
+            <TabsContent value="workspace-client-portal" className="min-w-0 mt-4 space-y-4">
               <ClientPortalView
                 projectTitle={detailProject?.title}
                 projectProgress={projectAnalytics.overall_completion_pct}
@@ -3309,12 +3311,12 @@ function CampaignStrategyPageContent() {
             </TabsContent>
 
             {/* ── FUTURE INTEGRATIONS TAB ── */}
-            <TabsContent value="workspace-future" className="mt-4 space-y-4">
+            <TabsContent value="workspace-future" className="min-w-0 mt-4 space-y-4">
               <FutureIntegrationsPanel />
             </TabsContent>
 
             {/* ── REQUIREMENTS REQUEST TAB ── */}
-            <TabsContent value="workspace-reqs" className="mt-4 space-y-4">
+            <TabsContent value="workspace-reqs" className="min-w-0 mt-4 space-y-4">
               {detailProject && (
                 <div className="space-y-4">
                   {/* Top Header and Toggle Request Form */}
@@ -3369,7 +3371,7 @@ function CampaignStrategyPageContent() {
                         </div>
                         
                         {/* Checkboxes */}
-                        <div className="sm:col-span-2 grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-border">
+                        <div className="sm:col-span-2 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 pt-2 border-t border-border">
                           <label className="flex items-center gap-1.5 cursor-pointer">
                             <Checkbox checked={reqAllowFile} onCheckedChange={checked => setReqAllowFile(!!checked)} />
                             <span>Allow File Upload</span>
@@ -3413,7 +3415,7 @@ function CampaignStrategyPageContent() {
                             <span className="text-muted-foreground">Links:</span> 
                             <div className="flex flex-col gap-1 mt-1 font-sans">
                               {reviewingSub.links.map((link: string, i: number) => (
-                                <a key={i} href={link} target="_blank" rel="noopener noreferrer" className="text-primary dark:text-orchid hover:underline flex items-center gap-1"><ExternalLink className="h-3 w-3 shrink-0" />{link}</a>
+                                <a key={i} href={link} target="_blank" rel="noopener noreferrer" className="text-primary dark:text-orchid hover:underline flex items-center gap-1"><ExternalLink className="h-3 w-3 shrink-0" /><span className="min-w-0 [overflow-wrap:anywhere]">{link}</span></a>
                               ))}
                             </div>
                           </div>
@@ -3440,7 +3442,7 @@ function CampaignStrategyPageContent() {
                           className="h-16 text-xs bg-muted/30 border-border"
                         />
                       </div>
-                      <div className="flex gap-2 justify-end pt-2 border-t border-border">
+                      <div className={workspaceStyles.reviewActions}>
                         <Button variant="outline" size="sm" onClick={() => setReviewingSub(null)} className="h-8 text-xs">Close</Button>
                         <Button variant="outline" size="sm" onClick={() => handleReviewSubmission(detailProject.id, detailProject.client, reviewingSub.id, reviewingSub.requirement_id, 'Decline')} className="h-8 text-xs text-red-700 dark:text-red-400 border-red-500/25 hover:bg-red-500/10">Request Revision</Button>
                         <Button variant="default" size="sm" onClick={() => handleReviewSubmission(detailProject.id, detailProject.client, reviewingSub.id, reviewingSub.requirement_id, 'Approve')} className="h-8 text-xs px-4">Approve submission</Button>
@@ -3450,7 +3452,7 @@ function CampaignStrategyPageContent() {
 
                   {/* List of active requests */}
                   <div className="border border-border rounded-xl overflow-hidden bg-card">
-                    <Table className="text-xs min-w-[700px]">
+                    <Table scrollLabel="Project requirements" className="text-xs min-w-[700px]">
                       <TableHeader>
                         <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/40 hover:bg-muted/40">
                           <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Title</TableHead>
@@ -3510,7 +3512,7 @@ function CampaignStrategyPageContent() {
             </TabsContent>
 
             {/* ── FILES & DOCUMENTS TAB ── */}
-            <TabsContent value="workspace-files" className="mt-4 space-y-4">
+            <TabsContent value="workspace-files" className="min-w-0 mt-4 space-y-4">
               {detailProject && (
                 <GoogleDriveExplorer
                   projectId={detailProject.id}
@@ -3522,7 +3524,7 @@ function CampaignStrategyPageContent() {
             </TabsContent>
 
             {/* ── REPORTS TAB (Dual Mode: Performance Showcase & Audit / Manual Reports) ── */}
-            <TabsContent value="workspace-reports" className="mt-4 space-y-4">
+            <TabsContent value="workspace-reports" className="min-w-0 mt-4 space-y-4">
               {detailProject && (
                 <div className="space-y-4">
                   {/* Top Sub-Navigation Pill Toggle (Aligned & Theme-Consistent) */}
@@ -3540,12 +3542,12 @@ function CampaignStrategyPageContent() {
                           setShowSampleMode(false)
                         }
                       }}
-                      className="inline-flex items-center rounded-xl border border-border bg-muted/60 p-1 gap-1 shrink-0 overflow-x-auto no-scrollbar max-w-full self-start lg:self-auto"
+                      aria-label="Report type" className={workspaceStyles.reportTabs}
                     >
                       <ToggleGroupItem
                         value="performance"
                         size="sm"
-                        className="h-8 px-3.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-2 text-muted-foreground hover:text-foreground hover:bg-transparent data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:font-semibold data-[state=on]:border data-[state=on]:border-border data-[state=on]:shadow-xs"
+                        className="min-h-9 min-w-0 flex-1 whitespace-normal rounded-lg px-2 text-xs font-medium text-muted-foreground data-[state=on]:bg-orchid-soft data-[state=on]:font-semibold data-[state=on]:text-orchid data-[state=on]:border data-[state=on]:border-border data-[state=on]:shadow-xs"
                       >
                         <BarChart3 className="h-3.5 w-3.5 text-orchid shrink-0" />
                         <span>Performance Showcase</span>
@@ -3559,7 +3561,7 @@ function CampaignStrategyPageContent() {
                       <ToggleGroupItem
                         value="manual"
                         size="sm"
-                        className="h-8 px-3.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-2 text-muted-foreground hover:text-foreground hover:bg-transparent data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:font-semibold data-[state=on]:border data-[state=on]:border-border data-[state=on]:shadow-xs"
+                        className="min-h-9 min-w-0 flex-1 whitespace-normal rounded-lg px-2 text-xs font-medium text-muted-foreground data-[state=on]:bg-orchid-soft data-[state=on]:font-semibold data-[state=on]:text-orchid data-[state=on]:border data-[state=on]:border-border data-[state=on]:shadow-xs"
                       >
                         <TrendingUp className="h-3.5 w-3.5 text-lime-text shrink-0" />
                         <span>Audit & Project Reports</span>
@@ -3572,7 +3574,7 @@ function CampaignStrategyPageContent() {
                     </ToggleGroup>
 
                     {projectReportsTab === 'performance' && !selectedPerfReport && !showSampleMode && (
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <Button
                           variant="outline"
                           size="sm"
@@ -3612,9 +3614,9 @@ function CampaignStrategyPageContent() {
                                 <ArrowLeft className="h-3.5 w-3.5" /> Back to Reports
                               </Button>
                               <div>
-                                <div className="flex items-center gap-2">
+                                <div className="flex min-w-0 flex-wrap items-center gap-2">
                                   <h3 className="font-bold text-sm text-foreground">{selectedPerfReport.report_name}</h3>
-                                  <Badge className="bg-cyan-500/10 text-cyan-400 border-cyan-500/20 text-[10px] font-semibold uppercase">
+                                  <Badge className="bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-500/20 text-[10px] font-semibold uppercase">
                                     {selectedPerfReport.platform}
                                   </Badge>
                                 </div>
@@ -3631,7 +3633,7 @@ function CampaignStrategyPageContent() {
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2">
+                            <div className="flex min-w-0 flex-wrap items-center gap-2">
                               {/* Publication toggle */}
                               <Button
                                 variant="outline"
@@ -3639,18 +3641,18 @@ function CampaignStrategyPageContent() {
                                 onClick={() => handleTogglePublishPerf(selectedPerfReport.id, selectedPerfReport.published_to_client, selectedPerfReport.report_name)}
                                 className={`h-8 text-xs font-semibold gap-1.5 ${
                                   selectedPerfReport.published_to_client
-                                    ? 'border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10'
-                                    : 'border-amber-500/30 text-amber-400 hover:bg-amber-500/10'
+                                    ? 'border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10'
+                                    : 'border-amber-500/30 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10'
                                 }`}
                               >
                                 {selectedPerfReport.published_to_client ? (
                                   <>
-                                    <Eye className="h-3.5 w-3.5 text-emerald-400" />
+                                    <Eye className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
                                     <span>Published to Client</span>
                                   </>
                                 ) : (
                                   <>
-                                    <EyeOff className="h-3.5 w-3.5 text-amber-400" />
+                                    <EyeOff className="h-3.5 w-3.5 text-amber-700 dark:text-amber-400" />
                                     <span>Internal Only</span>
                                   </>
                                 )}
@@ -3721,7 +3723,7 @@ function CampaignStrategyPageContent() {
                         </div>
                       ) : showSampleMode && sampleReportData ? (
                         <div className="space-y-4">
-                          <div className="p-3 rounded-xl bg-card border border-cyan-500/30 flex items-center justify-between gap-3">
+                          <div className="p-3 rounded-xl bg-card border border-cyan-500/30 flex flex-wrap items-center justify-between gap-3">
                             <div className="flex items-center gap-3">
                               <Button
                                 variant="outline"
@@ -3764,7 +3766,7 @@ function CampaignStrategyPageContent() {
                         <div className="space-y-4">
                           {/* Performance Reports Filter & Action Bar */}
                           <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-xl bg-card border border-border">
-                            <div className="flex items-center gap-2">
+                            <div className="flex min-w-0 flex-wrap items-center gap-2">
                               <span className="text-xs font-semibold text-muted-foreground">Scope:</span>
                               <ToggleGroup
                                 type="single"
@@ -3789,7 +3791,7 @@ function CampaignStrategyPageContent() {
                               </ToggleGroup>
                             </div>
 
-                            <div className="flex items-center gap-2">
+                            <div className="flex min-w-0 flex-wrap items-center gap-2">
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -3798,15 +3800,15 @@ function CampaignStrategyPageContent() {
                                 className="h-8 text-xs gap-1.5 text-muted-foreground hover:text-foreground border border-border/60"
                                 title="Sync latest reports from database"
                               >
-                                <RefreshCw className={`h-3.5 w-3.5 ${loadingPerfReports ? 'animate-spin text-cyan-400' : ''}`} />
+                                <RefreshCw className={`h-3.5 w-3.5 ${loadingPerfReports ? 'animate-spin text-cyan-700 dark:text-cyan-400' : ''}`} />
                                 <span>Sync Reports</span>
                               </Button>
                             </div>
                           </div>
 
                           {perfReportsError && (
-                            <div className="flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-400">
-                              <span className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-400">
+                              <span className="flex min-w-0 flex-wrap items-center gap-2">
                                 <AlertCircle className="h-4 w-4 shrink-0" />
                                 <span>Could not load performance reports: {perfReportsError}</span>
                               </span>
@@ -3823,13 +3825,13 @@ function CampaignStrategyPageContent() {
                           )}
 
                           {loadingPerfReports ? (
-                            <div className="p-12 text-center flex flex-col items-center justify-center gap-3 text-muted-foreground">
-                              <Loader2 className="h-6 w-6 animate-spin text-cyan-400" />
+                            <div className="p-5 sm:p-12 text-center flex flex-col items-center justify-center gap-3 text-muted-foreground">
+                              <Loader2 className="h-6 w-6 animate-spin text-cyan-700 dark:text-cyan-400" />
                               <p className="text-xs">Loading performance reports...</p>
                             </div>
                           ) : projectPerfReports.length === 0 ? (
                             <Card className="bg-card border-border p-8 text-center space-y-4">
-                              <div className="inline-flex p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400">
+                              <div className="inline-flex p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-700 dark:text-cyan-400">
                                 <BarChart3 className="h-8 w-8" />
                               </div>
                               <div className="max-w-md mx-auto space-y-1">
@@ -3844,13 +3846,13 @@ function CampaignStrategyPageContent() {
                                     : 'Upload Meta or Google Ads CSV / Excel exports to generate real-time KPI cards, interactive recalculating funnels, audience heatmaps, and creative ROI rankings for this project.'}
                                 </p>
                               </div>
-                              <div className="flex items-center justify-center gap-3 pt-2">
+                              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
                                 {perfReports.length > 0 && (
                                   <Button
                                     variant="outline"
                                     size="sm"
                                     onClick={() => setPerfReportScope('all')}
-                                    className="h-8 text-xs border-cyan-500/30 text-cyan-400 hover:bg-cyan-500/10 gap-1.5"
+                                    className="h-8 text-xs border-cyan-500/30 text-cyan-700 dark:text-cyan-400 hover:bg-cyan-500/10 gap-1.5"
                                   >
                                     <BarChart3 className="h-3.5 w-3.5" /> View All Reports ({perfReports.length})
                                   </Button>
@@ -3859,7 +3861,7 @@ function CampaignStrategyPageContent() {
                                   variant="outline"
                                   size="sm"
                                   onClick={handleOpenSampleMode}
-                                  className="h-8 text-xs border-cyan-500/30 text-cyan-400 hover:bg-cyan-500/10 gap-1.5"
+                                  className="h-8 text-xs border-cyan-500/30 text-cyan-700 dark:text-cyan-400 hover:bg-cyan-500/10 gap-1.5"
                                 >
                                   <Sparkles className="h-3.5 w-3.5" /> Explore Sample Demo
                                 </Button>
@@ -3878,7 +3880,7 @@ function CampaignStrategyPageContent() {
                             </Card>
                           ) : (
                             <div className="border border-border rounded-xl overflow-hidden bg-card">
-                              <Table className="text-xs min-w-[760px]">
+                              <Table scrollLabel="Performance reports" className="text-xs min-w-[760px]">
                                 <TableHeader>
                                   <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/40 hover:bg-muted/40">
                                     <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Report Name</TableHead>
@@ -3917,7 +3919,7 @@ function CampaignStrategyPageContent() {
                                           </div>
                                         </TableCell>
                                         <TableCell className="py-2.5 px-3">
-                                          <Badge className="bg-cyan-500/10 text-cyan-400 border-cyan-500/20 text-[10px] uppercase font-semibold">
+                                          <Badge className="bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-500/20 text-[10px] uppercase font-semibold">
                                             {r.platform}
                                           </Badge>
                                         </TableCell>
@@ -3936,7 +3938,7 @@ function CampaignStrategyPageContent() {
                                           <div className="text-[10px] text-muted-foreground">{ctr.toFixed(2)}% CTR</div>
                                         </TableCell>
                                         <TableCell className="py-2.5 px-3 text-right">
-                                          <div className="font-semibold text-emerald-400">{formatters.int(leads)}</div>
+                                          <div className="font-semibold text-emerald-700 dark:text-emerald-400">{formatters.int(leads)}</div>
                                           {metrics.cpl ? (
                                             <div className="text-[10px] text-muted-foreground">{formatters.inr2(metrics.cpl, r.currency || '₹')} CPL</div>
                                           ) : metrics.cpr ? (
@@ -3954,18 +3956,18 @@ function CampaignStrategyPageContent() {
                                             title="Click to toggle publication in Client Portal"
                                             className={`h-6 px-2.5 rounded-full text-[11px] font-semibold gap-1.5 ${
                                               r.published_to_client
-                                                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/25 hover:text-emerald-300'
-                                                : 'bg-amber-500/15 text-amber-400 border-amber-500/30 hover:bg-amber-500/25 hover:text-amber-300'
+                                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/25 hover:text-emerald-800 dark:hover:text-emerald-300'
+                                                : 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/25 hover:text-amber-800 dark:hover:text-amber-300'
                                             }`}
                                           >
                                             {r.published_to_client ? (
                                               <>
-                                                <Eye className="h-3 w-3 text-emerald-400" />
+                                                <Eye className="h-3 w-3 text-emerald-700 dark:text-emerald-400" />
                                                 <span>Published</span>
                                               </>
                                             ) : (
                                               <>
-                                                <EyeOff className="h-3 w-3 text-amber-400" />
+                                                <EyeOff className="h-3 w-3 text-amber-700 dark:text-amber-400" />
                                                 <span>Internal</span>
                                               </>
                                             )}
@@ -3978,7 +3980,7 @@ function CampaignStrategyPageContent() {
                                               size="sm"
                                               onClick={() => handleOpenPerfShowcase(r)}
                                               disabled={loadingPerfShowcaseId === r.id}
-                                              className="h-7 text-[11px] border-cyan-500/30 text-cyan-400 hover:bg-cyan-500/10 font-medium gap-1"
+                                              className="h-7 text-[11px] border-cyan-500/30 text-cyan-700 dark:text-cyan-400 hover:bg-cyan-500/10 font-medium gap-1"
                                               title="View Interactive Showcase"
                                             >
                                               {loadingPerfShowcaseId === r.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Eye className="h-3 w-3" />} View Showcase
@@ -4120,7 +4122,7 @@ function CampaignStrategyPageContent() {
 
                       {/* Reports List */}
                       <div className="border border-border rounded-xl overflow-hidden bg-card">
-                        <Table className="text-xs min-w-[700px]">
+                        <Table scrollLabel="Project report files" className="text-xs min-w-[700px]">
                           <TableHeader>
                             <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/40 hover:bg-muted/40">
                               <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Report Title</TableHead>
@@ -4288,7 +4290,7 @@ function CampaignStrategyPageContent() {
             </TabsContent>
 
             {/* ── LINKS TAB ── */}
-            <TabsContent value="workspace-links" className="mt-4 space-y-4">
+            <TabsContent value="workspace-links" className="min-w-0 mt-4 space-y-4">
               {detailProject && (
                 <div className="space-y-4">
                   {/* Add Link form */}
@@ -4329,7 +4331,7 @@ function CampaignStrategyPageContent() {
                           </SelectContent>
                         </Select>
                       </div>
-                      <div className="sm:col-span-3 flex justify-end pt-2 border-t border-border">
+                      <FormActions className="sm:col-span-3 border-t border-border pt-2">
                         <Button 
                           variant="gold" 
                           className="h-8 text-xs font-bold px-6" 
@@ -4338,13 +4340,13 @@ function CampaignStrategyPageContent() {
                         >
                           Publish Resource Link
                         </Button>
-                      </div>
+                      </FormActions>
                     </div>
                   </Card>
 
                   {/* Links List */}
                   <div className="border border-border rounded-xl overflow-hidden bg-card">
-                    <Table className="text-xs min-w-[700px]">
+                    <Table scrollLabel="Project links" className="text-xs min-w-[700px]">
                       <TableHeader>
                         <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/40 hover:bg-muted/40">
                           <TableHead className="text-left py-2 px-3 font-semibold h-auto text-[10px]">Title</TableHead>
@@ -4404,7 +4406,7 @@ function CampaignStrategyPageContent() {
             </TabsContent>
 
             {/* ── TIMELINE TAB ── */}
-            <TabsContent value="workspace-timeline" className="mt-4 space-y-3">
+            <TabsContent value="workspace-timeline" className="min-w-0 mt-4 space-y-3">
               {detailProject && (
                 <div className="space-y-4">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-foreground mb-3">Project Audit & Timeline Logs</h4>
@@ -4424,7 +4426,7 @@ function CampaignStrategyPageContent() {
             </TabsContent>
 
             {/* ── RISKS TAB ── */}
-            <TabsContent value="workspace-risks" className="mt-4 space-y-4">
+            <TabsContent value="workspace-risks" className="min-w-0 mt-4 space-y-4">
               {detailProject && (
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -4434,7 +4436,7 @@ function CampaignStrategyPageContent() {
                   {/* Risk input form */}
                   <Card className="bg-card border-border">
                     <CardContent className="p-4 space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                         <div className="sm:col-span-2 space-y-1">
                           <label className="text-[10px] text-muted-foreground uppercase font-semibold">Risk Description *</label>
                           <Input
@@ -4501,7 +4503,7 @@ function CampaignStrategyPageContent() {
                           className="min-h-16 h-16 text-xs resize-none"
                         />
                       </div>
-                      <div className="flex justify-end">
+                      <FormActions>
                         <Button variant="gold" size="sm" className="h-8 text-xs" disabled={!riskTitle.trim()} onClick={async () => {
                           if (!riskTitle.trim()) return
                           try {
@@ -4528,7 +4530,7 @@ function CampaignStrategyPageContent() {
                         }}>
                           Log Risk
                         </Button>
-                      </div>
+                      </FormActions>
                     </CardContent>
                   </Card>
 
@@ -4540,7 +4542,7 @@ function CampaignStrategyPageContent() {
                       return (
                         <Card key={r.id} className="bg-card border-border p-3.5">
                           <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div className="space-y-1 flex-1 min-w-[200px]">
+                            <div className="space-y-1 flex-1 min-w-0 basis-48">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <span className="text-xs font-bold text-foreground">{r.title}</span>
                                 <Badge className={`text-[9px] ${r.impact === 'High' ? 'bg-destructive/10 text-destructive border-destructive/20' : r.impact === 'Medium' ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20' : 'bg-muted text-muted-foreground border-border'}`}>Impact: {r.impact}</Badge>
@@ -4549,7 +4551,7 @@ function CampaignStrategyPageContent() {
                               </div>
                               {r.mitigation && <p className="text-[11px] text-muted-foreground">Mitigation: {r.mitigation}</p>}
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex min-w-0 flex-wrap items-center gap-2">
                               <Select value={r.status || 'Identified'} onValueChange={async (val) => {
                                 const { error } = await supabase.from('project_risks').update({ status: val }).eq('id', r.id)
                                 if (!error) {
@@ -4565,7 +4567,7 @@ function CampaignStrategyPageContent() {
                                   <SelectItem value="Occurred" className="text-[10px]">Occurred</SelectItem>
                                 </SelectContent>
                               </Select>
-                              <Button variant="ghost" size="icon" className="h-7 w-7 text-red-400 hover:bg-red-500/10" onClick={async () => {
+                              <Button variant="ghost" size="icon" className="h-7 w-7 text-red-700 dark:text-red-400 hover:bg-red-500/10" onClick={async () => {
                                 const { error } = await supabase.from('project_risks').delete().eq('id', r.id)
                                 if (!error) {
                                   setWorkspaceRisks(prev => prev.filter(x => x.id !== r.id))
@@ -4588,7 +4590,7 @@ function CampaignStrategyPageContent() {
             </TabsContent>
 
             {/* ── INTERNAL NOTES TAB ── */}
-            <TabsContent value="workspace-notes" className="mt-4 space-y-4">
+            <TabsContent value="workspace-notes" className="min-w-0 mt-4 space-y-4">
               {detailProject && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
@@ -4605,7 +4607,7 @@ function CampaignStrategyPageContent() {
                         className="text-xs resize-none"
                       />
                       <div className="flex flex-wrap items-end justify-between gap-3">
-                        <div className="space-y-1 flex-1 min-w-[180px]">
+                        <div className="space-y-1 flex-1 min-w-0 basis-44">
                           <label className="text-[10px] text-muted-foreground uppercase font-semibold">Assign To</label>
                           <Select value={newNoteAssignee} onValueChange={setNewNoteAssignee}>
                             <SelectTrigger className="h-8 text-xs bg-background border-input"><SelectValue placeholder="Unassigned" /></SelectTrigger>
@@ -4681,7 +4683,7 @@ function CampaignStrategyPageContent() {
             </TabsContent>
  
             {/* ── DEPENDENCIES TAB ── */}
-            <TabsContent value="workspace-dependencies" className="mt-4 space-y-4">
+            <TabsContent value="workspace-dependencies" className="min-w-0 mt-4 space-y-4">
               {detailProject && (
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -4747,7 +4749,7 @@ function CampaignStrategyPageContent() {
                           className="min-h-16 h-16 text-xs resize-none"
                         />
                       </div>
-                      <div className="flex justify-end">
+                      <FormActions>
                         <Button variant="gold" size="sm" className="h-8 text-xs" disabled={!depDependentOn.trim()} onClick={async () => {
                           if (!depDependentOn.trim()) return
                           try {
@@ -4772,7 +4774,7 @@ function CampaignStrategyPageContent() {
                         }}>
                           Log Dependency
                         </Button>
-                      </div>
+                      </FormActions>
                     </CardContent>
                   </Card>
 
@@ -4784,14 +4786,14 @@ function CampaignStrategyPageContent() {
                       return (
                         <Card key={d.id} className="bg-card border-border p-3.5">
                           <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div className="space-y-1 flex-1 min-w-[200px]">
+                            <div className="space-y-1 flex-1 min-w-0 basis-48">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <span className="text-xs font-bold text-foreground">{d.dependent_on}</span>
                                 <Badge className="text-[9px] bg-gold/10 border-gold/25 text-gold-dark dark:text-gold">{assigneeName}</Badge>
                               </div>
                               {d.description && <p className="text-[11px] text-muted-foreground">{d.description}</p>}
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex min-w-0 flex-wrap items-center gap-2">
                               <Select value={d.status || 'Pending'} onValueChange={async (val) => {
                                 const { error } = await supabase.from('project_dependencies').update({ status: val }).eq('id', d.id)
                                 if (!error) {
@@ -4807,7 +4809,7 @@ function CampaignStrategyPageContent() {
                                   <SelectItem value="Resolved" className="text-[10px]">Resolved</SelectItem>
                                 </SelectContent>
                               </Select>
-                              <Button variant="ghost" size="icon" className="h-7 w-7 text-red-400 hover:bg-red-500/10" onClick={async () => {
+                              <Button variant="ghost" size="icon" className="h-7 w-7 text-red-700 dark:text-red-400 hover:bg-red-500/10" onClick={async () => {
                                 const { error } = await supabase.from('project_dependencies').delete().eq('id', d.id)
                                 if (!error) {
                                   setWorkspaceDependencies(prev => prev.filter(x => x.id !== d.id))
@@ -4830,7 +4832,7 @@ function CampaignStrategyPageContent() {
             </TabsContent>
 
             {/* ── CLIENT APPROVALS TAB ── */}
-            <TabsContent value="workspace-client-approvals" className="mt-4 space-y-4">
+            <TabsContent value="workspace-client-approvals" className="min-w-0 mt-4 space-y-4">
               {detailProject && (
                 <div className="space-y-4">
                   <div className="flex flex-wrap justify-between items-center gap-2 border-b border-border pb-2">
@@ -4855,7 +4857,7 @@ function CampaignStrategyPageContent() {
                           <Label>Description / Scope</Label>
                           <Input placeholder="What needs signoff?" value={approvalDescription} onChange={e => setApprovalDescription(e.target.value)} className="h-8" />
                         </div>
-                        <div className="sm:col-span-2 flex justify-end">
+                        <FormActions className="sm:col-span-2">
                           <Button 
                             variant="default" 
                             className="h-8 text-xs font-semibold px-6" 
@@ -4864,7 +4866,7 @@ function CampaignStrategyPageContent() {
                           >
                             {creatingApproval ? 'Submitting...' : 'Submit Request'}
                           </Button>
-                        </div>
+                        </FormActions>
                       </div>
                     </Card>
                   )}
@@ -4877,7 +4879,7 @@ function CampaignStrategyPageContent() {
                       </div>
                     ) : workspaceApprovals.map((approval: any) => (
                       <Card key={approval.id} className="bg-card border-border hover:border-gold/15 transition-all relative group">
-                        <CardContent className="p-3.5 flex items-center justify-between gap-4">
+                        <CardContent className="p-3.5 flex flex-wrap items-center justify-between gap-3">
                           <div>
                             <p className="text-xs font-semibold text-foreground">{approval.title || approval.name}</p>
                             {approval.description && <p className="text-[11px] text-muted-foreground mt-0.5">{approval.description}</p>}
@@ -4886,17 +4888,17 @@ function CampaignStrategyPageContent() {
                               {approval.approved_by && <span> · Reviewed by: <span className="text-foreground">{approval.approved_by}</span></span>}
                             </p>
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
                             {approval.status === 'Approved' || approval.status === 'approved' ? (
-                              <Badge className="text-[9px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">Approved</Badge>
+                              <Badge className="text-[9px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25">Approved</Badge>
                             ) : approval.status === 'Rejected' || approval.status === 'rejected' || approval.status === 'declined' ? (
-                              <Badge className="text-[9px] bg-red-500/10 text-red-400 border border-red-500/25">Rejected</Badge>
+                              <Badge className="text-[9px] bg-red-500/10 text-red-700 dark:text-red-400 border border-red-500/25">Rejected</Badge>
                             ) : (
                               <>
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  className="h-7 text-[10px] border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/10"
+                                  className="h-7 text-[10px] border-emerald-500/20 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10"
                                   onClick={async () => {
                                     if (!isSupabaseConfigured()) return
                                     const { error } = await supabase
@@ -4917,7 +4919,7 @@ function CampaignStrategyPageContent() {
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  className="h-7 text-[10px] border-red-500/20 text-red-400 hover:bg-red-500/10"
+                                  className="h-7 text-[10px] border-red-500/20 text-red-700 dark:text-red-400 hover:bg-red-500/10"
                                   onClick={async () => {
                                     if (!isSupabaseConfigured()) return
                                     const { error } = await supabase
@@ -4941,7 +4943,7 @@ function CampaignStrategyPageContent() {
                               variant="ghost" 
                               size="icon" 
                               onClick={() => handleDeleteApproval(approval.id)} 
-                              className="h-7 w-7 text-red-400 opacity-0 group-hover:opacity-100 transition-opacity ml-2"
+                              className="h-7 w-7 text-red-700 dark:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity ml-2"
                               aria-label="Delete Approval"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -4955,6 +4957,7 @@ function CampaignStrategyPageContent() {
               )}
             </TabsContent>
           </Tabs>
+          </div>
         </DialogContent>
       </Dialog>
 
