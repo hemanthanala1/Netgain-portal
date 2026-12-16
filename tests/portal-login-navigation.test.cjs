@@ -77,10 +77,18 @@ test('401/403 are definitive; network failure and cancellation never masquerade 
   assert.equal(calls, 2)
 })
 
-test('all login pages use the fresh cookie-aware navigation, with no dashboard prefetch', () => {
-  for (const path of ['app/page.tsx', 'app/(auth)/login/page.tsx', 'app/client/login/page.tsx']) {
+test('both sign-in pages use the fresh cookie-aware navigation, with no dashboard prefetch', () => {
+  for (const path of ['app/(auth)/login/page.tsx', 'app/client/login/page.tsx']) {
     const code = fs.readFileSync(path, 'utf8')
     assert.doesNotMatch(code, /router\.(?:prefetch|replace)\(/)
     assert.match(code, /openPortalDashboard\(/)
   }
+})
+
+test('public landing page links to dedicated client and staff sign-in without handling credentials', () => {
+  const code = fs.readFileSync('app/page.tsx', 'utf8')
+  for (const href of ['/client/login', '/login']) {
+    assert.ok(code.includes(`href="${href}" prefetch={false}`), `missing sign-in link: ${href}`)
+  }
+  assert.doesNotMatch(code, /signInWithPassword|openPortalDashboard|\/api\/client\/login|<form\b/)
 })
