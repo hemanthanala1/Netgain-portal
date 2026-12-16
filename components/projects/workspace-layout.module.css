@@ -1,0 +1,178 @@
+.workspaceDialog[role="dialog"], .taskDialog[role="dialog"] {
+  padding: 0;
+  gap: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(72rem, calc(100% - 1.5rem));
+  max-width: none;
+  max-height: min(56rem, calc(100dvh - 1.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  overflow: hidden;
+}
+.workspaceHeader, .taskHeader {
+  min-width: 0;
+  padding: .9rem 3.5rem .9rem var(--workspace-gutter);
+  border-bottom: 1px solid hsl(var(--border));
+  text-align: left;
+}
+.workspaceDialog, .taskDialog { --workspace-gutter: clamp(.75rem, 2vw, 1.4rem); }
+.workspaceBody {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--workspace-gutter);
+  scrollbar-gutter: stable;
+}
+.workspaceBody :where([role="tabpanel"], fieldset, form, .grid > *) { min-width: 0; }
+.workspaceBody :where(p, h3, h4, h5, dd, a, td) { overflow-wrap: anywhere; }
+.workspaceBody :is(input[type="date"], input[type="month"], input[type="datetime-local"]),
+.taskBody :is(input[type="date"], input[type="month"]) {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-inline-size: 0;
+}
+.workspaceBody :is(input[type="date"], input[type="month"], input[type="datetime-local"])::-webkit-date-and-time-value,
+.taskBody input[type="date"]::-webkit-date-and-time-value {
+  min-width: 0;
+  text-align: left;
+}
+.roleBar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; margin-bottom: .85rem; }
+.roleControl { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem .7rem; min-width: 0; }
+.roleOptions { padding: .25rem; border: 1px solid hsl(var(--border)); border-radius: .75rem; background: hsl(var(--muted) / .6); }
+.roleOptions button.roleOption {
+  padding: .35rem .65rem;
+  height: auto;
+  min-height: 36px;
+  border-radius: .5rem;
+  white-space: normal;
+  line-height: 1.2;
+  color: hsl(var(--muted-foreground));
+}
+.roleOptions button.roleOption[data-state="on"],
+.desktopNavigation button.tab[data-state="active"],
+.desktopNavigation .more[data-selected="true"] {
+  background: hsl(var(--orchid-soft));
+  color: hsl(var(--orchid));
+  border-color: hsl(var(--orchid) / .38);
+  font-weight: 650;
+}
+.roleOptions button.roleOption[data-state="on"] { box-shadow: inset 0 0 0 1px hsl(var(--orchid) / .32); }
+.desktopNavigation { display: flex; gap: .55rem; min-width: 0; align-items: flex-start; }
+.desktopNavigation button.tab { min-height: 36px; padding-inline: .7rem; border-radius: .55rem; box-shadow: none; }
+.desktopNavigation .more {
+  width: 100%;
+  min-height: 46px;
+  min-width: 0;
+  max-width: min(14rem, 100%);
+  padding: .45rem 2rem .45rem .7rem;
+  appearance: none;
+  border: 1px solid hsl(var(--input));
+  border-radius: .7rem;
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  text-overflow: ellipsis;
+  font-size: .8rem;
+  font-weight: 600;
+}
+.desktopNavigation .more option,
+.desktopNavigation .more optgroup { color: hsl(var(--foreground)); background: hsl(var(--card)); }
+.desktopNavigation .more:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.mobileNavigation { display: none; }
+.sectionSelect {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .45rem 2rem .45rem .72rem;
+  appearance: none;
+  border: 1px solid hsl(var(--orchid) / .42);
+  border-radius: .65rem;
+  background: hsl(var(--orchid-soft));
+  color: hsl(var(--orchid));
+  font-size: 16px;
+  font-weight: 600;
+}
+.sectionSelect option, .sectionSelect optgroup { color: hsl(var(--foreground)); background: hsl(var(--card)); }
+.sectionSelect:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+
+.reviewActions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; padding-top: .5rem; border-top: 1px solid hsl(var(--border)); }
+.milestoneBanner {
+  min-width: 0;
+  padding: .85rem;
+  display: grid;
+  gap: .7rem 1.05rem;
+  align-items: center;
+  background: hsl(var(--muted) / .45);
+  border-bottom: 1px solid hsl(var(--border));
+}
+.milestoneControls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .55rem; align-items: center; min-width: 0; }
+.milestoneActions { display: flex; align-items: stretch; gap: .4rem; min-width: 0; grid-column: 1 / -1; justify-content: flex-end; }
+.taskRow {
+  min-width: 0;
+  padding: .7rem;
+  display: grid;
+  gap: .55rem .9rem;
+  align-items: center;
+  background: hsl(var(--muted) / .28);
+  border: 1px solid hsl(var(--border));
+  border-radius: .65rem;
+  font-size: .8125rem;
+}
+.taskControls { min-width: 0; display: flex; align-items: center; gap: .35rem; }
+.taskDialog[role="dialog"] { width: min(34rem, calc(100% - 1.5rem)); }
+.taskForm { min-height: 0; min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.taskBody { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: .9rem; padding: var(--workspace-gutter); }
+.taskPair, .taskSchedule { display: grid; min-width: 0; align-items: start; gap: .65rem; grid-template-columns: minmax(0, 1fr); }
+.taskPair > *, .taskSchedule > * { min-width: 0; }
+.assigneeList { max-height: 9.3rem; min-width: 0; overflow: auto; border: 1px solid hsl(var(--border)); border-radius: .6rem; padding: .2rem; }
+.assignee { display: flex; align-items: center; gap: .6rem; padding: .35rem .45rem; min-height: 42px; min-width: 0; border-radius: .37rem; cursor: pointer; overflow-wrap: anywhere; font-size: .87rem; }
+.assignee:hover, .assignee:focus-within { background: hsl(var(--accent)); }
+.taskFooter { border-top: 1px solid hsl(var(--border)); padding: .65rem var(--workspace-gutter) max(.65rem, env(safe-area-inset-bottom, 0px)); background: hsl(var(--card)); }
+
+@media (min-width: 620px) {
+  .taskPair { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+  .taskSchedule { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, .72fr); }
+}
+@media (min-width: 1000px) {
+  .milestoneBanner { grid-template-columns: minmax(11rem, 1fr) auto; }
+  .milestoneControls { grid-template-columns: minmax(6.75rem, 10rem) minmax(7rem, 8.5rem) auto; }
+  .milestoneActions { grid-column: auto; }
+  .taskRow { grid-template-columns: minmax(8rem, 1fr) minmax(11rem, auto) minmax(10rem, 13rem); }
+}
+@media (max-width: 759px) {
+  .workspaceBody { scrollbar-gutter: auto; }
+  .desktopNavigation { display: none; }
+  .mobileNavigation { display: grid; gap: .3rem; }
+  .roleBar { margin-bottom: .7rem; }
+  .roleControl { display: grid; width: 100%; gap: .35rem; }
+  .roleControl .roleOptions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .25rem; width: 100%; }
+  .roleOptions button.roleOption { min-height: 44px; min-width: 0; padding: .3rem .2rem; }
+  .taskBody :is(input, textarea), .workspaceBody :is(input:not([type="checkbox"]):not([type="radio"]), textarea) { font-size: 16px; }
+  .taskBody :is(input, button[role="combobox"]), .taskControls :is(button, [role="combobox"]),
+  .milestoneControls :is(button, [role="combobox"]) { min-height: 44px; }
+  .taskControls > button:not([role="combobox"]), .milestoneActions > button[aria-label] { min-width: 44px; }
+  .treeActions { width: 100%; }
+  .milestoneActions > button:first-child { flex: 1; }
+  .reviewActions > button { min-height: 44px; min-width: 0; flex: 1 1 4.4rem; white-space: normal; }
+}
+@media (max-width: 360px) {
+  .taskFooter > button { flex-basis: 6rem; }
+}
+
+.reportTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  align-items: stretch;
+  max-width: 100%;
+  padding: .25rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: .75rem;
+  background: hsl(var(--muted) / .6);
+}
+@media (max-width: 759px) {
+  .reportTabs { width: 100%; }
+  .reportTabs > button { min-height: 44px; flex-basis: 6.5rem; }
+}

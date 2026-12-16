@@ -1084,7 +1084,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
       )}
 
       {!isClientSession && workspace?.googleConnected && !workspace.linked ? (
-        <Card className="border-gold/25 bg-gold/5 flex flex-col sm:flex-row items-center justify-between p-6 gap-4">
+        <Card className="flex min-w-0 flex-wrap items-start justify-between gap-3 border-gold/25 bg-gold/5 p-3.5 sm:p-5">
           <div className="flex items-start gap-4">
             <div className="h-10 w-10 rounded-lg bg-gold/15 flex items-center justify-center text-gold shrink-0 mt-0.5"><Cloud className="h-5 w-5 animate-pulse" /></div>
             <div className="space-y-1">
@@ -1098,7 +1098,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
               </p>
             </div>
           </div>
-          <div className="flex gap-2 w-full sm:w-auto shrink-0">
+          <div className="flex w-full min-w-0 flex-wrap gap-2 sm:w-auto [&>button]:h-auto [&>button]:min-h-10 [&>button]:min-w-0 [&>button]:flex-1 [&>button]:whitespace-normal">
             {!workspace?.googleConnected ? (
               <Button variant="gold" size="sm" asChild className="text-xs w-full sm:w-auto font-bold gap-1">
                 <NextLink href="/settings?tab=storage">
@@ -1121,9 +1121,9 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
         <Card className="border-red-500/25 bg-red-500/5 p-4">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <ShieldAlert className="h-5 w-5 text-red-400 shrink-0" />
+              <ShieldAlert className="h-5 w-5 text-destructive shrink-0" />
               <div>
-                <p className="text-xs font-semibold text-red-400">Google Drive folder inaccessible</p>
+                <p className="text-xs font-semibold text-destructive">Google Drive folder inaccessible</p>
                 <p className="text-[11px] text-muted-foreground mt-0.5">{workspace.error || 'The linked folder cannot be read. Make sure it is shared with your connected Google account and try relinking.'}</p>
               </div>
             </div>
@@ -1131,7 +1131,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
               <Button variant="outline" size="sm" onClick={() => setRelinkOpen(true)} className="border-gold/30 text-gold text-xs hover:bg-gold/10 gap-1">
                 <Link2 className="h-3.5 w-3.5" /> Relink Folder
               </Button>
-              <Button variant="outline" size="sm" onClick={() => handleUnlinkFolder()} disabled={actioning} className="border-red-500/20 text-red-400 text-xs hover:bg-red-500/10">Unlink</Button>
+              <Button variant="outline" size="sm" onClick={() => handleUnlinkFolder()} disabled={actioning} className="border-red-500/20 text-destructive text-xs hover:bg-red-500/10">Unlink</Button>
             </div>
           </div>
         </Card>
@@ -1173,7 +1173,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
             <Card className="bg-card/40 border-border p-4 space-y-1 flex flex-col justify-between">
               <div>
                 <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Linked Drive Folders</p>
-                <p className="text-2xl font-bold text-emerald-400 mt-0.5">{activeLinkedFolders.length} Active</p>
+                <p className="text-2xl font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">{activeLinkedFolders.length} Active</p>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 {canManageSharing && activeLinkedFolders[0] && (
@@ -1191,7 +1191,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                     <Button variant="link" size="sm" onClick={() => setLinkOpen(true)} className="text-[10px] text-gold hover:underline p-0 h-auto font-semibold">
                       + Link Folder
                     </Button>
-                    <Button variant="link" size="sm" onClick={() => handleUnlinkFolder()} className="text-[10px] text-red-400 hover:underline p-0 h-auto">
+                    <Button variant="link" size="sm" onClick={() => handleUnlinkFolder()} className="text-[10px] text-destructive hover:underline p-0 h-auto">
                       Unlink All
                     </Button>
                   </>
@@ -1207,9 +1207,9 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
         
         {/* Explorer Toolbar controls */}
         <div className="p-4 border-b border-border space-y-3">
-          <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+          <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
             {/* Search */}
-            <div className="relative flex-1 min-w-[200px]">
+            <div className="relative min-w-0 flex-1 lg:basis-52">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input 
                 placeholder="Search project files..." 
@@ -1220,12 +1220,12 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
             </div>
 
             {/* Filter buttons row */}
-            <div className="flex flex-wrap gap-2 text-xs">
+            <div className="grid min-w-0 grid-cols-2 gap-2 text-xs lg:flex lg:flex-wrap lg:justify-end">
               
               {/* Provider Filter */}
               {workspace?.linked && workspace.verified && (
                 <Select value={providerFilter} onValueChange={(v: any) => setProviderFilter(v)}>
-                  <SelectTrigger className="h-9 w-36"><SelectValue placeholder="Storage Source" /></SelectTrigger>
+                  <SelectTrigger aria-label="Storage source" className="min-h-11 lg:min-h-9 w-full min-w-0 lg:w-36"><SelectValue placeholder="Storage Source" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Storage</SelectItem>
                     <SelectItem value="internal">Netgain Internal</SelectItem>
@@ -1236,7 +1236,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
 
               {/* Type Filter */}
               <Select value={fileTypeFilter} onValueChange={setFileTypeFilter}>
-                <SelectTrigger className="h-9 w-32"><SelectValue placeholder="File Type" /></SelectTrigger>
+                <SelectTrigger aria-label="File type" className="min-h-11 lg:min-h-9 w-full min-w-0 lg:w-32"><SelectValue placeholder="File Type" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Files</SelectItem>
                   <SelectItem value="folders">Folders Only</SelectItem>
@@ -1248,7 +1248,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
 
               {/* Sort By */}
               <Select value={sortBy} onValueChange={(v: any) => setSortBy(v)}>
-                <SelectTrigger className="h-9 w-32"><SelectValue placeholder="Sort By" /></SelectTrigger>
+                <SelectTrigger aria-label="Sort files" className="min-h-11 lg:min-h-9 w-full min-w-0 lg:w-32"><SelectValue placeholder="Sort By" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="name">Name</SelectItem>
                   <SelectItem value="date">Date</SelectItem>
@@ -1257,12 +1257,12 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
               </Select>
 
               {/* Grid/List switch */}
-              <div className="flex border border-border rounded-lg overflow-hidden shrink-0">
+              <div className="flex min-w-0 overflow-hidden rounded-lg border border-border lg:shrink-0">
                 <Button 
                   variant={viewMode === 'list' ? 'secondary' : 'ghost'} 
                   size="icon" 
                   onClick={() => setViewMode('list')}
-                  className="h-9 w-9 rounded-none"
+                  className="min-h-11 min-w-0 flex-1 rounded-none lg:size-9 lg:min-h-9 lg:flex-none"
                   aria-label="List view"
                 >
                   <List className="h-4 w-4" />
@@ -1271,7 +1271,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                   variant={viewMode === 'grid' ? 'secondary' : 'ghost'} 
                   size="icon" 
                   onClick={() => setViewMode('grid')}
-                  className="h-9 w-9 rounded-none"
+                  className="min-h-11 min-w-0 flex-1 rounded-none lg:size-9 lg:min-h-9 lg:flex-none"
                   aria-label="Grid view"
                 >
                   <Grid className="h-4 w-4" />
@@ -1285,7 +1285,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                   size="sm"
                   onClick={handleSyncFromDrive}
                   disabled={loading || syncing}
-                  className="h-9 border-border text-xs gap-1.5 hover:bg-gold/10 hover:text-gold"
+                  className="col-span-2 min-h-11 min-w-0 whitespace-normal border-border text-xs hover:bg-orchid-soft hover:text-orchid lg:min-h-9"
                   title="Sync live files & folders from Google Drive"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
@@ -1299,7 +1299,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                 size="sm"
                 onClick={() => setUploadModalOpen(true)}
                 disabled={actioning}
-                className="h-9 font-bold gap-1 text-xs"
+                className="col-span-2 min-h-11 min-w-0 whitespace-normal text-xs font-semibold lg:min-h-9"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Upload File
@@ -1311,7 +1311,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                   variant="outline" 
                   size="sm" 
                   onClick={() => setCreateFolderOpen(true)}
-                  className="h-9 border-gold/30 text-gold hover:bg-gold/10 text-xs font-semibold gap-1"
+                  className="col-span-2 min-h-11 min-w-0 whitespace-normal border-orchid/40 text-xs font-semibold text-orchid hover:bg-orchid-soft hover:text-orchid lg:min-h-9"
                 >
                   <Folder className="h-3.5 w-3.5" />
                   New Folder
@@ -1366,7 +1366,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
           ) : viewMode === 'list' ? (
             
             /* A. LIST VIEW TABLE */
-            <Table className="text-xs min-w-[700px]">
+            <Table scrollLabel="Workspace file list" className="text-xs min-w-[700px]">
               <TableHeader>
                 <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/40 hover:bg-muted/40">
                   <TableHead className="text-left py-2.5 px-4 font-semibold h-auto text-[10px]">Name</TableHead>
@@ -1469,7 +1469,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                                     <DropdownMenuItem onClick={() => { setActiveItem(file); setSelectedMoveDest('root'); setMoveOpen(true); }} className="gap-1.5"><Move className="h-3.5 w-3.5" /> Move</DropdownMenuItem>
                                     <DropdownMenuItem onClick={() => openShareModal(file)} className="gap-1.5"><Share2 className="h-3.5 w-3.5" /> Share/Permissions</DropdownMenuItem>
                                     <DropdownMenuSeparator />
-                                    <DropdownMenuItem onClick={() => handleDelete(file)} className="text-red-600 dark:text-red-400 focus:text-red-600 dark:focus:text-red-400 gap-1.5"><Trash2 className="h-3.5 w-3.5" /> Delete</DropdownMenuItem>
+                                    <DropdownMenuItem onClick={() => handleDelete(file)} className="text-red-600 dark:text-red-400 focus:text-red-600 dark:focus:text-destructive gap-1.5"><Trash2 className="h-3.5 w-3.5" /> Delete</DropdownMenuItem>
                                   </DropdownMenuContent>
                                 </DropdownMenu>
                               )}
@@ -1545,7 +1545,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                           <DropdownMenuItem onClick={() => { setActiveItem(file); setSelectedMoveDest('root'); setMoveOpen(true); }} className="gap-1.5"><Move className="h-3.5 w-3.5" /> Move</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => openShareModal(file)} className="gap-1.5"><Share2 className="h-3.5 w-3.5" /> Share</DropdownMenuItem>
                           <DropdownMenuSeparator />
-                          <DropdownMenuItem onClick={() => handleDelete(file)} className="text-red-600 dark:text-red-400 focus:text-red-600 dark:focus:text-red-400 gap-1.5"><Trash2 className="h-3.5 w-3.5" /> Delete</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleDelete(file)} className="text-red-600 dark:text-red-400 focus:text-red-600 dark:focus:text-destructive gap-1.5"><Trash2 className="h-3.5 w-3.5" /> Delete</DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     ) : canManageSharing && file.provider === 'google-drive' ? (

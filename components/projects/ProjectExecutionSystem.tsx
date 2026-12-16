@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
+import { FormActions } from '@/components/ui/form-actions';
+import layout from './workspace-layout.module.css';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -176,7 +178,7 @@ export function EmployeeDashboardView({
       {activeTab === 'history' ? (
         <div className="space-y-3">
           <div className="border border-border rounded-xl overflow-hidden bg-card">
-            <Table className="text-xs min-w-[700px]">
+            <Table scrollLabel="Employee tasks" className="text-xs min-w-[700px]">
               <TableHeader>
                 <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30 hover:bg-muted/30">
                   <TableHead className="text-left py-2.5 px-3 font-semibold h-auto text-[10px]">Date & Time</TableHead>
@@ -714,7 +716,7 @@ export function ManagerApprovalsQueue({
         <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Recently Reviewed Logs</h4>
 
         <div className="border border-border rounded-xl overflow-hidden bg-card">
-          <Table className="text-xs min-w-[750px]">
+          <Table scrollLabel="Work log history" className="text-xs min-w-[750px]">
             <TableHeader>
               <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30 hover:bg-muted/30">
                 <TableHead className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[130px] h-auto text-[10px]">Employee</TableHead>
@@ -948,14 +950,15 @@ export function MilestonesTaskTree({
     }
   };
 
+  const taskFieldId = useId();
   const milestoneIds = new Set(milestones.map(m => m.id));
   const unassignedTasks = tasks.filter(t => !t.milestone_id || !milestoneIds.has(t.milestone_id));
 
   const renderTaskRow = (t: TaskItem) => (
-    <div key={t.id} className="p-3 rounded-lg bg-muted/30 border border-border hover:border-primary/30 transition-colors flex flex-wrap items-center justify-between gap-3 text-xs">
-      <div className="space-y-1 flex-1 min-w-[220px]">
+    <div key={t.id} className={layout.taskRow}>
+      <div className="min-w-0 space-y-1">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="font-semibold text-foreground">{t.title}</span>
+          <span className="min-w-0 font-semibold text-foreground [overflow-wrap:anywhere]">{t.title}</span>
           <Badge className={`text-[9px] py-0 px-1.5 ${priorityColors[t.priority] || priorityColors.Medium}`}>{t.priority}</Badge>
           <span className="text-[11px] font-sans tabular-nums-lining font-semibold text-primary dark:text-orchid">{t.progress || 0}%</span>
         </div>
@@ -963,11 +966,11 @@ export function MilestonesTaskTree({
       </div>
 
       {/* Metadata Items */}
-      <div className="flex items-center gap-3 text-[11px] font-sans flex-wrap">
-        <div className="flex items-center gap-1.5 text-muted-foreground flex-wrap">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-muted-foreground">
           <User className="h-3 w-3 text-primary dark:text-orchid shrink-0" />
           {parseAssignees(t.assigned_to).map((name, i) => (
-            <span key={i} className="text-primary dark:text-orchid font-medium bg-orchid-soft border border-orchid/25 rounded px-1.5 py-0.5 text-[10px]">{name}</span>
+            <span key={i} className="min-w-0 max-w-full break-all text-orchid font-medium bg-orchid-soft border border-orchid/25 rounded px-1.5 py-0.5 text-xs">{name}</span>
           ))}
         </div>
         <div className="flex items-center gap-1.5 text-muted-foreground">
@@ -979,6 +982,8 @@ export function MilestonesTaskTree({
           <span>{t.logged_hours || 0}/{t.estimated_hours} hrs</span>
         </div>
 
+      </div>
+      <div className={layout.taskControls}>
         {/* Status Dropdown */}
         <Select
           value={t.status}
@@ -995,7 +1000,7 @@ export function MilestonesTaskTree({
             onUpdateTaskStatus(t.id, val, progMap[val]);
           }}
         >
-          <SelectTrigger className={`h-7 w-32 text-[10px] font-semibold border ${taskStatusColors[t.status]}`}>
+          <SelectTrigger aria-label="Task status" className={`h-9 min-w-0 w-full text-xs font-semibold border ${taskStatusColors[t.status]}`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -1009,12 +1014,12 @@ export function MilestonesTaskTree({
         </Select>
 
         {onEditTask && (
-          <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-primary dark:hover:text-orchid" onClick={() => openEditTask(t)} title="Edit Task">
+          <Button variant="ghost" size="icon" className="size-9 shrink-0 text-muted-foreground hover:text-orchid" onClick={() => openEditTask(t)} aria-label="Edit task" title="Edit task">
             <Edit className="h-3.5 w-3.5" />
           </Button>
         )}
         {onDeleteTask && (
-          <Button variant="ghost" size="icon" className="h-7 w-7 text-red-600 dark:text-red-400 hover:bg-red-500/10" onClick={() => onDeleteTask(t.id)} title="Delete Task">
+          <Button variant="ghost" size="icon" className="size-9 shrink-0 text-destructive hover:bg-destructive/10" onClick={() => onDeleteTask(t.id)} aria-label="Delete task" title="Delete task">
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
         )}
@@ -1025,12 +1030,12 @@ export function MilestonesTaskTree({
   return (
     <div className="space-y-6">
       {/* Top Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-card p-3.5 rounded-xl border border-border">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5">
         <div>
           <h4 className="text-xs font-semibold uppercase tracking-[0.06em] text-foreground">Project Milestones & Task Breakdown</h4>
           <p className="text-[11px] text-muted-foreground mt-0.5">Hierarchical execution map: Project → Milestones → Tasks → Assignees</p>
         </div>
-        <div className="flex items-center gap-2">
+        <FormActions className={layout.treeActions}>
           {onAddMilestone && (
             <Button variant="outline" size="sm" onClick={() => setShowAddMilestone(true)} className="h-8 text-xs font-medium border-border text-foreground hover:bg-muted gap-1.5 shadow-none">
               <Plus className="h-3.5 w-3.5" /> Add Milestone
@@ -1039,7 +1044,7 @@ export function MilestonesTaskTree({
           <Button size="sm" onClick={() => openCreateTask()} className="h-8 text-xs font-semibold gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-none">
             <Plus className="h-3.5 w-3.5" /> Add Task
           </Button>
-        </div>
+        </FormActions>
       </div>
 
       {/* Milestones List */}
@@ -1051,28 +1056,28 @@ export function MilestonesTaskTree({
           return (
             <div key={m.id} className="border border-border rounded-xl bg-card overflow-hidden">
               {/* Milestone Banner */}
-              <div className="p-3.5 bg-muted/45 border-b border-border flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className={`h-7 w-7 rounded-lg border flex items-center justify-center text-xs font-semibold tabular-nums-lining ${m.status === 'Completed' ? 'bg-lime-brand/15 text-lime-text border-lime-brand/30' : 'bg-orchid-soft text-primary dark:text-orchid border-orchid/25'}`}>
+              <div className={layout.milestoneBanner}>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className={`size-8 shrink-0 rounded-lg border flex items-center justify-center text-xs font-semibold tabular-nums-lining ${m.status === 'Completed' ? 'bg-lime-brand/15 text-lime-text border-lime-brand/30' : 'bg-orchid-soft text-orchid border-orchid/25'}`}>
                     {m.order_index}
                   </div>
-                  <div>
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
                     <h4 className="text-sm font-semibold text-foreground">{m.title}</h4>
                     {m.description && <p className="text-[11px] text-muted-foreground">{m.description}</p>}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3 flex-wrap">
-                  <div className="w-36 space-y-1">
+                <div className={layout.milestoneControls}>
+                  <div className="min-w-0 space-y-1">
                     <div className="flex justify-between text-[11px] text-muted-foreground font-sans">
                       <span>Progress</span>
                       <span className="text-foreground font-semibold tabular-nums-lining">{milestoneProgress}%</span>
                     </div>
-                    <Progress value={milestoneProgress} className="h-1.5 bg-muted" />
+                    <Progress aria-label={m.title + " progress"} value={milestoneProgress} className="h-1.5 bg-secondary" />
                   </div>
                   {onUpdateMilestoneStatus ? (
                     <Select value={m.status} onValueChange={(v: Milestone['status']) => onUpdateMilestoneStatus(m.id, v)}>
-                      <SelectTrigger className={`h-7 w-28 text-[11px] font-medium border shadow-none ${milestoneStatusColors[m.status] || milestoneStatusColors.Pending}`}>
+                      <SelectTrigger aria-label="Milestone status" className={`h-9 min-w-0 w-full text-xs font-medium border shadow-none ${milestoneStatusColors[m.status] || milestoneStatusColors.Pending}`}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -1088,14 +1093,16 @@ export function MilestonesTaskTree({
                       {m.status}
                     </Badge>
                   )}
-                  <Button variant="ghost" size="sm" className="h-7 text-xs font-medium text-primary dark:text-orchid hover:bg-muted" onClick={() => openCreateTask(m.id)}>
-                    + Task
+                  <div className={layout.milestoneActions}>
+                  <Button variant="outline" size="sm" className="min-w-0 font-semibold text-orchid" onClick={() => openCreateTask(m.id)}>
+                    <Plus className="size-4" aria-hidden="true" /> Add task
                   </Button>
                   {onDeleteMilestone && (
-                    <Button variant="ghost" size="icon" className="h-7 w-7 text-red-600 dark:text-red-400 hover:bg-red-500/10" onClick={() => onDeleteMilestone(m.id)} title="Delete Milestone">
+                    <Button variant="ghost" size="icon" className="size-9 shrink-0 border border-border text-destructive hover:bg-destructive/10" onClick={() => onDeleteMilestone(m.id)} aria-label="Delete milestone" title="Delete milestone">
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   )}
+                  </div>
                 </div>
               </div>
 
@@ -1103,7 +1110,7 @@ export function MilestonesTaskTree({
               <div className="p-3 space-y-2">
                 {milestoneTasks.map(renderTaskRow)}
                 {milestoneTasks.length === 0 && (
-                  <p className="text-xs text-muted-foreground text-center py-4 italic">No tasks created under this milestone yet.</p>
+                  <p className="text-xs text-muted-foreground text-center py-2">No tasks in this milestone yet.</p>
                 )}
               </div>
             </div>
@@ -1112,7 +1119,7 @@ export function MilestonesTaskTree({
 
         {unassignedTasks.length > 0 && (
           <div className="border border-border rounded-xl bg-card overflow-hidden">
-            <div className="p-3.5 bg-muted/60 border-b border-border flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/60 p-3.5">
               <div>
                 <h4 className="text-sm font-bold text-foreground">General Tasks</h4>
                 <p className="text-[10px] text-muted-foreground">Tasks not linked to a specific milestone</p>
@@ -1136,18 +1143,18 @@ export function MilestonesTaskTree({
 
       {/* Add Milestone Dialog */}
       <Dialog open={showAddMilestone} onOpenChange={setShowAddMilestone}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md p-4 sm:p-6" aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle className="text-sm font-semibold text-foreground">Create Project Milestone</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleCreateMilestone} className="space-y-3 text-xs py-2">
             <div className="space-y-1">
-              <Label>Milestone Title *</Label>
-              <Input placeholder="e.g. Phase 1: UI/UX & Architecture" value={milestoneTitle} onChange={e => setMilestoneTitle(e.target.value)} required />
+              <Label htmlFor={taskFieldId + "-milestone-title"}>Milestone Title *</Label>
+              <Input id={taskFieldId + "-milestone-title"} placeholder="e.g. Phase 1: UI/UX & Architecture" value={milestoneTitle} onChange={e => setMilestoneTitle(e.target.value)} required />
             </div>
             <div className="space-y-1">
-              <Label>Description</Label>
-              <Textarea placeholder="Key deliverables for this checkpoint..." value={milestoneDesc} onChange={e => setMilestoneDesc(e.target.value)} className="h-16 text-xs" />
+              <Label htmlFor={taskFieldId + "-milestone-description"}>Description</Label>
+              <Textarea id={taskFieldId + "-milestone-description"} placeholder="Key deliverables for this checkpoint..." value={milestoneDesc} onChange={e => setMilestoneDesc(e.target.value)} className="h-16 text-xs" />
             </div>
             <DialogFooter className="pt-2 gap-2">
               <Button variant="outline" size="sm" type="button" onClick={() => setShowAddMilestone(false)}>Cancel</Button>
@@ -1161,26 +1168,27 @@ export function MilestonesTaskTree({
 
       {/* Create / Edit Task Dialog */}
       <Dialog open={showTaskModal} onOpenChange={setShowTaskModal}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-sm font-semibold text-foreground">
-              {editingTaskId ? 'Edit Task & Assignees' : 'Create New Task & Assign Employee'}
+        <DialogContent className={layout.taskDialog} aria-describedby={undefined}>
+          <DialogHeader className={layout.taskHeader}>
+            <DialogTitle className="font-semibold leading-snug text-foreground">
+              {editingTaskId ? 'Edit task' : 'Create & assign task'}
             </DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleSaveTask} className="space-y-3 text-xs py-2">
+          <form onSubmit={handleSaveTask} className={layout.taskForm}>
+            <div className={layout.taskBody}>
             <div className="space-y-1">
-              <Label>Task Title *</Label>
-              <Input placeholder="e.g. Invoice Module" value={taskTitle} onChange={e => setTaskTitle(e.target.value)} required />
+              <Label htmlFor={taskFieldId + "-title"}>Task title *</Label>
+              <Input id={taskFieldId + "-title"} placeholder="e.g. Invoice Module" value={taskTitle} onChange={e => setTaskTitle(e.target.value)} required />
             </div>
             <div className="space-y-1">
-              <Label>Description</Label>
-              <Textarea placeholder="Implement Invoice Creation, PDF Export, Razorpay Integration" value={taskDesc} onChange={e => setTaskDesc(e.target.value)} className="h-16 text-xs" />
+              <Label htmlFor={taskFieldId + "-description"}>Description</Label>
+              <Textarea id={taskFieldId + "-description"} placeholder="Implement Invoice Creation, PDF Export, Razorpay Integration" value={taskDesc} onChange={e => setTaskDesc(e.target.value)} className="min-h-20 resize-y" />
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className={layout.taskPair}>
               <div className="space-y-1">
-                <Label>Milestone</Label>
+                <Label htmlFor={taskFieldId + "-milestone"}>Milestone</Label>
                 <Select value={milestoneId} onValueChange={setMilestoneId}>
-                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select milestone" /></SelectTrigger>
+                  <SelectTrigger id={taskFieldId + "-milestone"} className="min-w-0"><SelectValue placeholder="Select milestone" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none" className="text-xs">General (No Milestone)</SelectItem>
                     {milestones.map(m => (
@@ -1189,18 +1197,22 @@ export function MilestonesTaskTree({
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1">
-                <Label>Assigned Employees <span className="text-muted-foreground font-normal">(multi-select)</span></Label>
-                <div className="border border-border rounded-md p-2 max-h-32 overflow-y-auto bg-muted/10 space-y-1">
+              <fieldset className="min-w-0 space-y-1">
+                <legend className="text-sm font-medium">Assigned employees <span className="text-xs font-normal text-muted-foreground">· Select any</span></legend>
+                <div className={layout.assigneeList}>
                   {teamMembers && teamMembers.length > 0 ? (
                     teamMembers.map((m: any) => (
-                      <label key={m.id || m.name} className="flex items-center gap-2 text-xs cursor-pointer px-1 py-0.5 rounded hover:bg-muted/30 transition-colors">
+                      <label key={m.id || m.name} className={layout.assignee}>
                         <Checkbox
+                          aria-label={m.name}
+                          className="shrink-0"
                           checked={selectedAssignees.includes(m.name)}
                           onCheckedChange={() => toggleAssignee(m.name)}
                         />
-                        <span className="text-foreground font-medium">{m.name}</span>
-                        <span className="text-muted-foreground">({m.role || 'Member'})</span>
+                        <span className="min-w-0 [overflow-wrap:anywhere]">
+                          <span className="block font-medium text-foreground">{m.name}</span>
+                          <span className="block text-xs text-muted-foreground">{m.role || 'Member'}</span>
+                        </span>
                       </label>
                     ))
                   ) : (
@@ -1210,17 +1222,17 @@ export function MilestonesTaskTree({
                 {selectedAssignees.length > 0 && (
                   <div className="flex flex-wrap gap-1 mt-1">
                     {selectedAssignees.map(a => (
-                      <span key={a} className="text-[10px] bg-orchid-soft border border-orchid/25 text-primary dark:text-orchid rounded px-1.5 py-0.5 font-medium">{a}</span>
+                      <span key={a} className="max-w-full rounded border border-orchid/25 bg-orchid-soft px-1.5 py-0.5 text-xs font-medium text-orchid [overflow-wrap:anywhere]">{a}</span>
                     ))}
                   </div>
                 )}
-              </div>
+              </fieldset>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className={layout.taskSchedule}>
               <div className="space-y-1">
-                <Label>Priority</Label>
+                <Label htmlFor={taskFieldId + "-priority"}>Priority</Label>
                 <Select value={priority} onValueChange={(v: PriorityLevel) => setPriority(v)}>
-                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectTrigger id={taskFieldId + "-priority"} className="min-w-0"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="Low">Low</SelectItem>
                     <SelectItem value="Medium">Medium</SelectItem>
@@ -1230,20 +1242,21 @@ export function MilestonesTaskTree({
                 </Select>
               </div>
               <div className="space-y-1">
-                <Label>Due Date</Label>
-                <Input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} className="h-8 text-xs" />
+                <Label htmlFor={taskFieldId + "-date"}>Due date</Label>
+                <Input id={taskFieldId + "-date"} type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} className="min-w-0" />
               </div>
               <div className="space-y-1">
-                <Label>Est. Hours</Label>
-                <Input type="number" min="0" step="0.5" value={estHours} onChange={e => setEstHours(e.target.value)} className="h-8 text-xs" />
+                <Label htmlFor={taskFieldId + "-hours"}>Est. hours</Label>
+                <Input id={taskFieldId + "-hours"} type="number" min="0" step="0.5" value={estHours} onChange={e => setEstHours(e.target.value)} className="min-w-0" />
               </div>
             </div>
-            <DialogFooter className="pt-3 gap-2">
+            </div>
+            <FormActions className={layout.taskFooter}>
               <Button variant="outline" size="sm" type="button" onClick={() => setShowTaskModal(false)}>Cancel</Button>
               <Button size="sm" type="submit" disabled={savingTask || !taskTitle.trim()} className="font-semibold bg-primary text-primary-foreground hover:bg-primary/90">
-                {savingTask ? 'Saving...' : editingTaskId ? 'Save Changes' : 'Create & Assign Task'}
+                {savingTask ? 'Saving...' : editingTaskId ? 'Save changes' : 'Create task'}
               </Button>
-            </DialogFooter>
+            </FormActions>
           </form>
         </DialogContent>
       </Dialog>
@@ -1429,7 +1442,7 @@ export function EmployeeProductivityCard({ workLogs, tasks, teamMembers }: { wor
       </div>
 
       <div className="border border-border rounded-xl overflow-hidden bg-card">
-        <Table className="text-xs min-w-[850px]">
+        <Table scrollLabel="Employee productivity" className="text-xs min-w-[850px]">
           <TableHeader>
             <TableRow className="border-b border-border text-muted-foreground uppercase tracking-wider text-[10px] bg-muted/30 hover:bg-muted/30">
               <TableHead className="text-left py-2.5 px-3 font-semibold whitespace-nowrap min-w-[150px] h-auto text-[10px]">Employee</TableHead>
@@ -1483,7 +1496,7 @@ export function ProjectActivityTimeline({ items }: { items: ActivityTimelineItem
 
       <div className="space-y-3 relative pl-4 border-l-2 border-primary/25 dark:border-orchid/30">
         {items.map(item => (
-          <div key={item.id} className="relative flex items-start justify-between gap-3 bg-card border border-border p-3 rounded-lg hover:border-primary/30 transition-colors">
+          <div key={item.id} className="relative flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-lg border border-border bg-card p-3 transition-colors hover:border-orchid/30">
             <div className="absolute -left-[21px] top-3.5 h-3 w-3 rounded-full bg-primary dark:bg-orchid border-2 border-background" />
 
             <div className="space-y-0.5">

@@ -479,7 +479,7 @@ export function MonthlyBudgetLedgerCard({
           </div>
         ) : (
           <div className="rounded-lg border border-border overflow-x-auto">
-            <Table className="text-xs min-w-[540px]">
+            <Table scrollLabel="Monthly budget ledger" className="text-xs min-w-[540px]">
               <TableHeader>
                 <TableRow className="border-b border-border bg-muted/30 hover:bg-muted/30">
                   <TableHead className="py-2 px-3 h-auto font-semibold text-xs">Month</TableHead>
