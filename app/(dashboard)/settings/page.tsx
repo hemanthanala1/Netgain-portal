@@ -1090,7 +1090,7 @@ function SettingsPageContent() {
               </FieldRow>
               <Separator />
                   <div className="space-y-4">
-                    <h3 className="text-sm font-semibold text-primary">Company Visuals & Documents</h3>
+                    <h3 className="text-sm font-semibold text-card-foreground">Company Visuals & Documents</h3>
                     <ImageUploader label="Company Logo" field="logo" stateObj={company} setStateObj={setCompany} toast={toast} />
                     <ImageUploader label="Company Stamp" field="stamp" stateObj={company} setStateObj={setCompany} toast={toast} />
                     <ImageUploader label="Authorized Signature" field="signature" stateObj={company} setStateObj={setCompany} toast={toast} />
