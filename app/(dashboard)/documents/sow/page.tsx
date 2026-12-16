@@ -1128,7 +1128,7 @@ function SOWPageContent() {
           variant: 'gold'
         }}
       />
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4" aria-label="Scope of Work summary">
+      <div className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4" aria-label="Scope of Work summary">
         {[
           { label: 'Total', value: sows.length },
           { label: 'Signed', value: sows.filter(s => s.status.trim().toLowerCase() === 'signed').length },
@@ -1137,7 +1137,7 @@ function SOWPageContent() {
         ].map(stat => (
           <Card key={stat.label}><CardContent className="p-4">
             <p className="text-xs text-muted-foreground">{stat.label}</p>
-            <p className="text-2xl font-bold mt-1">{loading ? '—' : stat.value}</p>
+            <p className="mt-1 text-lg font-bold">{loading ? '—' : stat.value}</p>
           </CardContent></Card>
         ))}
       </div>
