@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, ArrowLeft, Check, CheckCircle2, Download, Eye, FileSignature,
   Globe, Loader2, PenTool, Printer, RefreshCw, Type, X,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -122,10 +122,10 @@ export function DocumentsBillingSection({
       className: 'text-right',
       cell: (doc: ClientDoc) => (
         <div className="flex justify-end gap-1.5" onClick={e => e.stopPropagation()}>
-          <Button onClick={() => onOpenDoc(doc)} variant="outline" size="sm" className="h-7 text-[10px] border-border bg-transparent text-foreground/90">
+          <Button onClick={() => onOpenDoc(doc)} variant="outline">
             View
           </Button>
-          <Button onClick={() => onDownloadPdf(doc)} variant="ghost" size="icon" aria-label={`Download ${doc.docId}`} className="h-7 w-7 text-primary hover:bg-primary/10">
+          <Button onClick={() => onDownloadPdf(doc)} variant="ghost" size="icon" aria-label={`Download ${doc.docId}`} className="text-primary hover:bg-primary/10">
             <Download className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -138,12 +138,12 @@ export function DocumentsBillingSection({
   }
 
   return (
-    <div className="p-4 sm:p-6 lg:px-8 space-y-4">
+    <div className="min-w-0 space-y-5">
       <div>
         <h1 className="workspace-title capitalize ">
           {activeTab === 'documents' ? 'Documents' : activeTab === 'invoices' ? 'Billing' : activeTab === 'sow' ? 'Scope of Work' : activeTab}
         </h1>
-        <p className="text-xs text-muted-foreground mt-1">View shared documents by category, search, or status.</p>
+        <p className="text-sm text-muted-foreground mt-1">View shared documents by category, search, or status.</p>
       </div>
 
       {hasUnavailableDocParam && (
@@ -151,7 +151,7 @@ export function DocumentsBillingSection({
       )}
 
       {activeTab !== 'invoices' && (
-        <nav aria-label="Document categories" className="segments">
+        <nav aria-label="Document categories" className="segments flex-wrap max-sm:grid max-sm:w-full max-sm:grid-cols-2">
           {([
             ['documents', 'All documents', null],
             ['quotations', 'Quotations', 'Quotation'],
@@ -405,10 +405,10 @@ export function DocumentViewerSection({
   },[identity,pdfUrl,setDocumentError,setDocumentLoading])
 
   return (
-    <div className="p-4 sm:p-6 lg:px-8 space-y-5 sm:space-y-6 max-w-6xl">
+    <div className="min-w-0 space-y-5">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4 pb-4 border-b border-border">
         <div className="flex items-start sm:items-center gap-3 min-w-0">
-          <Button onClick={onBack} variant="outline" size="sm" className="h-8 border-border bg-transparent text-foreground/90 gap-1.5 shrink-0">
+          <Button onClick={onBack} variant="outline" className="shrink-0">
             <ArrowLeft className="h-3.5 w-3.5" /> Back
           </Button>
           <div className="min-w-0">
@@ -423,10 +423,10 @@ export function DocumentViewerSection({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          <Button onClick={() => onDownloadPdf(currentDoc)} variant="outline" size="sm" className="h-8 text-xs border-border bg-transparent text-foreground/90 gap-1.5 flex-1 sm:flex-initial">
+          <Button onClick={() => onDownloadPdf(currentDoc)} variant="outline" className="flex-1 sm:flex-initial">
             <Download className="h-3.5 w-3.5" /> Download
           </Button>
-          <Button onClick={onPrintDocument} variant="outline" size="sm" className="h-8 text-xs border-border bg-transparent text-foreground/90 gap-1.5 flex-1 sm:flex-initial">
+          <Button onClick={onPrintDocument} variant="outline" className="flex-1 sm:flex-initial">
             <Printer className="h-3.5 w-3.5" /> Print
           </Button>
         </div>
@@ -442,8 +442,7 @@ export function DocumentViewerSection({
             const vKey = `${currentDoc.status || ''}-${currentDoc.signed_at ? new Date(currentDoc.signed_at).getTime() : 0}-${pdfRevision}`
             window.open(currentDoc.token ? `/api/document-pdf?token=${currentDoc.token}&v=${vKey}` : `/api/document-pdf?id=${currentDoc.id}&type=${currentDoc.type}&v=${vKey}`, '_blank')
           }}
-          size="sm"
-          className="h-8 text-xs font-semibold shrink-0"
+          className="shrink-0"
         >
           Open Full Document
         </Button>
@@ -464,7 +463,6 @@ export function DocumentViewerSection({
               <p className="text-sm font-semibold text-foreground">Document could not be loaded</p>
               <p className="text-xs text-muted-foreground max-w-sm">{documentError}</p>
               <Button
-                size="sm"
                 variant="outline"
                 onClick={() => {
                   setDocumentError('')
@@ -518,21 +516,21 @@ export function DocumentViewerSection({
                 ['Quotation', 'Agreement', 'SOW'].includes(currentDoc.type) && (
                   <div className="space-y-2 pt-2">
                     {currentDoc.type === 'Quotation' ? (
-                      <Button onClick={onApproveQuotation} className="w-full text-xs font-semibold gap-2 h-9" disabled={submittingAction}>
+                      <Button onClick={onApproveQuotation} className="w-full" disabled={submittingAction}>
                         {submittingAction ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
                         Approve Quotation
                       </Button>
                     ) : (
-                      <Button onClick={() => setShowSignModal(true)} className="w-full text-xs font-semibold gap-2 h-9">
+                      <Button onClick={() => setShowSignModal(true)} className="w-full">
                         <FileSignature className="h-3.5 w-3.5" />
                         Accept & Sign
                       </Button>
                     )}
 
-                    <Button onClick={() => setShowRevisionModal(true)} variant="outline" className="w-full text-xs border-border bg-transparent text-foreground/90 hover:bg-accent h-9">
+                    <Button onClick={() => setShowRevisionModal(true)} variant="outline" className="w-full hover:bg-accent">
                       Request Changes
                     </Button>
-                    <Button onClick={onDeclineDocument} variant="outline" className="w-full text-xs border-rose-500/20 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 bg-transparent h-9" disabled={submittingAction}>
+                    <Button onClick={onDeclineDocument} variant="outline" className="w-full border-rose-500/20 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10" disabled={submittingAction}>
                       Decline / Reject
                     </Button>
                   </div>
@@ -565,11 +563,11 @@ export function DocumentViewerSection({
               {currentDoc.type === 'Invoice' && ['payment due', 'overdue'].includes(clientDocumentStatus(currentDoc)) && (
                 <div className="pt-2">
                   {companySettings?.payment?.razorpayEnabled ? (
-                    <Button onClick={() => onPayInvoice(currentDoc)} variant="default" className="w-full text-xs font-semibold gap-2 h-9">
+                    <Button onClick={() => onPayInvoice(currentDoc)} variant="default" className="w-full">
                       Pay with Razorpay
                     </Button>
                   ) : (
-                    <Button variant="outline" className="w-full text-xs font-semibold gap-2 h-9" disabled>
+                    <Button variant="outline" className="w-full" disabled>
                       Online Payment Disabled
                     </Button>
                   )}
@@ -625,25 +623,23 @@ export function DocumentViewerSection({
             </div>
 
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <Label className="text-muted-foreground">Signature Input</Label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className="text-muted-foreground">Signature method</Label>
                 <ToggleGroup
                   type="single"
                   value={sigType}
                   onValueChange={(v) => { if (v) setSigType(v as 'draw' | 'type') }}
-                  className="flex bg-muted/60 border border-border rounded-lg p-0.5 gap-0.5"
+                  aria-label="Signature method" className="segments"
                 >
                   <ToggleGroupItem
                     value="draw"
-                    size="sm"
-                    className="flex items-center gap-1 h-6 text-[10px] px-2 py-1 rounded-md font-medium text-muted-foreground data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:font-semibold"
+                    className="segment"
                   >
                     <PenTool className="h-3 w-3" /> Draw
                   </ToggleGroupItem>
                   <ToggleGroupItem
                     value="type"
-                    size="sm"
-                    className="flex items-center gap-1 h-6 text-[10px] px-2 py-1 rounded-md font-medium text-muted-foreground data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:font-semibold"
+                    className="segment"
                   >
                     <Type className="h-3 w-3" /> Type
                   </ToggleGroupItem>
@@ -677,12 +673,12 @@ export function DocumentViewerSection({
                       </div>
                     )}
                   </div>
-                  <div className="flex justify-between items-center">
-                    <div className="flex gap-1">
-                      <Button type="button" onClick={clearCanvas} variant="outline" className="h-7 px-2 text-[10px] border-border text-muted-foreground hover:text-foreground bg-transparent">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex gap-2">
+                      <Button type="button" onClick={clearCanvas} variant="outline" className="text-muted-foreground hover:text-foreground">
                         Clear
                       </Button>
-                      <Button type="button" onClick={undoCanvas} variant="outline" className="h-7 px-2 text-[10px] border-border text-muted-foreground hover:text-foreground bg-transparent" disabled={drawHistory.length === 0}>
+                      <Button type="button" onClick={undoCanvas} variant="outline" className="text-muted-foreground hover:text-foreground" disabled={drawHistory.length === 0}>
                         Undo
                       </Button>
                     </div>
@@ -690,23 +686,23 @@ export function DocumentViewerSection({
                       type="button"
                       onClick={saveDrawnSignature}
                       variant="outline"
-                      className={`h-7 px-2.5 text-[10px] gap-1 font-bold ${drawSaved ? 'border-emerald-500/25 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10' : 'border-primary/30 text-primary dark:text-orchid hover:bg-primary/10'}`}
+                      className={`px-3 ${drawSaved ? 'border-emerald-500/25 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10' : 'border-primary/30 text-primary dark:text-orchid hover:bg-primary/10'}`}
                     >
-                      {drawSaved ? 'Saved ✔' : 'Save Signature'}
+                      {drawSaved ? <>Saved <Check className="size-4" /></> : 'Save Signature'}
                     </Button>
                   </div>
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="grid grid-cols-3 gap-1">
+                  <div className="flex flex-wrap gap-2">
                     {SIGNATURE_FONTS.map(font => (
                       <Button
                         key={font.value}
                         type="button"
-                        size="sm"
                         variant="outline"
                         onClick={() => { setSelectedFont(font.value); setTypeSaved(false) }}
-                        className={`h-7 py-1 px-1.5 text-[10px] font-medium ${selectedFont === font.value ? 'border-primary bg-primary/10 text-primary dark:text-orchid hover:bg-primary/15' : 'border-border text-muted-foreground hover:text-foreground/90'}`}
+                        aria-pressed={selectedFont === font.value}
+                        className={`flex-1 px-2 ${selectedFont === font.value ? 'border-primary bg-primary/10 text-primary dark:text-orchid hover:bg-primary/15' : 'border-border text-muted-foreground hover:text-foreground/90'}`}
                       >
                         {font.name}
                       </Button>
@@ -730,9 +726,9 @@ export function DocumentViewerSection({
                       type="button"
                       onClick={saveTypedSignature}
                       variant="outline"
-                      className={`h-7 px-2.5 text-[10px] gap-1 font-bold ${typeSaved ? 'border-emerald-500/25 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10' : 'border-primary/30 text-primary dark:text-orchid hover:bg-primary/10'}`}
+                      className={`px-3 ${typeSaved ? 'border-emerald-500/25 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10' : 'border-primary/30 text-primary dark:text-orchid hover:bg-primary/10'}`}
                     >
-                      {typeSaved ? 'Saved ✔' : 'Save Signature'}
+                      {typeSaved ? <>Saved <Check className="size-4" /></> : 'Save Signature'}
                     </Button>
                   </div>
                 </div>
@@ -768,7 +764,6 @@ export function DocumentViewerSection({
                 })
                 if (ok) resetSignModalState()
               }}
-              className="gap-2 font-semibold"
             >
               {submittingAction && <Loader2 className="h-4 w-4 animate-spin" />}
               Confirm Signature
@@ -813,7 +808,6 @@ export function DocumentViewerSection({
                   setRevisionNotes('')
                 }
               }}
-              className="gap-2"
             >
               {submittingAction && <Loader2 className="h-4 w-4 animate-spin" />}
               Submit Request

@@ -1,5 +1,7 @@
 'use client'
 
+import { UploadPicker } from '@/components/ui/upload-picker'
+
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import {
   FileText,
@@ -20,7 +22,7 @@ import {
   Sparkles,
   RefreshCw,
   Pencil
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -62,7 +64,7 @@ export function DocumentTemplatesTab({onDefaultChange}:{onDefaultChange?:(catego
   const [uploadIsDefault, setUploadIsDefault] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [editingTemplate, setEditingTemplate] = useState<DocumentTemplate | null>(null)
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const [readingFile, setReadingFile] = useState(false)
 
   // Delete confirmation modal state
   const [templateToDelete, setTemplateToDelete] = useState<DocumentTemplate | null>(null)
@@ -277,9 +279,7 @@ export function DocumentTemplatesTab({onDefaultChange}:{onDefaultChange?:(catego
   }
 
   // Handle File Input in Upload Modal
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
+  const handleFileUpload = (file: File) => {
 
     if (!/\.html?$/i.test(file.name)) {
       toast({
@@ -291,11 +291,13 @@ export function DocumentTemplatesTab({onDefaultChange}:{onDefaultChange?:(catego
     }
     if (file.size > 1_000_000) {
       toast({ title: 'Template is too large', description: 'HTML template files must be smaller than 1 MB.', variant: 'destructive' })
-      e.target.value = ''
       return
     }
 
+    setReadingFile(true)
     const reader = new FileReader()
+    reader.onloadend = () => setReadingFile(false)
+    reader.onerror = () => toast({ title: 'Could not read template', variant: 'destructive' })
     reader.onload = () => {
       const content = reader.result as string
       setUploadHtml(content)
@@ -314,6 +316,7 @@ export function DocumentTemplatesTab({onDefaultChange}:{onDefaultChange?:(catego
 
   // Save Uploaded Template
   const handleSaveUpload = async () => {
+    if (readingFile || uploading) return
     if (!uploadName.trim()) {
       toast({ title: 'Name Required', description: 'Please enter a template name.', variant: 'destructive' })
       return
@@ -833,30 +836,13 @@ export function DocumentTemplatesTab({onDefaultChange}:{onDefaultChange?:(catego
               {/* File Dropzone */}
               <div>
                 <Label className="text-xs font-semibold">{editingTemplate ? 'Replace HTML File (optional)' : 'Template File (.html)'}</Label>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".html,.htm"
-                  className="hidden"
-                  onChange={handleFileUpload}
+                <UploadPicker
+                  label={uploadHtml ? 'Replace HTML template file' : 'Choose an HTML template file'}
+                  description="Drop an HTML file up to 1 MB or click to select"
+                  accept=".html,.htm" count={uploadHtml ? 1 : 0}
+                  busy={readingFile || uploading} busyLabel={readingFile ? 'Reading template...' : 'Saving template...'}
+                  onPick={files => handleFileUpload(files[0])}
                 />
-                <Button
-                  type="button"
-                  variant="outline"
-                  aria-label={uploadHtml ? 'Replace HTML template file' : 'Choose an HTML template file'}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="mt-1.5 h-auto w-full flex-col gap-2 whitespace-normal rounded-xl border-2 border-dashed border-border bg-muted/10 p-5 text-center transition-colors hover:border-gold/60 hover:bg-muted/20 [&_svg]:!size-7"
-                >
-                  <FileCode className="h-7 w-7 text-gold/80" />
-                  <span className="block">
-                    <span className="block text-xs font-semibold text-foreground">
-                      {uploadHtml ? 'Click to replace the HTML file' : 'Click to choose an HTML template file'}
-                    </span>
-                    <span className="mt-0.5 block text-[10px] text-muted-foreground">
-                      Supports templates inspired by Netgain Document Builder
-                    </span>
-                  </span>
-                </Button>
                 {uploadHtml && (
                   <Badge variant="success" className="mt-2 w-fit text-[10px]">
                     <CheckCircle2 className="h-3 w-3" /> HTML Content Loaded
@@ -941,7 +927,7 @@ export function DocumentTemplatesTab({onDefaultChange}:{onDefaultChange?:(catego
               <Button
                 size="sm"
                 onClick={handleSaveUpload}
-                disabled={uploading || !uploadName.trim()}
+                disabled={readingFile || uploading || !uploadName.trim()}
                 className="h-8 text-xs bg-gold hover:bg-gold/90 text-gold-foreground font-semibold gap-1.5"
               >
                 {uploading ? (

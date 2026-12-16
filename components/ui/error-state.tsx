@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { AlertCircle, RotateCcw, Home, HelpCircle } from 'lucide-react'
+import { AlertCircle, RotateCcw, Home, HelpCircle } from '@/components/ui/icons'
 import { Button } from './button'
 import { Alert, AlertDescription, AlertTitle } from './alert'
 import Link from 'next/link'

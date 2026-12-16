@@ -1,7 +1,9 @@
 'use client'
 
+import { UploadPicker } from '@/components/ui/upload-picker'
+
 import { useRef, useState } from 'react'
-import { Download, Paperclip, X } from 'lucide-react'
+import { Download, X } from '@/components/ui/icons'
 import { Button } from '@/components/ui/button'
 import { sendSupport, validFileLink, type Attachment } from '@/lib/support'
 
@@ -23,14 +25,14 @@ export function FileLinks({ files }: { files?: Attachment[] }) {
 export function FilePicker({ files, setFiles, disabled }: {
   files: File[]; setFiles: (files: File[]) => void; disabled: boolean
 }) {
-  const input = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   return (
     <div className="min-w-0 space-y-1">
-      <input type="file" multiple hidden accept={extensions} ref={input} disabled={disabled}
-        onChange={e => {
-          const next = [...files, ...Array.from(e.target.files || [])]
-          e.target.value = ''
+      <UploadPicker compact multiple accept={extensions} count={files.length}
+        label="Attach files" busy={disabled && files.length > 0} busyLabel="Sending attachments..."
+        disabled={disabled || files.length >= 10}
+        onPick={picked => {
+          const next = [...files, ...picked]
           if (next.length > 10) return setError('Choose up to 10 files.')
           if (next.some(file => !file.size || file.size > 20 * 1024 * 1024 || file.name.length > 255))
             return setError('Choose non-empty files up to 20 MB each with names under 256 characters.')
@@ -39,9 +41,7 @@ export function FilePicker({ files, setFiles, disabled }: {
           setError('')
           setFiles(next)
         }} />
-      <Button type="button" variant="outline" size="sm" disabled={disabled || files.length >= 10} onClick={() => input.current?.click()}>
-        <Paperclip />Attach files
-      </Button>
+
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       {files.map((file, index) => (
         <div key={index} className="flex min-w-0 items-center gap-1 text-xs">

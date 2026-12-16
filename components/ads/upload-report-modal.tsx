@@ -10,6 +10,7 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { UploadMotion } from '@/components/ui/upload-motion'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -24,7 +25,6 @@ import { useToast } from '@/hooks/use-toast'
 import { useCRMClients } from '@/hooks/use-crm-clients'
 import {
   Upload,
-  FileSpreadsheet,
   CheckCircle2,
   AlertCircle,
   Loader2,
@@ -33,7 +33,7 @@ import {
   ChevronRight,
   Eye,
   FileText
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { formatters } from '@/lib/ads/aggregator'
 import { supabase } from '@/lib/supabase'
 
@@ -56,6 +56,8 @@ export function UploadReportModal({
   const { toast } = useToast()
 
   const [file, setFile] = useState<File | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const [imported, setImported] = useState<number | null>(null)
   const [clientId, setClientId] = useState<string>(replaceReport?.clientId || defaultClientId || '')
   const [reportName, setReportName] = useState<string>(replaceReport?.name || '')
   const [platform, setPlatform] = useState<string>('meta')
@@ -90,6 +92,8 @@ export function UploadReportModal({
         }
       } else {
         setFile(null)
+        setImported(null)
+        setDragging(false)
         setValidationError(null)
         setPreviewData(null)
         setAvailableSheets([])
@@ -106,6 +110,8 @@ export function UploadReportModal({
   // File selection handler
   const handleFileChange = async (selectedFile: File | null) => {
     if (!selectedFile) return
+    setAvailableSheets([])
+    setSelectedSheet('')
     setFile(selectedFile)
     setValidationError(null)
     setPreviewData(null)
@@ -218,13 +224,8 @@ export function UploadReportModal({
         throw new Error(data.error || 'Upload failed')
       }
 
-      toast({
-        title: replaceReport ? 'Report Replaced' : 'Report Uploaded Successfully',
-        description: `Successfully processed ${reportName} with ${formatters.int(data.report.parsed_data.rows.length)} rows.`
-      })
-
+      setImported(data.report.parsed_data.rows.length)
       onSuccess(data.report)
-      onOpenChange(false)
     } catch (err: any) {
       toast({
         title: 'Upload Failed',
@@ -237,7 +238,7 @@ export function UploadReportModal({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={next => { if (!submitting) onOpenChange(next) }}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-lg font-bold flex items-center gap-2">
@@ -245,15 +246,22 @@ export function UploadReportModal({
             {replaceReport ? 'Replace Performance Report' : 'Upload Performance Report'}
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Ingest Meta Ads / campaign performance exports (CSV, TSV, or Excel). Metrics, funnels, and breakdowns are automatically detected and verified.
+            {imported !== null ? 'Your campaign data has been saved.' : 'Upload a campaign export to review the data before saving.'}
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4 pt-2">
+        {submitting || imported !== null ? (
+          <div className="flex flex-col items-center gap-3 py-8 text-center" role="status">
+            <UploadMotion spreadsheet phase={submitting ? 'busy' : 'success'} detail={submitting ? 'Importing' : undefined} rows={imported ?? undefined} />
+            <p className="flex items-center gap-2 font-semibold">{submitting ? <><Loader2 className="size-4 animate-spin text-orchid" />Uploading files</> : 'Import successful'}</p>
+            <p className="max-w-full break-words text-sm text-muted-foreground">{file?.name}{imported !== null && <> &middot; {formatters.int(imported)} rows imported</>}</p>
+            {!submitting && <Button onClick={() => onOpenChange(false)}>Done</Button>}
+          </div>
+        ) : <form onSubmit={handleSubmit} className="space-y-4 pt-2">
           {/* Client Selection */}
           <div className="space-y-1.5">
             <Label htmlFor="client-select" className="text-xs font-semibold">
-              ERP Client Record <span className="text-red-500">*</span>
+              Client <span className="text-red-500">*</span>
             </Label>
             <Select value={clientId} onValueChange={setClientId} disabled={loadingClients}>
               <SelectTrigger id="client-select" className="text-xs h-9 bg-background">
@@ -313,7 +321,7 @@ export function UploadReportModal({
               ref={fileInputRef}
               type="file"
               accept=".csv,.tsv,.txt,.xlsx,.xls,.xlsm"
-              onChange={(e) => handleFileChange(e.target.files?.[0] || null)}
+              onChange={e => { void handleFileChange(e.target.files?.[0] || null); e.target.value = '' }}
               className="hidden"
             />
             <Button
@@ -321,29 +329,32 @@ export function UploadReportModal({
               variant="outline"
               aria-label={file ? `Replace ${file.name}` : 'Choose or drop an ads report file'}
               onClick={() => fileInputRef.current?.click()}
-              onDragOver={(e) => e.preventDefault()}
+              disabled={validating}
+              onDragOver={e => { e.preventDefault(); setDragging(true) }}
+              onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }}
               onDrop={(e) => {
                 e.preventDefault()
+                setDragging(false)
                 const dropped = e.dataTransfer.files?.[0]
                 if (dropped) handleFileChange(dropped)
               }}
-              className={`h-auto w-full flex-col whitespace-normal p-5 rounded-xl border-2 border-dashed transition-all text-center [&_svg]:!size-8 ${
-                file
-                  ? 'border-emerald-500/50 bg-emerald-500/5 text-foreground'
-                  : 'border-border hover:border-primary/60 bg-muted/20 hover:bg-muted/40 text-muted-foreground'
+              className={`h-auto w-full flex-col whitespace-normal p-5 rounded-xl border-2 border-dashed transition-all text-center disabled:opacity-100 ${
+                dragging ? 'border-orchid bg-orchid/5' : validationError ? 'border-destructive/60' : 'border-border hover:border-orchid/60 bg-muted/20'
               }`}
             >
-              <FileSpreadsheet className={`h-8 w-8 mx-auto mb-2 ${file ? 'text-emerald-500' : 'text-muted-foreground'}`} />
+              <UploadMotion spreadsheet phase={dragging ? 'drag' : validating ? 'busy' : previewData && !validationError ? 'ready' : 'idle'}
+                detail={validating ? 'Checking' : previewData ? formatters.int(previewData.rowCount) + ' rows' : ''} />
               {file ? (
                 <span className="block">
                   <span className="block text-xs font-bold text-foreground truncate max-w-sm mx-auto">{file.name}</span>
                   <span className="block text-[11px] text-muted-foreground mt-0.5">
-                    {(file.size / 1024).toFixed(1)} KB • Click or drop new file to replace
+                    {validating ? 'Checking file…' : 'Click or drop a new file to replace'}
                   </span>
                 </span>
               ) : (
                 <span className="block">
-                  <span className="block text-xs font-semibold text-foreground">Click to browse or drop Ads Manager export here</span>
+                  <span className="block text-sm font-semibold text-foreground">Upload files</span>
+                  <span className="block text-xs text-muted-foreground">Drag and drop your files here, or <span className="text-orchid">click to select</span></span>
                   <span className="block text-[11px] text-muted-foreground mt-0.5">
                     Supports CSV, TSV, and Excel spreadsheets (.xlsx, .xls)
                   </span>
@@ -377,7 +388,7 @@ export function UploadReportModal({
           {validating && (
             <div className="flex items-center gap-2 p-3 rounded-lg border border-border bg-muted/30 text-xs text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin text-primary" />
-              <span>Validating schema and detecting Meta Ads metrics...</span>
+              <span>Checking columns and campaign metrics...</span>
             </div>
           )}
 
@@ -505,7 +516,7 @@ export function UploadReportModal({
               )}
             </Button>
           </DialogFooter>
-        </form>
+        </form>}
       </DialogContent>
     </Dialog>
   )

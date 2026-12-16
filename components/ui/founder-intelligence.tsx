@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Sparkles, AlertTriangle, CheckCircle } from 'lucide-react'
+import { Sparkles, AlertTriangle, CheckCircle } from '@/components/ui/icons'
 import { formatCurrency } from '@/lib/utils'
 
 interface FounderIntelligenceProps {

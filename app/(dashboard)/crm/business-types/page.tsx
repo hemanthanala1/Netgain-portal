@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
-import { ArrowLeft, Search, Plus, Pencil, Trash2, Archive, Loader2, CheckCircle2, XCircle } from 'lucide-react'
+import { ArrowLeft, Search, Plus, Pencil, Trash2, Archive, Loader2, CheckCircle2, XCircle } from '@/components/ui/icons'
 import Link from 'next/link'
 import { usePermissions } from '@/hooks/use-permissions'
 
@@ -176,7 +176,7 @@ export default function BusinessTypesPage() {
     <div className="space-y-6">
       <div className="flex items-center gap-3">
         <Link href="/crm">
-          <Button variant="ghost" size="icon" aria-label="Action" className="h-8 w-8 shrink-0">
+          <Button variant="ghost" size="icon" aria-label="Go back" className="h-8 w-8 shrink-0">
             <ArrowLeft className="h-4 w-4" />
           </Button>
         </Link>

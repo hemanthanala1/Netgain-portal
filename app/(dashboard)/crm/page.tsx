@@ -17,7 +17,7 @@ import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Search, Plus, Users, TrendingUp, Phone, Mail, Building2, MoreHorizontal, Eye, Edit, Trash2, Filter, Loader2, Settings } from 'lucide-react'
+import { Search, Plus, Users, TrendingUp, Phone, Mail, Building2, MoreHorizontal, Eye, Edit, Trash2, Filter, Loader2, Settings } from '@/components/ui/icons'
 import { formatCurrency, formatDate, getInitials, getLeadStatusColor } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import Link from 'next/link'
@@ -537,11 +537,6 @@ function CRMPageContent() {
           icon={Users}
           title="No clients found"
           description="Get started by creating your first client in the CRM pipeline."
-          action={{
-            label: "Add Client",
-            onClick: () => setShowAdd(true),
-            icon: Plus
-          }}
         />
       ) : (
         <DataTable

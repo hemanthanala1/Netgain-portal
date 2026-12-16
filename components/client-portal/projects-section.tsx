@@ -1,11 +1,12 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { FileUpload } from '@/components/ui/file-upload'
 import dynamic from 'next/dynamic'
 import {
-  ArrowLeft, BarChart3, Briefcase, Check, CheckCircle2, Clock, Download,
+  ArrowLeft, BarChart3, Briefcase, Check, CheckCircle2, Circle, Clock, Download,
   ExternalLink, Eye, FileCheck2, FileText, FolderOpen, Loader2, TrendingUp, X,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -16,7 +17,6 @@ import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { MonthlyBudgetLedgerCard } from '@/components/projects/MonthlyBudgetManager'
 import { useToast } from '@/hooks/use-toast'
 import { downloadAuthorizedFile, extractGoogleDriveFileId } from '@/lib/download-helper'
@@ -52,7 +52,6 @@ interface ProjectsWorkspaceSectionProps {
   selectedProjectId: string | null
   linkedProjectParam: string | null
   linkedApprovalParam: string | null
-  setSelectedProjectId: (id: string | null) => void
   onNavigate: (tab: string, target?: ClientNavigationTarget) => void
   coreError?: string | null
   onRetryCore: () => void
@@ -86,7 +85,6 @@ export function ProjectsWorkspaceSection({
   selectedProjectId,
   linkedProjectParam,
   linkedApprovalParam,
-  setSelectedProjectId,
   onNavigate,
   coreError,
   onRetryCore,
@@ -132,7 +130,7 @@ export function ProjectsWorkspaceSection({
       accessor: 'report_type',
       sortable: true,
       cell: (rep: any) => (
-        <Badge className="bg-primary/10 text-primary border border-gold/20 text-[9px] capitalize">{rep.report_type}</Badge>
+        <Badge className="bg-primary/10 text-primary border border-gold/20 text-[11px] capitalize">{rep.report_type}</Badge>
       ),
     },
     {
@@ -154,8 +152,6 @@ export function ProjectsWorkspaceSection({
       cell: (rep: any) => (
         <Button
           variant="outline"
-          size="sm"
-          className="h-7 text-[10px] border-border bg-transparent text-foreground/90"
           onClick={async (e) => {
             e.stopPropagation()
             try {
@@ -254,15 +250,15 @@ export function ProjectsWorkspaceSection({
 
   if (activeTab === 'projects') {
     return (
-      <div className="p-4 sm:p-6 lg:px-8 space-y-6">
+      <div className="min-w-0 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="workspace-title">Project Workspaces</h1>
-            <p className="text-xs text-muted-foreground mt-1">Track sprint milestones, progress, and managers assigned to your executions.</p>
+            <h1 className="workspace-title">Projects</h1>
+            <p className="text-sm text-muted-foreground mt-1">Check progress, deadlines and who to contact.</p>
           </div>
           {projects.length > 1 && (
-            <Select value={selectedProjectId || ''} onValueChange={id => { onNavigate('projects', { project: id }); setClientProjectTab('overview') }}>
-              <SelectTrigger className="h-8 w-full sm:w-48 bg-card border-border text-xs"><SelectValue placeholder="Select Project" /></SelectTrigger>
+            <Select value={selectedProjectId || ''} onValueChange={id => onNavigate('projects', { project: id })}>
+              <SelectTrigger aria-label="Select project" className="h-9 w-full bg-card sm:w-52"><SelectValue placeholder="Select Project" /></SelectTrigger>
               <SelectContent>{projects.map(p => <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>)}</SelectContent>
             </Select>
           )}
@@ -274,7 +270,7 @@ export function ProjectsWorkspaceSection({
           <div className="text-center py-20 border border-dashed border-border bg-card/10 rounded-2xl">
             <Briefcase className="h-8 w-8 mx-auto text-muted-foreground mb-2" />
             <p className="text-sm font-semibold text-muted-foreground">No active projects linked</p>
-            <p className="text-xs text-muted-foreground mt-1">Once project kick-off commences, checklists and sprints will display here.</p>
+            <p className="text-xs text-muted-foreground mt-1">Your projects will appear here once the team adds them.</p>
           </div>
         ) : (() => {
           const proj = linkedProjectParam ? projects.find(p => p.id === linkedProjectParam) : projects.find(p => p.id === selectedProjectId) || projects[0]
@@ -287,85 +283,62 @@ export function ProjectsWorkspaceSection({
           const overallProgress = (projTasks.length > 0 || projMilestones.length > 0)
             ? calculateProjectProgress(projTasks, projMilestones)
             : (proj.progress || 0)
+          const budget = getProjectBudgetSummary(proj)
+          const hasUpdates = projAnnouncements.length > 0 || projTimeline.length > 0
+          const views = [
+            { id: 'overview', label: 'Overview' },
+            { id: 'milestones', label: 'Milestones', count: projMilestones.length },
+            { id: 'tasks', label: 'Tasks', count: projTasks.length },
+            { id: 'files', label: 'Files', count: projFiles.length },
+            { id: 'timeline', label: 'Timeline' },
+          ] as const
 
           return (
             <div className="space-y-5">
-              <div className="bg-card border border-border rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                <div className="space-y-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <Badge className="bg-accent text-foreground border-border text-[9px] uppercase tracking-wider">{proj.type || 'Project'}</Badge>
-                    <Badge className={`text-[10px] capitalize ${proj.status === 'active' || proj.status === 'Active' ? 'bg-[#10B981]/15 text-foreground border-[#10B981]/30' : proj.status === 'completed' || proj.status === 'Completed' ? 'bg-sky-500/20 text-sky-700 dark:text-sky-300 border-sky-400/30' : 'bg-muted text-foreground border-border'}`}>{proj.status}</Badge>
-                  </div>
-                  <h2 className="text-base sm:text-lg font-bold text-foreground break-words">{proj.title}</h2>
-                  <p className="text-[10px] text-muted-foreground font-sans tabular-nums-lining">Project ID: {proj.docId}</p>
-                </div>
-                <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto sm:text-right border-t sm:border-t-0 border-border pt-3 sm:pt-0 shrink-0">
-                  <div>
-                    <p className="text-[9px] uppercase text-muted-foreground tracking-wider">Account Executive</p>
-                    <p className="text-sm font-bold text-foreground mt-0.5">{proj.pm || 'Netgain Team'}</p>
-                  </div>
-                  <div className="text-right sm:text-center">
-                    <p className="text-[9px] uppercase text-muted-foreground tracking-wider mb-0.5">Overall Progress</p>
-                    <span className="text-2xl sm:text-3xl font-semibold text-foreground tabular-nums-lining">{overallProgress}%</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>Delivery Checklist Progress</span>
-                  <span className="text-primary dark:text-orchid font-bold tabular-nums-lining">{overallProgress}%</span>
-                </div>
-                <Progress value={overallProgress} className="h-2 bg-muted" />
-              </div>
-
-              {(proj.created || proj.timeline || (proj.budget && proj.budget > 0)) && (() => {
-                const bSummary = getProjectBudgetSummary(proj)
-                return (
-                  <div className="bg-card border border-border rounded-xl p-4 grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
-                    <div>
-                      <p className="text-[9px] uppercase text-muted-foreground tracking-wider">Date Initiated</p>
-                      <p className="font-bold text-foreground mt-0.5">{formatDate(proj.created)}</p>
+              <Card className="space-y-4 p-4 sm:p-5">
+                <div className="grid items-center gap-4 sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{proj.title}</h2>
+                      {proj.status && <Badge variant="secondary" className={cn('capitalize',
+                        proj.status.toLowerCase() === 'active' && 'bg-orchid-soft text-orchid')}>{proj.status}</Badge>}
                     </div>
-                    <div>
-                      <p className="text-[9px] uppercase text-muted-foreground tracking-wider">Timeline</p>
-                      <p className="font-bold text-foreground mt-0.5">{proj.timeline || '—'}</p>
-                    </div>
-                    {bSummary.totalBudget > 0 && (
-                      <div className="col-span-2 sm:col-span-1">
-                        <p className="text-[9px] uppercase text-muted-foreground tracking-wider">
-                          {bSummary.mode === 'recurring_monthly' ? 'Cumulative Budget' : 'Project Budget'}
-                        </p>
-                        <p className="font-bold text-primary dark:text-orchid mt-0.5 tabular-nums-lining">
-                          {formatCurrency(bSummary.totalBudget)}
-                        </p>
-                        {bSummary.mode === 'recurring_monthly' && bSummary.activeMonthEntry && (
-                          <p className="text-[10px] text-muted-foreground tabular-nums-lining">
-                            {formatMonthKeyLabel(bSummary.activeMonthEntry.month)}: {formatCurrency(bSummary.activeMonthEntry.budget)}/mo
-                          </p>
-                        )}
-                      </div>
-                    )}
+                    <p className="mt-1 break-words text-xs text-muted-foreground">
+                      {[proj.type, proj.docId].filter(Boolean).join(' · ')}
+                    </p>
                   </div>
-                )
-              })()}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-muted-foreground">Overall progress</span>
+                      <span className="font-semibold tabular-nums text-orchid">{overallProgress}%</span>
+                    </div>
+                    <Progress aria-label="Overall progress" value={overallProgress} className="bg-muted" />
+                  </div>
+                </div>
+                <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(140px,100%),1fr))] gap-3 border-t pt-4 text-sm font-medium [overflow-wrap:anywhere] [&_dt]:mb-1 [&_dt]:text-xs [&_dt]:font-normal [&_dt]:text-muted-foreground">
+                  <div><dt>Project contact</dt><dd>{proj.pm || 'Netgain Team'}</dd></div>
+                  {proj.created && <div><dt>Start date</dt><dd>{formatDate(proj.created)}</dd></div>}
+                  {proj.timeline && <div><dt>Timeline</dt><dd>{proj.timeline}</dd></div>}
+                  {budget.totalBudget > 0 && (
+                    <div>
+                      <dt>{budget.mode === 'recurring_monthly' ? 'Cumulative budget' : 'Project budget'}</dt>
+                      <dd>{formatCurrency(budget.totalBudget)}</dd>
+                      {budget.mode === 'recurring_monthly' && budget.activeMonthEntry && (
+                        <dd className="text-xs text-muted-foreground">
+                          {formatMonthKeyLabel(budget.activeMonthEntry.month)}: {formatCurrency(budget.activeMonthEntry.budget)}/mo
+                        </dd>
+                      )}
+                    </div>
+                  )}
+                </dl>
+              </Card>
 
-              <div className="flex overflow-x-auto no-scrollbar gap-1.5 bg-muted/60 p-1 rounded-xl border border-border w-fit max-w-full">
-                {(['overview', 'milestones', 'tasks', 'files', 'timeline'] as const).map(tab => (
-                  <Button
-                    key={tab}
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setClientProjectTab(tab)}
-                    className={`h-7 px-3 text-xs font-medium capitalize rounded-lg transition-all ${
-                      clientProjectTab === tab
-                        ? 'bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 hover:text-primary-foreground'
-                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'
-                    }`}
-                  >
-                    {tab === 'overview' ? 'Overview' : tab === 'milestones' ? `Milestones (${projMilestones.length})` : tab === 'tasks' ? `Tasks (${projTasks.length})` : tab === 'files' ? `Files (${projFiles.length})` : 'Timeline'}
-                  </Button>
+              <div role="group" aria-label="Project views" className="segments flex-wrap">
+                {views.map(view => (
+                  <button key={view.id} type="button" className="segment" aria-pressed={clientProjectTab === view.id}
+                    onClick={() => setClientProjectTab(view.id)}>
+                    {view.label}{'count' in view && <span className="segment-count">{view.count}</span>}
+                  </button>
                 ))}
               </div>
 
@@ -375,26 +348,26 @@ export function ProjectsWorkspaceSection({
                 <>
                   {clientProjectTab === 'overview' && (
                     <div className="space-y-4">
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="space-y-3">
-                          <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">Milestones Status</h4>
+                      <div className={cn("grid min-w-0 grid-cols-1 gap-4", hasUpdates && "lg:grid-cols-2")}>
+                        <div className="min-w-0 space-y-3">
+                          <h3 className="font-semibold">Milestones</h3>
                           {projMilestones.length === 0 ? (
                             <p className="text-xs text-muted-foreground italic">No milestones added yet.</p>
                           ) : (
-                            <div className="space-y-2">
+                            <div className={cn("grid gap-3", !hasUpdates && "grid-cols-[repeat(auto-fit,minmax(min(240px,100%),1fr))]")}>
                               {projMilestones.map((m: any) => {
                                 const pct = getMilestoneProgressPct(m, projTasks)
                                 return (
                                   <div key={m.id} className="bg-card border border-border rounded-xl p-3.5 space-y-2">
-                                    <div className="flex items-center justify-between">
-                                      <div className="flex items-center gap-2">
-                                        <CheckCircle2 className={`h-4 w-4 ${m.status === 'Completed' ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground'}`} />
-                                        <span className={`text-xs font-bold ${m.status === 'Completed' ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{m.title}</span>
+                                    <div className="flex items-center justify-between gap-2">
+                                      <div className="flex min-w-0 items-center gap-2">
+                                        {pct === 100 ? <CheckCircle2 className="size-4 shrink-0 text-orchid" /> : <Circle className="size-4 shrink-0 text-muted-foreground" />}
+                                        <span className="text-sm font-medium [overflow-wrap:anywhere]">{m.title}</span>
                                       </div>
                                       <span className="text-xs font-sans tabular-nums-lining font-bold text-primary dark:text-orchid">{pct}%</span>
                                     </div>
-                                    <Progress value={pct} className="h-1.5 bg-muted" />
-                                    {m.description && <p className="text-[10px] text-muted-foreground">{m.description}</p>}
+                                    <Progress aria-label={m.title} value={pct} className="h-1.5 bg-muted" />
+                                    {m.description && <p className="text-xs text-muted-foreground">{m.description}</p>}
                                   </div>
                                 )
                               })}
@@ -402,7 +375,7 @@ export function ProjectsWorkspaceSection({
                           )}
                         </div>
 
-                        <div className="space-y-3">
+                        {hasUpdates && <div className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
                           {projAnnouncements.length > 0 && (
                             <div className="space-y-2">
                               <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">Announcements</h4>
@@ -433,7 +406,7 @@ export function ProjectsWorkspaceSection({
                               </div>
                             </div>
                           )}
-                        </div>
+                        </div>}
                       </div>
 
                       <MonthlyBudgetLedgerCard
@@ -462,7 +435,7 @@ export function ProjectsWorkspaceSection({
                           <div key={m.id} className="bg-card border border-border rounded-xl p-4 space-y-3">
                             <div className="flex flex-wrap justify-between items-start gap-2">
                               <div className="flex items-center gap-2">
-                                <CheckCircle2 className={`h-4 w-4 ${m.status === 'Completed' ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground'}`} />
+                                {pct === 100 ? <CheckCircle2 className="size-4 shrink-0 text-orchid" /> : <Circle className="size-4 shrink-0 text-muted-foreground" />}
                                 <span className="text-sm font-bold text-foreground">{m.title}</span>
                               </div>
                               <div className="flex items-center gap-2">
@@ -471,8 +444,8 @@ export function ProjectsWorkspaceSection({
                               </div>
                             </div>
                             {m.description && <p className="text-xs text-muted-foreground">{m.description}</p>}
-                            <Progress value={pct} className="h-2 bg-muted" />
-                            <div className="flex gap-4 text-[10px] text-muted-foreground tabular-nums-lining">
+                            <Progress aria-label={m.title} value={pct} className="h-2 bg-muted" />
+                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums-lining">
                               <span>{mTasks.length} tasks</span>
                               <span>{done} completed</span>
                               <span>{mTasks.length - done} remaining</span>
@@ -510,7 +483,7 @@ export function ProjectsWorkspaceSection({
                                   </TableCell>
                                   <TableCell className="py-2.5 px-3">
                                     <div className="flex items-center gap-2">
-                                      <Progress value={t.progress || 0} className="h-1.5 w-20 bg-muted" />
+                                      <Progress aria-label={t.title} value={t.progress || 0} className="h-1.5 w-20 bg-muted" />
                                       <span className="font-sans tabular-nums-lining text-primary dark:text-orchid font-bold">{t.progress || 0}%</span>
                                     </div>
                                   </TableCell>
@@ -585,15 +558,15 @@ export function ProjectsWorkspaceSection({
 
   if (activeTab === 'workspace-reqs') {
     return (
-      <div className="p-4 sm:p-6 lg:px-8 space-y-6">
+      <div className="min-w-0 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="workspace-title">Project Requirements</h1>
-            <p className="text-xs text-muted-foreground mt-1">Provide information, logo assets, brand guidelines, and access credentials requested by Netgain Studio.</p>
+            <p className="text-sm text-muted-foreground mt-1">Provide information, logo assets, brand guidelines, and access credentials requested by Netgain Studio.</p>
           </div>
           {projects.length > 1 && (
             <Select value={selectedProjectId || ''} onValueChange={id => onNavigate(activeTab, { project: id })}>
-              <SelectTrigger className="h-8 w-full sm:w-48 bg-card border-border text-xs text-foreground"><SelectValue placeholder="Select Project" /></SelectTrigger>
+              <SelectTrigger aria-label="Select project" className="h-9 w-full bg-card sm:w-52"><SelectValue placeholder="Select Project" /></SelectTrigger>
               <SelectContent>
                 {projects.map(p => <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>)}
               </SelectContent>
@@ -610,7 +583,7 @@ export function ProjectsWorkspaceSection({
               <Card className="bg-card border-border p-5 space-y-4">
                 <div className="flex justify-between items-center border-b border-border pb-2">
                   <h3 className="text-xs font-bold text-primary uppercase">Submit Requirement: {activeSubmittingReq.title}</h3>
-                  <Button type="button" variant="ghost" size="icon" aria-label="Close submission form" onClick={() => setActiveSubmittingReq(null)} className="h-7 w-7 text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></Button>
+                  <Button type="button" variant="ghost" size="icon" aria-label="Close submission form" onClick={() => setActiveSubmittingReq(null)} className="text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></Button>
                 </div>
                 {activeSubmittingReq.description && <p className="text-xs text-foreground/90 italic">Instructions: {activeSubmittingReq.description}</p>}
 
@@ -628,29 +601,16 @@ export function ProjectsWorkspaceSection({
                     </div>
                   )}
                   {activeSubmittingReq.allow_file && (
-                    <div className="space-y-1 border border-dashed border-border rounded-xl p-4 bg-muted/10">
-                      <Label className="text-primary font-bold mb-1.5 block">Drag & Drop or Select Files</Label>
-                      <Input
-                        type="file"
-                        multiple={!!activeSubmittingReq.allow_multiple}
-                        onChange={e => setClientUploadFiles(e.target.files ? Array.from(e.target.files) : [])}
-                        className="bg-transparent border-none file:bg-primary file:text-primary-foreground file:text-xs file:font-bold file:px-3 file:py-1 file:rounded file:border-none file:cursor-pointer"
-                      />
-                      {clientUploadFiles.length > 0 && (
-                        <div className="mt-2 space-y-1 text-[11px] text-muted-foreground">
-                          <p className="font-semibold text-foreground/90">Selected files:</p>
-                          {clientUploadFiles.map((f, i) => <p key={i}>• {f.name} ({(f.size / 1024 / 1024).toFixed(2)} MB)</p>)}
-                        </div>
-                      )}
-                    </div>
+                    <FileUpload key={activeSubmittingReq.id} multiple={!!activeSubmittingReq.allow_multiple} maxSizeMB={20}
+                      busy={submittingRequirementState} onFilesSelected={setClientUploadFiles} />
                   )}
                   <div className="space-y-1">
                     <Label>Additional Notes for Netgain Team</Label>
                     <Input placeholder="Any extra comments..." value={clientSubmissionNotes} onChange={e => setClientSubmissionNotes(e.target.value)} className="bg-muted/10 border-border text-foreground" />
                   </div>
                   <div className="flex gap-2 justify-end border-t border-border pt-3">
-                    <Button variant="outline" size="sm" onClick={() => setActiveSubmittingReq(null)}>Cancel</Button>
-                    <Button size="sm" onClick={handleSubmitRequirement} disabled={submittingRequirementState}>
+                    <Button variant="outline" onClick={() => setActiveSubmittingReq(null)}>Cancel</Button>
+                    <Button onClick={handleSubmitRequirement} disabled={submittingRequirementState}>
                       {submittingRequirementState ? 'Submitting...' : 'Submit Information'}
                     </Button>
                   </div>
@@ -669,8 +629,8 @@ export function ProjectsWorkspaceSection({
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
                             <span className="text-sm font-bold text-foreground">{req.title}</span>
-                            {req.is_required && <Badge className="bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 text-[9px]">Required</Badge>}
-                            <span className={`px-2 py-0.5 rounded-full text-[9px] uppercase font-sans font-medium ${req.priority === 'high' ? 'text-red-700 dark:text-red-400 bg-red-500/10' : 'text-muted-foreground bg-muted/60'}`}>{req.priority} Priority</span>
+                            {req.is_required && <Badge className="bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 text-[11px]">Required</Badge>}
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] uppercase font-sans font-medium ${req.priority === 'high' ? 'text-red-700 dark:text-red-400 bg-red-500/10' : 'text-muted-foreground bg-muted/60'}`}>{req.priority} Priority</span>
                           </div>
                           {req.description && <p className="text-muted-foreground text-xs mt-1">{req.description}</p>}
                           {req.due_date && <p className="text-[11px] text-muted-foreground font-sans mt-1"><Clock className="h-3 w-3 inline mr-1" />Due Date: {formatDate(req.due_date)}</p>}
@@ -678,7 +638,7 @@ export function ProjectsWorkspaceSection({
                         <div className="flex items-center gap-3 shrink-0">
                           <span className={`text-[10px] font-semibold px-2.5 py-1 rounded-full capitalize ${req.status === 'completed' || req.status === 'approved' ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20' : req.status === 'needs revision' ? 'text-red-600 dark:text-red-400 bg-red-500/10 border border-red-500/20' : req.status === 'submitted' ? 'text-purple-600 dark:text-purple-400 bg-purple-500/10 border border-purple-500/20' : 'text-muted-foreground bg-slate-500/10 border border-slate-500/20'}`}>{req.status === 'needs revision' ? 'revision needed' : req.status}</span>
                           {['pending', 'needs revision'].includes(req.status) && (
-                            <Button size="sm" onClick={() => setActiveSubmittingReq(req)} className="h-8 text-xs font-semibold px-4">Provide Details</Button>
+                            <Button onClick={() => { setClientUploadFiles([]); setActiveSubmittingReq(req) }}>Provide Details</Button>
                           )}
                         </div>
                       </div>
@@ -687,7 +647,7 @@ export function ProjectsWorkspaceSection({
                           {sub.notes && <p className="text-muted-foreground">Your Submission Notes: "{sub.notes}"</p>}
                           {sub.feedback && (
                             <div className="p-2.5 bg-red-500/10 border border-red-900/20 rounded-lg text-foreground/90">
-                              <span className="font-bold text-red-600 dark:text-red-400 uppercase text-[9px] block mb-0.5">Admin Review Comment:</span>
+                              <span className="font-bold text-red-600 dark:text-red-400 uppercase text-[11px] block mb-0.5">Admin Review Comment:</span>
                               "{sub.feedback}"
                             </div>
                           )}
@@ -719,16 +679,16 @@ export function ProjectsWorkspaceSection({
       : 0
 
     return (
-      <div className="p-4 sm:p-6 lg:px-8 space-y-6">
+      <div className="min-w-0 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="workspace-title">Tasks & Sprints</h1>
-            <p className="text-xs text-muted-foreground mt-1">Monitor the active milestones, checklists, and execution stages of your projects.</p>
+            <p className="text-sm text-muted-foreground mt-1">Monitor the active milestones, checklists, and execution stages of your projects.</p>
             <p className="text-[10px] text-muted-foreground mt-1">Read-only in the client portal. Admin updates sync here in real time.</p>
           </div>
           {projects.length > 1 && (
             <Select value={selectedProjectId || ''} onValueChange={id => onNavigate(activeTab, { project: id })}>
-              <SelectTrigger className="h-8 w-full sm:w-48 bg-card border-border text-xs text-foreground"><SelectValue placeholder="Select Project" /></SelectTrigger>
+              <SelectTrigger aria-label="Select project" className="h-9 w-full bg-card sm:w-52"><SelectValue placeholder="Select Project" /></SelectTrigger>
               <SelectContent>
                 {projects.map(p => <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>)}
               </SelectContent>
@@ -756,7 +716,7 @@ export function ProjectsWorkspaceSection({
                   <span>Workspace Checklist Progress</span>
                   <span className="font-bold text-primary dark:text-orchid tabular-nums-lining">{calculatedProgress}%</span>
                 </div>
-                <Progress value={calculatedProgress} className="h-2 bg-muted" />
+                <Progress aria-label="Overall progress" value={calculatedProgress} className="h-2 bg-muted" />
               </div>
             </Card>
 
@@ -782,10 +742,10 @@ export function ProjectsWorkspaceSection({
                         </div>
                         <div className="flex items-center gap-3">
                           <span className="font-sans tabular-nums-lining text-xs font-bold text-primary dark:text-orchid">{mPct}%</span>
-                          <Badge className={`text-[9px] ${isCompleted ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25' : m.status === 'In Progress' ? 'bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/25' : 'bg-muted/60 text-muted-foreground border border-border'}`}>{m.status || (isCompleted ? 'Completed' : 'Awaiting')}</Badge>
+                          <Badge className={`text-[11px] ${isCompleted ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25' : m.status === 'In Progress' ? 'bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/25' : 'bg-muted/60 text-muted-foreground border border-border'}`}>{m.status || (isCompleted ? 'Completed' : 'Awaiting')}</Badge>
                         </div>
                       </div>
-                      <Progress value={mPct} className="h-1.5 bg-muted" />
+                      <Progress aria-label={m.title} value={mPct} className="h-1.5 bg-muted" />
                       {mTasks.length > 0 && (
                         <div className="text-[11px] text-muted-foreground font-sans tabular-nums-lining pt-1 flex gap-4">
                           <span>{mTasks.length} total tasks</span>
@@ -826,7 +786,7 @@ export function ProjectsWorkspaceSection({
                               </TableCell>
                               <TableCell className="py-2.5 px-3">
                                 <div className="flex items-center gap-2">
-                                  <Progress value={t.progress || 0} className="h-1.5 w-20 bg-muted" />
+                                  <Progress aria-label={t.title} value={t.progress || 0} className="h-1.5 w-20 bg-muted" />
                                   <span className="font-sans tabular-nums-lining text-primary dark:text-orchid font-bold">{t.progress || 0}%</span>
                                 </div>
                               </TableCell>
@@ -848,15 +808,15 @@ export function ProjectsWorkspaceSection({
 
   if (activeTab === 'workspace-files') {
     return (
-      <div className="p-4 sm:p-6 lg:px-8 space-y-6">
+      <div className="min-w-0 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="workspace-title">Files & Document Workspace</h1>
-            <p className="text-xs text-muted-foreground mt-1">Review shared project documents, or upload brand guidelines, logos, and assets directly.</p>
+            <h1 className="workspace-title">Project files</h1>
+            <p className="text-sm text-muted-foreground mt-1">Review shared project documents, or upload brand guidelines, logos, and assets directly.</p>
           </div>
           {projects.length > 1 && (
             <Select value={selectedProjectId || ''} onValueChange={id => onNavigate(activeTab, { project: id })}>
-              <SelectTrigger className="h-8 w-full sm:w-48 bg-card border-border text-xs text-foreground"><SelectValue placeholder="Select Project" /></SelectTrigger>
+              <SelectTrigger aria-label="Select project" className="h-9 w-full bg-card sm:w-52"><SelectValue placeholder="Select Project" /></SelectTrigger>
               <SelectContent>
                 {projects.map(p => <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>)}
               </SelectContent>
@@ -882,10 +842,10 @@ export function ProjectsWorkspaceSection({
 
   if (activeTab === 'workspace-reports') {
     return (
-      <div className="p-4 sm:p-6 lg:px-8 space-y-6">
+      <div className="min-w-0 space-y-5">
         {selectedAdsReport ? (
           <div className="space-y-4">
-            <Button variant="outline" size="sm" onClick={() => onSelectAdsReport(null)} className="text-xs h-8 gap-1.5">
+            <Button variant="outline" onClick={() => onSelectAdsReport(null)}>
               <ArrowLeft className="h-3.5 w-3.5" /> Back to Reports
             </Button>
             <AdsDashboard
@@ -899,48 +859,22 @@ export function ProjectsWorkspaceSection({
           <div className="space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border pb-4">
               <div className="min-w-0">
-                <h1 className="text-[20px] sm:text-[22px] font-semibold tracking-[-0.02em] text-foreground flex items-center gap-2.5">
-                  <TrendingUp className="h-5 w-5 text-primary dark:text-orchid shrink-0" />
-                  <span className="truncate">Reports & Performance Showcase</span>
-                </h1>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Interactive campaign performance analytics, conversion funnels, and audit documentation.
-                </p>
+                <h1 className="workspace-title">Reports</h1>
+                <p className="mt-1 text-sm text-muted-foreground">View campaign results and project reports.</p>
               </div>
 
-              <ToggleGroup
-                type="single"
-                value={clientReportsTab}
-                onValueChange={(v) => { if (v) setClientReportsTab(v as 'performance' | 'audits') }}
-                className="inline-flex items-center rounded-xl border border-border bg-muted/60 p-1 gap-1 shrink-0 overflow-x-auto no-scrollbar max-w-full self-start lg:self-auto"
-              >
-                <ToggleGroupItem
-                  value="performance"
-                  size="sm"
-                  className="h-8 px-3.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-2 text-muted-foreground hover:text-foreground hover:bg-transparent data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:font-semibold data-[state=on]:border data-[state=on]:border-border data-[state=on]:shadow-xs"
-                >
-                  <BarChart3 className="h-3.5 w-3.5 text-orchid shrink-0" />
-                  <span>Performance Showcase</span>
-                  {adsReports.length > 0 && (
-                    <Badge variant="secondary" className="text-[10px] h-4 min-w-[18px] px-1.5 rounded-md bg-orchid-soft text-orchid border-0 font-semibold">
-                      {adsReports.length}
-                    </Badge>
-                  )}
-                </ToggleGroupItem>
-                <ToggleGroupItem
-                  value="audits"
-                  size="sm"
-                  className="h-8 px-3.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-2 text-muted-foreground hover:text-foreground hover:bg-transparent data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:font-semibold data-[state=on]:border data-[state=on]:border-border data-[state=on]:shadow-xs"
-                >
-                  <TrendingUp className="h-3.5 w-3.5 text-lime-text shrink-0" />
-                  <span>Audit & Project Reports</span>
-                  {workspaceReports.filter((rep) => rep.visibility === 'Published to Client').length > 0 && (
-                    <Badge variant="secondary" className="text-[10px] h-4 min-w-[18px] px-1.5 rounded-md bg-lime-brand/15 text-lime-text border-0 font-semibold">
-                      {workspaceReports.filter((rep) => rep.visibility === 'Published to Client').length}
-                    </Badge>
-                  )}
-                </ToggleGroupItem>
-              </ToggleGroup>
+              <div role="group" aria-label="Report type" className="segments flex-wrap">
+                <button type="button" className="segment" aria-pressed={clientReportsTab === 'performance'}
+                  onClick={() => setClientReportsTab('performance')}>
+                  <BarChart3 className="size-4" />Performance
+                  <span className="segment-count">{adsReports.length}</span>
+                </button>
+                <button type="button" className="segment" aria-pressed={clientReportsTab === 'audits'}
+                  onClick={() => setClientReportsTab('audits')}>
+                  <TrendingUp className="size-4" />Project reports
+                  <span className="segment-count">{workspaceReports.filter(rep => rep.visibility === 'Published to Client').length}</span>
+                </button>
+              </div>
             </div>
 
             {clientReportsTab === 'performance' ? (
@@ -993,17 +927,15 @@ export function ProjectsWorkspaceSection({
                             </div>
                             <div className="flex items-center gap-2">
                               <Button
-                                size="sm"
                                 onClick={() => onViewAdsReport(r.id)}
                                 disabled={loadingAdsReport}
-                                className="text-xs font-semibold gap-1.5 flex-1"
+                                className="flex-1"
                               >
                                 {loadingAdsReport ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eye className="h-3.5 w-3.5" />}
                                 Open Performance Showcase
                               </Button>
                               <Button
                                 variant="outline"
-                                size="sm"
                                 onClick={async () => {
                                   try {
                                     await downloadAuthorizedFile(`/api/ads/reports/${r.id}/download`, r.file_name || `${r.report_name}.xlsx`)
@@ -1011,7 +943,7 @@ export function ProjectsWorkspaceSection({
                                     toast({ title: 'Download Failed', description: err?.message || 'Unable to download report.', variant: 'destructive' })
                                   }
                                 }}
-                                className="text-xs h-9 px-3 text-muted-foreground hover:text-foreground"
+                                className="text-muted-foreground hover:text-foreground"
                                 title="Download Raw File"
                               >
                                 <Download className="h-3.5 w-3.5" />
@@ -1032,8 +964,8 @@ export function ProjectsWorkspaceSection({
                   <>
                     {projects.length > 1 && (
                       <div className="flex items-center justify-end">
-                        <Select value={selectedProjectId || 'all'} onValueChange={(v) => setSelectedProjectId(v === 'all' ? null : v)}>
-                          <SelectTrigger className="h-8 w-44 bg-card border-border text-xs text-foreground"><SelectValue placeholder="All Projects" /></SelectTrigger>
+                        <Select value={selectedProjectId || 'all'} onValueChange={id => onNavigate(activeTab, id === 'all' ? undefined : { project: id })}>
+                          <SelectTrigger aria-label="Filter projects" className="h-9 w-full bg-card sm:w-52"><SelectValue placeholder="All Projects" /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="all">All Projects</SelectItem>
                             {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>)}
@@ -1070,15 +1002,15 @@ export function ProjectsWorkspaceSection({
   const visibleApprovals = workspaceApprovals.filter(a => a.project_id === activeApprovalProjectId && authorizedProjectIds.has(a.project_id))
 
   return (
-    <div className="p-4 sm:p-6 lg:px-8 space-y-6">
+    <div className="min-w-0 space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="workspace-title">Approvals Queue</h1>
-          <p className="text-xs text-muted-foreground mt-1">Review and sign-off on deliverables, requirements, and milestones.</p>
+          <p className="text-sm text-muted-foreground mt-1">Review and sign-off on deliverables, requirements, and milestones.</p>
         </div>
         {projects.length > 1 && (
           <Select value={activeApprovalProjectId || ''} onValueChange={id => onNavigate(activeTab, { project: id })}>
-            <SelectTrigger className="h-8 w-full sm:w-48 bg-card border-border text-xs text-foreground"><SelectValue placeholder="Select Project" /></SelectTrigger>
+            <SelectTrigger aria-label="Select project" className="h-9 w-full bg-card sm:w-52"><SelectValue placeholder="Select Project" /></SelectTrigger>
             <SelectContent>
               {projects.map(p => <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>)}
             </SelectContent>
@@ -1126,17 +1058,15 @@ export function ProjectsWorkspaceSection({
                     ) : (
                       <>
                         <Button
-                          size="sm"
                           variant="outline"
-                          className="h-8 text-xs border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/10"
+                          className="border-emerald-500/20 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400"
                           onClick={() => handleWorkspaceApproval(approval.id, 'approve')}
                         >
                           Approve
                         </Button>
                         <Button
-                          size="sm"
                           variant="outline"
-                          className="h-8 text-xs border-red-500/20 text-red-400 hover:bg-red-500/10"
+                          className="border-red-500/20 text-red-700 hover:bg-red-500/10 dark:text-red-400"
                           onClick={() => handleWorkspaceApproval(approval.id, 'reject')}
                         >
                           Decline

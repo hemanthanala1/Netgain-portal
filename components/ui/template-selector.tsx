@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Eye, CheckCircle2 } from 'lucide-react'
+import { Eye, CheckCircle2 } from '@/components/ui/icons'
 import { SYSTEM_TEMPLATES } from '@/lib/document-templates/defaults'
 import { getCachedData, setCachedData } from '@/lib/data-cache'
 

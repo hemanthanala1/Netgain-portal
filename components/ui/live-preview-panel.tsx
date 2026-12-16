@@ -1,7 +1,7 @@
 'use client'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
 import React, { useEffect, useRef, useState } from 'react'
-import { Loader2, FileText, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react'
+import { Loader2, FileText, ZoomIn, ZoomOut, RotateCcw } from '@/components/ui/icons'
 import { Button } from '@/components/ui/button'
 import type { PdfPayload } from '@/lib/pdf-template'
 import { renderUploadedTemplate } from '@/lib/document-templates/client-render'

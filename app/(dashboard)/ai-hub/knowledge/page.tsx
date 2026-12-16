@@ -12,7 +12,7 @@ import { FileUpload } from '@/components/ui/file-upload'
 import {
   FolderOpen, Search, Plus, Download, Eye, Edit, Trash2,
   FileText, File, Image, Folder, Filter
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { formatDate } from '@/lib/utils'
 import { formatFileSize, KB_FOLDERS } from '@/lib/ai-utils'
 import { useToast } from '@/hooks/use-toast'
@@ -513,7 +513,8 @@ export default function KnowledgeBasePage() {
               <div className="space-y-1"><Label>Tags</Label><Input placeholder="sop, brand, v3" value={form.tags} onChange={e => setForm({...form, tags: e.target.value})} /></div>
             </div>
             <FileUpload
-              accept=".pdf,.doc,.docx,.txt,.md,.xlsx,.pptx,.png,.jpg,.jpeg"
+              busy={loading} selectedFiles={uploadedFiles}
+                accept=".pdf,.doc,.docx,.txt,.md,.xlsx,.pptx,.png,.jpg,.jpeg"
               label="Upload Document(s)"
               description="PDF, DOCX, Excel, Images, and more"
               multiple={true}
@@ -522,7 +523,7 @@ export default function KnowledgeBasePage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowUpload(false)}>Cancel</Button>
-            <Button variant="gold" onClick={handleUpload} disabled={!form.title && uploadedFiles.length === 0}>Add Document</Button>
+            <Button variant="gold" onClick={handleUpload} disabled={loading || (!form.title && uploadedFiles.length === 0)}>Add Document</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -550,6 +551,7 @@ export default function KnowledgeBasePage() {
               )}
               
               <FileUpload
+                busy={loading} selectedFiles={uploadedFiles}
                 accept=".pdf,.doc,.docx,.txt,.md,.xlsx,.pptx,.png,.jpg,.jpeg"
                 label="Upload Replacement Document(s)"
                 description="Optional - drag & drop file(s) to replace/add documents"
@@ -560,7 +562,7 @@ export default function KnowledgeBasePage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => { setEditItem(null); setUploadedFiles([]); }}>Cancel</Button>
-            <Button variant="gold" onClick={handleSaveEdit}>Save Changes</Button>
+            <Button variant="gold" disabled={loading} onClick={handleSaveEdit}>Save Changes</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

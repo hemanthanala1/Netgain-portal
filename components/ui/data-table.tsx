@@ -7,9 +7,9 @@ import { Checkbox } from './checkbox'
 import { Label } from './label'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from './table'
 import { Popover, PopoverTrigger, PopoverContent } from './popover'
-import { ChevronLeft, ChevronRight, ListFilter, ArrowUpDown } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ListFilter, ArrowUpDown } from '@/components/ui/icons'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger, DropdownMenuLabel, DropdownMenuSeparator } from './dropdown-menu'
-import { Search, Download, SlidersHorizontal, ChevronDown, ChevronUp, ChevronsUpDown, EyeOff, X, Calendar, Bookmark, Pin, Trash2, Clock } from 'lucide-react'
+import { Search, Download, SlidersHorizontal, ChevronDown, ChevronUp, ChevronsUpDown, EyeOff, X, Calendar, Bookmark, Pin, Trash2, Clock } from '@/components/ui/icons'
 import { EmptyState } from './empty-state'
 
 export interface ColumnDef<T = any> {
@@ -558,7 +558,7 @@ export function DataTable<T = any>({
           <div className="relative flex-1 min-w-0">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
             <Input
-              className="pl-9 bg-card border-border rounded-full text-[13px] h-10"
+              className="pl-9 bg-card border-border rounded-xl text-[13px] h-9"
               placeholder={searchPlaceholder}
               value={searchQuery}
               onChange={e => handleSearchChange(e.target.value)}
@@ -569,7 +569,7 @@ export function DataTable<T = any>({
 
         <Popover>
           <PopoverTrigger asChild>
-            <Button variant="outline" aria-label="Filters and table options" className="relative size-10 p-0 sm:w-auto sm:px-4 border-border">
+            <Button variant="outline" aria-label="Filters and table options" className="relative size-9 p-0 sm:w-auto sm:px-4 border-border">
               <ListFilter /><span className="hidden sm:inline">Filters</span>
               {activeFilterChips.length > 0 && (
                 <span className="absolute -top-1 -right-1 min-w-4 rounded-full bg-[hsl(var(--highlight))] px-1 text-[10px] text-black sm:static">
@@ -675,7 +675,7 @@ export function DataTable<T = any>({
 
                     <DropdownMenuSeparator />
                     <div className="p-2 flex flex-col gap-1.5" onClick={e => e.stopPropagation()}>
-                      <Label className="text-[10px] text-muted-foreground">Save Current Setup</Label>
+                      <Label className="text-xs text-muted-foreground">Save current filters</Label>
                       <div className="flex gap-1">
                         <Input
                           placeholder="Filter name..."
@@ -686,7 +686,7 @@ export function DataTable<T = any>({
                         <Button
                           size="sm"
                           variant="gold"
-                          className="h-7 px-2 text-[10px]"
+                          className="h-8 px-2 text-xs"
                           onClick={() => handleSaveCurrentFilter(newFilterName)}
                           disabled={!newFilterName.trim()}
                         >
@@ -819,7 +819,7 @@ export function DataTable<T = any>({
             </div>
           </PopoverContent>
         </Popover>
-        <Button className="hidden h-10 border-border sm:inline-flex" variant="outline" onClick={handleExportCSV}>
+        <Button className="hidden border-border sm:inline-flex" variant="outline" onClick={handleExportCSV}>
           <Download /> Export{selectedKeys.size > 0 && ' (' + selectedKeys.size + ')'}
         </Button>
         {actions}
@@ -878,8 +878,8 @@ export function DataTable<T = any>({
                         {title?.slice(0, 1)}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-semibold">{title}</span>
-                        <span className="block truncate text-[11px] text-muted-foreground">{subtitle}</span>
+                        <span className="block truncate text-sm font-semibold">{title}</span>
+                        <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>
                       </span>
                       <span className="flex max-w-[42%] flex-col items-end gap-1 text-xs font-semibold tabular-nums [overflow-wrap:anywhere]">
                         {value}
@@ -924,7 +924,7 @@ export function DataTable<T = any>({
                         key={idx}
                         onClick={() => handleSort(String(col.accessor), col.sortable)}
                         className={cn(
-                          "py-3 px-3 h-auto text-left text-[10px] font-semibold text-muted-foreground uppercase tracking-wider select-none",
+                          "py-3 px-3 h-auto text-left text-xs font-medium text-muted-foreground select-none",
                           hasDetails && secondary.includes(col) && 'hidden xl:table-cell',
                           col.sortable && "cursor-pointer hover:text-foreground",
                           col.sticky && "sticky left-0 bg-card z-10",
@@ -1038,20 +1038,20 @@ export function DataTable<T = any>({
           <div className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
             <label className="flex items-center gap-2">
               <span className="hidden sm:inline">Rows per page</span>
-              <select aria-label="Rows per page" value={pageSize} className="h-8 rounded-lg border bg-card px-1 text-foreground"
+              <select aria-label="Rows per page" value={pageSize} className="h-9 rounded-xl border bg-card px-1 text-foreground"
                 onChange={event => { setPageSize(Number(event.target.value)); setCurrentPage(1) }}>
                 {[12, 24, 48, 96].map(size => <option key={size}>{size}</option>)}
               </select>
             </label>
             <div className="flex items-center gap-1">
               <span className="mr-1 tabular-nums">{pageStart + 1}–{pageStart + paginatedData.length} of {sortedData.length}</span>
-              <Button size="icon" variant="outline" className="size-8 rounded-lg" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setCurrentPage(currentPage - 1)}><ChevronLeft /></Button>
+              <Button size="icon" variant="outline" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setCurrentPage(currentPage - 1)}><ChevronLeft /></Button>
               {Array.from({ length: Math.min(totalPages, 3) }, (_, i) => pageWindow + i).map(num => (
                 <Button key={num} variant={currentPage === num ? 'default' : 'outline'} size="icon"
-                  className={cn('size-8 rounded-lg text-xs', currentPage !== num && 'hidden sm:inline-flex')}
+                  className={cn('text-xs', currentPage !== num && 'hidden sm:inline-flex')}
                   aria-current={currentPage === num ? 'page' : undefined} onClick={() => setCurrentPage(num)}>{num}</Button>
               ))}
-              <Button size="icon" variant="outline" className="size-8 rounded-lg" aria-label="Next page" disabled={currentPage === totalPages} onClick={() => setCurrentPage(currentPage + 1)}><ChevronRight /></Button>
+              <Button size="icon" variant="outline" aria-label="Next page" disabled={currentPage === totalPages} onClick={() => setCurrentPage(currentPage + 1)}><ChevronRight /></Button>
             </div>
           </div>
         )}

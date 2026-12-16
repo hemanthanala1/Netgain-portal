@@ -4,7 +4,7 @@ import * as React from 'react'
 import { useState, useRef, useEffect, useMemo } from 'react'
 import { Input } from './input'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
-import { Search, Loader2, BookOpen } from 'lucide-react'
+import { Search, Loader2, BookOpen } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 
 export interface ServiceItem {

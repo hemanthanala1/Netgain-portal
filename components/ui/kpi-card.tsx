@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { Card, CardContent } from '@/components/ui/card'
-import { TrendingUp, TrendingDown, HelpCircle } from 'lucide-react'
+import { TrendingUp, TrendingDown, HelpCircle } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 
 interface KPICardProps {
@@ -99,16 +99,24 @@ export function KPICard({
   return (
     <Card
       onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onClick()
+        }
+      } : undefined}
       className={cn(
         'relative overflow-hidden border-border bg-card transition-colors duration-150',
-        onClick && 'cursor-pointer hover:border-primary/40 group'
+        onClick && 'focus-ring cursor-pointer hover:border-orchid/40 group'
       )}
     >
       <CardContent className="p-4 sm:p-5">
         <div className="flex justify-between items-start gap-3">
           <div className="space-y-1.5 min-w-0">
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium">
-              <span className="truncate">{title}</span>
+              <span className="leading-snug">{title}</span>
               {tooltip && (
                 <div className="relative group/tooltip inline-block shrink-0">
                   <HelpCircle className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground transition-colors cursor-help" />

@@ -19,7 +19,7 @@ import {
   Plus, FileCode2, Download, Cpu, Layers, Database, Code, Edit, Trash2,
   History, Loader2, Search, Sparkles, ExternalLink, Eye, FileText, Shield,
   Smartphone, Globe, Key, CreditCard, Bell, Brain, Lock, Gauge
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { formatDate, generateDocId } from '@/lib/utils'
 import { generateBlueprintPrompt, WORKFLOW_STEPS } from '@/lib/ai-utils'
 import type { BlueprintForm } from '@/lib/ai-types'
@@ -626,7 +626,7 @@ function BlueprintEnginePageContent() {
                   {type !== 'Web App' && (
                     <Button
                       variant="ghost"
-                      size="icon" aria-label="Action"
+                      size="icon" aria-label="Delete Project Type"
                       className="h-7 w-7 text-red-400 hover:text-red-400"
                       onClick={() => handleDeleteProjectType(type)}
                       title="Delete Project Type"
@@ -669,7 +669,7 @@ function BlueprintEnginePageContent() {
                   {platform !== 'Web' && (
                     <Button
                       variant="ghost"
-                      size="icon" aria-label="Action"
+                      size="icon" aria-label="Delete Platform"
                       className="h-7 w-7 text-red-400 hover:text-red-400"
                       onClick={() => handleDeletePlatform(platform)}
                       title="Delete Platform"

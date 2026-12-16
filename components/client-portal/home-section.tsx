@@ -3,10 +3,11 @@
 import { documentStatus } from '@/lib/document-status'
 import { useState } from 'react'
 import {
-  BarChart3, Briefcase, Calendar, ChevronRight, Clock,
-  Coins, FileSignature, FolderOpen, History, LayoutDashboard,
+  BarChart3, Calendar, ChevronRight, Clock,
+  Coins, History, LayoutDashboard,
   Target, TrendingUp,
-} from 'lucide-react'
+} from '@/components/ui/icons'
+import { ActionTile } from '@/components/ui/action-tile'
 import { Badge } from '@/components/ui/badge'
 import { BreakdownTableCard } from '@/components/ui/breakdown-table-card'
 import { Button } from '@/components/ui/button'
@@ -155,29 +156,17 @@ export function HomeSection({
   })
 
   return (
-    <div className="p-4 sm:p-6 lg:px-8 space-y-4 max-w-[1440px] w-full mx-auto">
+    <div className="min-w-0 space-y-5">
       {hasSectionErrors && (
         <div role="alert" className="rounded-lg border border-border bg-card p-3.5 flex items-center justify-between gap-3 text-sm">
           <span>Some portal sections could not be refreshed.</span>
-          <Button variant="outline" size="sm" onClick={onRetrySections}>Retry</Button>
+          <Button variant="outline" onClick={onRetrySections}>Retry</Button>
         </div>
       )}
 
       <ReferencePageHeader
         title={`Welcome, ${session?.name}`}
         icon={<LayoutDashboard className="h-5 w-5" />}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => onNavigate('documents')} className="h-8 text-xs gap-1.5 shadow-none">
-              <FolderOpen className="h-3.5 w-3.5" />
-              Document Vault
-            </Button>
-            <Button type="button" size="sm" onClick={() => onNavigate('invoices')} className="h-8 text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-none">
-              <Coins className="h-3.5 w-3.5" />
-              View Invoices
-            </Button>
-          </div>
-        }
       />
 
       <UnderlineTabs
@@ -187,48 +176,41 @@ export function HomeSection({
           { id: 'summary', label: 'Summary', icon: <LayoutDashboard className="h-3.5 w-3.5" /> },
           {
             id: 'analytics',
-            label: 'Analytics & BI',
+            label: 'Analytics',
             icon: <BarChart3 className="h-3.5 w-3.5" />,
             count: adsReports.length + projects.length > 0 ? adsReports.length + projects.length : undefined,
           },
-          { id: 'operations', label: 'Operations', icon: <History className="h-3.5 w-3.5" /> },
+          { id: 'operations', label: 'Updates', icon: <History className="h-3.5 w-3.5" /> },
         ]}
       />
 
-      <FilterRibbon
-        dateLabel={new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
-        periodTag={`${docs.length} Docs`}
-        filters={
-          <div className="hidden sm:flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border bg-card text-xs">
-              <span className="text-muted-foreground">Pending Quotes:</span>
-              <span className="font-semibold text-foreground tabular-nums-lining">{statsSummary.pendingQuotations}</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border bg-card text-xs">
-              <span className="text-muted-foreground">Pending Agreements:</span>
-              <span className="font-semibold text-foreground tabular-nums-lining">{statsSummary.pendingAgreements}</span>
-            </span>
-          </div>
-        }
-        compareLabel="Include pending overlay"
-        compareChecked={compareBillingOverlay}
-        onCompareChange={setCompareBillingOverlay}
-      />
+      {overviewSubTab === 'summary' && (
+        <nav aria-label="Quick links" className="portal-enter grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+          <ActionTile kind="document" title="Documents" count={statsSummary.pendingSignatures || undefined}
+            detail={statsSummary.pendingSignatures ? 'Waiting for your signature' : 'View all documents'}
+            onClick={() => onNavigate('documents')} />
+          <ActionTile kind="folder" title="Projects" count={statsSummary.activeProjects || undefined}
+            detail={statsSummary.activeProjects ? 'Active projects' : 'View all projects'} onClick={() => onNavigate('projects')} />
+          <ActionTile kind="wallet" title="Invoices" count={statsSummary.unpaidInvoices || undefined}
+            detail={statsSummary.unpaidInvoices ? 'Awaiting payment' : 'View billing history'} onClick={() => onNavigate('invoices')} />
+          <ActionTile kind="support" title="Support" detail="Ask for help or check replies" onClick={() => onNavigate('support')} />
+        </nav>
+      )}
 
       <HeroKpiStrip
         items={[
           {
             id: 'client-paid',
-            label: 'Total Settled',
+            label: 'Total paid',
             value: formatCurrency(totalPaidAmount),
-            delta: `${paidInvoices.length} paid invoice(s)`,
+            delta: `${paidInvoices.length} ${paidInvoices.length === 1 ? 'invoice' : 'invoices'} paid`,
             deltaTone: 'positive',
             icon: <Coins className="h-3.5 w-3.5" />,
             onClick: () => onNavigate('invoices'),
           },
           {
             id: 'client-pending-pay',
-            label: 'Pending Payments',
+            label: 'Amount due',
             value: formatCurrency(totalPendingAmount),
             delta: statsSummary.unpaidInvoices > 0 ? `${statsSummary.unpaidInvoices} unpaid` : 'All settled',
             deltaTone: statsSummary.unpaidInvoices > 0 ? 'negative' : 'positive',
@@ -237,39 +219,28 @@ export function HomeSection({
           },
           {
             id: 'client-project-value',
-            label: 'Total Project Value',
+            label: 'Project value',
             value: formatCurrency(totalProjectValue),
-            delta: `${sharedDocumentValueSummary.projectCount} project(s) counted once`,
+            delta: `${sharedDocumentValueSummary.projectCount} ${sharedDocumentValueSummary.projectCount === 1 ? 'project' : 'projects'}`,
             deltaTone: 'neutral',
             icon: <Target className="h-3.5 w-3.5" />,
             onClick: () => onNavigate('documents'),
-          },
-          {
-            id: 'client-projects',
-            label: 'Active Projects',
-            value: statsSummary.activeProjects,
-            subtext: `${projects.length} total workspace(s)`,
-            icon: <Briefcase className="h-3.5 w-3.5" />,
-            onClick: () => onNavigate('projects'),
-          },
-          {
-            id: 'client-signatures',
-            label: 'Pending Signatures',
-            value: statsSummary.pendingSignatures,
-            delta: statsSummary.pendingSignatures > 0 ? 'Action requested' : 'All signed',
-            deltaTone: statsSummary.pendingSignatures > 0 ? 'neutral' : 'positive',
-            icon: <FileSignature className="h-3.5 w-3.5" />,
-            onClick: () => onNavigate('quotations'),
           },
         ]}
       />
 
       {overviewSubTab === 'summary' && (
-        <div className="space-y-4">
+        <div className="portal-enter space-y-4">
+          <FilterRibbon filters={
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => onNavigate('quotations')}>Pending quotes ({statsSummary.pendingQuotations})</Button>
+              <Button variant="outline" onClick={() => onNavigate('agreements')}>Pending agreements ({statsSummary.pendingAgreements})</Button>
+            </div>
+          } compareLabel="Show unpaid invoices" compareChecked={compareBillingOverlay} onCompareChange={setCompareBillingOverlay} />
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <StackedBarCard
               className="lg:col-span-8"
-              title="Invoice billing by month"
+              title="Monthly invoices"
               subtitle={`${formatCurrency(totalPaidAmount)} collected · ${docs.filter(d => d.type === 'Invoice').length} invoices`}
               primaryLabel="Paid invoices"
               secondaryLabel="Unpaid invoices"
@@ -309,7 +280,7 @@ export function HomeSection({
                 : undefined
             }
             rightSlot={
-              <Button variant="outline" size="sm" onClick={() => onNavigate('documents')} className="h-7 text-xs shadow-none">
+              <Button variant="outline" onClick={() => onNavigate('documents')}>
                 Open Vault
               </Button>
             }
@@ -455,7 +426,7 @@ export function HomeSection({
                       Live metrics aggregated from published performance reports
                     </CardDescription>
                   </div>
-                  <Button type="button" variant="outline" size="sm" onClick={() => onNavigate('workspace-reports')} className="h-7 text-[11px] shadow-none shrink-0">
+                  <Button type="button" variant="outline" onClick={() => onNavigate('workspace-reports')} className="shrink-0">
                     Full Showcase
                   </Button>
                 </CardHeader>
@@ -520,7 +491,7 @@ export function HomeSection({
                     </CardTitle>
                     <CardDescription className="text-[11px]">Execution progress across your active projects and tasks</CardDescription>
                   </div>
-                  <Button type="button" variant="outline" size="sm" onClick={() => onNavigate('workspace-tasks')} className="h-7 text-[11px] shadow-none shrink-0">
+                  <Button type="button" variant="outline" onClick={() => onNavigate('workspace-tasks')} className="shrink-0">
                     Task Board
                   </Button>
                 </CardHeader>
@@ -561,7 +532,7 @@ export function HomeSection({
               colHeaders={['Project · Stage', 'Tasks', 'Completion', 'Budget / Status']}
               rows={projectDeliveryRows}
               emptyMessage="No projects assigned to this workspace yet."
-              rightSlot={<Button variant="outline" size="sm" onClick={() => onNavigate('projects')} className="h-7 text-xs shadow-none">Open Workspaces</Button>}
+              rightSlot={<Button variant="outline" onClick={() => onNavigate('projects')}>Open Workspaces</Button>}
             />
           </div>
         )
@@ -631,8 +602,8 @@ export function HomeSection({
                   </div>
                   <p className="text-xl font-semibold text-foreground tabular-nums-lining">{pendingProjectApprovals.length} Approvals · {pendingRequirements.length} Reqs</p>
                   <div className="flex items-center gap-2 pt-1">
-                    <Button type="button" variant="outline" size="sm" onClick={() => onNavigate('workspace-approvals')} className="h-7 text-[11px] shadow-none">Review Approvals</Button>
-                    <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate('workspace-reqs')} className="h-7 text-[11px]">Requirements</Button>
+                    <Button type="button" variant="outline" onClick={() => onNavigate('workspace-approvals')}>Review Approvals</Button>
+                    <Button type="button" variant="ghost" onClick={() => onNavigate('workspace-reqs')}>Requirements</Button>
                   </div>
                 </CardContent>
               </Card>
@@ -646,7 +617,7 @@ export function HomeSection({
                   <p className="text-xl font-semibold text-foreground tabular-nums-lining">{workspaceMeetings.length} Scheduled</p>
                   <div className="flex items-center justify-between pt-1">
                     <span className="text-[11px] text-muted-foreground truncate">{workspaceMeetings[0] ? `Next: ${workspaceMeetings[0].event_type}` : 'No meetings scheduled'}</span>
-                    <Button type="button" variant="outline" size="sm" onClick={() => onNavigate('meetings')} className="h-7 text-[11px] shadow-none shrink-0">Meetings</Button>
+                    <Button type="button" variant="outline" onClick={() => onNavigate('meetings')} className="shrink-0">Meetings</Button>
                   </div>
                 </CardContent>
               </Card>
@@ -661,8 +632,8 @@ export function HomeSection({
                   </div>
                   <p className="text-xl font-semibold text-foreground tabular-nums-lining">{openTicketsList.length} active · {statsSummary.latestNotifications} unread</p>
                   <div className="flex items-center gap-2 pt-1">
-                    <Button type="button" variant="outline" size="sm" onClick={() => onNavigate('support')} className="h-7 text-[11px] shadow-none">Support</Button>
-                    <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate('notifications')} className="h-7 text-[11px]">Notifications</Button>
+                    <Button type="button" variant="outline" onClick={() => onNavigate('support')}>Support</Button>
+                    <Button type="button" variant="ghost" onClick={() => onNavigate('notifications')}>Notifications</Button>
                   </div>
                 </CardContent>
               </Card>
@@ -727,7 +698,7 @@ export function HomeSection({
                           <p className="font-semibold text-foreground truncate">{rep.title}</p>
                           <p className="text-[10.5px] text-muted-foreground mt-0.5">{formatDate(rep.created_at)}</p>
                         </div>
-                        <Button type="button" variant="outline" size="sm" onClick={onOpenAuditReports} className="h-7 text-[11px] shadow-none shrink-0">Inspect</Button>
+                        <Button type="button" variant="outline" onClick={onOpenAuditReports} className="shrink-0">Inspect</Button>
                       </div>
                     ))}
                   </CardContent>
@@ -748,7 +719,6 @@ export function HomeSection({
                       <Button
                         key={mod}
                         type="button"
-                        size="sm"
                         variant={auditFilterModule === mod ? 'default' : 'outline'}
                         onClick={() => setAuditFilterModule(mod)}
                         className={cn(

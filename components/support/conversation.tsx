@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import useSWR from 'swr'
-import { Loader2, Send } from 'lucide-react'
+import { Loader2, Send } from '@/components/ui/icons'
 import { Button } from '@/components/ui/button'
 import { ConfirmAction } from './confirm-action'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -134,7 +134,7 @@ export function Conversation({ ticket, account, project, client, load, subscribe
           </div>
           {management && <div hidden={!managing} className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
             {management}
-            <details className="mt-5 border-t pt-4 text-sm">
+            <details className="portal-disclosure mt-5">
               <summary className="cursor-pointer font-medium">All attachments</summary>
               <div className="mt-3 space-y-2">
                 <FileLinks files={ticket.attachments} />

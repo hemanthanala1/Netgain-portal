@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/hooks/use-toast'
-import { Globe, Eye, EyeOff, RefreshCw, Trash2, ArrowUpCircle, Loader2 } from 'lucide-react'
+import { Globe, Eye, EyeOff, RefreshCw, Trash2, ArrowUpCircle, Loader2 } from '@/components/ui/icons'
 
 interface PublishDialogProps {
   open: boolean

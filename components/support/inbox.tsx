@@ -1,7 +1,8 @@
 'use client'
 
 import { useState, type ReactNode } from 'react'
-import { ChevronRight, Inbox, Search, SlidersHorizontal } from 'lucide-react'
+import { ChevronRight, Search, SlidersHorizontal } from '@/components/ui/icons'
+import { Illustration } from '@/components/ui/illustration'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn, formatDate } from '@/lib/utils'
@@ -94,12 +95,11 @@ export function SupportInbox({ tickets, projects, directory, onOpen, initialSear
   return (
     <div className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Request list" className="flex flex-wrap gap-1">
+        <div role="group" aria-label="Request list" className="segments request-groups">
           {groups.map(item => (
-            <Button key={item.id} size="sm" variant={item.id === group ? 'secondary' : 'ghost'}
-              aria-pressed={item.id === group} className={cn('gap-1.5 px-2.5', item.id === group ? 'bg-foreground text-background hover:bg-foreground/90' : 'text-muted-foreground')}
+            <Button key={item.id} variant="ghost" className="segment" aria-pressed={item.id === group}
               onClick={() => { setGroup(item.id); if (filters.status) setFilters({ ...filters, status: '' }) }}>
-              {item.label}{item.id !== 'all' && <span className="tabular-nums opacity-80">{item.rows.length}</span>}
+              {item.label}{item.id !== 'all' && <span className="segment-count">{item.rows.length}</span>}
             </Button>
           ))}
         </div>
@@ -127,11 +127,13 @@ export function SupportInbox({ tickets, projects, directory, onOpen, initialSear
       <div className="divide-y overflow-hidden rounded-xl border bg-card">
         {selected.rows.length === 0 && (
           <div className="space-y-2 px-4 py-12 text-center text-sm" role="status">
-            <Inbox className="mx-auto size-6 text-muted-foreground" />
+            <Illustration kind="support" className="mx-auto mb-3 size-11" />
             <p className="font-medium">{count || query ? 'No matching requests' : group === 'reply' ? 'You’re all caught up' :
               group === 'done' ? 'No completed requests' : group === 'active' ? 'No active requests' : 'No requests yet'}</p>
             {count || query ? <Button size="sm" variant="outline" onClick={reset}>Clear filters</Button> :
-              !admin && !tickets.length && <p className="text-muted-foreground">Choose New request to ask the team for help.</p>}
+              group === 'active' && rows.length > 0 ? (
+                <Button variant="outline" onClick={() => setGroup('done')}>View completed requests</Button>
+              ) : !admin && !tickets.length && <p className="text-muted-foreground">Choose New request to ask the team for help.</p>}
           </div>
         )}
         {selected.rows.map(({ ticket, name, owner, project }) => (

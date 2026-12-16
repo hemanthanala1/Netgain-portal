@@ -14,11 +14,11 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
 import { formatCurrency, formatDate } from '@/lib/utils';
-import {
+import { Paperclip,
   CheckCircle2, Clock, AlertTriangle, Send, User, Calendar,
   ShieldCheck, Plus, Edit, Trash2, Check, Sparkles, MessageSquare,
   Layers, CheckSquare, GitBranch, GitPullRequest, Eye, EyeOff, Megaphone
-} from 'lucide-react';
+} from '@/components/ui/icons';
 import {
   Milestone, TaskItem, WorkLog, ActivityTimelineItem,
   ProjectAnalytics, ProjectAnnouncement, PriorityLevel, TaskStatus,
@@ -636,7 +636,7 @@ export function ManagerApprovalsQueue({
                       <div className="flex flex-wrap gap-2">
                         {log.attachments.map((att, idx) => (
                           <a key={idx} href={att.url} target="_blank" rel="noopener noreferrer" className="text-[11px] text-primary dark:text-orchid hover:underline">
-                            📎 {att.name || att.url}
+                            <Paperclip className="inline-block size-4 shrink-0 align-text-bottom" /> {att.name || att.url}
                           </a>
                         ))}
                       </div>
@@ -1382,29 +1382,6 @@ export function EmployeeProductivityCard({ workLogs, tasks, teamMembers }: { wor
       });
     }
   });
-
-  tasks.forEach(t => {
-    parseAssignees(t.assigned_to).forEach(name => {
-      if (name !== 'Unassigned' && !employeeMap.has(name.toLowerCase())) {
-        employeeMap.set(name.toLowerCase(), {
-          name,
-          rate: DEFAULT_EMPLOYEE_RATES[name]?.rate || 500,
-          role: DEFAULT_EMPLOYEE_RATES[name]?.role || 'Team Member'
-        });
-      }
-    });
-  });
-
-  workLogs.forEach(w => {
-    if (w.employee_name && !employeeMap.has(w.employee_name.toLowerCase())) {
-      employeeMap.set(w.employee_name.toLowerCase(), {
-        name: w.employee_name,
-        rate: Number(w.hourly_rate) || 500,
-        role: 'Team Member'
-      });
-    }
-  });
-
   const employeesList = Array.from(employeeMap.values());
 
   const statsList = employeesList.map(emp => {

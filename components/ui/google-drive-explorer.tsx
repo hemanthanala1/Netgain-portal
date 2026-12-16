@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useMemo, useRef } from 'react'
+import { UploadPicker } from './upload-picker'
+import { FileUpload } from './file-upload'
 import NextLink from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -21,7 +23,7 @@ import {
   Share2, Copy, Move, Download, Star, Eye, ExternalLink, 
   HardDrive, Plus, Loader2, RefreshCw, ChevronRight, Unlink, Link2, 
   ShieldAlert, Settings, Info, Cloud, Upload
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { formatDate } from '@/lib/utils'
 
 interface GoogleDriveExplorerProps {
@@ -1749,7 +1751,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
 
       {/* Upload File Modal */}
       <Dialog open={uploadModalOpen} onOpenChange={setUploadModalOpen}>
-        <DialogContent className="max-w-md bg-card border-border shadow-2xl">
+        <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto bg-card border-border shadow-2xl">
           <DialogHeader className="pb-2 border-b border-border/50">
             <DialogTitle className="text-sm font-bold text-foreground flex items-center gap-2">
               <Upload className="h-4 w-4 text-gold" /> Upload File to Workspace
@@ -1760,38 +1762,25 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
           </DialogHeader>
 
           <div className="space-y-4 py-3 text-xs">
-            {/* Custom Styled File Selector */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-foreground">Select File *</Label>
-              <div className="relative flex items-center gap-3 p-2 rounded-lg border border-border bg-muted/30 hover:border-gold/40 transition-colors">
-                <Input
-                  type="file"
-                  onChange={e => {setDriveBatch([]);setSelectedUploadFile(e.target.files?.[0] || null)}}
-                  className="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10"
-                />
-                <div className="h-8 px-3 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1.5 shrink-0 pointer-events-none">
-                  <Upload className="h-3.5 w-3.5" />
-                  Choose File
-                </div>
-                <span className="text-xs text-muted-foreground truncate flex-1 pointer-events-none">
-                  {selectedUploadFile ? (
-                    <span className="text-foreground font-medium">{selectedUploadFile.name} ({(selectedUploadFile.size / 1024).toFixed(1)} KB)</span>
-                  ) : (
-                    'No file chosen'
-                  )}
-                </span>
-              </div>
-            </div>
+            {!driveBatch.length && <FileUpload
+              busy={actioning}
+              label="Choose a file"
+              maxSizeMB={uploadDestination === 'internal' ? 20 : null}
+              selectedFiles={selectedUploadFile ? [selectedUploadFile] : []}
+              onFilesSelected={files => setSelectedUploadFile(files[0] || null)}
+            />}
 
-            {uploadDestination==='google-drive' && canUploadDrive && adminSettings?.allowFolderUpload && (
-              <label className="cursor-pointer text-primary underline">
-                {driveBatch.length ? driveBatch.length+' files selected. Change folder' : 'Choose a folder'}
-                <input type="file" multiple className="sr-only" {...{webkitdirectory:''}} onChange={e=>{
-                  const files=Array.from(e.target.files||[])
-                  setDriveBatch(files)
-                  setSelectedUploadFile(files[0]||null)
-                }}/>
-              </label>
+            {uploadDestination === 'google-drive' && canUploadDrive && adminSettings?.allowFolderUpload && (
+              <div className="flex flex-wrap items-center gap-2">
+                <UploadPicker directory compact={!driveBatch.length}
+                  label={driveBatch.length ? driveBatch.length + ' files selected. Change folder' : 'Choose a folder'}
+                  count={driveBatch.length} disabled={actioning} busy={actioning && driveBatch.length > 0}
+                  busyLabel={'Uploading folder. ' + driveBatch.length + ' remaining'}
+                  onPick={files => { setDriveBatch(files); setSelectedUploadFile(files[0] || null) }}
+                />
+                {!!driveBatch.length && !actioning && <Button variant="ghost" size="sm"
+                  onClick={() => { setDriveBatch([]); setSelectedUploadFile(null) }}>Clear folder</Button>}
+              </div>
             )}
             {/* Storage Location */}
             <div className="space-y-1.5">
@@ -1897,9 +1886,9 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                 <Select value={uploadTargetFolderId} onValueChange={setUploadTargetFolderId}>
                   <SelectTrigger className="h-9 text-xs bg-background border-input"><SelectValue placeholder="Select target folder" /></SelectTrigger>
                   <SelectContent className="bg-card border-border text-xs">
-                    <SelectItem value="root">📁 Root Workspace Folder ({workspace.folderName || 'Root'})</SelectItem>
+                    <SelectItem value="root"><Folder className="inline-block size-4 shrink-0 align-text-bottom" /> Root Workspace Folder ({workspace.folderName || 'Root'})</SelectItem>
                     {moveDestinations.map((f: FileItem) => (
-                      <SelectItem key={f.id} value={f.id}>📁 {f.name}</SelectItem>
+                      <SelectItem key={f.id} value={f.id}><Folder className="inline-block size-4 shrink-0 align-text-bottom" /> {f.name}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>

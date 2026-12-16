@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Lock } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Lock } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'

@@ -4,7 +4,7 @@ import * as React from 'react'
 import { useState, useRef, useEffect, useMemo } from 'react'
 import { Input } from './input'
 import { useCRMClients, CRMClient } from '@/hooks/use-crm-clients'
-import { Search, Loader2, Building2, User } from 'lucide-react'
+import { Search, Loader2, Building2, User } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 
 interface ClientAutocompleteProps {

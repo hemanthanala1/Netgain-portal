@@ -3,9 +3,9 @@
 import { clearDocumentSession } from '@/lib/document-pdf-session'
 import { usePathname, useRouter } from 'next/navigation'
 import {
-  Moon, Sun, Bell, Plus, Settings, User, LogOut, Shield,
+  Moon, Sun, Bell, Search, Plus, Settings, User, LogOut, Shield,
   X, Check, AlertCircle, Info, BellRing, ChevronDown
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { useTheme } from 'next-themes'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -139,7 +139,7 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
     }
     function handleChange(event:Event) {changed=true; update((event as CustomEvent).detail)}
     window.addEventListener('company-settings-updated',handleChange)
-    fetch('/api/settings',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(data=>{
+    import('@/lib/download-helper').then(m => m.fetchSharedSettings()).then(data=>{
       if(active&&!changed&&data?.company) update(data.company)
     }).catch(()=>{})
     return ()=>{active=false;window.removeEventListener('company-settings-updated',handleChange)}
@@ -158,7 +158,8 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
   const unreadCount = notifs.filter(n => !n.read).length
   const { user } = useUser()
   const { hasPermission } = usePermissions()
-  const visibleQuickAddItems = QUICK_ADD_ITEMS.filter(item => hasPermission(item.permission, 'create'))
+  const visibleQuickAddItems = pathname.startsWith('/crm/') ? [] : QUICK_ADD_ITEMS.filter(item =>
+    !(pathname === '/crm' && item.permission === 'crm') && hasPermission(item.permission, 'create'))
   const { toast } = useToast()
   const [showPushBanner, setShowPushBanner] = useState(false)
 
@@ -296,7 +297,7 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
         <button type="button" onClick={onMenuClick} aria-label="Open workspace menu" className="flex min-w-0 items-center gap-2 text-left md:hidden">
           <img src="/logo.png" alt="" className="size-8 rounded-full bg-neutral-950 p-1" />
           <span className="truncate text-sm font-semibold tracking-tight">Netgain Studio
-            <span className="block text-[10px] font-normal text-muted-foreground">Team workspace</span>
+            <span className="hidden min-[360px]:block text-[10px] font-normal text-muted-foreground">Team workspace</span>
           </span>
         </button>
         <div className="portal-crumb">
@@ -305,6 +306,16 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <div className="hidden w-52 md:block xl:w-60"><GlobalSearch /></div>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button aria-label="Search workspace" variant="outline" size="icon" className="rounded-full border-border md:hidden">
+                <Search />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-[min(22rem,calc(100vw-1rem))] p-2">
+              <GlobalSearch />
+            </PopoverContent>
+          </Popover>
           {/* Theme Switcher */}
           <Button
             variant="outline"

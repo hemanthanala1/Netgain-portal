@@ -1,4 +1,6 @@
 'use client'
+
+import { UploadPicker } from '@/components/ui/upload-picker'
 import { clearDocumentSession } from '@/lib/document-pdf-session'
 import { useState, useRef, useEffect, Suspense } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -11,7 +13,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
-import { Save, Upload, Eye, EyeOff, Shield, Activity, LogOut, CheckCircle2, Loader2, Camera, Link2, Cloud, RefreshCw, AlertTriangle, Unlink, HardDrive } from 'lucide-react'
+import { Save, Upload, Eye, EyeOff, Shield, Activity, LogOut, CheckCircle2, Loader2, Camera, Link2, Cloud, RefreshCw, AlertTriangle, Unlink, HardDrive } from '@/components/ui/icons'
 import { useToast } from '@/hooks/use-toast'
 import { getGoogleDriveErrorMessage } from '@/lib/google-drive-feedback'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -354,13 +356,12 @@ function ProfileContent() {
     router.push('/login')
   }
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
+  const handleImageUpload = (file: File) => {
     if (file) {
       const url = URL.createObjectURL(file)
       setAvatarUrl(url)
       setSelectedFile(file)
-      toast({ title: 'Image Uploaded', description: 'Your profile picture has been updated temporarily. Save profile to keep changes.' })
+      toast({ title: 'Photo selected', description: 'Save your profile to keep this photo.' })
     }
   }
 
@@ -385,12 +386,10 @@ function ProfileContent() {
         </Button>
       </div>
 
-      <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleImageUpload} />
-
       {/* Profile Card */}
       <Card>
         <CardContent className="p-6">
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center gap-5">
             <div className="relative">
               <Avatar className="h-20 w-20">
                 {avatarUrl && <AvatarImage src={avatarUrl} />}
@@ -402,6 +401,7 @@ function ProfileContent() {
                 type="button"
                 size="icon"
                 variant="default"
+                disabled={saving}
                 onClick={() => fileInputRef.current?.click()}
                 aria-label="Upload profile photo"
                 className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full shadow-lg"
@@ -416,6 +416,11 @@ function ProfileContent() {
                 <Badge className="bg-orchid-soft text-primary dark:text-orchid border-orchid/25 text-xs">{user?.role || 'Employee'}</Badge>
                 <Badge variant="outline" className="text-xs text-emerald-700 dark:text-emerald-400 border-emerald-500/30">Active</Badge>
               </div>
+            </div>
+            <div className="min-w-0 sm:ml-auto">
+              <UploadPicker compact inputRef={fileInputRef} accept="image/*" label={selectedFile?.name || 'Upload photo'}
+                count={selectedFile ? 1 : 0} busy={saving && !!selectedFile} disabled={saving}
+                onPick={files => handleImageUpload(files[0])} />
             </div>
           </div>
         </CardContent>
@@ -457,10 +462,6 @@ function ProfileContent() {
                 </div>
               </div>
               <Separator />
-              <div className="space-y-2">
-                <Label>Profile Photo</Label>
-                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => fileInputRef.current?.click()}><Upload className="h-3.5 w-3.5" />Upload Photo</Button>
-              </div>
               <div className="flex justify-end">
                 <Button variant={savedProfile ? 'secondary' : 'gold'} onClick={handleSaveProfile} disabled={saving} className="gap-2">
                   {saving ? <><Loader2 className="h-4 w-4 animate-spin" />Saving...</>

@@ -9,7 +9,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog'
-import { HelpCircle, Keyboard, X } from 'lucide-react'
+import { HelpCircle, Keyboard, X } from '@/components/ui/icons'
 import { usePermissions } from '@/hooks/use-permissions'
 
 export function KeyboardShortcuts() {

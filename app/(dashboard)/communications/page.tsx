@@ -1,5 +1,8 @@
 'use client'
+
+import { UploadPicker } from '@/components/ui/upload-picker'
 import { useState, useEffect, useRef } from 'react'
+import { FileUpload } from '@/components/ui/file-upload'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -9,7 +12,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Plus, MessageSquare, Mail, Phone, Send, Clock, User, Search, History, Edit, Trash2, Loader2, CheckCircle2, AlertCircle, CheckCheck, RefreshCw, Image as ImageIcon, FileText, Video, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, Plus, MessageSquare, Mail, Phone, Send, Clock, User, Search, History, Edit, Trash2, Loader2, CheckCircle2, AlertCircle, CheckCheck, RefreshCw, Image as ImageIcon, FileText, Video, ShieldCheck } from '@/components/ui/icons'
 import { Switch } from '@/components/ui/switch'
 import Link from 'next/link'
 import { formatDateTime, getInitials, cn } from '@/lib/utils'
@@ -32,17 +35,11 @@ import {
 } from '@/lib/whatsapp-client'
 
 
-const commHistory = [
-  { id: 'c1', client: 'FashionHub India', channel: 'email', subject: 'Invoice #INV-0891 Payment Reminder', preview: 'Dear Priya, This is a friendly reminder...', sentAt: '2024-06-04T10:30:00', sentBy: 'Devon S.', status: 'sent' },
-  { id: 'c2', client: 'Urban Edge Co.', channel: 'whatsapp', subject: 'Quotation Follow-up', preview: 'Hi Aaron! Just checking in on the quotation...', sentAt: '2024-06-03T14:15:00', sentBy: 'Anjali R.', status: 'sent' },
-  { id: 'c3', client: 'TechCore Solutions', channel: 'email', subject: 'Project Update — Week 8', preview: 'Hi Ramesh, Here is your weekly project update...', sentAt: '2024-06-02T09:00:00', sentBy: 'Devon S.', status: 'sent' },
-]
-
 const initialTemplates = [
-  { id: 't1', name: 'Payment Reminder', channel: 'email', subject: 'Invoice Payment Reminder — {InvoiceID}', body: 'Dear {ClientName},\n\nThis is a friendly reminder that Invoice {InvoiceID} for ₹{Amount} is due on {DueDate}.\n\nKindly process the payment at your earliest convenience.\n\nThank you for your business!\n\nBest regards,\nNetgain Studio' },
-  { id: 't2', name: 'Quotation Follow-up', channel: 'whatsapp', subject: '', body: 'Hi {ClientName}! 👋\n\nJust checking in on the quotation we sent on {Date}.\n\nDo you have any questions or would you like to discuss further?\n\nWe\'re excited to work with {BusinessName}! 🚀' },
+  { id: 't1', name: 'Payment Reminder', channel: 'email', subject: 'Invoice Payment Reminder — {InvoiceID}', body: 'Dear {ClientName},\n\nInvoice {InvoiceID} for {Amount} is due on {DueDate}. Please let us know if you have any questions.\n\nThank you,\nNetgain Studio' },
+  { id: 't2', name: 'Quotation Follow-up', channel: 'whatsapp', subject: '', body: 'Hi {ClientName}, have you had a chance to review the quotation we sent on {Date}? We would be happy to answer any questions about the proposal for {BusinessName}.' },
   { id: 't3', name: 'Project Kickoff', channel: 'email', subject: 'Kickoff Confirmation — {ProjectName}', body: 'Dear {ClientName},\n\nWe are thrilled to officially kick off "{ProjectName}"!\n\nKickoff Call: {Date} at {Time}\nYour PM: {PMName}\n\nWe will send over a project timeline and initial requirements in the next 24 hours.\n\nBest regards,\nNetgain Studio' },
-  { id: 't4', name: 'Monthly Report Ready', channel: 'email', subject: 'Your {Month} Marketing Report is Ready', body: 'Dear {ClientName},\n\nYour {Month} performance report is ready! 📊\n\nHighlights:\n• ROAS: {ROAS}x\n• Leads: {Leads}\n• Revenue: ₹{Revenue}\n\nFind the full report attached. Let us know if you have questions!\n\nBest regards,\nNetgain Studio' },
+  { id: 't4', name: 'Monthly Report Ready', channel: 'email', subject: 'Your {Month} Marketing Report is Ready', body: 'Hi {ClientName},\n\nYour performance report for {Month} is ready.\n\n- ROAS: {ROAS}x\n- Leads: {Leads}\n- Revenue: {Revenue}\n\nYou can review the full report in your client portal.\n\nNetgain Studio' },
 ]
 
 const channelIcon: Record<string, any> = { email: Mail, whatsapp: Phone, sms: MessageSquare }
@@ -213,17 +210,51 @@ export default function CommunicationsPage() {
   const [waConversations, setWaConversations] = useState<any[]>([])
   const [waMessages, setWaMessages] = useState<any[]>([])
   const [selectedConvoId, setSelectedConvoId] = useState<string | null>(null)
-  const [inboxReplyText, setInboxReplyText] = useState('')
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [inboxSearch, setInboxSearch] = useState('')
+  const [inboxFilter, setInboxFilter] = useState('All')
+  const [mobileThread, setMobileThread] = useState(false)
+  const [contactOpen, setContactOpen] = useState(false)
+  const [threadSearch, setThreadSearch] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [messageError, setMessageError] = useState(false)
+  const [loadingMessages, setLoadingMessages] = useState(false)
+  const activeId = useRef<string | null>(null)
+  const messageRequest = useRef(0)
+  const replyButton = useRef<HTMLButtonElement>(null)
+  const threadRef = useRef<HTMLDivElement>(null)
+  const inboxReplyText = drafts[selectedConvoId || ''] || ''
+  const activeConvo = waConversations.find(c => c.id === selectedConvoId)
+  const crmMatch = crmClients.find(cl => cl.id === activeConvo?.client_id)
+  function contactName(c: any) {
+    const match = crmClients.find(client => client.id === c.client_id)
+    return String(match?.business || match?.name || c.customer_name || c.customer_phone || 'Unknown')
+  }
+  const matchingConvos = waConversations.filter(c =>
+    [contactName(c), c.customer_phone, c.last_message_preview, c.customer_name].join(' ').toLowerCase().includes(inboxSearch.trim().toLowerCase()))
+  const filters = {
+    All: matchingConvos,
+    Unread: matchingConvos.filter(c => c.unread_count > 0),
+    Drafts: matchingConvos.filter(c => drafts[c.id]?.trim()),
+  }
+  const visibleConvos = filters[inboxFilter as keyof typeof filters]
+  const thread = waMessages.filter(m => m.conversation_id === selectedConvoId &&
+    [m.content, m.template_name, m.message_type].join(' ').toLowerCase().includes(threadSearch.trim().toLowerCase()))
+  const lastMessageId = thread.at(-1)?.id
+  useEffect(() => {
+    const container = threadRef.current
+    if (container && !threadSearch) container.scrollTop = container.scrollHeight
+  }, [lastMessageId, selectedConvoId, threadSearch, mobileThread])
   const [sendingInboxReply, setSendingInboxReply] = useState(false)
   const inFlightSendRef = useRef(false)
   const pendingIdempotencyKeyRef = useRef<string | null>(null)
   
   const [logs, setLogs] = useState<any[]>([])
+  const filteredLogs = logs.filter(log => [log.client, log.preview, log.subject, log.channel].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   const [loadingLogs, setLoadingLogs] = useState(false)
   const [sending, setSending] = useState(false)
   const [sendPhase, setSendPhase] = useState<'idle' | 'uploading' | 'sending'>('idle')
   const [waImagePreview, setWaImagePreview] = useState<string | null>(null)
-  const waImageInputRef = useRef<HTMLInputElement>(null)
   const selectedWaTemplate = waTemplates.find(template =>
     template.name === form.waTemplateName && template.language === form.waTemplateLanguage
   )
@@ -234,6 +265,8 @@ export default function CommunicationsPage() {
   const expectedWaButtons = getWaDynamicButtons(selectedWaTemplate)
 
   const [nowMs, setNowMs] = useState(() => Date.now())
+  const lastCustomerMs = activeConvo?.last_customer_message_at ? new Date(activeConvo.last_customer_message_at).getTime() : 0
+  const windowOpen = lastCustomerMs > 0 && (nowMs - lastCustomerMs) <= 24 * 60 * 60 * 1000
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 60_000)
     return () => clearInterval(timer)
@@ -267,25 +300,30 @@ export default function CommunicationsPage() {
         .limit(100)
       if (convos) {
         setWaConversations(convos)
-        setSelectedConvoId(prev => prev || convos[0]?.id || null)
+        setSelectedConvoId(prev => convos.some(c => c.id === prev) ? prev : convos[0]?.id || null)
       }
     } catch { /* migration may not have run yet */ }
   }
 
   const loadConversationMessages = async (convoId: string | null) => {
-    if (!convoId || !isSupabaseConfigured()) {
-      setWaMessages([])
-      return
-    }
+    if (!convoId || activeId.current !== convoId || !isSupabaseConfigured()) return
+    const request = ++messageRequest.current
+    setLoadingMessages(true)
+    setMessageError(false)
     try {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('whatsapp_messages')
         .select('*')
         .eq('conversation_id', convoId)
-        .order('message_timestamp', { ascending: true })
+        .order('message_timestamp', { ascending: false })
         .limit(200)
-      if (data) setWaMessages(data)
-    } catch { /* ignore */ }
+      if (error) throw error
+      if (request === messageRequest.current) setWaMessages((data || []).reverse())
+    } catch {
+      if (request === messageRequest.current) setMessageError(true)
+    } finally {
+      if (request === messageRequest.current) setLoadingMessages(false)
+    }
   }
 
   const loadEdgeTemplatesAndStatus = async () => {
@@ -371,11 +409,16 @@ export default function CommunicationsPage() {
   }, [])
 
   useEffect(() => {
-    let active = true
+    activeId.current = selectedConvoId
     queueMicrotask(() => {
-      if (active) void loadConversationMessages(selectedConvoId)
+      if (activeId.current !== selectedConvoId) return
+      setWaMessages([])
+      setThreadSearch('')
+      setSearchOpen(false)
+      setContactOpen(false)
+      void loadConversationMessages(selectedConvoId)
     })
-    return () => { active = false }
+    return () => { activeId.current = null; messageRequest.current++ }
   }, [selectedConvoId])
 
   useEffect(() => {
@@ -440,7 +483,7 @@ export default function CommunicationsPage() {
           console.error(err)
         }
       } else {
-        setLogs(commHistory)
+        setLogs([])
       }
       setLoadingLogs(false)
     }
@@ -687,7 +730,10 @@ export default function CommunicationsPage() {
           res.conversationId ? loadConversationMessages(res.conversationId) : Promise.resolve(),
           loadEdgeTemplatesAndStatus(),
         ])
-        if (res.conversationId) setSelectedConvoId(res.conversationId)
+        if (res.conversationId) {
+          setSelectedConvoId(res.conversationId)
+          setMobileThread(true)
+        }
       } catch (err: any) {
         console.error(err)
         toast({
@@ -876,8 +922,7 @@ export default function CommunicationsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Communications Center"
-        description="Send emails, WhatsApp messages, and track all client communications."
+        title="Communications"
         breadcrumbs={[
           { label: 'Operations' },
           { label: 'Communications' }
@@ -902,93 +947,61 @@ export default function CommunicationsPage() {
           <TabsTrigger value="templates">Templates</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="inbox" className="space-y-4">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            {/* Left: Conversation Threads */}
-            <Card className="lg:col-span-1">
-              <CardContent className="p-3 space-y-2">
-                <div className="flex items-center justify-between px-1 pb-2 border-b border-border">
-                  <p className="text-xs font-semibold text-foreground">Conversations ({waConversations.length})</p>
-                  <Button type="button" variant="ghost" size="sm" onClick={loadWhatsAppInbox} className="h-7 px-2 text-xs gap-1">
-                    <RefreshCw className="h-3 w-3" />Refresh
-                  </Button>
-                </div>
-                {waConversations.length === 0 ? (
-                  <div className="py-10 text-center text-xs text-muted-foreground space-y-2">
-                    <MessageSquare className="h-7 w-7 mx-auto opacity-30" />
-                    <p>No WhatsApp conversations yet.</p>
-                    <p className="text-[11px]">Send an Approved Template or receive a message via webhook to start a thread.</p>
-                  </div>
-                ) : (
-                  <div className="space-y-1.5 max-h-[520px] overflow-y-auto">
-                    {waConversations.map((c) => {
-                      const crmMatch = crmClients.find(cl => cl.id === c.client_id)
-                      const lastCustomerMs = c.last_customer_message_at ? new Date(c.last_customer_message_at).getTime() : 0
-                      const windowOpen = lastCustomerMs > 0 && (nowMs - lastCustomerMs) <= 24 * 60 * 60 * 1000
-                      const isSelected = selectedConvoId === c.id
-                      return (
-                        <Button
-                          key={c.id}
-                          type="button"
-                          variant="ghost"
-                          onClick={() => setSelectedConvoId(c.id)}
-                          className={cn(
-                            'w-full h-auto justify-start text-left p-2.5 rounded-lg border transition-all flex-col items-stretch gap-1',
-                            isSelected ? 'bg-primary/10 border-primary/40' : 'border-transparent hover:bg-muted/40'
-                          )}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-xs text-foreground truncate">
-                              {crmMatch ? `${crmMatch.business || crmMatch.name}` : (c.customer_name || c.customer_phone)}
-                            </span>
-                            {c.unread_count > 0 && (
-                              <Badge variant="success" className="text-[10px] px-1.5 py-0">{c.unread_count}</Badge>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-muted-foreground truncate">{c.last_message_preview || c.customer_phone}</p>
-                          <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-                            <span className="tabular-nums-lining">{c.customer_phone}</span>
-                            <span className={windowOpen ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-amber-600 dark:text-amber-400'}>
-                              {windowOpen ? '24h Open' : 'Template Only'}
-                            </span>
-                          </div>
-                        </Button>
-                      )
-                    })}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* Right: Active Conversation & Delivery Status Timeline */}
-            <Card className="lg:col-span-2">
-              <CardContent className="p-4 flex flex-col h-[580px]">
-                {(() => {
-                  const activeConvo = waConversations.find(c => c.id === selectedConvoId)
-                  if (!activeConvo) {
-                    return (
-                      <div className="flex-1 flex flex-col items-center justify-center text-center text-muted-foreground text-xs gap-2">
-                        <MessageSquare className="h-8 w-8 opacity-30" />
-                        <p>Select a WhatsApp conversation or click Compose to message a client.</p>
-                      </div>
-                    )
-                  }
-                  const crmMatch = crmClients.find(cl => cl.id === activeConvo.client_id)
-                  const lastCustomerMs = activeConvo.last_customer_message_at ? new Date(activeConvo.last_customer_message_at).getTime() : 0
-                  const windowOpen = lastCustomerMs > 0 && (nowMs - lastCustomerMs) <= 24 * 60 * 60 * 1000
-                  return (
-                    <>
-                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-                        <div>
-                          <p className="text-sm font-semibold text-foreground">
-                            {crmMatch ? (crmMatch.business || crmMatch.name) : (activeConvo.customer_name || activeConvo.customer_phone)}
-                          </p>
-                          <p className="text-[11px] text-muted-foreground tabular-nums-lining">+{activeConvo.customer_phone}</p>
+        <TabsContent value="inbox">
+          <div className="flex h-[clamp(460px,calc(100dvh-15rem),920px)] min-w-0 overflow-hidden rounded-2xl border bg-card">
+            <aside className={cn('min-w-0 flex-col md:flex md:w-[30%] md:min-w-60 md:max-w-80 md:border-r', mobileThread && activeConvo ? 'hidden' : 'flex w-full')}>
+              <div className="flex items-center justify-between px-4 pt-3">
+                <h2 className="text-sm font-semibold">Conversations</h2>
+                <Button variant="ghost" size="icon" aria-label="Refresh inbox" onClick={() => { void loadWhatsAppInbox(); void loadConversationMessages(selectedConvoId) }}><RefreshCw /></Button>
+              </div>
+              <div className="relative mx-3 my-2">
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input className="pl-9" type="search" aria-label="Search conversations" placeholder="Search chats or numbers" value={inboxSearch} onChange={e => setInboxSearch(e.target.value)} />
+              </div>
+              <div className="flex shrink-0 justify-around border-b px-1">
+                {Object.entries(filters).map(([filter, chats]) => (
+                  <button key={filter} type="button" aria-pressed={inboxFilter === filter} onClick={() => setInboxFilter(filter)}
+                    className={cn('border-b-2 px-1 py-2 text-xs', inboxFilter === filter ? 'border-orchid font-semibold text-orchid' : 'border-transparent text-muted-foreground')}>
+                    {filter} <span className="text-[10px]">{chats.length}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                {visibleConvos.length === 0 && <p className="p-6 text-center text-sm text-muted-foreground">{waConversations.length ? 'No matching chats.' : 'No WhatsApp conversations yet.'}</p>}
+                {visibleConvos.map(c => (
+                  <button key={c.id} type="button" aria-current={selectedConvoId === c.id}
+                    onClick={() => { setSelectedConvoId(c.id); setMobileThread(true) }}
+                    className={cn('flex w-full items-center gap-3 border-l-2 px-3 py-3.5 text-left hover:bg-muted/50',
+                      selectedConvoId === c.id ? 'border-orchid bg-orchid/10' : 'border-transparent')}>
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-orchid/10 text-xs font-semibold text-orchid">{getInitials(contactName(c))}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-1">
+                        <span className="truncate text-sm font-medium">{contactName(c)}</span>
+                        {c.last_message_at && <time className="shrink-0 text-[10px] text-muted-foreground">{new Date(c.last_message_at).toLocaleDateString('en-GB', {day:'numeric',month:'short'})}</time>}
+                      </span>
+                      <span className="mt-1 flex items-center gap-1">
+                        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{drafts[c.id]?.trim() ? 'Draft · ' + drafts[c.id] : c.last_message_preview || c.customer_phone}</span>
+                        {c.unread_count > 0 && <Badge variant="success">{c.unread_count}</Badge>}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </aside>
+            {!activeConvo ? <div className="hidden flex-1 flex-col items-center justify-center gap-3 text-sm text-muted-foreground md:flex">
+              <MessageSquare className="size-8 text-orchid" />Choose a chat or compose a message
+            </div> : (
+                    <div className={cn('relative min-w-0 flex-1 md:flex', mobileThread ? 'flex' : 'hidden')}>
+                    <section className="flex min-w-0 flex-1 flex-col">
+                      <div className="flex items-center gap-1 border-b p-3">
+                        <Button className="md:hidden" variant="ghost" size="icon" aria-label="Back to chats" onClick={() => setMobileThread(false)}><ArrowLeft /></Button>
+                        <div className="min-w-0 flex-1 pl-1">
+                          <h3 className="truncate text-sm font-semibold">{contactName(activeConvo)}</h3>
+                          <p className="text-[11px] text-muted-foreground">{windowOpen ? 'Replies open' : 'Template required'}</p>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <Badge variant={windowOpen ? 'success' : 'secondary'} className="text-[10px]">
-                            {windowOpen ? '24h Reply Window Open' : 'Outside 24h Window'}
-                          </Badge>
+                        <Button variant="ghost" size="icon" aria-label="Search this chat" aria-expanded={searchOpen} onClick={() => { setSearchOpen(!searchOpen); setThreadSearch('') }}><Search /></Button>
+                        <Button variant="ghost" size="icon" className="xl:hidden" aria-label="Contact details" aria-expanded={contactOpen} onClick={() => setContactOpen(!contactOpen)}><User /></Button>
+                        <div>
                           <Button
                             type="button"
                             variant="outline"
@@ -1006,23 +1019,23 @@ export default function CommunicationsPage() {
                               setShowCompose(true)
                             }}
                           >
-                            Send Template / Media
+                            {windowOpen ? 'Media / Template' : 'Use template'}
                           </Button>
                         </div>
                       </div>
 
-                      <div className="flex-1 overflow-y-auto py-3 space-y-2.5 pr-1">
-                        {waMessages.length === 0 ? (
-                          <p className="text-xs text-muted-foreground text-center py-8">No messages recorded in this conversation yet.</p>
-                        ) : waMessages.map((m) => {
+                      {searchOpen && <div className="border-b p-2"><Input autoFocus type="search" aria-label="Find messages" placeholder="Search recent messages" value={threadSearch} onChange={e => setThreadSearch(e.target.value)} /></div>}
+                      <div ref={threadRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-muted/15 p-4">
+                        {messageError && <button type="button" className="text-sm text-destructive" onClick={() => loadConversationMessages(selectedConvoId)}>Couldn’t load messages. Retry</button>}
+                        {!thread.length && !messageError ? (
+                          <p className="py-8 text-center text-xs text-muted-foreground">{loadingMessages ? 'Loading messages…' : threadSearch ? 'No matching messages.' : 'No messages yet.'}</p>
+                        ) : thread.map(m => {
                           const isOut = m.direction === 'outgoing'
                           return (
                             <div key={m.id} className={cn('flex flex-col max-w-[82%]', isOut ? 'ml-auto items-end' : 'mr-auto items-start')}>
                               <div className={cn(
-                                'rounded-xl px-3.5 py-2 text-xs space-y-1 border',
-                                isOut
-                                  ? 'bg-primary/10 border-primary/25 text-foreground'
-                                  : 'bg-muted/50 border-border text-foreground'
+                                'max-w-full rounded-2xl px-4 py-2.5 text-sm leading-relaxed space-y-1 [overflow-wrap:anywhere]',
+                                isOut ? 'rounded-br-sm bg-orchid/10' : 'rounded-bl-sm border bg-card'
                               )}>
                                 {m.template_name && (
                                   <Badge variant="outline" className="text-[9px] mb-1">Template: {m.template_name}</Badge>
@@ -1050,15 +1063,19 @@ export default function CommunicationsPage() {
                         })}
                       </div>
 
-                      <div className="pt-3 border-t border-border flex items-center gap-2">
-                        <Input
-                          placeholder={windowOpen ? 'Reply via WhatsApp text...' : 'Outside 24h window — use "Send Template / Media" or type with template'}
+                      <div className="flex items-end gap-2 border-t p-3">
+                        <Textarea
+                          rows={2}
+                          className="min-h-14 resize-none"
+                          aria-label="Reply via WhatsApp"
+                          placeholder={windowOpen ? 'Write a reply…' : 'The 24-hour reply window has closed. Use a template.'}
                           value={inboxReplyText}
                           disabled={!windowOpen || sendingInboxReply}
-                          onChange={(e) => setInboxReplyText(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' && !e.shiftKey && windowOpen && inboxReplyText.trim()) {
+                          onChange={e => setDrafts(prev => ({ ...prev, [activeConvo.id]: e.target.value }))}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                               e.preventDefault()
+                              if (!e.repeat) replyButton.current?.click()
                             }
                           }}
                         />
@@ -1066,6 +1083,7 @@ export default function CommunicationsPage() {
                           type="button"
                           variant="gold"
                           size="sm"
+                          ref={replyButton}
                           disabled={!windowOpen || !inboxReplyText.trim() || sendingInboxReply}
                           className="h-9 gap-1.5 shrink-0"
                           onClick={async () => {
@@ -1080,7 +1098,7 @@ export default function CommunicationsPage() {
                                 idempotencyKey: `inbox-${activeConvo.id}-${Date.now()}`,
                               })
                               if (!res.ok) throw new Error(res.error || 'Reply failed')
-                              setInboxReplyText('')
+                              setDrafts(prev => ({ ...prev, [activeConvo.id]: '' }))
                               await loadConversationMessages(activeConvo.id)
                               toast({ title: 'WhatsApp Reply Sent', description: `Meta ID: ${res.messageId}` })
                             } catch (err: any) {
@@ -1094,11 +1112,24 @@ export default function CommunicationsPage() {
                           Reply
                         </Button>
                       </div>
-                    </>
-                  )
-                })()}
-              </CardContent>
-            </Card>
+                    </section>
+                    <aside className={cn('w-60 shrink-0 space-y-5 overflow-y-auto border-l bg-card p-5 text-sm xl:static xl:block', contactOpen ? 'absolute inset-y-0 right-0 z-10 block shadow-lg xl:shadow-none' : 'hidden')}>
+                      <div className="flex items-center justify-between">
+                        <h3 className="font-semibold">Contact details</h3>
+                        <Button variant="ghost" size="sm" className="xl:hidden" onClick={() => setContactOpen(false)}>Close</Button>
+                      </div>
+                      <div className="break-words">
+                        <span className="mb-3 grid size-12 place-items-center rounded-full bg-orchid/10 font-semibold text-orchid">{getInitials(contactName(activeConvo))}</span>
+                        <p className="font-semibold">{crmMatch?.name || contactName(activeConvo)}</p>
+                        {crmMatch?.business && <p className="text-xs text-muted-foreground">{crmMatch.business}</p>}
+                      </div>
+                      <a className="flex items-center gap-2 text-xs text-orchid" href={'tel:+' + String(activeConvo.customer_phone).replace(/\D/g, '')}><Phone className="size-4" />{activeConvo.customer_phone}</a>
+                      {crmMatch?.email && <a className="flex items-center gap-2 text-xs text-orchid [overflow-wrap:anywhere]" href={'mailto:' + crmMatch.email}><Mail className="size-4 shrink-0" />{crmMatch.email}</a>}
+                      {crmMatch?.city && <p className="text-xs text-muted-foreground">{crmMatch.city}</p>}
+                      {crmMatch && <Button asChild size="sm" variant="outline"><Link href={'/crm/' + crmMatch.id}>Open profile</Link></Button>}
+                    </aside>
+                    </div>
+            )}
           </div>
         </TabsContent>
 
@@ -1109,12 +1140,12 @@ export default function CommunicationsPage() {
                 <Loader2 className="h-8 w-8 mx-auto mb-2 animate-spin text-gold" />
                 <p>Loading communication history...</p>
               </div>
-            ) : logs.length === 0 ? (
+            ) : filteredLogs.length === 0 ? (
               <div className="py-12 text-center text-muted-foreground">
                 <History className="h-8 w-8 mx-auto mb-2 opacity-30" />
-                <p>No communications history found</p>
+                <p>{logs.length ? 'No matching messages.' : 'No communication history yet.'}</p>
               </div>
-            ) : logs.filter(c => c.client.toLowerCase().includes(search.toLowerCase()) || c.preview.toLowerCase().includes(search.toLowerCase()) || (c.subject && c.subject.toLowerCase().includes(search.toLowerCase()))).map(c => {
+            ) : filteredLogs.map(c => {
               const Icon = channelIcon[c.channel] || MessageSquare
               const colors = channelColor[c.channel] || ''
               return (
@@ -1180,10 +1211,10 @@ export default function CommunicationsPage() {
                             }))
                             setShowCompose(true)
                           }}>Use Template</Button>
-                          <Button variant="ghost" size="icon" aria-label="Action" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => { setTemplateForm({ name: t.name, channel: t.channel, subject: t.subject, body: t.body, attachments: (t as any).attachments || [] }); setEditTemplateId(t.id); setShowCreateTemplate(true) }}>
+                          <Button variant="ghost" size="icon" aria-label="Edit" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => { setTemplateForm({ name: t.name, channel: t.channel, subject: t.subject, body: t.body, attachments: (t as any).attachments || [] }); setEditTemplateId(t.id); setShowCreateTemplate(true) }}>
                             <Edit className="h-3.5 w-3.5" />
                           </Button>
-                          <Button variant="ghost" size="icon" aria-label="Action" className="h-7 w-7 text-muted-foreground hover:text-red-400" onClick={() => setDeleteTemplateId(t.id)}>
+                          <Button variant="ghost" size="icon" aria-label="Delete" className="h-7 w-7 text-muted-foreground hover:text-red-400" onClick={() => setDeleteTemplateId(t.id)}>
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
                         </div>
@@ -1392,30 +1423,28 @@ export default function CommunicationsPage() {
                           <Label className="text-xs">Image Header *</Label>
                           <span className="text-[11px] text-muted-foreground">JPG or PNG, up to 5 MB</span>
                         </div>
-                        <Input
-                          ref={waImageInputRef}
-                          type="file"
+                        <UploadPicker compact
+                          label={form.waMediaFile ? 'Change image' : 'Choose image'}
                           accept="image/jpeg,image/png,.jpg,.jpeg,.png"
-                          onChange={event => {
-                            const file = event.target.files?.[0]
-                            if (!file) return
+                          count={form.waMediaFile ? 1 : 0}
+                          busy={sending && !!form.waMediaFile}
+                          disabled={sending}
+                          busyLabel={sendPhase === 'uploading' ? 'Uploading image...' : 'Sending...'}
+                          onPick={([file]) => {
                             const extension = file.name.split('.').pop()?.toLowerCase()
                             const validType = file.type
                               ? ['image/jpeg', 'image/png'].includes(file.type)
                               : ['jpg', 'jpeg', 'png'].includes(extension || '')
                             if (!validType) {
                               toast({ title: 'Unsupported image format', description: 'Choose a JPG or PNG image.', variant: 'destructive' })
-                              event.target.value = ''
                               return
                             }
                             if (file.size === 0) {
                               toast({ title: 'Empty image file', description: 'Choose an image file that contains data.', variant: 'destructive' })
-                              event.target.value = ''
                               return
                             }
                             if (file.size > 5 * 1024 * 1024) {
                               toast({ title: 'Image is too large', description: 'WhatsApp template header images must be 5 MB or smaller.', variant: 'destructive' })
-                              event.target.value = ''
                               return
                             }
                             setForm(current => ({ ...current, waMediaFile: file }))
@@ -1430,7 +1459,6 @@ export default function CommunicationsPage() {
                             </div>
                             <Button type="button" variant="outline" size="sm" className="h-7" onClick={() => {
                               setForm(current => ({ ...current, waMediaFile: null }))
-                              if (waImageInputRef.current) waImageInputRef.current.value = ''
                             }}>Remove</Button>
                           </div>
                         )}
@@ -1462,12 +1490,11 @@ export default function CommunicationsPage() {
                         </div>
                         <div className="space-y-1">
                           <Label className="text-xs">Or Upload Media File (uploaded directly via Meta Media API)</Label>
-                          <Input
-                            type="file"
+                          <FileUpload compact label="Choose media" maxSizeMB={null} busy={sending}
                             accept={form.waMessageType === 'image' ? 'image/*' : form.waMessageType === 'video' ? 'video/*' : '.pdf,.doc,.docx,.xls,.xlsx,.png,.jpg'}
-                            onChange={e => setForm({ ...form, waMediaFile: e.target.files?.[0] || null })}
+                            selectedFiles={form.waMediaFile ? [form.waMediaFile] : []}
+                            onFilesSelected={files => setForm(current => ({ ...current, waMediaFile: files[0] || null }))}
                           />
-                          {form.waMediaFile && <p className="text-[11px] text-muted-foreground">Selected: {form.waMediaFile.name}</p>}
                         </div>
                       </div>
                     )}
@@ -1577,8 +1604,11 @@ export default function CommunicationsPage() {
                 })()}
                 <div className="space-y-1.5">
                   <Label>Attachments</Label>
-                  <Input type="file" multiple onChange={e => setForm({...form, attachments: Array.from(e.target.files || [])})} />
-                  {form.attachments.length > 0 && <p className="text-xs text-muted-foreground mt-1">{form.attachments.length} file(s) attached</p>}
+                  {form.attachments.length > 0 && <p role="status" className="text-xs text-muted-foreground">
+                    These files stay in your browser. To share them, include a file link in the message.
+                  </p>}
+                  <FileUpload compact multiple label="Attach files" maxSizeMB={null} disabled={sending}
+                    selectedFiles={form.attachments} onFilesSelected={attachments => setForm(current => ({ ...current, attachments }))} />
                 </div>
               </>
             )}
@@ -1702,8 +1732,11 @@ export default function CommunicationsPage() {
             })()}
             <div className="space-y-1.5">
               <Label>Default Attachments</Label>
-              <Input type="file" multiple onChange={e => setTemplateForm({...templateForm, attachments: Array.from(e.target.files || [])})} />
-              {templateForm.attachments.length > 0 && <p className="text-xs text-muted-foreground mt-1">{templateForm.attachments.length} file(s) attached</p>}
+              {templateForm.attachments.length > 0 && <p role="status" className="text-xs text-muted-foreground">
+                Selected files are local to this session and will be cleared when you refresh.
+              </p>}
+              <FileUpload compact multiple label="Attach files" maxSizeMB={null}
+                selectedFiles={templateForm.attachments} onFilesSelected={attachments => setTemplateForm(current => ({ ...current, attachments }))} />
             </div>
           </div>
           <DialogFooter className="px-6 py-3.5 border-t border-border shrink-0 bg-background/80">

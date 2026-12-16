@@ -19,7 +19,8 @@ async function rows<T>(table: string, fields: string) {
 }
 
 export async function GET(request: NextRequest) {
-  const { user, errorResponse } = await authenticateStaffRequest(request, 'team:read')
+  const forProjects = request.nextUrl?.searchParams.get('scope') === 'projects'
+  const { user, errorResponse } = await authenticateStaffRequest(request, forProjects ? 'projects:read' : 'team:read')
   if (!user) return errorResponse!
   try {
     // Staff with Team access may have no CRM permission. Keep the client identity
@@ -31,7 +32,17 @@ export async function GET(request: NextRequest) {
       rows<Sources[2][number]>('client_accounts', 'id,auth_user_id,email'),
     ])
     profiles.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
-    return NextResponse.json({ team: employeeDirectory(profiles, members, accounts) }, { headers })
+    const team = employeeDirectory(profiles, members, accounts)
+    if (forProjects) {
+      const memberIds = new Set(members.map(member => member.id))
+      return NextResponse.json({ team: team.map(member => ({
+        id: member.id, name: member.name, role: member.role, hourly_rate: member.hourly_rate,
+        team_member_id: 'team_member_id' in member
+          ? (memberIds.has(member.team_member_id) ? member.team_member_id : null)
+          : member.id,
+      })) }, { headers })
+    }
+    return NextResponse.json({ team }, { headers })
   } catch {
     return NextResponse.json({ error: 'Unable to load employees. Please try again.' }, { status: 503, headers })
   }

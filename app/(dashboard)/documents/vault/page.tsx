@@ -22,7 +22,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Search, Plus, Download, Copy, Archive, ArchiveRestore, MoreHorizontal, Folder, File, Eye, ClipboardList, HandshakeIcon, FolderKanban, Trash2, Tag, Database, Expand, HardDrive, FileText, Receipt, FolderOpen } from 'lucide-react'
+import { Search, Plus, Download, Copy, Archive, ArchiveRestore, MoreHorizontal, Folder, File, Eye, ClipboardList, HandshakeIcon, FolderKanban, Trash2, Tag, Database, Expand, HardDrive, FileText, Receipt, FolderOpen } from '@/components/ui/icons'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import { buildPdfPayload } from '@/lib/pdf-payload-builder'
@@ -31,7 +31,7 @@ import { getCachedData, setCachedData } from '@/lib/data-cache'
 import { useUser } from '@/components/user-provider'
 import { usePermissions } from '@/hooks/use-permissions'
 import { motion, AnimatePresence } from 'framer-motion'
-import { CheckCircle2, Clock, AlertTriangle, ShieldCheck, User, Building2, Globe, Send, X, CopyCheck, RefreshCw, Layers } from 'lucide-react'
+import { CheckCircle2, Clock, AlertTriangle, ShieldCheck, User, Building2, Globe, Send, X, CopyCheck, RefreshCw, Layers } from '@/components/ui/icons'
 
 interface VaultDoc {
   id: string

@@ -21,7 +21,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { Drawer } from '@/components/ui/drawer'
 import { DeleteDialog } from '@/components/ui/dialog-variants'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
-import { Search, Plus, Download, Send, Trash2, Pencil, Loader2, FileText, History, Globe, MoreHorizontal, Eye } from 'lucide-react'
+import { AlertTriangle, Search, Plus, Download, Send, Trash2, Pencil, Loader2, FileText, History, Globe, MoreHorizontal, Eye } from '@/components/ui/icons'
 import { DocumentPreviewModal, useDocumentPreview } from '@/components/ui/document-preview-modal'
 import { formatCurrency, formatDate, generateDocId, getDocStatusColor, roundToTwo } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
@@ -166,7 +166,7 @@ function SOWPageContent() {
           )}
           {s.status === 'needs revision' && (
             <div className="mt-1.5 text-[10px] bg-amber-500/10 border border-amber-500/20 rounded px-2 py-1 text-amber-400 font-semibold flex items-center gap-1">
-              ⚠ Client requested changes
+              <AlertTriangle className="inline-block size-4 shrink-0 align-text-bottom" /> Client requested changes
             </div>
           )}
         </div>
@@ -1383,7 +1383,7 @@ function SOWPageContent() {
               const revEntry = historyDoc.history.slice().reverse().find(h => h.action.startsWith('Client requested changes'))
               return revEntry ? (
                 <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 mb-3">
-                  <p className="text-xs font-bold text-amber-400 mb-1">⚠ Client Requested Changes</p>
+                  <p className="text-xs font-bold text-amber-400 mb-1"><AlertTriangle className="inline-block size-4 shrink-0 align-text-bottom" /> Client Requested Changes</p>
                   <p className="text-sm text-amber-200 leading-snug">{revEntry.action.replace('Client requested changes: ', '').replace(/^"|"$/g, '')}</p>
                   <p className="text-[10px] text-amber-400 mt-1">{revEntry.date}</p>
                 </div>

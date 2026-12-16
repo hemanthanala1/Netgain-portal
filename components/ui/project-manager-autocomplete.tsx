@@ -4,7 +4,7 @@ import * as React from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Input } from './input'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
-import { Search, Loader2, User, Mail } from 'lucide-react'
+import { Search, Loader2, User, Mail } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 
 export interface ProjectManagerOption {

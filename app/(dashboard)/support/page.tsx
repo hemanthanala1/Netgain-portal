@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import useSWR from 'swr'
-import { Calendar, RefreshCw } from 'lucide-react'
+import { Calendar, RefreshCw } from '@/components/ui/icons'
 import { Conversation } from '@/components/support/conversation'
 import { Choice, SupportInbox } from '@/components/support/inbox'
 import { Button } from '@/components/ui/button'

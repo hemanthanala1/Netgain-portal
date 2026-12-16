@@ -40,7 +40,7 @@ import {
   Loader2,
   FileDown,
   Award
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import {
   ResponsiveContainer,
   ComposedChart,

@@ -8,7 +8,7 @@ import { Label } from './label'
 import { Textarea } from './textarea'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from './table'
 import { ServiceAutocomplete } from './service-autocomplete'
-import { Plus, Trash2, ArrowUp, ArrowDown, Search } from 'lucide-react'
+import { Plus, Trash2, ArrowUp, ArrowDown, Search } from '@/components/ui/icons'
 import { formatCurrency, roundToTwo } from '@/lib/utils'
 
 export interface LineItem {

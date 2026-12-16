@@ -9,7 +9,7 @@ import { Checkbox } from './checkbox'
 import { Switch } from './switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './select'
 import { DatePicker } from './date-picker'
-import { DollarSign } from 'lucide-react'
+import { DollarSign } from '@/components/ui/icons'
 
 interface FieldWrapperProps {
   label?: string

@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { Loader2, Plus } from 'lucide-react'
+import { Loader2, Plus } from '@/components/ui/icons'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -106,9 +106,9 @@ function NewRequest({ projects, dismiss, created }: {
                   <p className="text-xs text-muted-foreground">{files.length ? 'Remove the files to change projects.' : 'Up to 10 files, 20 MB each. Files are saved to the project.'}</p>
                 </div>
               ) : <p className="text-xs text-muted-foreground">Select a project to attach files.</p>)}
-              <details className="text-sm">
+              <details className="portal-disclosure">
                 <summary className="cursor-pointer font-medium">Topic and priority (optional)</summary>
-                <div className="mt-3 grid grid-cols-2 gap-3">
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <Choice label="Topic" value={topic} onChange={setTopic}>
                     {Object.entries(topics).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
                   </Choice>
@@ -139,9 +139,12 @@ export function SupportSection({ visible, session, projects, tickets, notificati
   if (!visible || !session) return null
   const ticket = tickets.find(t => t.id === selectedTicket?.id) || (notificationsState.error ? selectedTicket : null)
   return (
-    <div className="mx-auto max-w-5xl space-y-5 p-4 sm:p-6 lg:px-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="workspace-title">Support</h1>
+    <div className="min-w-0 space-y-5">
+      <div className="flex items-start justify-between gap-3 sm:items-center">
+        <div>
+          <h1 className="workspace-title">Support</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Ask for help or follow up on a request.</p>
+        </div>
         <Button onClick={() => setIsSubmitModalOpen(true)}><Plus />New request</Button>
       </div>
       {notificationsState.error && <SectionErrorBanner message="Could not refresh your requests." onRetry={notificationsState.onRetry} />}

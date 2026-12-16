@@ -4,24 +4,19 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import useSWR from 'swr'
-import {
-  BarChart3, Bell, BellRing, Briefcase, Calendar, ChevronLeft, ChevronRight,
-  Cloud, Coins, FileSignature, FileText, FolderOpen, HardDrive, HelpCircle,
-  Home, LayoutDashboard, Loader2, LogOut, Moon, Plus, RefreshCw, Settings,
-  Sun, TrendingUp, Unlink, User, UserCheck, X,
-} from 'lucide-react'
+import { BellRing, Cloud, HardDrive, Loader2, LogOut, Moon, Plus, RefreshCw, Sun, Unlink, X } from '@/components/ui/icons'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
-import { GlobalSearch } from '@/components/ui/global-search'
+import dynamic from 'next/dynamic'
+import { WorkspaceLoading } from '@/components/ui/workspace-loading'
+import { PhotoEditor, ProfilePicture, useProfilePhoto } from '@/components/client-portal/profile-photo'
+import { WorkspaceSearch } from '@/components/client-portal/workspace-search'
 import { WorkspaceNav } from '@/components/layout/workspace-nav'
-import { DocumentsBillingSection, DocumentViewerSection } from '@/components/client-portal/documents-billing-section'
+
 import { HomeSection } from '@/components/client-portal/home-section'
-import { MeetingsSection } from '@/components/client-portal/meetings-section'
-import { NotificationsSection } from '@/components/client-portal/notifications-section'
-import { ProjectsWorkspaceSection } from '@/components/client-portal/projects-section'
-import { SupportSection } from '@/components/client-portal/support-section'
+
 import type {
   ClientDoc, ClientNavigationTarget, ClientNotification,
   ClientPortalSession, ClientProject,
@@ -36,6 +31,17 @@ import { readClientPortalSession, setClientPortalHint } from '@/lib/portal-login
 import { invalidateCacheByPrefix } from '@/lib/data-cache'
 import { hydrateProjectBudgetFields } from '@/lib/project-budget'
 import { cn, getInitials } from '@/lib/utils'
+
+function SectionLoading() {
+  return <WorkspaceLoading />
+}
+
+const DocumentsBillingSection = dynamic(() => import('@/components/client-portal/documents-billing-section').then(m => m.DocumentsBillingSection), { loading: SectionLoading })
+const DocumentViewerSection = dynamic(() => import('@/components/client-portal/documents-billing-section').then(m => m.DocumentViewerSection), { loading: SectionLoading })
+const MeetingsSection = dynamic(() => import('@/components/client-portal/meetings-section').then(m => m.MeetingsSection), { loading: SectionLoading })
+const NotificationsSection = dynamic(() => import('@/components/client-portal/notifications-section').then(m => m.NotificationsSection), { loading: SectionLoading })
+const ProjectsWorkspaceSection = dynamic(() => import('@/components/client-portal/projects-section').then(m => m.ProjectsWorkspaceSection), { loading: SectionLoading })
+const SupportSection = dynamic(() => import('@/components/client-portal/support-section').then(m => m.SupportSection), { loading: SectionLoading })
 
 const ALLOWED_TABS = [
   'dashboard', 'projects', 'documents', 'invoices', 'support',
@@ -52,14 +58,13 @@ function ClientDashboardContent() {
   const { toast } = useToast()
 
   const [session, setSession] = useState<ClientPortalSession | null>(null)
+  const photo = useProfilePhoto(session?.id)
   const [sessionReady, setSessionReady] = useState(false)
   const [sessionCheckFailed, setSessionCheckFailed] = useState(false)
   const [sessionCheckAttempt, setSessionCheckAttempt] = useState(0)
-  const [activeTabState, setActiveTabState] = useState<string>('dashboard')
   const urlTab = searchParams.get('tab')
-  const activeTab = urlTab && ALLOWED_TABS.includes(urlTab) ? urlTab : activeTabState
+  const activeTab = urlTab && ALLOWED_TABS.includes(urlTab) ? urlTab : 'dashboard'
   function setActiveTab(tab: string, target?: ClientNavigationTarget) {
-    setActiveTabState(tab)
     const url = new URL(window.location.href)
     url.searchParams.set('tab', tab)
     for (const key of ['project', 'doc', 'type', 'approval'] as const) {
@@ -72,10 +77,15 @@ function ClientDashboardContent() {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
-  const [manualProjectId, setManualProjectId] = useState<string | null>(null)
 
   // Document viewer orchestration
   const [selectedDoc, setSelectedDoc] = useState<ClientDoc | null>(null)
+  const mainRef = useRef<HTMLElement>(null)
+  const projectViewId = activeTab === 'projects' ? searchParams.get('project') : null
+  useEffect(() => {
+    mainRef.current?.scrollTo(0, 0)
+  }, [activeTab, selectedDoc?.id, projectViewId])
+
   const [pdfRevision, setPdfRevision] = useState(0)
   const [documentLoading, setDocumentLoading] = useState(false)
   const [documentError, setDocumentError] = useState('')
@@ -102,7 +112,6 @@ function ClientDashboardContent() {
   const clearPortalState = useCallback(() => {
     setSelectedDoc(null)
     setSelectedTicket(null)
-    setManualProjectId(null)
     setSelectedAdsReport(null)
     setGoogleConn(null)
   }, [])
@@ -591,15 +600,15 @@ function ClientDashboardContent() {
   const selectedProjectId = useMemo(() => {
     const projectParam = searchParams.get('project')
     if (projectParam && projects.some(p => p.id === projectParam)) return projectParam
+    // The reports filter offers All Projects. Other views need one current project.
+    if (activeTab === 'workspace-reports') return null
     const approvalParam = searchParams.get('approval')
     if (approvalParam) {
       const targetApproval = workspaceApprovals.find(a => a.id === approvalParam && projects.some(p => p.id === a.project_id))
       if (targetApproval) return targetApproval.project_id
     }
-    if (manualProjectId && projects.some(p => p.id === manualProjectId)) return manualProjectId
     return projects[0]?.id || null
-  }, [searchParams, projects, workspaceApprovals, manualProjectId])
-  const setSelectedProjectId = setManualProjectId
+  }, [searchParams, projects, workspaceApprovals, activeTab])
 
   // ── 4. Document & Payment Workflow Actions ───────────────────────────────
   useEffect(() => () => clearDocumentSession(), [sessionId])
@@ -932,20 +941,20 @@ function ClientDashboardContent() {
   }
 
   const navigationItems = [
-    { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
-    { id: 'projects', label: 'Projects', icon: Briefcase, badge: projects.length },
-    { id: 'documents', label: 'Documents', icon: FileText, badge: docs.filter(d => d.type !== 'Invoice').length },
-    { id: 'invoices', label: 'Billing', icon: Coins, badge: docs.filter(d => d.type === 'Invoice').length },
-    { id: 'support', label: 'Support', icon: HelpCircle, badge: notifications.filter(n => n.type === 'support' && n.status === 'waiting_for_client').length },
-    { id: 'workspace-reqs', label: 'Requirements', icon: FileSignature },
-    { id: 'workspace-approvals', label: 'Client approvals', icon: UserCheck },
-    { id: 'workspace-files', label: 'Project files', icon: FolderOpen },
+    { id: 'dashboard', label: 'Home', icon: 'home' as const },
+    { id: 'projects', label: 'Projects', icon: 'folder' as const, badge: projects.length },
+    { id: 'documents', label: 'Documents', icon: 'document' as const, badge: docs.filter(d => d.type !== 'Invoice').length },
+    { id: 'invoices', label: 'Billing', icon: 'wallet' as const, badge: docs.filter(d => d.type === 'Invoice').length },
+    { id: 'support', label: 'Support', icon: 'support' as const, badge: notifications.filter(n => n.type === 'support' && n.status === 'waiting_for_client').length },
+    { id: 'workspace-reqs', label: 'Requirements', icon: 'tasks' as const },
+    { id: 'workspace-approvals', label: 'Client approvals', icon: 'approve' as const },
+    { id: 'workspace-files', label: 'Project files', icon: 'files' as const },
     ...((adsReports.length || workspaceReports.some(r => r.visibility === 'Published to Client') || adsLoading || Boolean(adsError))
-      ? [{ id: 'workspace-reports', label: 'Reports', icon: TrendingUp }]
+      ? [{ id: 'workspace-reports', label: 'Reports', icon: 'chart' as const }]
       : []),
-    { id: 'meetings', label: 'Meetings', icon: Calendar },
-    { id: 'notifications', label: 'Notifications', icon: Bell, badge: notifications.filter(n => !n.is_read).length },
-    { id: 'profile', label: 'Company profile', icon: User },
+    { id: 'meetings', label: 'Meetings', icon: 'calendar' as const },
+    { id: 'notifications', label: 'Notifications', icon: 'bell' as const, badge: notifications.filter(n => !n.is_read).length },
+    { id: 'profile', label: 'Company profile', icon: 'business' as const },
   ]
 
   const destinations = navigationItems.map(item => ({
@@ -994,7 +1003,7 @@ function ClientDashboardContent() {
       && ['sent', 'published', 'viewed', 'pending'].includes(d.status.toLowerCase())
     ).length,
     unpaidInvoices: docs.filter(d => d.type === 'Invoice' && d.status.toLowerCase() !== 'paid').length,
-    activeProjects: projects.filter(p => p.status === 'active').length,
+    activeProjects: projects.filter(p => p.status?.toLowerCase() === 'active').length,
     latestNotifications: notifications.filter(n => !n.is_read).length,
   }
 
@@ -1027,7 +1036,7 @@ function ClientDashboardContent() {
   return (
     <>
       {showPushBanner && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 animate-in slide-in-from-bottom-4 duration-300 w-[calc(100vw-32px)] max-w-sm">
+        <div className="fixed bottom-24 md:bottom-4 left-1/2 -translate-x-1/2 z-50 animate-in slide-in-from-bottom-4 duration-300 w-[calc(100vw-32px)] max-w-sm">
           <div className="flex items-center gap-3 bg-card border border-border/80 shadow-xl rounded-2xl px-4 py-3">
             <div className="flex-shrink-0 h-9 w-9 rounded-full bg-primary/10 flex items-center justify-center">
               <BellRing className="h-4 w-4 text-primary animate-pulse" />
@@ -1037,10 +1046,10 @@ function ClientDashboardContent() {
               <p className="text-[11px] text-muted-foreground leading-snug mt-0.5">Get instant alerts when documents are shared with you</p>
             </div>
             <div className="flex items-center gap-1 shrink-0">
-              <Button size="sm" className="h-7 text-[11px] rounded-lg px-3 bg-primary text-primary-foreground hover:bg-primary/90" onClick={handleEnableClientPush} disabled={pushRegistering}>
+              <Button onClick={handleEnableClientPush} disabled={pushRegistering}>
                 {pushRegistering ? 'Enabling...' : 'Enable'}
               </Button>
-              <Button type="button" variant="ghost" size="icon" aria-label="Dismiss notification prompt" className="h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-accent/50" onClick={() => setShowPushBanner(false)}>
+              <Button type="button" variant="ghost" size="icon" aria-label="Dismiss notification prompt" className="text-muted-foreground hover:text-foreground hover:bg-accent/50" onClick={() => setShowPushBanner(false)}>
                 <X className="h-3.5 w-3.5" />
               </Button>
             </div>
@@ -1065,7 +1074,7 @@ function ClientDashboardContent() {
             shortcuts={destinations.slice(0, 4)}
             extra={projects.length > 0 && (
               <div className="space-y-1 border-t pt-3">
-                <button className="px-2 text-[11px] uppercase text-muted-foreground" onClick={() => { setActiveTab('projects'); setMobileMenuOpen(false) }}>Projects</button>
+                <p className="px-2 py-1 text-xs font-medium text-muted-foreground">Recent projects</p>
                 {projects.slice(0, 3).map(project => (
                   <button key={project.id} type="button" className="sidebar-item"
                     onClick={() => { setActiveTab('projects', { project: project.id }); setMobileMenuOpen(false) }}>
@@ -1077,6 +1086,7 @@ function ClientDashboardContent() {
             )}
             footer={
               <div className="flex items-center justify-center gap-2">
+                <span className="nav-copy"><ProfilePicture small src={photo.src} name={session?.name || 'Client'} /></span>
                 <div className="nav-copy min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold">{session?.name}</p>
                   <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
@@ -1090,45 +1100,38 @@ function ClientDashboardContent() {
               </div>
             }
           />
-          <main className="flex-1 min-w-0 flex flex-col overflow-y-auto min-h-0 relative">
+          <main ref={mainRef} className="flex-1 min-w-0 flex flex-col overflow-y-auto min-h-0 relative">
             <header className="portal-toolbar sticky top-0 z-30 bg-background">
               <button type="button" aria-label="Open navigation menu" onClick={() => setMobileMenuOpen(true)} className="flex min-w-0 items-center gap-2 md:hidden">
                 <img src="/logo.png" alt="" className="size-8 rounded-full bg-neutral-950 p-1" />
                 <span className="truncate text-left text-sm font-semibold">{session?.company || 'Netgain Studio'}
-                  <span className="block text-[10px] font-normal text-muted-foreground">Client workspace</span>
+                  <span className="hidden min-[360px]:block text-[10px] font-normal text-muted-foreground">Client workspace</span>
                 </span>
               </button>
               <div className="portal-crumb">Workspace <span>/</span><strong>{destinations.find(item => item.active)?.label || 'Projects'}</strong></div>
               <div className="flex items-center gap-2 shrink-0">
-                <div className="hidden w-48 md:block xl:w-60"><GlobalSearch /></div>
-                <Button aria-label="Sync workspace" onClick={() => { if (session) void refreshAllSections(true) }} disabled={refreshing} variant="outline" size="sm" className="border-border text-foreground bg-card hover:bg-muted h-8 px-2.5 text-xs gap-1.5 shadow-none">
+                <WorkspaceSearch docs={docs} projects={projects} loading={loading}
+                  onDocument={openDoc} onProject={project => setActiveTab('projects', { project })} />
+                <Button aria-label="Sync workspace" onClick={() => { if (session) void refreshAllSections(true) }} disabled={refreshing} variant="outline" className="px-3 max-sm:size-9 max-sm:p-0">
                   <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                   <span className="hidden sm:inline">Sync</span>
                 </Button>
 
-                <Button variant="outline" size="icon" className="h-8 w-8 border-border bg-card text-foreground hover:bg-muted shrink-0 shadow-none" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title="Toggle theme">
+                <Button variant="outline" size="icon" className="relative shrink-0" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title="Toggle theme">
                   <Sun className="h-4 w-4 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
                   <Moon className="absolute h-4 w-4 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
                   <span className="sr-only">Toggle theme</span>
                 </Button>
 
-                {activeTab !== 'support' && <Button type="button" size="sm" onClick={() => { setActiveTab('support'); setIsSubmitModalOpen(true) }} className="h-8 px-3 text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-none rounded-full">
+                {activeTab !== 'support' && <Button type="button" onClick={() => { setActiveTab('support'); setIsSubmitModalOpen(true) }} className="max-md:size-9 max-md:p-0">
                   <Plus className="h-3.5 w-3.5" />
                   <span className="sr-only md:not-sr-only">New request</span>
                 </Button>}
               </div>
             </header>
 
-            <div className="px-4 pt-2 md:hidden">
-              <GlobalSearch />
-            </div>
-
-            {showCoreLoading && (
-              <div role="status" className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                Loading projects and documents…
-              </div>
-            )}
+            <div className="client-view mx-auto flex w-full min-w-0 max-w-[1440px] flex-1 flex-col px-4 pb-8 pt-4 sm:px-6 lg:px-8">
+            {showCoreLoading && <SectionLoading />}
 
             {!showCoreLoading && activeTab === 'dashboard' && !currentDoc && (
               <HomeSection
@@ -1171,6 +1174,7 @@ function ClientDashboardContent() {
 
             {!showCoreLoading && isProjectWorkspaceTab && !currentDoc && (
               <ProjectsWorkspaceSection
+                key={activeTab === 'projects' ? `projects:${selectedProjectId}` : activeTab}
                 activeTab={activeTab}
                 session={session}
                 companySettings={companySettings}
@@ -1178,7 +1182,6 @@ function ClientDashboardContent() {
                 selectedProjectId={selectedProjectId}
                 linkedProjectParam={searchParams.get('project')}
                 linkedApprovalParam={searchParams.get('approval')}
-                setSelectedProjectId={setSelectedProjectId}
                 onNavigate={setActiveTab}
                 coreError={coreDocsTabError}
                 onRetryCore={() => void mutateCore()}
@@ -1230,8 +1233,8 @@ function ClientDashboardContent() {
               />
             )}
 
-            <SupportSection
-              visible={activeTab === 'support' && !currentDoc}
+            {activeTab === 'support' && !currentDoc && <SupportSection
+              visible
               session={session}
               projects={projects}
               tickets={clientSupportTickets}
@@ -1246,15 +1249,15 @@ function ClientDashboardContent() {
                   ? { ...prev, data: prev.data.map((row: ClientNotification) => row.id === patch.id ? { ...row, ...patch } : row) }
                   : prev, { revalidate: true })
               }}
-            />
+            />}
 
             {activeTab === 'profile' && !currentDoc && (
-              <div className="p-4 sm:p-6 lg:px-8 space-y-6 max-w-3xl">
+              <div className="min-w-0 space-y-5">
                 <div>
                   <h1 className="workspace-title">Company Profile</h1>
-                  <p className="text-xs text-muted-foreground mt-1">Review your business profiles, and authorized client contact configurations.</p>
+                  <p className="text-sm text-muted-foreground mt-1">Review your company and contact details.</p>
                 </div>
-
+                <PhotoEditor photo={photo} name={session?.name || 'Client'} />
                 <Card className="bg-card border-border/80 text-xs">
                   <CardHeader className="border-b border-border/40">
                     <CardTitle className="text-sm font-bold text-primary uppercase tracking-wider">Netgain Business Profile</CardTitle>
@@ -1342,21 +1345,21 @@ function ClientDashboardContent() {
                       <div className="flex flex-col sm:flex-row md:flex-col gap-2 shrink-0 w-full sm:w-auto md:w-44">
                         {googleConn ? (
                           <>
-                            <Button variant="outline" size="sm" onClick={handleRefreshGoogle} disabled={actioningConn} className="gap-1.5 text-xs w-full justify-center">
+                            <Button variant="outline" onClick={handleRefreshGoogle} disabled={actioningConn} className="w-full">
                               <RefreshCw className={`h-3.5 w-3.5 ${actioningConn ? 'animate-spin' : ''}`} />
                               Refresh Connection
                             </Button>
-                            <Button variant="outline" size="sm" onClick={handleConnectGoogle} disabled={actioningConn} className="gap-1.5 text-xs w-full justify-center text-primary dark:text-orchid border-primary/25 hover:bg-primary/10">
+                            <Button variant="outline" onClick={handleConnectGoogle} disabled={actioningConn} className="w-full text-primary dark:text-orchid border-primary/25 hover:bg-primary/10">
                               <RefreshCw className="h-3.5 w-3.5" />
                               Reconnect Account
                             </Button>
-                            <Button variant="outline" size="sm" onClick={handleDisconnectGoogle} disabled={actioningConn} className="gap-1.5 text-xs w-full justify-center text-red-700 dark:text-red-400 border-red-500/25 hover:bg-red-500/10">
+                            <Button variant="outline" onClick={handleDisconnectGoogle} disabled={actioningConn} className="w-full text-red-700 dark:text-red-400 border-red-500/25 hover:bg-red-500/10">
                               <Unlink className="h-3.5 w-3.5" />
                               Disconnect Account
                             </Button>
                           </>
                         ) : (
-                          <Button variant="default" size="sm" onClick={handleConnectGoogle} disabled={actioningConn} className="gap-1.5 text-xs w-full justify-center font-semibold">
+                          <Button variant="default" onClick={handleConnectGoogle} disabled={actioningConn} className="w-full">
                             {actioningConn ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Cloud className="h-3.5 w-3.5" />}
                             Connect Account
                           </Button>
@@ -1392,6 +1395,7 @@ function ClientDashboardContent() {
                 setDocumentRetryKey={setDocumentRetryKey}
               />
             )}
+            </div>
           </main>
         </div>
       </div>

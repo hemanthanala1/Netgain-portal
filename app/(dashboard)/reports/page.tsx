@@ -48,9 +48,9 @@ import {
 } from 'recharts'
 import {
   Download, TrendingUp, DollarSign, Briefcase, Users, LifeBuoy,
-  FileText, BarChart2, Printer, RefreshCw, Calendar, ArrowUpRight, ArrowDownRight, Target,
+  FileText, BarChart2, RefreshCw, Calendar, ArrowUpRight, ArrowDownRight, Target,
   Upload, Sparkles, Eye, CheckCircle2, XCircle, FileSpreadsheet, Loader2, Trash2, ArrowLeft, ExternalLink, BarChart3, Search, Filter
-} from 'lucide-react'
+} from '@/components/ui/icons'
 
 const CHART_COLORS = ['#10B981', '#E03E36', '#27272A', '#FA6528', '#71717A', '#A1A1AA', '#D9A817']
 
@@ -64,9 +64,6 @@ function exportCSV(filename: string, headers: string[], rows: any[][]) {
   URL.revokeObjectURL(url)
 }
 
-// Print current section
-function handlePrint() { window.print() }
-
 function ReportHeader({ title, description, onExport }: { title: string; description?: string; onExport?: () => void }) {
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -75,10 +72,6 @@ function ReportHeader({ title, description, onExport }: { title: string; descrip
         {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
       </div>
       <div className="flex items-center gap-2 shrink-0">
-        <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 shadow-none" onClick={handlePrint} aria-label="Print report">
-          <Printer className="h-3.5 w-3.5" />
-          Print
-        </Button>
         {onExport && (
           <Button size="sm" className="h-8 text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-none" onClick={onExport} aria-label="Export as CSV">
             <Download className="h-3.5 w-3.5" />
@@ -518,7 +511,7 @@ function ReportsPageContent() {
   })
 
   return (
-    <div className="space-y-4 print:space-y-4">
+    <div className="space-y-4">
       <ReferencePageHeader
         title="Reports"
         subtitle={activeTab === 'performance'
@@ -535,15 +528,6 @@ function ReportsPageContent() {
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 text-xs gap-1.5 shadow-none"
-              onClick={handlePrint}
-            >
-              <Printer className="h-3.5 w-3.5" />
-              Print
-            </Button>
             <Button
               variant="outline"
               size="icon"

@@ -1,4 +1,6 @@
 'use client'
+
+import { UploadPicker } from '@/components/ui/upload-picker'
 import { safeSettings, settingsError, sections, auditCsv, filterAudit } from '@/lib/workspace-settings'
 import NextLink from 'next/link'
 import { useState, useEffect, useRef, Suspense } from 'react'
@@ -14,7 +16,7 @@ import { Separator } from '@/components/ui/separator'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
-import { Save, Building2, User, CreditCard, MessageSquare, Cpu, Upload, Eye, EyeOff, CheckCircle2, Loader2, FileText, Trash2, Plus, Calendar, Link, Unlink, Shield, History, Bell, Sparkles, Search, HardDrive, Cloud, Layers, RefreshCw, Copy, Send, AlertCircle } from 'lucide-react'
+import { Mail, MessageCircle, Smartphone, AlertTriangle, Save, Building2, User, CreditCard, MessageSquare, Cpu, Upload, Eye, EyeOff, CheckCircle2, Loader2, FileText, Trash2, Plus, Calendar, Link, Unlink, Shield, History, Bell, Sparkles, Search, HardDrive, Cloud, Layers, RefreshCw, Copy, Send, AlertCircle } from '@/components/ui/icons'
 import { Badge } from '@/components/ui/badge'
 import {
   fetchWhatsAppIntegrationStatus,
@@ -179,31 +181,34 @@ const removeWhiteBackground = (imageSrc: string): Promise<string> => {
 }
 
 const ImageUploader = ({ label, field, stateObj, setStateObj, toast }: { label: string; field: string; stateObj: any; setStateObj: (updater: (c: any) => any) => void; toast: any }) => {
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
+  const [reading, setReading] = useState(false)
+  const handleImageUpload = (file: File) => {
+    setReading(true)
     const reader = new FileReader()
+    const fail = () => {
+      setReading(false)
+      toast({ title: 'Unable to read image', variant: 'destructive' })
+    }
+    reader.onerror = fail
     reader.onload = async () => {
-      const base64 = reader.result as string
-      const transparentBase64 = await removeWhiteBackground(base64)
-      setStateObj(c => ({ ...c, [field]: transparentBase64 }))
-      toast({ title: 'Image Uploaded', description: `${field} uploaded and background automatically removed.` })
+      try {
+        const transparentBase64 = await removeWhiteBackground(reader.result as string)
+        setStateObj(c => ({ ...c, [field]: transparentBase64 }))
+        setReading(false)
+        toast({ title: 'Image ready', description: 'Save your changes to keep the new image.' })
+      } catch { fail() }
     }
     reader.readAsDataURL(file)
   }
 
   return (
     <FieldRow label={label}>
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-3">
         {stateObj[field] && <img src={stateObj[field]} alt={label} className="h-12 w-auto object-contain bg-white/5 p-1 rounded border border-border" />}
-        <Label className="cursor-pointer">
-          <Input type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
-          <div className="flex h-9 items-center rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground gap-1.5 cursor-pointer">
-            <Upload className="h-3.5 w-3.5" />
-            {stateObj[field] ? 'Change ' + label : 'Upload ' + label}
-          </div>
-        </Label>
-        {stateObj[field] && <Button variant="ghost" size="sm" className="text-red-400 hover:text-red-400 h-9" onClick={() => setStateObj(c => ({ ...c, [field]: '' }))}>Remove</Button>}
+        <UploadPicker compact label={(stateObj[field] ? 'Change ' : 'Upload ') + label}
+          accept="image/*" count={stateObj[field] ? 1 : 0} busy={reading}
+          busyLabel="Preparing image..." onPick={files => handleImageUpload(files[0])} />
+        {stateObj[field] && <Button disabled={reading} variant="ghost" size="sm" className="text-red-400 hover:text-red-400 h-9" onClick={() => setStateObj(c => ({ ...c, [field]: '' }))}>Remove</Button>}
       </div>
     </FieldRow>
   )
@@ -1339,7 +1344,7 @@ function SettingsPageContent() {
                             }} />
                             <span className="text-xs text-muted-foreground">%</span>
                           </div>
-                          <Button variant="ghost" size="icon" aria-label="Action" className="h-8 w-8 text-muted-foreground hover:text-red-400 shrink-0" onClick={() => {
+                          <Button variant="ghost" size="icon" aria-label="Delete" className="h-8 w-8 text-muted-foreground hover:text-red-400 shrink-0" onClick={() => {
                             const newSchedules = structuredClone(docs.paymentSchedules);
                             newSchedules[sIdx].points.splice(pIdx, 1);
                             setDocs({ ...docs, paymentSchedules: newSchedules });
@@ -1396,7 +1401,7 @@ function SettingsPageContent() {
               {/* Email Configuration */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-border/60 pb-2">
-                  <p className="text-xs font-semibold text-gold">📧 Email Provider</p>
+                  <p className="text-xs font-semibold text-gold"><Mail className="inline-block size-4 shrink-0 align-text-bottom" /> Email Provider</p>
                   <Select
                     value={comm.emailProvider || 'smtp'}
                     onValueChange={(val) => setComm({ ...comm, emailProvider: val })}
@@ -1431,7 +1436,7 @@ function SettingsPageContent() {
                   </FieldRow>
                   {comm.emailProvider === 'resend' && (
                     <div className="text-[11px] text-amber-400 bg-amber-500/10 rounded-lg p-2.5 border border-amber-500/20">
-                      ⚠️ <strong>Resend:</strong> The &quot;From Email&quot; must use a domain verified in your <a href="https://resend.com/domains" target="_blank" rel="noopener noreferrer" className="underline text-amber-400">Resend dashboard</a>. For testing, use <code>onboarding@resend.dev</code> to send only to your own email.
+                      <AlertTriangle className="inline-block size-4 shrink-0 align-text-bottom" /> <strong>Resend:</strong> The &quot;From Email&quot; must use a domain verified in your <a href="https://resend.com/domains" target="_blank" rel="noopener noreferrer" className="underline text-amber-400">Resend dashboard</a>. For testing, use <code>onboarding@resend.dev</code> to send only to your own email.
                     </div>
                   )}
                   {(comm.emailProvider === 'smtp' || !comm.emailProvider) && (
@@ -1526,7 +1531,7 @@ function SettingsPageContent() {
               {/* WhatsApp Configuration */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-border/60 pb-2">
-                  <p className="text-xs font-semibold text-gold">💬 WhatsApp Provider</p>
+                  <p className="text-xs font-semibold text-gold"><MessageCircle className="inline-block size-4 shrink-0 align-text-bottom" /> WhatsApp Provider</p>
                   <Select
                     value={comm.waProvider || 'meta'}
                     onValueChange={(val) => {
@@ -1951,7 +1956,7 @@ function SettingsPageContent() {
               {/* SMS Configuration */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-border/60 pb-2">
-                  <p className="text-xs font-semibold text-gold">📱 SMS Provider</p>
+                  <p className="text-xs font-semibold text-gold"><Smartphone className="inline-block size-4 shrink-0 align-text-bottom" /> SMS Provider</p>
                   <Select
                     value={comm.smsProvider || 'MSG91'}
                     onValueChange={(val) => setComm({ ...comm, smsProvider: val })}
@@ -2056,7 +2061,7 @@ function SettingsPageContent() {
               {/* Google Workspace Calendar OAuth Card */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-border/60 pb-2">
-                  <p className="text-xs font-semibold text-gold">📅 Google Workspace Calendar Connection</p>
+                  <p className="text-xs font-semibold text-gold"><Calendar className="inline-block size-4 shrink-0 align-text-bottom" /> Google Workspace Calendar Connection</p>
                   {isGoogleConnected ? (
                     <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
                       <CheckCircle2 className="h-3 w-3" /> Connected

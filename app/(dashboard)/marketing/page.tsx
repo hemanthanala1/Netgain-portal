@@ -18,10 +18,10 @@ import { ApprovalBadge } from '@/components/ui/approval-badge'
 import { WorkflowSteps } from '@/components/ui/workflow-steps'
 import { FileUpload } from '@/components/ui/file-upload'
 import { VersionTimeline } from '@/components/ui/version-timeline'
-import {
+import { Megaphone,
   Plus, BarChart3, TrendingUp, Download, Edit, Trash2, Loader2,
   Search, Sparkles, ExternalLink, Eye, FileText, Upload, Brain, Globe
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { formatDate, generateDocId } from '@/lib/utils'
 import { generateMarketingReportPrompt, WORKFLOW_STEPS } from '@/lib/ai-utils'
 import type { MarketingIntelligenceForm } from '@/lib/ai-types'
@@ -447,6 +447,7 @@ function MarketingIntelligencePageContent() {
                 accept=".csv,.xlsx,.xls,.pdf,.json"
                 multiple
                 label="Upload Marketing Data"
+                selectedFiles={uploadedDataFiles}
                 description="Meta CSV, Google Ads CSV, GA4 exports, Search Console, Excel, PDF reports"
                 onFilesSelected={files => setUploadedDataFiles(files)}
               />
@@ -455,21 +456,21 @@ function MarketingIntelligencePageContent() {
             <TabsContent value="metrics" className="mt-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {form.channels.includes('Meta Ads') && <>
-                  <div className="col-span-1 sm:col-span-2"><p className="text-xs font-semibold text-pink-400 mb-2">📣 Meta Ads Metrics</p></div>
+                  <div className="col-span-1 sm:col-span-2"><p className="text-xs font-semibold text-pink-400 mb-2"><Megaphone className="inline-block size-4 shrink-0 align-text-bottom" /> Meta Ads Metrics</p></div>
                   <div className="space-y-1"><Label>Ad Spend (₹)</Label><Input type="number" value={form.metaSpend} onChange={e => setForm({...form, metaSpend: e.target.value})} /></div>
                   <div className="space-y-1"><Label>Revenue (₹)</Label><Input type="number" value={form.metaRevenue} onChange={e => setForm({...form, metaRevenue: e.target.value})} /></div>
                   <div className="space-y-1"><Label>Leads</Label><Input type="number" value={form.metaLeads} onChange={e => setForm({...form, metaLeads: e.target.value})} /></div>
                   <div className="space-y-1"><Label>Impressions</Label><Input type="number" value={form.metaImpressions} onChange={e => setForm({...form, metaImpressions: e.target.value})} /></div>
                 </>}
                 {form.channels.includes('Google Ads') && <>
-                  <div className="col-span-1 sm:col-span-2"><p className="text-xs font-semibold text-blue-400 mb-2">🔍 Google Ads Metrics</p></div>
+                  <div className="col-span-1 sm:col-span-2"><p className="text-xs font-semibold text-blue-400 mb-2"><Search className="inline-block size-4 shrink-0 align-text-bottom" /> Google Ads Metrics</p></div>
                   <div className="space-y-1"><Label>Ad Spend (₹)</Label><Input type="number" value={form.googleSpend} onChange={e => setForm({...form, googleSpend: e.target.value})} /></div>
                   <div className="space-y-1"><Label>Revenue (₹)</Label><Input type="number" value={form.googleRevenue} onChange={e => setForm({...form, googleRevenue: e.target.value})} /></div>
                   <div className="space-y-1"><Label>Clicks</Label><Input type="number" value={form.googleClicks} onChange={e => setForm({...form, googleClicks: e.target.value})} /></div>
                   <div className="space-y-1"><Label>Conversions</Label><Input type="number" value={form.googleConversions} onChange={e => setForm({...form, googleConversions: e.target.value})} /></div>
                 </>}
                 {form.channels.includes('SEO') && <>
-                  <div className="col-span-1 sm:col-span-2"><p className="text-xs font-semibold text-green-400 mb-2">📈 SEO Metrics</p></div>
+                  <div className="col-span-1 sm:col-span-2"><p className="text-xs font-semibold text-green-400 mb-2"><TrendingUp className="inline-block size-4 shrink-0 align-text-bottom" /> SEO Metrics</p></div>
                   <div className="space-y-1"><Label>Organic Traffic</Label><Input type="number" value={form.seoTraffic} onChange={e => setForm({...form, seoTraffic: e.target.value})} /></div>
                   <div className="space-y-1"><Label>Avg Keyword Rank</Label><Input type="number" value={form.seoRanking} onChange={e => setForm({...form, seoRanking: e.target.value})} /></div>
                 </>}

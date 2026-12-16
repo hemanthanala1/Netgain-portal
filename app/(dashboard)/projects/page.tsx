@@ -38,7 +38,7 @@ import {
   History, Loader2, Sparkles, Copy, ExternalLink, Upload, Eye, EyeOff, Lock,
   TrendingUp, Target, Globe, Phone, Mail, MapPin, Building2, FileText, X, Link2, Briefcase, Settings,
   BarChart3, CheckCircle2, XCircle, FileSpreadsheet, ArrowLeft, RefreshCw, AlertCircle, ChevronDown
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { usePermissions } from '@/hooks/use-permissions'
 import { useCRMClients } from '@/hooks/use-crm-clients'
 import { UploadReportModal } from '@/components/ads/upload-report-modal'
@@ -166,6 +166,10 @@ function CampaignStrategyPageContent() {
   const [executionAnnouncements, setExecutionAnnouncements] = useState<ProjectAnnouncement[]>([])
   const [workLogTaskToSubmit, setWorkLogTaskToSubmit] = useState<TaskItem | null>(null)
   const [teamMembersList, setTeamMembersList] = useState<any[]>([])
+  const staffLogs = useMemo(() => executionWorkLogs.filter(log => teamMembersList.some(member => log.employee_id
+    ? member.id === log.employee_id || member.team_member_id === log.employee_id
+    : member.name?.trim().toLowerCase() === log.employee_name?.trim().toLowerCase() && !!log.employee_name?.trim()
+  )), [executionWorkLogs, teamMembersList])
 
   // Sync currentEmployee with the logged-in user's name (or first team member fallback) once auth/team loads
   useEffect(() => {
@@ -418,15 +422,21 @@ function CampaignStrategyPageContent() {
     if (!detailProject?.id || !isSupabaseConfigured()) return
     const actorName = logData.employee_name || currentEmployee || user?.name || 'Team Member'
     const matchedMemberForLog = teamMembersList.find(
-      m => m.team_member_id === logData.employee_id || m.id === logData.employee_id || m.name?.toLowerCase() === actorName.toLowerCase()
+      m => logData.employee_id
+        ? m.team_member_id === logData.employee_id || m.id === logData.employee_id
+        : m.name?.toLowerCase() === actorName.toLowerCase()
     )
+    if (!matchedMemberForLog) {
+      toast({ title: 'Select a current employee to submit a work log.', variant: 'destructive' })
+      return
+    }
     try {
       const { data: inserted, error } = await supabase.from('project_work_logs').insert({
         project_id: detailProject.id,
         task_id: logData.task_id,
         milestone_id: logData.milestone_id || null,
         employee_id: matchedMemberForLog?.team_member_id || null,
-        employee_name: actorName,
+        employee_name: matchedMemberForLog.name,
         work_completed: logData.work_completed,
         progress_before: logData.progress_before || 0,
         progress_after: logData.progress_after || 0,
@@ -780,9 +790,9 @@ function CampaignStrategyPageContent() {
 
   const projectAnalytics = useMemo(() => {
     const budget = detailProject?.budget ?? 0
-    const approvedLogs = executionWorkLogs.filter(w => w.status === 'Approved')
+    const approvedLogs = staffLogs.filter(w => w.status === 'Approved')
     return calculateProjectAnalytics(budget, executionTasks, executionMilestones, approvedLogs)
-  }, [detailProject, executionTasks, executionMilestones, executionWorkLogs])
+  }, [detailProject, executionTasks, executionMilestones, staffLogs])
 
   const [newRiskAssignee, setNewRiskAssignee] = useState('')
   const [newDepAssignee, setNewDepAssignee] = useState('')
@@ -889,7 +899,7 @@ function CampaignStrategyPageContent() {
           <Button variant="ghost" size="icon" aria-label="View Details" className="h-7 w-7 text-muted-foreground hover:text-primary dark:hover:text-orchid" onClick={() => openDetail(project)} title="View Details">
             <Eye className="h-3.5 w-3.5" />
           </Button>
-          <Button variant="ghost" size="icon" aria-label="Action" className="h-7 w-7 text-muted-foreground hover:text-primary dark:hover:text-orchid" onClick={() => {
+          <Button variant="ghost" size="icon" aria-label="Edit" className="h-7 w-7 text-muted-foreground hover:text-primary dark:hover:text-orchid" onClick={() => {
             const bSummary = getProjectBudgetSummary(project)
             setQuickTitle(project.title)
             setQuickClient(project.client)
@@ -1679,7 +1689,7 @@ function CampaignStrategyPageContent() {
       }).select('id').maybeSingle())
 
       toast({
-        title: reportDestination === 'google-drive' ? '✅ Report uploaded to Google Drive!' : 'Report uploaded successfully',
+        title: reportDestination === 'google-drive' ? 'Report uploaded to Google Drive' : 'Report uploaded successfully',
         description: `${reportTitle} (${reportType})`
       })
       setUploadReportFile(null)
@@ -2179,7 +2189,6 @@ function CampaignStrategyPageContent() {
       categories?: string[]
       projectTypes?: string[]
       adminStorageSettings?: any
-      teamMembersList?: any[]
     }>('projects_meta')
     queueMicrotask(() => {
       if (!active) return
@@ -2188,7 +2197,6 @@ function CampaignStrategyPageContent() {
         if (cachedMeta.categories) setCategories(cachedMeta.categories)
         if (cachedMeta.projectTypes) setProjectTypes(cachedMeta.projectTypes)
         if (cachedMeta.adminStorageSettings) setAdminStorageSettings(cachedMeta.adminStorageSettings)
-        if (cachedMeta.teamMembersList) setTeamMembersList(cachedMeta.teamMembersList)
       }
     })
 
@@ -2199,13 +2207,17 @@ function CampaignStrategyPageContent() {
           const [
             { data, error },
             { data: settings },
-            { data: profilesForTeam },
-            { data: teamMembersData }
+            directory
           ] = await Promise.all([
             supabase.from('projects').select('*').order('created_at', { ascending: false }),
             supabase.from('company_settings').select('docs, storage').limit(1).maybeSingle(),
-            supabase.from('profiles').select('id, full_name, email, role, settings').order('full_name'),
-            supabase.from('team_members').select('id, name, email, role, hourly_rate, phone').order('name')
+            supabase.auth.getSession().then(async ({ data: { session } }) => {
+              const response = await fetch('/api/team?scope=projects', {
+                cache: 'no-store',
+                headers: session?.access_token ? { Authorization: 'Bearer ' + session.access_token } : {},
+              })
+              return response.ok ? (await response.json()).team : null
+            }).catch(() => null)
           ])
 
           if (!error && data) {
@@ -2223,55 +2235,17 @@ function CampaignStrategyPageContent() {
             setAdminStorageSettings(settings.storage)
           }
 
-          // Fetch team members globally — mirror team page merge logic exactly (profiles first, then team_members not in profiles)
-          const seenIds = new Set<string>()
-          const combined: any[] = []
-          // Add profiles first (auth-linked users with hourly_rate & valid team_member_id from team_members)
-          if (profilesForTeam) {
-            profilesForTeam.forEach((p: any) => {
-              seenIds.add(p.id)
-              const matchingMember = teamMembersData
-                ? teamMembersData.find((m: any) =>
-                    m.id === p.id ||
-                    (m.email && p.email && m.email.toLowerCase() === p.email.toLowerCase()) ||
-                    (m.name && p.full_name && m.name.toLowerCase() === p.full_name.toLowerCase())
-                  )
-                : null
-              combined.push({
-                id: p.id,
-                team_member_id: matchingMember?.id || null,
-                name: p.full_name || p.email?.split('@')[0] || 'Unknown',
-                email: p.email || '',
-                role: p.role || 'Team Member',
-                hourly_rate: Number(matchingMember?.hourly_rate || p.settings?.hourly_rate) || 0,
-                phone: matchingMember?.phone || '',
-              })
-            })
+          if (!active) return
+          if (Array.isArray(directory)) {
+            setTeamMembersList(directory.filter(m => m.name?.trim()).sort((a, b) => a.name.localeCompare(b.name)))
+          } else {
+            setTeamMembersList([])
+            toast({ title: 'Employee directory unavailable', description: 'Reload Projects to try again.', variant: 'destructive' })
           }
-          // Add team_members not already in profiles
-          if (teamMembersData) {
-            teamMembersData.forEach((m: any) => {
-              const alreadyMatched = combined.some(c => c.team_member_id === m.id)
-              if (!seenIds.has(m.id) && !alreadyMatched) {
-                combined.push({
-                  id: m.id,
-                  team_member_id: m.id,
-                  name: m.name,
-                  email: m.email || '',
-                  role: m.role || 'Team Member',
-                  hourly_rate: Number(m.hourly_rate) || 0,
-                  phone: m.phone || '',
-                })
-              }
-            })
-          }
-          const sortedTeam = combined.sort((a, b) => a.name.localeCompare(b.name))
-          setTeamMembersList(sortedTeam)
           setCachedData('projects_meta', {
             categories: settings?.docs?.campaignCategories || undefined,
             projectTypes: settings?.docs?.projectTypes || undefined,
             adminStorageSettings: settings?.storage || undefined,
-            teamMembersList: sortedTeam
           })
 
         } catch (err: any) { toast({ title: 'Database Error', description: err.message, variant: 'destructive' }) }
@@ -2279,6 +2253,7 @@ function CampaignStrategyPageContent() {
       setLoading(false)
     }
     loadProjects()
+    return () => { active = false }
   }, [])
 
   // ─── REAL-TIME SUBSCRIPTIONS ───
@@ -2928,9 +2903,9 @@ function CampaignStrategyPageContent() {
                             className={`h-8 text-xs px-3 rounded-lg gap-1.5 ${activeSecondary ? 'bg-card text-foreground font-semibold border border-border shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}
                           >
                             <span>{activeSecondary ? activeSecondary.label : 'Staff & Internal Views'}</span>
-                            {executionWorkLogs.filter(w => w.status === 'Pending').length > 0 && (
+                            {staffLogs.filter(w => w.status === 'Pending').length > 0 && (
                               <span className="px-1.5 py-0.2 rounded-full bg-orchid text-white dark:text-black font-bold text-[9px]">
-                                {executionWorkLogs.filter(w => w.status === 'Pending').length}
+                                {staffLogs.filter(w => w.status === 'Pending').length}
                               </span>
                             )}
                             <ChevronDown className="h-3.5 w-3.5 opacity-70" />
@@ -2946,9 +2921,9 @@ function CampaignStrategyPageContent() {
                           {secondaryStaffTabs.slice(4).map(t => (
                             <DropdownMenuItem key={t.value} className="text-xs cursor-pointer" onClick={() => setActiveTab(t.value)}>
                               {t.label}
-                              {t.value === 'workspace-approvals' && executionWorkLogs.filter(w => w.status === 'Pending').length > 0 && (
+                              {t.value === 'workspace-approvals' && staffLogs.filter(w => w.status === 'Pending').length > 0 && (
                                 <span className="ml-auto px-1.5 rounded-full bg-orchid text-white dark:text-black font-bold text-[9px]">
-                                  {executionWorkLogs.filter(w => w.status === 'Pending').length}
+                                  {staffLogs.filter(w => w.status === 'Pending').length}
                                 </span>
                               )}
                             </DropdownMenuItem>
@@ -2965,7 +2940,7 @@ function CampaignStrategyPageContent() {
             <TabsContent value="overview" className="mt-4 space-y-4">
               {detailProject && (() => {
                 const budgetSummary = getProjectBudgetSummary(detailProject)
-                const approvedLogs = executionWorkLogs.filter(w => w.status === 'Approved')
+                const approvedLogs = staffLogs.filter(w => w.status === 'Approved')
                 const totalLoggedHrs = Math.round(approvedLogs.reduce((sum, l) => sum + (Number(l.hours_spent) || 0), 0) * 100) / 100
                 const totalEstHrs = Math.round(executionTasks.reduce((sum, t) => sum + (Number(t.estimated_hours) || 0), 0) * 100) / 100
                 const totalBillableCost = projectAnalytics.internal_cost
@@ -3216,7 +3191,7 @@ function CampaignStrategyPageContent() {
                           </div>
                           <div className="p-2 rounded-lg bg-muted/30 border border-border">
                             <span className="text-muted-foreground block uppercase">Pending Logs</span>
-                            <span className="text-xs font-bold text-amber-700 dark:text-amber-400">{executionWorkLogs.filter(w => w.status === 'Pending').length}</span>
+                            <span className="text-xs font-bold text-amber-700 dark:text-amber-400">{staffLogs.filter(w => w.status === 'Pending').length}</span>
                           </div>
                           <div className="p-2 rounded-lg bg-muted/30 border border-border">
                             <span className="text-muted-foreground block uppercase">Remaining</span>
@@ -3261,7 +3236,7 @@ function CampaignStrategyPageContent() {
             {/* ── MANAGER APPROVALS QUEUE TAB ── */}
             <TabsContent value="workspace-approvals" className="mt-4 space-y-4">
               <ManagerApprovalsQueue
-                workLogs={executionWorkLogs}
+                workLogs={staffLogs}
                 tasks={executionTasks}
                 milestones={executionMilestones}
                 onApprove={handleApproveWorkLog}
@@ -3276,7 +3251,7 @@ function CampaignStrategyPageContent() {
                 currentEmployee={currentEmployee}
                 tasks={executionTasks}
                 milestones={executionMilestones}
-                workLogs={executionWorkLogs}
+                workLogs={staffLogs}
                 teamMembers={teamMembersList}
                 canSwitchEmployee={user?.permissions?.includes('all') || ['Founder', 'Admin', 'Project Manager'].includes(user?.role || '')}
                 onChangeEmployee={setCurrentEmployee}
@@ -3314,7 +3289,7 @@ function CampaignStrategyPageContent() {
 
             {/* ── EMPLOYEE PRODUCTIVITY TAB ── */}
             <TabsContent value="workspace-productivity" className="mt-4 space-y-4">
-              <EmployeeProductivityCard workLogs={executionWorkLogs} tasks={executionTasks} teamMembers={teamMembersList} />
+              <EmployeeProductivityCard workLogs={staffLogs} tasks={executionTasks} teamMembers={teamMembersList} />
             </TabsContent>
 
             {/* ── CLIENT PORTAL VIEW TAB ── */}
@@ -4096,10 +4071,12 @@ function CampaignStrategyPageContent() {
                           </div>
                           <div className="space-y-1">
                             <Label>Select PDF / Excel File *</Label>
-                            <Input 
-                              type="file" 
-                              onChange={e => setUploadReportFile(e.target.files ? e.target.files[0] : null)} 
-                              className="h-8 p-0 flex items-center text-xs text-muted-foreground cursor-pointer bg-transparent border-input file:h-full file:bg-primary file:text-primary-foreground file:border-none file:px-3 file:mr-2 file:text-xs file:font-semibold file:cursor-pointer"
+                            <FileUpload
+                              label="Select report"
+                              maxSizeMB={reportDestination === 'internal' ? 20 : null}
+                              selectedFiles={uploadReportFile ? [uploadReportFile] : []}
+                              busy={uploadingReportState}
+                              onFilesSelected={files => setUploadReportFile(files[0] || null)}
                             />
                           </div>
                           <div className="space-y-1">
@@ -5134,7 +5111,7 @@ function CampaignStrategyPageContent() {
                   {cat !== 'Other' && (
                     <Button
                       variant="ghost"
-                      size="icon" aria-label="Action"
+                      size="icon" aria-label="Delete Category"
                       className="h-7 w-7 text-red-400 hover:text-red-400"
                       onClick={() => handleDeleteCategory(cat)}
                       title="Delete Category"
@@ -5191,7 +5168,7 @@ function CampaignStrategyPageContent() {
                       <div className="flex items-center gap-1">
                         <Button
                           variant="ghost"
-                          size="icon" aria-label="Action"
+                          size="icon" aria-label="Edit Project Type"
                           className="h-7 w-7 text-muted-foreground hover:text-gold"
                           onClick={() => {
                             setEditingTypeIndex(idx)
@@ -5204,7 +5181,7 @@ function CampaignStrategyPageContent() {
                         {type !== 'Other' && (
                           <Button
                             variant="ghost"
-                            size="icon" aria-label="Action"
+                            size="icon" aria-label="Delete Project Type"
                             className="h-7 w-7 text-red-400 hover:text-red-400"
                             onClick={() => handleDeleteProjectType(type)}
                             title="Delete Project Type"

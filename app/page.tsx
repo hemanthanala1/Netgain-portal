@@ -33,7 +33,7 @@ import {
   Moon,
   Menu,
   X
-} from 'lucide-react'
+} from '@/components/ui/icons'
 
 export default function Homepage() {
   const { toast } = useToast()

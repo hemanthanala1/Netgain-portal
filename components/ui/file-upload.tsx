@@ -1,58 +1,64 @@
 'use client'
-import { useState, useRef, useCallback } from 'react'
+import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import { Button } from './button'
-import { Upload, X, FileText, File } from 'lucide-react'
+import { UploadPicker } from './upload-picker'
+import { X, FileText, File } from '@/components/ui/icons'
 import { formatFileSize } from '@/lib/ai-utils'
 
 interface FileUploadProps {
   accept?: string
   multiple?: boolean
-  maxSizeMB?: number
-  onFilesSelected: (files: File[]) => void
+  selectedFiles?: File[]
+  maxSizeMB?: number | null
+  onFilesSelected: (files: File[]) => void | Promise<void>
   className?: string
+  disabled?: boolean
+  busy?: boolean
+  compact?: boolean
   label?: string
   description?: string
 }
 
 export function FileUpload({
   accept,
+  disabled = false,
+  busy = false,
+  compact = false,
   multiple = false,
+  selectedFiles,
   maxSizeMB = 50,
   onFilesSelected,
   className,
   label = 'Upload Files',
   description = 'Drag & drop files here, or click to browse',
 }: FileUploadProps) {
-  const [isDragging, setIsDragging] = useState(false)
-  const [files, setFiles] = useState<File[]>([])
-  const inputRef = useRef<HTMLInputElement>(null)
+  const [error, setError] = useState('')
+  const [processing, setProcessing] = useState(false)
+  const [localFiles, setFiles] = useState<File[]>([])
+  const files = selectedFiles ?? localFiles
 
-  const handleFiles = useCallback((newFiles: FileList | null) => {
-    if (!newFiles) return
-    const validFiles: File[] = []
-    for (let i = 0; i < newFiles.length; i++) {
-      const file = newFiles[i]
-      if (file.size <= maxSizeMB * 1024 * 1024) {
-        validFiles.push(file)
-      }
+  async function updateFiles(updated: File[]) {
+    if (!selectedFiles) setFiles(updated)
+    const pending = onFilesSelected(updated)
+    if (!pending) return
+    setProcessing(true)
+    try {
+      await pending
+    } finally {
+      setProcessing(false)
     }
-    const updated = multiple ? [...files, ...validFiles] : validFiles.slice(0, 1)
-    setFiles(updated)
-    onFilesSelected(updated)
-    if (inputRef.current) {
-      inputRef.current.value = ''
-    }
-  }, [files, multiple, maxSizeMB, onFilesSelected])
+  }
 
-  const handleDragOver = (e: React.DragEvent) => { e.preventDefault(); setIsDragging(true) }
-  const handleDragLeave = (e: React.DragEvent) => { e.preventDefault(); setIsDragging(false) }
-  const handleDrop = (e: React.DragEvent) => { e.preventDefault(); setIsDragging(false); handleFiles(e.dataTransfer.files) }
+  function handleFiles(newFiles: File[]) {
+    const valid = newFiles.filter(file => maxSizeMB === null || file.size <= maxSizeMB * 1024 * 1024)
+    setError(valid.length !== newFiles.length ? 'Files over ' + maxSizeMB + ' MB were skipped.' : '')
+    if (valid.length) void updateFiles(multiple ? [...files, ...valid] : valid)
+  }
 
-  const removeFile = (index: number) => {
-    const updated = files.filter((_, i) => i !== index)
-    setFiles(updated)
-    onFilesSelected(updated)
+  function removeFile(index: number) {
+    setError('')
+    void updateFiles(files.filter((_, i) => i !== index))
   }
 
   const getFileIcon = (name: string) => {
@@ -62,40 +68,19 @@ export function FileUpload({
 
   return (
     <div className={cn('space-y-3', className)}>
-      <input
-        ref={inputRef}
-        type="file"
+      <UploadPicker
         accept={accept}
         multiple={multiple}
-        className="hidden"
-        onChange={(e) => handleFiles(e.target.files)}
+        compact={compact}
+        count={files.length}
+        busy={!!files.length && (busy || processing)}
+        disabled={disabled || busy || processing}
+        label={files.length ? (files.length === 1 ? 'File selected' : 'Files selected') : label}
+        description={compact ? undefined : description + (maxSizeMB === null ? '' : ' - Max ' + maxSizeMB + ' MB per file')}
+        onPick={handleFiles}
       />
-      <Button
-        type="button"
-        variant="outline"
-        aria-label={`${label}. ${description}`}
-        className={cn(
-          'relative flex h-auto w-full flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 whitespace-normal transition-all duration-200 [&_svg]:!size-5',
-          isDragging
-            ? 'border-gold bg-gold/5 scale-[1.01]'
-            : 'border-border hover:border-gold/40 hover:bg-muted/30'
-        )}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        onClick={() => inputRef.current?.click()}
-      >
-        <span className={cn(
-          'flex h-10 w-10 items-center justify-center rounded-full transition-colors',
-          isDragging ? 'bg-gold/20' : 'bg-muted'
-        )}>
-          <Upload className={cn('h-5 w-5', isDragging ? 'text-gold' : 'text-muted-foreground')} />
-        </span>
-        <span className="mt-2 block text-sm font-medium">{label}</span>
-        <span className="mt-0.5 block text-xs text-muted-foreground">{description}</span>
-        <span className="mt-1 block text-[10px] text-muted-foreground">Max {maxSizeMB}MB per file</span>
-      </Button>
 
+      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       {files.length > 0 && (
         <div className="space-y-2">
           {files.map((file, i) => {
@@ -111,11 +96,12 @@ export function FileUpload({
                 </div>
                 <Button
                   type="button"
+                  disabled={disabled || busy || processing}
                   variant="ghost"
                   size="icon"
                   onClick={(e) => { e.stopPropagation(); removeFile(i) }}
                   aria-label={`Remove ${file.name}`}
-                  className="h-6 w-6 rounded-full text-muted-foreground hover:text-destructive hover:bg-destructive/10 opacity-0 group-hover:opacity-100"
+                  className="h-6 w-6 rounded-full text-muted-foreground hover:text-destructive hover:bg-destructive/10 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
                 >
                   <X className="h-3.5 w-3.5" />
                 </Button>

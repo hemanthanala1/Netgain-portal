@@ -1,5 +1,7 @@
 'use client'
 
+import { UploadPicker } from '@/components/ui/upload-picker'
+
 import { useRef, useState, useEffect } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -12,10 +14,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import {
+import { Globe, Megaphone, Wallet, Zap, Palette, PenTool, BarChart3, Folder, Repeat, CreditCard,
   Search, Plus, Upload, Edit, Trash2, Clock, IndianRupee,
   List, Grid, Loader2, FileText, CheckCircle2, XCircle, AlertTriangle,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { formatCurrency } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
@@ -27,6 +29,25 @@ import { MAX_SERVICE_ROWS, MAX_SERVICE_SHEET_BYTES, parseServiceCsv, parseServic
 import { readServiceWorkbook } from '@/lib/read-service-workbook'
 
 // ΓöÇΓöÇ Categories ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+// Resolve the existing category keys without changing saved or custom icons.
+const categoryIcons = {
+  '🌐': Globe,
+  '📢': Megaphone,
+  '💰': Wallet,
+  '🔍': Search,
+  '⚡': Zap,
+  '🎨': Palette,
+  '✍️': PenTool,
+  '📊': BarChart3,
+  '📁': Folder,
+}
+
+function CategoryIcon({ value }: { value?: string }) {
+  if (!value || !Object.hasOwn(categoryIcons, value)) return <>{value}</>
+  const Icon = categoryIcons[value as keyof typeof categoryIcons]
+  return <Icon className="inline-block size-4 align-text-bottom" />
+}
+
 const DEFAULT_CATEGORIES = [
   { id: '1', name: 'Web Development', icon: '🌐' },
   { id: '2', name: 'Digital Marketing', icon: '📢' },
@@ -78,7 +99,6 @@ type ExtractedService = {
 // ── Component ──────────────────────────────────────────────────────────────────────────────────
 export default function ServicesPage() {
   const { toast } = useToast()
-  const fileInputRef = useRef<HTMLInputElement>(null)
   const importInProgress = useRef(false)
 
   const [svcs, setSvcs] = useState<Service[]>([])
@@ -605,7 +625,7 @@ export default function ServicesPage() {
               onClick={() => setSelectedCat(cat.id)}
               className={`h-8 rounded-lg px-3 text-xs font-medium ${selectedCat === cat.id ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary' : 'border-border bg-card hover:bg-accent text-muted-foreground hover:text-foreground'}`}
             >
-              {cat.icon} {cat.name} ({cnt})
+              <CategoryIcon value={cat.icon} /> {cat.name} ({cnt})
             </Button>
           )
         })}
@@ -707,7 +727,7 @@ export default function ServicesPage() {
                         {formatCurrency(svc.basePrice)}{svc.pricing === 'monthly' ? '/mo' : ''}
                       </span>
                       <Badge className={`text-[10px] font-medium ${svc.pricing === 'monthly' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-blue-500/10 text-blue-400 border-blue-500/20'}`}>
-                        {svc.pricing === 'monthly' ? '🔄 Monthly Recurring' : '💳 One-Time Payment'}
+                        {svc.pricing === 'monthly' ? <><Repeat className="inline-block size-3.5" /> Monthly Recurring</> : <><CreditCard className="inline-block size-3.5" /> One-Time Payment</>}
                       </Badge>
                       <span className="text-xs text-muted-foreground flex items-center gap-1">
                         <Clock className="h-3 w-3" />{svc.timeline || '—'}
@@ -730,14 +750,14 @@ export default function ServicesPage() {
                   {/* Action buttons — always visible */}
                   <div className="flex gap-1 shrink-0">
                     <Button
-                      variant="ghost" size="icon" aria-label="Action" className="h-7 w-7 text-blue-400 hover:text-blue-400 hover:bg-blue-400/10"
+                      variant="ghost" size="icon" aria-label="Edit service" className="h-7 w-7 text-blue-400 hover:text-blue-400 hover:bg-blue-400/10"
                       title="Edit service"
                       onClick={() => openEdit(svc)}
                     >
                       <Edit className="h-3.5 w-3.5" />
                     </Button>
                     <Button
-                      variant="ghost" size="icon" aria-label="Action" className="h-7 w-7 text-red-400 hover:text-red-400 hover:bg-red-400/10"
+                      variant="ghost" size="icon" aria-label="Delete service" className="h-7 w-7 text-red-400 hover:text-red-400 hover:bg-red-400/10"
                       title="Delete service"
                       onClick={() => setDeleteId(svc.id)}
                     >
@@ -765,7 +785,7 @@ export default function ServicesPage() {
               <Label>Category</Label>
               <Select value={form.catId} onValueChange={v => setForm({ ...form, catId: v })} disabled={submitting}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>{categories.map(c => <SelectItem key={c.id} value={c.id}>{c.icon} {c.name}</SelectItem>)}</SelectContent>
+                <SelectContent>{categories.map(c => <SelectItem key={c.id} value={c.id}><CategoryIcon value={c.icon} /> {c.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div className="space-y-1">
@@ -854,7 +874,7 @@ export default function ServicesPage() {
               <Label>Category</Label>
               <Select value={form.catId} onValueChange={v => setForm({ ...form, catId: v })} disabled={submitting}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>{categories.map(c => <SelectItem key={c.id} value={c.id}>{c.icon} {c.name}</SelectItem>)}</SelectContent>
+                <SelectContent>{categories.map(c => <SelectItem key={c.id} value={c.id}><CategoryIcon value={c.icon} /> {c.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div className="space-y-1">
@@ -956,41 +976,16 @@ export default function ServicesPage() {
           </DialogHeader>
 
           <div className="space-y-4 py-2">
-            {/* Drop zone */}
-            <input
-              ref={fileInputRef}
-              type="file"
+            <UploadPicker
+              label={uploadFile?.name || 'Choose a services sheet or pricing PDF'}
+              description={uploadFile ? 'Click or drop a file to replace it' : 'Drop Excel or CSV up to 2 MB, or PDF up to 10 MB'}
               accept=".xlsx,.csv,.pdf"
-              className="hidden"
-              onChange={e => { handleFileSelect(e.target.files?.[0] || null); e.target.value = '' }}
+              spreadsheet={!uploadFile || isSpreadsheet}
+              count={uploadFile ? 1 : 0}
+              busy={uploading || submitting}
+              busyLabel={uploading ? 'Reading services...' : 'Importing services...'}
+              onPick={files => handleFileSelect(files[0])}
             />
-            <Button
-              type="button"
-              variant="outline"
-              aria-label={uploadFile ? `Replace ${uploadFile.name}` : 'Choose a services file'}
-              disabled={uploading || submitting}
-              onClick={() => fileInputRef.current?.click()}
-              onDragOver={e => e.preventDefault()}
-              onDrop={e => {
-                e.preventDefault()
-                handleFileSelect(e.dataTransfer.files?.[0] || null)
-              }}
-              className={`h-auto w-full flex-col whitespace-normal rounded-xl border-2 border-dashed p-8 text-center transition-colors [&_svg]:!size-8 ${uploadFile ? 'border-gold/50 bg-gold/5' : 'border-border hover:border-gold/30 hover:bg-muted/30'}`}
-            >
-              {uploadFile ? (
-                <>
-                  <FileText className="mx-auto mb-2 h-8 w-8 text-gold" />
-                  <span className="block text-sm font-semibold text-gold">{uploadFile.name}</span>
-                  <span className="mt-1 block text-xs text-muted-foreground">{(uploadFile.size / 1024).toFixed(0)} KB — Click to change</span>
-                </>
-              ) : (
-                <>
-                  <Upload className="mx-auto mb-3 h-8 w-8 text-muted-foreground" />
-                  <span className="block text-sm font-semibold">Drop your services sheet or pricing PDF here</span>
-                  <span className="mt-1 block text-xs text-muted-foreground">Excel or CSV up to 2 MB. PDF up to 10 MB.</span>
-                </>
-              )}
-            </Button>
 
             <details className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
               <summary className="cursor-pointer font-medium">How to format the services sheet</summary>
@@ -1065,10 +1060,10 @@ export default function ServicesPage() {
                               {svc.pricing === 'monthly' ? '/mo' : ''}
                             </span>
                             <Badge className={`text-[10px] ${svc.pricing === 'monthly' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-blue-500/10 text-blue-400 border-blue-500/20'}`}>
-                              {svc.pricing === 'monthly' ? '🔄 Monthly' : '💳 One-Time'}
+                              {svc.pricing === 'monthly' ? <><Repeat className="inline-block size-3.5" /> Monthly</> : <><CreditCard className="inline-block size-3.5" /> One-Time</>}
                             </Badge>
                             {categories.find(c => c.id === svc.catId) && (
-                              <span className="text-[10px] text-muted-foreground">{categories.find(c => c.id === svc.catId)?.icon} {categories.find(c => c.id === svc.catId)?.name}</span>
+                              <span className="text-[10px] text-muted-foreground"><CategoryIcon value={categories.find(c => c.id === svc.catId)?.icon} /> {categories.find(c => c.id === svc.catId)?.name}</span>
                             )}
                           </div>
                           {svc.deliverables && svc.deliverables.length > 0 && (
@@ -1166,7 +1161,7 @@ export default function ServicesPage() {
                 <Input className="flex-1 h-8" value={cat.name} onChange={e => {
                   const n = [...catDrafts]; n[idx].name = e.target.value; setCatDrafts(n)
                 }} placeholder="Category Name" />
-                <Button variant="ghost" size="icon" aria-label="Action" className="h-8 w-8 text-red-400 hover:text-red-400 shrink-0" onClick={() => {
+                <Button variant="ghost" size="icon" aria-label="Delete" className="h-8 w-8 text-red-400 hover:text-red-400 shrink-0" onClick={() => {
                   const n = [...catDrafts]; n.splice(idx, 1); setCatDrafts(n)
                 }}><Trash2 className="h-3.5 w-3.5" /></Button>
               </div>

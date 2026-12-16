@@ -17,7 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
-import { Plus, UserCog, Mail, Phone, Shield, MoreHorizontal, Edit, Trash2, Activity, Loader2 } from 'lucide-react'
+import { AlertTriangle, Plus, UserCog, Mail, Phone, Shield, MoreHorizontal, Edit, Trash2, Activity, Loader2 } from '@/components/ui/icons'
 import { getInitials, formatDate, cn } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import { invalidateCache } from '@/lib/data-cache'
@@ -621,7 +621,7 @@ export default function TeamPage() {
                     <div className="flex gap-1">
                       <Button
                         variant="ghost"
-                        size="icon" aria-label="Action"
+                        size="icon" aria-label="Edit Role & Permissions"
                         className="h-7 w-7"
                         onClick={() => {
                           setEditRoleId(r.id);
@@ -635,7 +635,7 @@ export default function TeamPage() {
                       {r.name !== 'Founder' && r.name !== 'Admin' ? (
                         <Button
                           variant="ghost"
-                          size="icon" aria-label="Action"
+                          size="icon" aria-label="Delete Role"
                           className="h-7 w-7 text-destructive hover:text-destructive"
                           onClick={() => setDeleteRole(r)}
                           title="Delete Role"
@@ -645,7 +645,7 @@ export default function TeamPage() {
                       ) : (
                         <Button
                           variant="ghost"
-                          size="icon" aria-label="Action"
+                          size="icon" aria-label="Delete"
                           className="h-7 w-7 text-muted-foreground/30 cursor-not-allowed"
                           disabled
                           title={`${r.name} role cannot be deleted`}
@@ -769,7 +769,7 @@ export default function TeamPage() {
         <div className="space-y-4 py-2">
           {!editId && (
             <p className="text-xs text-muted-foreground bg-muted/50 rounded-lg p-3">
-              ⚠️ Only Founders can create employee accounts. Employees cannot self-register.
+              <AlertTriangle className="inline-block size-4 shrink-0 align-text-bottom" /> Only Founders can create employee accounts. Employees cannot self-register.
             </p>
           )}
           <FormInput label="Full Name" required placeholder="Employee full name" value={form.name} onChange={e => setForm({...form, name: e.target.value})} />

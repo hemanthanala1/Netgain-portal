@@ -20,7 +20,7 @@ import {
   FileSpreadsheet,
   Loader2,
   BarChart3
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import type { AdsReportRecord } from '@/lib/ads/types'
 import { formatters } from '@/lib/ads/aggregator'
 import { supabase } from '@/lib/supabase'

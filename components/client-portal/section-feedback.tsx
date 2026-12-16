@@ -1,6 +1,6 @@
 'use client'
 
-import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Loader2, RefreshCw } from '@/components/ui/icons'
 import { Button } from '@/components/ui/button'
 
 export function SectionLoadingState({ label = 'Loading section...' }: { label?: string }) {
@@ -26,7 +26,7 @@ export function SectionErrorBanner({
         <span>{message}</span>
       </div>
       {onRetry && (
-        <Button variant="outline" size="sm" onClick={onRetry} className="h-8 text-xs gap-1.5">
+        <Button variant="outline" onClick={onRetry}>
           <RefreshCw className="h-3.5 w-3.5" /> Retry
         </Button>
       )}

@@ -6,7 +6,7 @@ import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useToast } from '@/hooks/use-toast'
-import { Mail, MessageSquare, Phone, Send, Loader2 } from 'lucide-react'
+import { Mail, MessageSquare, Phone, Send, Loader2 } from '@/components/ui/icons'
 
 interface ShareDialogProps {
   open: boolean

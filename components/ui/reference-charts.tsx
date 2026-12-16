@@ -3,7 +3,6 @@
 import * as React from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
-import { PieChart, Pie, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts'
 import {
   Tooltip,
   TooltipContent,
@@ -11,7 +10,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 
-/* ── 1. Reference Stacked Bar Card (Hatched Tracks + Plum/Orchid Bars + Inline White Values) ── */
+/* Stacked bar chart */
 export interface StackedBarPoint {
   label: string
   primary: number
@@ -49,20 +48,21 @@ export function StackedBarCard({
   }, [data])
 
   const yTicks = React.useMemo(() => {
-    return [1, 0.75, 0.5, 0.25, 0].map((ratio) => valueFormatter(Math.round(maxVal * ratio)))
+    return [1, 0.75, 0.5, 0.25, 0].map(ratio => valueFormatter(maxVal * ratio))
   }, [maxVal, valueFormatter])
 
+  const hasValues = data.some(point => point.primary > 0 || (point.secondary || 0) > 0)
   const hasSecondary = data.some((d) => (d.secondary || 0) > 0)
 
   return (
-    <Card className={cn('border-border bg-card shadow-none rounded-xl', className)}>
+    <Card className={cn('bg-card', className)}>
       <CardHeader className="pb-2 px-5 pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="min-w-0">
-          <CardTitle className="text-[14px] font-semibold tracking-[-0.01em] text-foreground">
+          <CardTitle className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">
             {title}
           </CardTitle>
           {subtitle && (
-            <p className="text-[11px] text-muted-foreground mt-0.5 truncate tabular-nums-lining">
+            <p className="text-xs text-muted-foreground mt-0.5 tabular-nums-lining">
               {subtitle}
             </p>
           )}
@@ -71,12 +71,12 @@ export function StackedBarCard({
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-[2px] bg-[#27272A] dark:bg-[#A1A1AA]" />
+              <span className="h-2 w-2 rounded-[2px] bg-[#27272A] dark:bg-[#71717a]" />
               {primaryLabel}
             </span>
             {hasSecondary && (
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-[2px] bg-orchid" />
+                <span className="h-2 w-2 rounded-[2px] bg-[#087f70]" />
                 {secondaryLabel}
               </span>
             )}
@@ -86,7 +86,11 @@ export function StackedBarCard({
       </CardHeader>
 
       <CardContent className="px-5 pb-4 pt-2">
-        <TooltipProvider delayDuration={100}>
+        {!hasValues ? (
+          <div className={cn('grid place-items-center rounded-xl bg-muted/40 px-4 text-center text-sm text-muted-foreground', heightClass)}>
+            No amounts to show for this period.
+          </div>
+        ) : <TooltipProvider delayDuration={100}>
           <div className="flex gap-3">
             {/* Y-axis reference labels */}
             <div className={cn('hidden sm:flex flex-col justify-between text-[10px] text-muted-foreground tabular-nums-lining py-0.5 select-none shrink-0', heightClass)}>
@@ -107,7 +111,7 @@ export function StackedBarCard({
 
                 {data.map((point, idx) => {
                   const total = (point.primary || 0) + (point.secondary || 0)
-                  const totalPct = total > 0 ? Math.max((total / maxVal) * 100, 14) : 0
+                  const totalPct = total > 0 ? (total / maxVal) * 100 : 0
                   const secondaryPct = total > 0 ? ((point.secondary || 0) / total) * 100 : 0
                   const primaryPct = 100 - secondaryPct
 
@@ -126,18 +130,19 @@ export function StackedBarCard({
                             >
                               {(point.secondary || 0) > 0 && (
                                 <div
-                                  className="w-full bg-orchid transition-all"
+                                  className="w-full shrink-0 bg-[#087f70] transition-[height]"
                                   style={{ height: `${secondaryPct}%` }}
                                 />
                               )}
                               <div
-                                className="w-full bg-[#27272A] dark:bg-[#52525B] flex items-end px-2 py-1.5 min-h-[24px]"
+                                className="w-full shrink-0 bg-[#27272A] dark:bg-[#71717a]"
                                 style={{ height: `${primaryPct}%` }}
-                              >
-                                <span className="text-[10px] sm:text-[11px] font-medium text-white/95 tabular-nums-lining truncate leading-none">
+                              />
+                              {totalPct >= 14 && (
+                                <span className="absolute inset-x-0 bottom-1.5 truncate px-1.5 text-center text-[11px] font-medium text-white tabular-nums-lining">
                                   {point.displayValue || valueFormatter(total)}
                                 </span>
-                              </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -177,7 +182,7 @@ export function StackedBarCard({
               </div>
             </div>
           </div>
-        </TooltipProvider>
+        </TooltipProvider>}
       </CardContent>
     </Card>
   )
@@ -215,25 +220,23 @@ export function DonutDistributionCard({
     [slices]
   )
 
+  // Use the original index for both the legend and the ring, including zero rows.
   const chartSlices = React.useMemo(() => {
-    const valid = slices.filter((s) => s.value > 0)
-    if (valid.length === 0) {
-      return [{ name: 'No Data', value: 1, color: '#E4E4E7', fill: '#E4E4E7', displayValue: '0' }]
+    let offset = 0
+    const arcs = []
+    for (const [index, slice] of slices.entries()) {
+      const size = totalValue ? 100 * Math.max(0, slice.value) / totalValue : 0
+      const color = slice.color || DEFAULT_DONUT_COLORS[index % DEFAULT_DONUT_COLORS.length]
+      if (size > 0) arcs.push({ ...slice, offset, size, color })
+      offset += size
     }
-    return valid.map((s, idx) => {
-      const fillColor = s.color || DEFAULT_DONUT_COLORS[idx % DEFAULT_DONUT_COLORS.length]
-      return {
-        ...s,
-        color: fillColor,
-        fill: fillColor,
-      }
-    })
-  }, [slices])
+    return arcs
+  }, [slices, totalValue])
 
   return (
-    <Card className={cn('border-border bg-card shadow-none rounded-xl', className)}>
+    <Card className={cn('bg-card', className)}>
       <CardHeader className="pb-2 px-5 pt-4 flex flex-row items-center justify-between gap-2">
-        <CardTitle className="text-[14px] font-semibold tracking-[-0.01em] text-foreground truncate">
+        <CardTitle className="text-[15px] font-semibold tracking-[-0.01em] text-foreground truncate">
           {title}
         </CardTitle>
         {rightSlot}
@@ -243,30 +246,16 @@ export function DonutDistributionCard({
         <div className="flex flex-col 2xl:flex-row items-center gap-4">
           {/* Donut Ring */}
           <div className="relative h-[144px] w-[144px] shrink-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={chartSlices}
-                  dataKey="value"
-                  nameKey="name"
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={46}
-                  outerRadius={66}
-                  paddingAngle={chartSlices.length > 1 ? 2 : 0}
-                  strokeWidth={0}
-                />
-                <RechartsTooltip
-                  contentStyle={{
-                    borderRadius: '8px',
-                    border: '1px solid hsl(var(--border))',
-                    backgroundColor: 'hsl(var(--popover))',
-                    color: 'hsl(var(--popover-foreground))',
-                    fontSize: '12px',
-                  }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
+            <svg viewBox="0 0 144 144" className="size-full -rotate-90" aria-hidden="true" fill="none" strokeWidth="18">
+              <circle cx="72" cy="72" r="56" stroke="hsl(var(--muted))" />
+              {chartSlices.map(slice => (
+                <circle key={slice.name} cx="72" cy="72" r="56" pathLength="100"
+                  stroke={slice.color} strokeDashoffset={-slice.offset}
+                  strokeDasharray={`${slice.size} 100`} className="transition-opacity hover:opacity-80">
+                  <title>{`${slice.name} · ${slice.displayValue ?? slice.value} (${slice.size.toFixed(1)}%)`}</title>
+                </circle>
+              ))}
+            </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-4 text-center">
               <span className="text-[16px] font-semibold text-foreground tabular-nums-lining leading-tight truncate max-w-full">
                 {centerValue}
@@ -279,7 +268,7 @@ export function DonutDistributionCard({
 
           {/* Breakdown List */}
           <div className="flex-1 w-full min-w-0 space-y-2.5">
-            {slices.slice(0, 4).map((slice, idx) => {
+            {slices.map((slice, idx) => {
               const color = slice.color || DEFAULT_DONUT_COLORS[idx % DEFAULT_DONUT_COLORS.length]
               const pct = totalValue > 0 ? ((slice.value / totalValue) * 100).toFixed(1) : '0.0'
               return (

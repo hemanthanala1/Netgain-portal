@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Copy, Download, ExternalLink, Check, Sparkles } from 'lucide-react'
+import { Copy, Download, ExternalLink, Check, Sparkles } from '@/components/ui/icons'
 import { copyToClipboard, downloadAsTextFile } from '@/lib/ai-utils'
 
 interface PromptViewerProps {

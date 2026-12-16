@@ -2,8 +2,6 @@
 
 import { useState, useEffect } from 'react'
 import { usePathname } from 'next/navigation'
-import { LayoutDashboard, Users, Briefcase, FileText, MessageSquare, UserCog, Settings,
-  Zap, DollarSign, Calendar, LifeBuoy, PieChart, Layers } from 'lucide-react'
 import { usePermissions } from '@/hooks/use-permissions'
 import { WorkspaceNav } from './workspace-nav'
 import { AccountMenu } from './topbar'
@@ -13,43 +11,43 @@ const navGroups = [
     id: 'workspace',
     label: 'Workspace',
     items: [
-      { href: '/dashboard', icon: LayoutDashboard, label: 'Overview' },
-      { href: '/reports', icon: PieChart, label: 'Reports', permission: 'ads' },
-      { href: '/support', icon: LifeBuoy, label: 'Support', permission: 'support' },
+      { href: '/dashboard', icon: 'overview' as const, label: 'Overview' },
+      { href: '/reports', icon: 'chart' as const, label: 'Reports', permission: 'ads' },
+      { href: '/support', icon: 'support' as const, label: 'Support', permission: 'support' },
     ],
   },
   {
     id: 'business',
     label: 'Business',
     items: [
-      { href: '/crm', icon: Users, label: 'CRM & Clients', permission: 'crm' },
-      { href: '/services', icon: Layers, label: 'Services', permission: 'services' },
-      { href: '/documents', icon: FileText, label: 'Documents', permission: 'documents' },
-      { href: '/finance', icon: DollarSign, label: 'Finance', permission: 'finance' },
+      { href: '/crm', icon: 'clients' as const, label: 'CRM & Clients', permission: 'crm' },
+      { href: '/services', icon: 'layers' as const, label: 'Services', permission: 'services' },
+      { href: '/documents', icon: 'document' as const, label: 'Documents', permission: 'documents' },
+      { href: '/finance', icon: 'wallet' as const, label: 'Finance', permission: 'finance' },
     ],
   },
   {
     id: 'operations',
     label: 'Operations',
     items: [
-      { href: '/projects', icon: Briefcase, label: 'Projects', permission: 'projects' },
-      { href: '/meetings', icon: Calendar, label: 'Meetings', permission: 'meetings' },
-      { href: '/communications', icon: MessageSquare, label: 'Communications', permission: 'communications' },
+      { href: '/projects', icon: 'folder' as const, label: 'Projects', permission: 'projects' },
+      { href: '/meetings', icon: 'calendar' as const, label: 'Meetings', permission: 'meetings' },
+      { href: '/communications', icon: 'chat' as const, label: 'Communications', permission: 'communications' },
     ],
   },
   {
     id: 'ai-studio',
     label: 'AI Studio',
     items: [
-      { href: '/ai-hub', icon: Zap, label: 'AI Studio', permission: 'ai_hub' },
+      { href: '/ai-hub', icon: 'spark' as const, label: 'AI Studio', permission: 'ai_hub' },
     ],
   },
   {
     id: 'administration',
     label: 'Administration',
     items: [
-      { href: '/team', icon: UserCog, label: 'Team', permission: 'team' },
-      { href: '/settings', icon: Settings, label: 'Settings', permission: 'settings' },
+      { href: '/team', icon: 'team' as const, label: 'Team', permission: 'team' },
+      { href: '/settings', icon: 'settings' as const, label: 'Settings', permission: 'settings' },
     ],
   },
 ]

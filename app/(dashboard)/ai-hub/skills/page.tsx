@@ -14,7 +14,7 @@ import { VersionTimeline } from '@/components/ui/version-timeline'
 import {
   Sparkles, Search, Plus, Download, Eye, Edit, Trash2, Archive,
   Tag, Clock, Cpu, BarChart3, Upload, History, ChevronDown, Filter
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { formatDate, generateDocId } from '@/lib/utils'
 import { formatFileSize, SKILL_CATEGORIES } from '@/lib/ai-utils'
 import { useToast } from '@/hooks/use-toast'
@@ -433,7 +433,7 @@ export default function SkillsLibraryPage() {
                   </Button>
                   {isFounder && (
                     <>
-                      <Button variant="ghost" size="icon" aria-label="Action" className="h-8 w-8 text-muted-foreground hover:text-foreground" onClick={() => { 
+                      <Button variant="ghost" size="icon" aria-label="Edit" className="h-8 w-8 text-muted-foreground hover:text-foreground" onClick={() => {
                         setForm({ 
                           name: skill.name, 
                           description: skill.description || '', 
@@ -475,7 +475,8 @@ export default function SkillsLibraryPage() {
             <div className="space-y-1"><Label>Compatible Version</Label><Input value={form.compatible_version} onChange={e => setForm({...form, compatible_version: e.target.value})} /></div>
             <div className="space-y-1"><Label>Release Notes</Label><Textarea className="h-16 resize-none" placeholder="What's included in this version..." value={form.release_notes} onChange={e => setForm({...form, release_notes: e.target.value})} /></div>
             <FileUpload
-              accept=".skill"
+              busy={loading} selectedFiles={uploadedFiles}
+                accept=".skill"
               label="Upload .skill File(s)"
               description="Drag & drop your Claude Skill file(s) here"
               multiple={true}
@@ -484,7 +485,7 @@ export default function SkillsLibraryPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowCreate(false)}>Cancel</Button>
-            <Button variant="gold" onClick={handleCreate} disabled={!form.name && uploadedFiles.length === 0}>Publish Skill</Button>
+            <Button variant="gold" onClick={handleCreate} disabled={loading || (!form.name && uploadedFiles.length === 0)}>Publish Skill</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -513,6 +514,7 @@ export default function SkillsLibraryPage() {
               )}
               
               <FileUpload
+                busy={loading} selectedFiles={uploadedFiles}
                 accept=".skill"
                 label="Upload Newer Version Document (.skill)"
                 description="Optional - drag & drop a newer file to update the skill document"
@@ -543,88 +545,93 @@ export default function SkillsLibraryPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => { setEditSkill(null); setUploadedFiles([]); }}>Cancel</Button>
-            <Button variant="gold" onClick={async () => {
+            <Button variant="gold" disabled={loading} onClick={async () => {
               if (!editSkill) return
-              
-              let fileUrl = editSkill.file_url
-              let fileName = editSkill.file_name
-              let fileSize = editSkill.file_size
-              let currentVersion = editSkill.current_version
-              const isNewFile = uploadedFiles.length > 0
+              setLoading(true)
+              try {
 
-              if (isNewFile) {
-                try {
-                  fileUrl = await readFileAsDataURL(uploadedFiles[0])
-                  fileName = uploadedFiles[0].name
-                  fileSize = uploadedFiles[0].size
-                  currentVersion = newVersion || getNextVersion(editSkill.current_version)
-                } catch (err) {
-                  console.error('Failed to read file', err)
-                }
-              }
+                let fileUrl = editSkill.file_url
+                let fileName = editSkill.file_name
+                let fileSize = editSkill.file_size
+                let currentVersion = editSkill.current_version
+                const isNewFile = uploadedFiles.length > 0
 
-              const updated: Skill = { 
-                ...editSkill, 
-                name: form.name, 
-                description: form.description, 
-                category: form.category as any, 
-                compatible_ai: form.compatible_ai, 
-                compatible_version: form.compatible_version,
-                current_version: currentVersion,
-                file_name: fileName,
-                file_size: fileSize,
-                file_url: fileUrl,
-                updated_at: new Date().toISOString() 
-              }
-
-              if (isSupabaseConfigured()) {
-                try {
-                  const { error } = await supabase.from('ai_skills').update({ 
-                    name: form.name, 
-                    description: form.description, 
-                    category: form.category, 
-                    compatible_ai: form.compatible_ai, 
-                    compatible_version: form.compatible_version, 
-                    current_version: currentVersion,
-                    file_name: fileName,
-                    file_size: fileSize,
-                    file_url: fileUrl,
-                    updated_at: new Date().toISOString() 
-                  }).eq('id', editSkill.id)
-
-                  if (error) {
-                    toast({ title: 'Error updating skill', description: error.message, variant: 'destructive' })
-                    return
+                if (isNewFile) {
+                  try {
+                    fileUrl = await readFileAsDataURL(uploadedFiles[0])
+                    fileName = uploadedFiles[0].name
+                    fileSize = uploadedFiles[0].size
+                    currentVersion = newVersion || getNextVersion(editSkill.current_version)
+                  } catch (err) {
+                    console.error('Failed to read file', err)
                   }
+                }
 
-                  if (isNewFile) {
-                    // Create new version in version history
-                    await supabase.from('ai_skill_versions').insert([{
-                      id: `sv-${Date.now()}`,
-                      skill_id: editSkill.id,
-                      version: currentVersion,
-                      release_notes: editReleaseNotes || 'Updated version',
+                const updated: Skill = {
+                  ...editSkill,
+                  name: form.name,
+                  description: form.description,
+                  category: form.category as any,
+                  compatible_ai: form.compatible_ai,
+                  compatible_version: form.compatible_version,
+                  current_version: currentVersion,
+                  file_name: fileName,
+                  file_size: fileSize,
+                  file_url: fileUrl,
+                  updated_at: new Date().toISOString()
+                }
+
+                if (isSupabaseConfigured()) {
+                  try {
+                    const { error } = await supabase.from('ai_skills').update({
+                      name: form.name,
+                      description: form.description,
+                      category: form.category,
+                      compatible_ai: form.compatible_ai,
+                      compatible_version: form.compatible_version,
+                      current_version: currentVersion,
                       file_name: fileName,
                       file_size: fileSize,
                       file_url: fileUrl,
-                      status: 'active',
-                      created_by: user?.name || ''
-                    }])
-                  }
-                } catch (e: any) {
-                  toast({ title: 'Database Error', description: e.message, variant: 'destructive' })
-                  return
-                }
-              }
+                      updated_at: new Date().toISOString()
+                    }).eq('id', editSkill.id)
 
-              const updatedList = skills.map(s => s.id === editSkill.id ? updated : s)
-              setSkills(updatedList)
-              setCachedData('ai_skills', updatedList)
-              setEditSkill(null)
-              setUploadedFiles([])
-              setNewVersion('')
-              setEditReleaseNotes('')
-              toast({ title: 'Skill Updated successfully' })
+                    if (error) {
+                      toast({ title: 'Error updating skill', description: error.message, variant: 'destructive' })
+                      return
+                    }
+
+                    if (isNewFile) {
+                      // Create new version in version history
+                      await supabase.from('ai_skill_versions').insert([{
+                        id: `sv-${Date.now()}`,
+                        skill_id: editSkill.id,
+                        version: currentVersion,
+                        release_notes: editReleaseNotes || 'Updated version',
+                        file_name: fileName,
+                        file_size: fileSize,
+                        file_url: fileUrl,
+                        status: 'active',
+                        created_by: user?.name || ''
+                      }])
+                    }
+                  } catch (e: any) {
+                    toast({ title: 'Database Error', description: e.message, variant: 'destructive' })
+                    return
+                  }
+                }
+
+                const updatedList = skills.map(s => s.id === editSkill.id ? updated : s)
+                setSkills(updatedList)
+                setCachedData('ai_skills', updatedList)
+                setEditSkill(null)
+                setUploadedFiles([])
+                setNewVersion('')
+                setEditReleaseNotes('')
+                toast({ title: 'Skill Updated successfully' })
+              } finally {
+                setLoading(false)
+              }
             }}>Save Changes</Button>
           </DialogFooter>
         </DialogContent>

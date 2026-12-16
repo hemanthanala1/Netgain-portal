@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from './badge'
-import { AlertTriangle, CheckCircle2, Info, ArrowRight, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Info, ArrowRight, ShieldCheck } from '@/components/ui/icons'
 import Link from 'next/link'
 import { formatCurrency } from '@/lib/utils'
 

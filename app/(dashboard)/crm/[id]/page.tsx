@@ -12,7 +12,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { ArrowLeft, Mail, Phone, Building2, Globe, MapPin, Calendar, FileText, Receipt, MessageSquare, ClipboardList, Edit, Loader2, KeyRound, UserCheck, UserX, Copy, ExternalLink, ShieldCheck, MonitorSmartphone, Trash2, History, Briefcase, LifeBuoy, FolderOpen, Activity, Paperclip, CheckCircle2, AlertCircle, Download, Printer, RotateCcw, Zap, Search, Plus, ChevronDown, Clock, Lock, Unlock, Send, BarChart3 } from 'lucide-react'
+import { ArrowLeft, Mail, Phone, Building2, Globe, MapPin, Calendar, FileText, Receipt, MessageSquare, ClipboardList, Edit, Loader2, KeyRound, UserCheck, UserX, Copy, ExternalLink, ShieldCheck, MonitorSmartphone, Trash2, History, Briefcase, LifeBuoy, FolderOpen, Activity, Paperclip, CheckCircle2, AlertCircle, Download, Printer, RotateCcw, Zap, Search, Plus, ChevronDown, Clock, Lock, Unlock, Send, BarChart3 } from '@/components/ui/icons'
 import Link from 'next/link'
 import { getInitials, formatDate, formatCurrency, getLeadStatusColor } from '@/lib/utils'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
@@ -77,7 +77,7 @@ function ClientDetailPage({ id }: { id: string }) {
   const [noteHistory, setNoteHistory] = useState<any[]>([])
   const [loadingNoteHistory, setLoadingNoteHistory] = useState(false)
 
-  // New tab state variables
+  const [docFilter, setDocFilter] = useState('All')
   const [clientProjects, setClientProjects] = useState<any[]>([])
   const [clientRequirements, setClientRequirements] = useState<any[]>([])
   const [clientFiles, setClientFiles] = useState<any[]>([])
@@ -246,7 +246,7 @@ function ClientDetailPage({ id }: { id: string }) {
               email: data.email, phone: data.phone, gst: data.gst, website: data.website,
               address: data.address, city: data.city, status: data.status,
               revenue: Number(data.revenue) || 0,
-              joined: data.created_at ? new Date(data.created_at).toISOString().slice(0, 10) : '2024-05-15',
+              joined: data.created_at ? new Date(data.created_at).toISOString().slice(0, 10) : '',
               pan: data.pan || ''
             })
           }
@@ -508,176 +508,83 @@ function ClientDetailPage({ id }: { id: string }) {
   if (loading) return <div className="flex items-center justify-center min-h-[50vh]"><div className="h-6 w-6 rounded-full border-2 border-gold/30 border-t-gold animate-spin" /></div>
   if (!client) return <div className="text-center py-12"><p className="text-muted-foreground">Client not found.</p><Link href="/crm" className="mt-4 inline-block"><Button variant="outline">Back to CRM</Button></Link></div>
 
-  const numQuotes = documents.filter(d => d.type === 'Quotation').length
-  const numSows = documents.filter(d => d.type === 'SOW').length
-  const numInvoices = documents.filter(d => d.type === 'Invoice').length
-  const numAgreements = documents.filter(d => d.type === 'Agreement').length
-  const docBreakdown = [numQuotes && `${numQuotes} Quotation${numQuotes > 1 ? 's' : ''}`, numSows && `${numSows} SOW${numSows > 1 ? 's' : ''}`, numInvoices && `${numInvoices} Invoice${numInvoices > 1 ? 's' : ''}`, numAgreements && `${numAgreements} Agreement${numAgreements > 1 ? 's' : ''}`].filter(Boolean).join(', ')
+  const canSeeDocs = hasPermission('documents', 'read') || hasPermission('finance', 'read')
+  const canCreateDocs = hasPermission('documents', 'create')
+  const canCreateProject = hasPermission('projects', 'create')
+  const filteredDocs = documents.filter(d => docFilter === 'All' || d.type === docFilter)
+  const invoices = documents.filter(d => d.type === 'Invoice')
+  const paid = invoices.filter(d => ['paid', 'completed'].includes(d.status))
+  const outstanding = invoices.filter(d => !['paid', 'completed', 'cancelled', 'canceled', 'draft', 'void'].includes(d.status))
+  const metrics = [
+    ...(canSeeDocs ? [
+      { label: 'Total paid', value: formatCurrency(paid.reduce((sum, d) => sum + Number(d.amount || 0), 0)), icon: Receipt },
+      { label: 'Unpaid invoices', value: formatCurrency(outstanding.reduce((sum, d) => sum + Number(d.amount || 0), 0)), icon: Clock },
+      { label: 'Documents', value: documents.length, icon: FileText },
+    ] : []),
+    ...(hasPermission('projects', 'read') ? [{ label: 'Active projects', value: clientProjects.filter(p => p.status === 'active').length, icon: Briefcase }] : []),
+    ...(hasPermission('meetings', 'read') ? [{ label: 'Upcoming meetings', value: meetings.filter(m => ['upcoming', 'rescheduled'].includes(m.status)).length, icon: Calendar }] : []),
+    ...(hasPermission('support', 'read') ? [{ label: 'Open tickets', value: clientSupport.filter(s => !['resolved', 'closed'].includes(s.status)).length, icon: LifeBuoy }] : []),
+  ]
 
   const portalUrl = typeof window !== 'undefined' ? `${window.location.origin}/client/login` : '/client/login'
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Link href="/crm"><Button variant="ghost" size="icon" aria-label="Action" className="h-8 w-8 shrink-0"><ArrowLeft className="h-4 w-4" /></Button></Link>
+        <div className="flex min-w-0 items-center gap-3">
+          <Button asChild variant="ghost" size="icon" className="shrink-0"><Link href="/crm" aria-label="Back to CRM"><ArrowLeft /></Link></Button>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">{client.business}</h1>
+              <h1 className="break-words text-xl font-bold tracking-tight sm:text-2xl">{client.business || client.name}</h1>
               <span className={`status-badge border text-[10px] sm:text-xs shrink-0 ${getLeadStatusColor(client.status)}`}>{client.status.replace('_', ' ')}</span>
             </div>
-            <p className="text-muted-foreground text-xs sm:text-sm mt-0.5">Rep: {client.name} · {client.city}</p>
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
           <Button variant="outline" size="sm" onClick={() => setEditClient({ ...client })} className="gap-1.5"><Edit className="h-3.5 w-3.5" />Edit Details</Button>
-          <Select onValueChange={(val) => {
-            if (val === 'quotation') router.push(`/documents/quotations?clientId=${client.id}&autoOpen=true`)
-            if (val === 'invoice') router.push(`/documents/invoices?clientId=${client.id}&autoOpen=true`)
-            if (val === 'sow') router.push(`/documents/sow?clientId=${client.id}&autoOpen=true`)
-            if (val === 'agreement') router.push(`/documents/agreements?clientId=${client.id}&autoOpen=true`)
-          }}>
-            <SelectTrigger className="w-36 h-8 bg-gold text-gold-foreground border-none font-semibold hover:bg-gold-light transition-colors text-xs py-1">
-              <SelectValue placeholder="Quick Create" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="quotation" className="text-xs">New Quotation</SelectItem>
-              <SelectItem value="invoice" className="text-xs">New Invoice</SelectItem>
-              <SelectItem value="sow" className="text-xs">New SOW</SelectItem>
-              <SelectItem value="agreement" className="text-xs">New Agreement</SelectItem>
-            </SelectContent>
-          </Select>
+          {(canCreateDocs || canCreateProject) && (
+            <Select value="" onValueChange={path => router.push(path + '?clientId=' + encodeURIComponent(client.id) + '&autoOpen=true')}>
+              <SelectTrigger className="h-8 w-40 border-none bg-gold text-xs font-semibold text-gold-foreground"><SelectValue placeholder="Create for client" /></SelectTrigger>
+              <SelectContent>
+                {canCreateDocs && <>
+                  <SelectItem value="/documents/quotations">New quotation</SelectItem>
+                  <SelectItem value="/documents/invoices">New invoice</SelectItem>
+                  <SelectItem value="/documents/sow">New SOW</SelectItem>
+                  <SelectItem value="/documents/agreements">New agreement</SelectItem>
+                </>}
+                {canCreateProject && <SelectItem value="/projects">New project</SelectItem>}
+              </SelectContent>
+            </Select>
+          )}
         </div>
       </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-1 space-y-4">
-          {/* Contact Card */}
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(220px,274px)_minmax(0,1fr)]">
+        <div className="contents min-w-0 lg:block lg:space-y-4">
           <Card>
-            <CardContent className="p-5">
-              <div className="flex flex-col items-center text-center mb-4">
-                <Avatar className="h-16 w-16 mb-3">
-                  <AvatarFallback className="bg-primary/10 text-primary border border-primary/20 text-xl font-bold">{getInitials(client.name)}</AvatarFallback>
-                </Avatar>
-                <h2 className="font-semibold">{client.name}</h2>
-                <p className="text-sm text-muted-foreground">{client.type}</p>
-              </div>
-              <div className="space-y-2.5 text-sm">
-                {[{ icon: Mail, val: client.email }, { icon: Phone, val: client.phone }, { icon: Globe, val: client.website }, { icon: MapPin, val: client.address }, { icon: Building2, val: client.gst ? `GST: ${client.gst}` : 'GST not provided' }].map(({ icon: Icon, val }) => (
-                  <div key={val} className="flex items-start gap-2 text-muted-foreground">
-                    <Icon className="h-4 w-4 mt-0.5 shrink-0 text-gold" />
-                    <span className="text-xs leading-relaxed">{val}</span>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Quick Stats */}
-          <Card>
-            <CardContent className="p-5">
-              <h3 className="text-sm font-semibold mb-3">Quick Stats</h3>
-              <div className="space-y-3">
-                {[{ label: 'Total Revenue', val: formatCurrency(documents.filter(d => d.type === 'Invoice' && (d.status === 'paid' || d.status === 'completed')).reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0)), color: 'text-gold' }, { label: 'Client Since', val: formatDate(client.joined), color: '' }, { label: 'Documents', val: `${documents.length} (${docBreakdown || 'None'})`, color: '' }].map(s => (
-                  <div key={s.label}><p className="text-xs text-muted-foreground">{s.label}</p><p className={`text-sm font-semibold mt-0.5 ${s.color}`}>{s.val}</p></div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Related Records Summary Panel */}
-          <Card className="border-border/40 bg-card backdrop-blur-sm">
-            <CardContent className="p-5 space-y-4">
-              <h3 className="text-sm font-semibold flex items-center gap-1.5 text-gold border-b border-border/20 pb-2">
-                <Briefcase className="h-4 w-4 text-gold" />
-                Related Records Summary
-              </h3>
-              
-              <div className="space-y-3">
-                {/* Projects summary */}
-                <div className="flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <Briefcase className="h-3.5 w-3.5 text-gold/80" />
-                    <span className="text-muted-foreground">Active Projects</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <Badge variant="outline" className="text-[10px] bg-emerald-500/5 text-emerald-400 border-emerald-500/20">
-                      {clientProjects.filter(p => p.status === 'active').length} Active
-                    </Badge>
-                    <Link href={`/projects?client=${encodeURIComponent(client.business || client.name)}`} className="text-gold hover:underline font-medium">
-                      View
-                    </Link>
-                  </div>
-                </div>
-
-                {/* Meetings summary */}
-                <div className="flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <Calendar className="h-3.5 w-3.5 text-gold/80" />
-                    <span className="text-muted-foreground">Upcoming Meetings</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <Badge variant="outline" className="text-[10px]">
-                      {meetings.filter(m => m.status === 'upcoming' || m.status === 'rescheduled').length} Pending
-                    </Badge>
-                    <Link href={`/meetings?client=${encodeURIComponent(client.name)}`} className="text-gold hover:underline font-medium">
-                      View
-                    </Link>
-                  </div>
-                </div>
-
-                {/* Invoices summary */}
-                <div className="flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <Receipt className="h-3.5 w-3.5 text-gold/80" />
-                    <span className="text-muted-foreground">Unpaid Invoices</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-semibold text-muted-foreground">
-                      {formatCurrency(documents.filter(d => d.type === 'Invoice' && d.status !== 'paid').reduce((acc, curr) => acc + (curr.amount || 0), 0))}
-                    </span>
-                    <Link href={`/documents/invoices?client=${encodeURIComponent(client.business || client.name)}`} className="text-gold hover:underline font-medium">
-                      View
-                    </Link>
-                  </div>
-                </div>
-
-                {/* Support summary */}
-                <div className="flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <LifeBuoy className="h-3.5 w-3.5 text-gold/80" />
-                    <span className="text-muted-foreground">Open Tickets</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <Badge variant="outline" className="text-[10px] bg-amber-500/5 text-amber-400 border-amber-500/20">
-                      {clientSupport.filter(s => s.status !== 'resolved' && s.status !== 'closed').length} Open
-                    </Badge>
-                    <Link href={`/support?client=${encodeURIComponent(client.business || client.name)}`} className="text-gold hover:underline font-medium">
-                      View
-                    </Link>
-                  </div>
-                </div>
-
-                {/* Files summary */}
-                <div className="flex items-center justify-between text-xs pt-1 border-t border-border/20">
-                  <div className="flex items-center gap-2">
-                    <FolderOpen className="h-3.5 w-3.5 text-gold/80" />
-                    <span className="text-muted-foreground font-medium">Files in Vault</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-muted-foreground">{clientFiles.length} files</span>
-                    <Link href={`/documents/vault?client=${encodeURIComponent(client.business || client.name)}`} className="text-gold hover:underline font-medium">
-                      Open Vault
-                    </Link>
-                  </div>
+            <CardContent className="space-y-4 p-5">
+              <div className="flex items-center gap-3 lg:flex-col lg:text-center">
+                <Avatar className="size-14"><AvatarFallback className="bg-orchid/10 font-semibold text-orchid">{getInitials(client.name || client.business)}</AvatarFallback></Avatar>
+                <div className="min-w-0 break-words">
+                  <h2 className="font-semibold">{client.name}</h2>
+                  <p className="text-xs text-muted-foreground">{[client.type, client.city].filter(Boolean).join(' / ')}</p>
                 </div>
               </div>
+              {(client.email || client.phone) && <div className="flex gap-2">
+                {client.email && <Button asChild size="sm" variant="outline" className="flex-1"><a href={'mailto:' + client.email}><Mail className="text-sky-500" />Email</a></Button>}
+                {client.phone && <Button asChild size="sm" variant="outline" className="flex-1"><a href={'tel:' + client.phone}><Phone className="text-orchid" />Call</a></Button>}
+              </div>}
+              <dl className="grid grid-cols-2 gap-3 border-t pt-4 text-xs lg:grid-cols-1">
+                {[
+                  ['Email', client.email], ['Phone', client.phone], ['Website', client.website],
+                  ['Client since', client.joined && formatDate(client.joined)],
+                ].map(([label, val]) => val && <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="mt-1 [overflow-wrap:anywhere]">{val}</dd></div>)}
+              </dl>
             </CardContent>
           </Card>
 
           {/* Portal Access Card — Founder & Admin only */}
           {isPrivileged && (
-            <Card className="border-border">
+            <Card className="order-last min-w-0 border-border">
               <CardHeader className="p-4 pb-2">
                 <CardTitle className="text-sm flex items-center gap-2">
                   <MonitorSmartphone className="h-4 w-4 text-gold" />
@@ -715,14 +622,14 @@ function ClientDetailPage({ id }: { id: string }) {
                       <div className="flex-1 bg-muted/40 rounded-lg px-3 py-2 text-xs font-mono truncate text-muted-foreground">
                         /client/login
                       </div>
-                      <Button size="icon" aria-label="Action" variant="ghost" className="h-8 w-8 shrink-0" onClick={() => {
+                      <Button size="icon" aria-label="Copy" variant="ghost" className="h-8 w-8 shrink-0" onClick={() => {
                         navigator.clipboard.writeText(portalUrl)
                         toast({ title: 'Link Copied!', description: 'Portal login URL copied to clipboard.' })
                       }}>
                         <Copy className="h-3.5 w-3.5" />
                       </Button>
                       <Link href="/client/login" target="_blank">
-                        <Button size="icon" aria-label="Action" variant="ghost" className="h-8 w-8 shrink-0">
+                        <Button size="icon" aria-label="Open link" variant="ghost" className="h-8 w-8 shrink-0">
                           <ExternalLink className="h-3.5 w-3.5" />
                         </Button>
                       </Link>
@@ -762,118 +669,62 @@ function ClientDetailPage({ id }: { id: string }) {
 
         </div>
 
-        <div className="lg:col-span-2">
-          <Tabs defaultValue="overview" className="w-full">
-            <TabsList className="flex flex-wrap gap-1 bg-muted/60 p-1 mb-6 h-auto w-full justify-start border border-border rounded-xl">
-              <TabsTrigger value="overview" className="text-xs py-1.5 px-3 rounded-lg">Overview</TabsTrigger>
-              {(hasPermission('documents', 'read') || hasPermission('finance', 'read')) && (
-                <>
-                  <TabsTrigger value="documents" className="text-xs py-1.5 px-3 rounded-lg">Documents</TabsTrigger>
-                  <TabsTrigger value="invoices" className="text-xs py-1.5 px-3 rounded-lg">Invoices</TabsTrigger>
-                  <TabsTrigger value="quotations" className="text-xs py-1.5 px-3 rounded-lg">Quotations</TabsTrigger>
-                  <TabsTrigger value="agreements" className="text-xs py-1.5 px-3 rounded-lg">Agreements</TabsTrigger>
-                </>
-              )}
-              {hasPermission('projects', 'read') && (
-                <>
-                  <TabsTrigger value="projects" className="text-xs py-1.5 px-3 rounded-lg">Projects</TabsTrigger>
-                  <TabsTrigger value="files" className="text-xs py-1.5 px-3 rounded-lg">Files</TabsTrigger>
-                  <TabsTrigger value="requirements" className="text-xs py-1.5 px-3 rounded-lg">Requirements</TabsTrigger>
-                </>
-              )}
-              {hasPermission('ads', 'read') && (
-                <TabsTrigger value="reports" className="text-xs py-1.5 px-3 rounded-lg">Reports</TabsTrigger>
-              )}
-              {hasPermission('meetings', 'read') && (
-                <TabsTrigger value="meetings" className="text-xs py-1.5 px-3 rounded-lg">Meetings</TabsTrigger>
-              )}
-              <TabsTrigger value="notes" className="text-xs py-1.5 px-3 rounded-lg">Notes</TabsTrigger>
-              <TabsTrigger value="timeline" className="text-xs py-1.5 px-3 rounded-lg">Activity</TabsTrigger>
-              {hasPermission('support', 'read') && (
-                <TabsTrigger value="support" className="text-xs py-1.5 px-3 rounded-lg">Support</TabsTrigger>
-              )}
+        <div className="min-w-0">
+          <Tabs defaultValue="overview">
+            <TabsList aria-label="Client sections" className="client-sections mb-2 w-full gap-0 border-b p-0">
+              <TabsTrigger value="overview">Overview</TabsTrigger>
+              {canSeeDocs && <TabsTrigger value="documents">Documents</TabsTrigger>}
+              {hasPermission('projects', 'read') && <TabsTrigger value="work">Projects</TabsTrigger>}
+              {hasPermission('ads', 'read') && <TabsTrigger value="reports">Reports</TabsTrigger>}
+              {hasPermission('meetings', 'read') && <TabsTrigger value="meetings">Meetings</TabsTrigger>}
+              <TabsTrigger value="notes">Notes</TabsTrigger>
+              <TabsTrigger value="timeline">Activity</TabsTrigger>
+              {hasPermission('support', 'read') && <TabsTrigger value="support">Support</TabsTrigger>}
             </TabsList>
-
-            {/* 1. Overview Tab */}
             <TabsContent value="overview" className="space-y-4">
-              <div className="grid grid-cols-1 gap-4">
-                <Card>
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-sm font-semibold text-gold flex items-center gap-1.5"><MapPin className="h-4 w-4" />Address</CardTitle>
-                  </CardHeader>
-                  <CardContent className="text-sm">
-                    {client.address ? (
-                      <div className="space-y-2">
-                        <p className="text-muted-foreground whitespace-pre-wrap">{client.address}</p>
-                        {client.city && <p className="text-muted-foreground"><span className="font-medium text-foreground">City:</span> {client.city}</p>}
-                      </div>
-                    ) : (
-                      <p className="text-muted-foreground italic">No address provided.</p>
-                    )}
-                  </CardContent>
-                </Card>
-              </div>
-
+              {metrics.length > 0 && <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border md:grid-cols-3">
+                {metrics.map(({label, value, icon: Icon}) => <div key={label} className="min-w-0 bg-card p-4">
+                  <dt className="flex items-center gap-2 text-xs text-muted-foreground"><Icon className="size-4 shrink-0 text-orchid" />{label}</dt>
+                  <dd className="mt-2 break-words text-lg font-semibold tracking-tight tabular-nums">{value}</dd>
+                </div>)}
+              </dl>}
               <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold text-gold">Tax & Financial Settings</CardTitle>
-                </CardHeader>
-                <CardContent className="text-sm">
-                  <div>
-                    <span className="text-muted-foreground block text-xs">GSTIN Status</span>
-                    <span className="font-mono font-medium">{client.gst || 'Not Registered'}</span>
+                <CardContent className="grid gap-5 p-5 text-sm sm:grid-cols-2">
+                  <div><h3 className="mb-2 flex items-center gap-2 font-semibold"><MapPin className="size-4" />Address</h3>
+                    <p className="whitespace-pre-wrap break-words text-muted-foreground">{client.address || client.city || 'No address provided'}</p>
+                  </div>
+                  <div><h3 className="mb-2 flex items-center gap-2 font-semibold"><Building2 className="size-4" />GSTIN</h3>
+                    <p className="break-words text-muted-foreground">{client.gst || 'Not provided'}</p>
                   </div>
                 </CardContent>
               </Card>
-
-              {/* Quick Actions Panel */}
-              {(hasPermission('documents', 'create') || hasPermission('projects', 'create')) && (
-                <Card className="border border-gold/20 bg-gold/[0.02]">
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-sm font-semibold text-gold flex items-center gap-1.5"><Zap className="h-4 w-4 text-gold" />Quick Document & Project Generators</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-xs text-muted-foreground mb-4">Instantly generate client paperwork pre-filled with company details, active contacts, and TAX settings.</p>
-                    <div className="flex flex-wrap gap-3">
-                      {hasPermission('documents', 'create') && (
-                        <>
-                          <Button variant="outline" className="min-w-[160px] flex-1 sm:flex-initial border-gold/30 hover:border-gold hover:bg-gold/10 text-xs h-9 justify-start gap-1.5 text-left" onClick={() => router.push(`/documents/quotations?clientId=${client.id}&autoOpen=true`)}>
-                            <Plus className="h-3.5 w-3.5" />New Quotation
-                          </Button>
-                          <Button variant="outline" className="min-w-[160px] flex-1 sm:flex-initial border-gold/30 hover:border-gold hover:bg-gold/10 text-xs h-9 justify-start gap-1.5 text-left" onClick={() => router.push(`/documents/invoices?clientId=${client.id}&autoOpen=true`)}>
-                            <Plus className="h-3.5 w-3.5" />New Invoice
-                          </Button>
-                          <Button variant="outline" className="min-w-[160px] flex-1 sm:flex-initial border-gold/30 hover:border-gold hover:bg-gold/10 text-xs h-9 justify-start gap-1.5 text-left" onClick={() => router.push(`/documents/sow?clientId=${client.id}&autoOpen=true`)}>
-                            <Plus className="h-3.5 w-3.5" />New SOW
-                          </Button>
-                          <Button variant="outline" className="min-w-[160px] flex-1 sm:flex-initial border-gold/30 hover:border-gold hover:bg-gold/10 text-xs h-9 justify-start gap-1.5 text-left" onClick={() => router.push(`/documents/agreements?clientId=${client.id}&autoOpen=true`)}>
-                            <Plus className="h-3.5 w-3.5" />New Agreement
-                          </Button>
-                        </>
-                      )}
-                      {hasPermission('projects', 'create') && (
-                        <Button variant="outline" className="min-w-[160px] flex-1 sm:flex-initial border-gold/30 hover:border-gold hover:bg-gold/10 text-xs h-9 justify-start gap-1.5 text-left" onClick={() => router.push(`/projects?clientId=${client.id}&autoOpen=true`)}>
-                          <Plus className="h-3.5 w-3.5" />New Project
-                        </Button>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
             </TabsContent>
 
-            {/* 2. Documents Tab */}
             <TabsContent value="documents">
-              {documents.length === 0 ? (
-                <Card><CardContent className="p-4 text-sm text-muted-foreground text-center py-8">No documents generated yet.</CardContent></Card>
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <h3 className="text-sm font-semibold">{filteredDocs.length} {filteredDocs.length === 1 ? 'document' : 'documents'}</h3>
+                <Select value={docFilter} onValueChange={setDocFilter}>
+                  <SelectTrigger aria-label="Filter documents" className="w-40"><SelectValue /></SelectTrigger>
+                  <SelectContent>{['All', 'Invoice', 'Quotation', 'SOW', 'Agreement'].map(type =>
+                    <SelectItem key={type} value={type}>{type === 'All' ? 'All documents' : type + 's'}</SelectItem>
+                  )}</SelectContent>
+                </Select>
+              </div>
+              {filteredDocs.length === 0 ? (
+                <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">No documents in this view.</CardContent></Card>
               ) : (
                 <div className="grid grid-cols-1 gap-3">
-                  {documents.map((d, i) => (
-                    <Card key={d.id || i} className="hover:border-gold/30 transition-colors">
-                      <CardContent className="p-4 flex items-center justify-between gap-4">
-                        <div className="flex items-center gap-3">
-                          <div className="p-2 bg-gold/10 text-gold rounded-lg shrink-0"><FileText className="h-5 w-5" /></div>
-                          <div><h4 className="font-semibold text-sm">{d.doc_id}</h4><p className="text-xs text-muted-foreground">{d.type} · {formatDate(d.date)}</p></div>
+                  {filteredDocs.map(d => (
+                    <Card key={d.type + '-' + (d.id || d.doc_id)} className="hover:border-orchid/30 transition-colors">
+                      <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <FileText className="size-5 shrink-0 text-orchid" />
+                          <div className="min-w-0 break-words"><h4 className="text-sm font-semibold">{d.doc_id}</h4>
+                            <p className="text-xs text-muted-foreground">{d.type} &middot; {formatDate(d.date)}
+                              {d.due && <> &middot; Due {d.due}</>}
+                              {d.type === 'Quotation' && (d.valid || d.validityDays) && <> &middot; Valid for {d.valid || d.validityDays} days</>}
+                            </p>
+                          </div>
                         </div>
                         <div className="flex items-center gap-3">
                           <span className="text-sm font-semibold text-gold">{formatCurrency(d.amount)}</span>
@@ -887,7 +738,13 @@ function ClientDetailPage({ id }: { id: string }) {
               )}
             </TabsContent>
 
-            {/* 3. Projects Tab */}
+            <TabsContent value="work">
+              <Tabs defaultValue="projects">
+                <TabsList aria-label="Project records">
+                  <TabsTrigger value="projects">All projects</TabsTrigger>
+                  <TabsTrigger value="files">Files</TabsTrigger>
+                  <TabsTrigger value="requirements">Requirements</TabsTrigger>
+                </TabsList>
             <TabsContent value="projects">
               {clientProjects.length === 0 ? (
                 <Card><CardContent className="p-4 text-sm text-muted-foreground text-center py-8">No active projects found for this client.</CardContent></Card>
@@ -935,6 +792,71 @@ function ClientDetailPage({ id }: { id: string }) {
                 </div>
               )}
             </TabsContent>
+            <TabsContent value="files">
+              {canSeeDocs && <Link className="mb-3 inline-flex items-center gap-2 text-xs text-orchid" href={'/documents/vault?client=' + encodeURIComponent(client.business || client.name)}><FolderOpen className="size-4" />Open vault</Link>}
+              {clientFiles.length === 0 ? (
+                <Card><CardContent className="p-4 text-sm text-muted-foreground text-center py-8">No uploaded files for this client.</CardContent></Card>
+              ) : (
+                <Table className="text-sm text-left min-w-[700px]">
+                  <TableHeader>
+                    <TableRow className="border-b border-border text-xs text-muted-foreground font-semibold uppercase hover:bg-transparent">
+                      <TableHead className="py-2 px-3 h-auto">File Name</TableHead>
+                      <TableHead className="py-2 px-3 h-auto">Category</TableHead>
+                      <TableHead className="py-2 px-3 h-auto">Version</TableHead>
+                      <TableHead className="py-2 px-3 h-auto">Uploaded</TableHead>
+                      <TableHead className="py-2 px-3 h-auto">Visibility</TableHead>
+                      <TableHead className="py-2 px-3 h-auto text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {clientFiles.map((file, idx) => (
+                      <TableRow key={file.id || idx} className="border-b border-border/40 hover:bg-muted/10 text-xs">
+                        <TableCell className="py-3 px-3 font-semibold text-foreground flex items-center gap-2"><Paperclip className="h-3.5 w-3.5 text-gold shrink-0" />{file.file_name}</TableCell>
+                        <TableCell className="py-3 px-3 text-muted-foreground">{file.category}</TableCell>
+                        <TableCell className="py-3 px-3 font-mono">v{file.version || '1'}</TableCell>
+                        <TableCell className="py-3 px-3 text-muted-foreground">{formatDate(file.uploaded_at)}</TableCell>
+                        <TableCell className="py-3 px-3"><Badge variant="outline" className="text-[9px]">{file.visibility}</Badge></TableCell>
+                        <TableCell className="py-3 px-3 text-right">
+                          {file.file_path && (
+                            <a href={file.file_path} target="_blank" rel="noreferrer">
+                              <Button variant="ghost" size="icon" aria-label="Download" className="h-6 w-6"><Download className="h-3 w-3" /></Button>
+                            </a>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </TabsContent>
+            <TabsContent value="requirements">
+              {clientRequirements.length === 0 ? (
+                <Card><CardContent className="p-4 text-sm text-muted-foreground text-center py-8">No requirements logged for this client's active projects.</CardContent></Card>
+              ) : (
+                <div className="grid grid-cols-1 gap-3">
+                  {clientRequirements.map((req, i) => (
+                    <Card key={req.id || i} className="hover:border-gold/30 transition-colors">
+                      <CardContent className="p-4 space-y-3">
+                        <div className="flex justify-between items-start">
+                          <div>
+                            <h4 className="font-bold text-sm text-foreground">{req.title}</h4>
+                            <p className="text-xs text-muted-foreground mt-0.5">Category: {req.category} · Priority: <span className="capitalize font-medium">{req.priority}</span></p>
+                          </div>
+                          <Badge variant={req.status === 'completed' || req.status === 'approved' ? 'default' : 'secondary'} className="capitalize text-[10px]">{req.status}</Badge>
+                        </div>
+                        {req.description && <p className="text-xs text-muted-foreground">{req.description}</p>}
+                        <div className="flex justify-between items-center text-[10px] border-t border-border/30 pt-2 text-muted-foreground">
+                          <span>Due: {req.due_date ? formatDate(req.due_date) : 'N/A'}</span>
+                          {req.is_required && <span className="text-red-400 font-semibold uppercase tracking-wide text-[8px] border border-red-500/20 bg-red-500/5 px-1.5 py-0.5 rounded">Required</span>}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              )}
+            </TabsContent>
+              </Tabs>
+            </TabsContent>
 
             {/* 4. Meetings Tab */}
             <TabsContent value="meetings">
@@ -971,81 +893,6 @@ function ClientDetailPage({ id }: { id: string }) {
               )}
             </TabsContent>
 
-            {/* 5. Invoices Tab */}
-            <TabsContent value="invoices">
-              {documents.filter(d => d.type === 'Invoice').length === 0 ? (
-                <Card><CardContent className="p-4 text-sm text-muted-foreground text-center py-8">No invoices found for this client.</CardContent></Card>
-              ) : (
-                <div className="grid grid-cols-1 gap-3">
-                  {documents.filter(d => d.type === 'Invoice').map((d, i) => (
-                    <Card key={d.id || i} className="hover:border-gold/30 transition-colors">
-                      <CardContent className="p-4 flex items-center justify-between gap-4">
-                        <div className="flex items-center gap-3">
-                          <div className="p-2 bg-gold/10 text-gold rounded-lg shrink-0"><Receipt className="h-5 w-5" /></div>
-                          <div><h4 className="font-semibold text-sm">{d.doc_id}</h4><p className="text-xs text-muted-foreground">Due: {d.due || 'N/A'} · Created: {formatDate(d.date)}</p></div>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <span className="text-sm font-semibold text-gold">{formatCurrency(d.amount)}</span>
-                          <Badge variant={d.status === 'paid' ? 'default' : 'secondary'} className="capitalize text-[10px]">{documentStatusLabel(documentStatus(d.type, d))}</Badge>
-                          <Button variant="ghost" size="sm" className="h-8" onClick={() => handlePreviewDoc(d)}>View</Button>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              )}
-            </TabsContent>
-
-            {/* 6. Quotations Tab */}
-            <TabsContent value="quotations">
-              {documents.filter(d => d.type === 'Quotation').length === 0 ? (
-                <Card><CardContent className="p-4 text-sm text-muted-foreground text-center py-8">No quotations found for this client.</CardContent></Card>
-              ) : (
-                <div className="grid grid-cols-1 gap-3">
-                  {documents.filter(d => d.type === 'Quotation').map((d, i) => (
-                    <Card key={d.id || i} className="hover:border-gold/30 transition-colors">
-                      <CardContent className="p-4 flex items-center justify-between gap-4">
-                        <div className="flex items-center gap-3">
-                          <div className="p-2 bg-gold/10 text-gold rounded-lg shrink-0"><FileText className="h-5 w-5" /></div>
-                          <div><h4 className="font-semibold text-sm">{d.doc_id}</h4><p className="text-xs text-muted-foreground">Validity: {d.valid || d.validityDays || '14'} Days · Created: {formatDate(d.date)}</p></div>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <span className="text-sm font-semibold text-gold">{formatCurrency(d.amount)}</span>
-                          <Badge variant={d.status === 'approved' || d.status === 'signed' ? 'default' : 'secondary'} className="capitalize text-[10px]">{documentStatusLabel(documentStatus(d.type, d))}</Badge>
-                          <Button variant="ghost" size="sm" className="h-8" onClick={() => handlePreviewDoc(d)}>View</Button>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              )}
-            </TabsContent>
-
-            {/* Agreements & SOWs Tab */}
-            <TabsContent value="agreements">
-              {documents.filter(d => d.type === 'Agreement' || d.type === 'SOW').length === 0 ? (
-                <Card><CardContent className="p-4 text-sm text-muted-foreground text-center py-8">No agreements or SOWs generated yet.</CardContent></Card>
-              ) : (
-                <div className="grid grid-cols-1 gap-3">
-                  {documents.filter(d => d.type === 'Agreement' || d.type === 'SOW').map((d, i) => (
-                    <Card key={d.id || i} className="hover:border-gold/30 transition-colors">
-                      <CardContent className="p-4 flex items-center justify-between gap-4">
-                        <div className="flex items-center gap-3">
-                          <div className="p-2 bg-gold/10 text-gold rounded-lg shrink-0"><ClipboardList className="h-5 w-5" /></div>
-                          <div><h4 className="font-semibold text-sm">{d.doc_id}</h4><p className="text-xs text-muted-foreground">{d.type} · Created: {formatDate(d.date)}</p></div>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <span className="text-sm font-semibold text-gold">{formatCurrency(d.amount)}</span>
-                          <Badge variant={d.status === 'signed' ? 'default' : 'secondary'} className="capitalize text-[10px]">{documentStatusLabel(documentStatus(d.type, d))}</Badge>
-                          <Button variant="ghost" size="sm" className="h-8" onClick={() => handlePreviewDoc(d)}>View</Button>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              )}
-            </TabsContent>
-
             {/* Reports Tab */}
             <TabsContent value="reports">
               <div className="space-y-4">
@@ -1078,43 +925,6 @@ function ClientDetailPage({ id }: { id: string }) {
               </div>
             </TabsContent>
 
-            {/* 8. Files Tab */}
-            <TabsContent value="files">
-              {clientFiles.length === 0 ? (
-                <Card><CardContent className="p-4 text-sm text-muted-foreground text-center py-8">No uploaded files for this client.</CardContent></Card>
-              ) : (
-                <Table className="text-sm text-left min-w-[700px]">
-                  <TableHeader>
-                    <TableRow className="border-b border-border text-xs text-muted-foreground font-semibold uppercase hover:bg-transparent">
-                      <TableHead className="py-2 px-3 h-auto">File Name</TableHead>
-                      <TableHead className="py-2 px-3 h-auto">Category</TableHead>
-                      <TableHead className="py-2 px-3 h-auto">Version</TableHead>
-                      <TableHead className="py-2 px-3 h-auto">Uploaded</TableHead>
-                      <TableHead className="py-2 px-3 h-auto">Visibility</TableHead>
-                      <TableHead className="py-2 px-3 h-auto text-right">Action</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {clientFiles.map((file, idx) => (
-                      <TableRow key={file.id || idx} className="border-b border-border/40 hover:bg-muted/10 text-xs">
-                        <TableCell className="py-3 px-3 font-semibold text-foreground flex items-center gap-2"><Paperclip className="h-3.5 w-3.5 text-gold shrink-0" />{file.file_name}</TableCell>
-                        <TableCell className="py-3 px-3 text-muted-foreground">{file.category}</TableCell>
-                        <TableCell className="py-3 px-3 font-mono">v{file.version || '1'}</TableCell>
-                        <TableCell className="py-3 px-3 text-muted-foreground">{formatDate(file.uploaded_at)}</TableCell>
-                        <TableCell className="py-3 px-3"><Badge variant="outline" className="text-[9px]">{file.visibility}</Badge></TableCell>
-                        <TableCell className="py-3 px-3 text-right">
-                          {file.file_path && (
-                            <a href={file.file_path} target="_blank" rel="noreferrer">
-                              <Button variant="ghost" size="icon" aria-label="Download" className="h-6 w-6"><Download className="h-3 w-3" /></Button>
-                            </a>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </TabsContent>
 
             {/* 9. Notes Tab */}
             <TabsContent value="notes" className="space-y-4">
@@ -1146,10 +956,10 @@ function ClientDetailPage({ id }: { id: string }) {
                               <Button variant="ghost" size="icon" aria-label="View Edit History" className="h-6 w-6 text-muted-foreground hover:text-foreground" onClick={() => fetchNoteHistory(n.id)} title="View Edit History">
                                 <History className="h-3 w-3" />
                               </Button>
-                              <Button variant="ghost" size="icon" aria-label="Action" className="h-6 w-6 text-blue-400 hover:text-blue-300" onClick={() => { setEditingNoteId(n.id); setEditNoteContent(n.content) }}>
+                              <Button variant="ghost" size="icon" aria-label="Edit" className="h-6 w-6 text-blue-400 hover:text-blue-300" onClick={() => { setEditingNoteId(n.id); setEditNoteContent(n.content) }}>
                                 <Edit className="h-3 w-3" />
                               </Button>
-                              <Button variant="ghost" size="icon" aria-label="Action" className="h-6 w-6 text-red-400 hover:text-red-300" onClick={() => setDeletingNoteId(n.id)}>
+                              <Button variant="ghost" size="icon" aria-label="Delete" className="h-6 w-6 text-red-400 hover:text-red-300" onClick={() => setDeletingNoteId(n.id)}>
                                 <Trash2 className="h-3 w-3" />
                               </Button>
                             </div>
@@ -1269,33 +1079,6 @@ function ClientDetailPage({ id }: { id: string }) {
               )}
             </TabsContent>
 
-            {/* 12. Requirements Tab */}
-            <TabsContent value="requirements">
-              {clientRequirements.length === 0 ? (
-                <Card><CardContent className="p-4 text-sm text-muted-foreground text-center py-8">No requirements logged for this client's active projects.</CardContent></Card>
-              ) : (
-                <div className="grid grid-cols-1 gap-3">
-                  {clientRequirements.map((req, i) => (
-                    <Card key={req.id || i} className="hover:border-gold/30 transition-colors">
-                      <CardContent className="p-4 space-y-3">
-                        <div className="flex justify-between items-start">
-                          <div>
-                            <h4 className="font-bold text-sm text-foreground">{req.title}</h4>
-                            <p className="text-xs text-muted-foreground mt-0.5">Category: {req.category} · Priority: <span className="capitalize font-medium">{req.priority}</span></p>
-                          </div>
-                          <Badge variant={req.status === 'completed' || req.status === 'approved' ? 'default' : 'secondary'} className="capitalize text-[10px]">{req.status}</Badge>
-                        </div>
-                        {req.description && <p className="text-xs text-muted-foreground">{req.description}</p>}
-                        <div className="flex justify-between items-center text-[10px] border-t border-border/30 pt-2 text-muted-foreground">
-                          <span>Due: {req.due_date ? formatDate(req.due_date) : 'N/A'}</span>
-                          {req.is_required && <span className="text-red-400 font-semibold uppercase tracking-wide text-[8px] border border-red-500/20 bg-red-500/5 px-1.5 py-0.5 rounded">Required</span>}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              )}
-            </TabsContent>
           </Tabs>
         </div>
       </div>

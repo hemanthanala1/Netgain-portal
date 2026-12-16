@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import {
   Cpu, Brain, Sparkles, Gem, Route, Search as SearchIcon,
   MessageCircle, Server, Zap, Lock, Clock, ExternalLink
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import type { AIProvider } from '@/lib/ai-types'
 import { PageHeader } from '@/components/ui/page-header'

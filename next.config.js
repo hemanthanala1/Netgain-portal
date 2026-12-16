@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  devIndicators: { position: 'bottom-right' },
   distDir: process.env.NEXT_BUILD_DIR || '.next',
   serverExternalPackages: ['puppeteer-core', '@sparticuz/chromium'],
   outputFileTracingIncludes: {

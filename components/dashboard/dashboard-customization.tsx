@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { Drawer } from '@/components/ui/drawer'
 import { Button } from '@/components/ui/button'
-import { ChevronUp, ChevronDown, Eye, EyeOff, RotateCcw, LayoutGrid } from 'lucide-react'
+import { ChevronUp, ChevronDown, Eye, EyeOff, RotateCcw, LayoutGrid } from '@/components/ui/icons'
 
 export interface WidgetConfig {
   id: string

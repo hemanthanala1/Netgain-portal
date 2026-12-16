@@ -23,7 +23,7 @@ import { DeleteDialog } from '@/components/ui/dialog-variants'
 import { Switch } from '@/components/ui/switch'
 import { Slider } from '@/components/ui/slider'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
-import { Search, Plus, Download, Send, Trash2, Pencil, Loader2, FileText, History, Globe, MoreHorizontal, Receipt, Eye } from 'lucide-react'
+import { Wallet, Search, Plus, Download, Send, Trash2, Pencil, Loader2, FileText, History, Globe, MoreHorizontal, Receipt, Eye } from '@/components/ui/icons'
 import { formatCurrency, formatDate, getDocStatusColor, generateDocId, roundToTwo } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import { ShareDialog } from '@/components/ui/share-dialog'
@@ -1798,7 +1798,7 @@ function InvoicesPageContent() {
             {selSvcs.some(s => s.catId === '3') && (
               <div className="border border-gold/30 rounded-lg p-4 bg-gold/5 space-y-4">
                 <p className="text-xs font-semibold text-gold uppercase tracking-wide flex items-center gap-1.5">
-                  💰 Paid Advertising Settings
+                  <Wallet className="inline-block size-4 shrink-0 align-text-bottom" /> Paid Advertising Settings
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
@@ -2123,7 +2123,7 @@ function InvoicesPageContent() {
             {selSvcs.some(s => s.catId === '3') && (
               <div className="border border-gold/30 rounded-lg p-4 bg-gold/5 space-y-4">
                 <p className="text-xs font-semibold text-gold uppercase tracking-wide flex items-center gap-1.5">
-                  💰 Paid Advertising Settings
+                  <Wallet className="inline-block size-4 shrink-0 align-text-bottom" /> Paid Advertising Settings
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">

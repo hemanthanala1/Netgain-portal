@@ -9,7 +9,7 @@ import { Badge } from './badge'
 import {
   Users, Receipt, Zap, FileText, Calendar, Shield,
   Settings, ArrowRight, UserCheck, Filter, Search, RotateCcw
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { formatDate, cn } from '@/lib/utils'
 import Link from 'next/link'
 

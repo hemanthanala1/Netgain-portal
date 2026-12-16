@@ -22,11 +22,11 @@ import {
   Link2Off,
   Users,
   FileText,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { useToast } from '@/hooks/use-toast'
 import { supabase } from '@/lib/supabase'
 import { getCachedData, setCachedData } from '@/lib/data-cache'
-import { Plus } from 'lucide-react'
+import { Plus } from '@/components/ui/icons'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'

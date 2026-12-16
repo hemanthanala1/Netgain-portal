@@ -21,7 +21,7 @@ import {
   Briefcase,
   Zap,
   HelpCircle,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 
 interface SearchItem {
   id: string

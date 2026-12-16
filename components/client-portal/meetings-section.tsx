@@ -1,6 +1,6 @@
 'use client'
 
-import { Calendar, ExternalLink } from 'lucide-react'
+import { Calendar, ExternalLink } from '@/components/ui/icons'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -55,10 +55,10 @@ export function MeetingsSection({ meetings, bookingUrl, session, loading, error,
     return <SectionLoadingState label="Loading consultations & meetings..." />
   }
   return (
-    <div className="p-4 sm:p-6 lg:px-8 space-y-6">
+    <div className="min-w-0 space-y-5">
       <div>
-        <h1 className="workspace-title">Consultations & Meetings</h1>
-        <p className="text-xs text-muted-foreground mt-1">Review upcoming bookings, review recordings, or check details of completed milestones meetings.</p>
+        <h1 className="workspace-title">Meetings</h1>
+        <p className="text-sm text-muted-foreground mt-1">Book a call or review upcoming and past meetings.</p>
       </div>
 
       <Card className="bg-card border-border/80">
@@ -66,23 +66,23 @@ export function MeetingsSection({ meetings, bookingUrl, session, loading, error,
           <div>
             <p className="text-xs font-semibold text-primary uppercase tracking-wider">Book a Meeting</p>
             <p className="text-xs text-muted-foreground mt-1 max-w-xl">
-              Schedule a call with the Netgain team through Cal.com. Any booking will sync back into both the client portal and the admin meetings board.
+              Choose a time with the Netgain team on Cal.com. Your booking will appear here.
             </p>
           </div>
           {((bookingUrl || process.env.NEXT_PUBLIC_CAL_BOOKING_URL || '').trim()) ? (
-            <a
-              href={buildCalBookingUrl(
-                bookingUrl || process.env.NEXT_PUBLIC_CAL_BOOKING_URL || '',
-                session
-              )}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="shrink-0"
-            >
-              <Button size="sm" className="h-9 font-semibold px-4 gap-1.5">
-                Book via Cal.com <ExternalLink className="h-3.5 w-3.5" />
-              </Button>
-            </a>
+            <Button asChild>
+              <a
+                href={buildCalBookingUrl(
+                  bookingUrl || process.env.NEXT_PUBLIC_CAL_BOOKING_URL || '',
+                  session
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0"
+              >
+                Book via Cal.com <ExternalLink />
+              </a>
+            </Button>
           ) : (
             <Badge className="bg-slate-500/10 text-muted-foreground border border-slate-500/20 px-3 py-1.5">
               Cal.com booking link not configured
@@ -111,9 +111,11 @@ export function MeetingsSection({ meetings, bookingUrl, session, loading, error,
                 </div>
 
                 {isUpcoming && meet.meet_link && (
-                  <a href={meet.meet_link} target="_blank" rel="noopener noreferrer" className="shrink-0">
-                    <Button size="sm" className="h-8 font-semibold px-4 gap-1.5">Join Call <ExternalLink className="h-3.5 w-3.5" /></Button>
-                  </a>
+                  <Button asChild>
+                    <a href={meet.meet_link} target="_blank" rel="noopener noreferrer" className="shrink-0">
+                      Join call <ExternalLink />
+                    </a>
+                  </Button>
                 )}
               </div>
             </Card>

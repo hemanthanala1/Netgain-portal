@@ -11,7 +11,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
-import { Loader2, FileText, CheckCircle2, ChevronRight, Download, PenTool, Type, HelpCircle, Shield, AlertTriangle, User, Building2, Mail, Phone, Calendar, Clock, Globe, ShieldCheck } from 'lucide-react'
+import { Check, Loader2, FileText, CheckCircle2, ChevronRight, Download, PenTool, Type, HelpCircle, Shield, AlertTriangle, User, Building2, Mail, Phone, Calendar, Clock, Globe, ShieldCheck } from '@/components/ui/icons'
 import { useToast } from '@/hooks/use-toast'
 
 export default function ClientSigningPortal() {
@@ -614,7 +614,7 @@ export default function ClientSigningPortal() {
                             variant="outline"
                             className={`h-7 px-2.5 text-[10px] gap-1 font-bold ${drawSaved ? 'border-emerald-500/20 text-emerald-400 bg-emerald-500/5' : 'border-primary/30 text-primary hover:bg-primary/10'}`}
                           >
-                            {drawSaved ? 'Saved ✔' : 'Save Signature'}
+                            {drawSaved ? <>Saved <Check className="size-4" /></> : 'Save Signature'}
                           </Button>
                         </div>
                       </div>
@@ -667,7 +667,7 @@ export default function ClientSigningPortal() {
                             variant="outline"
                             className={`h-7 px-2.5 text-[10px] gap-1 font-bold ${typeSaved ? 'border-emerald-500/20 text-emerald-400 bg-emerald-500/5' : 'border-primary/30 text-primary hover:bg-primary/10'}`}
                           >
-                            {typeSaved ? 'Saved ✔' : 'Save Signature'}
+                            {typeSaved ? <>Saved <Check className="size-4" /></> : 'Save Signature'}
                           </Button>
                         </div>
                       </div>

@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { 
   ArrowLeft, Calendar, Clock, Video, Mail, Phone, User, FileText, 
   Send, Sparkles, History, Save, Loader2, CheckCircle2, AlertCircle, XCircle 
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { useToast } from '@/hooks/use-toast'
 import { supabase } from '@/lib/supabase'
 import { UniversalTimeline } from '@/components/ui/version-timeline'
@@ -449,7 +449,7 @@ export default function MeetingDetailsPage() {
                 onClick={handleSaveNotes} 
                 disabled={savingNotes}
                 className="h-7 w-7 rounded"
-               aria-label="Action">
+               aria-label="Save notes">
                 {savingNotes ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
               </Button>
             </CardHeader>

@@ -50,6 +50,7 @@ test('real employee records merge once by profile reference or normalized email 
 })
 
 test('the team endpoint checks access, handles capped results and never falls back to unfiltered profiles', async () => {
+  let permissionNeeded = 'team:read'
   let allowed = false
   let failure = false
   let calls = 0
@@ -63,7 +64,7 @@ test('the team endpoint checks access, handles capped results and never falls ba
     'next/server': { NextResponse: { json: (body, opts) => ({ body, status: opts.status ?? 200, headers: opts.headers }) } },
     '@/lib/ads/server-guard': {
       authenticateStaffRequest: async (_, permission) => {
-        assert.equal(permission, 'team:read')
+        assert.equal(permission, permissionNeeded)
         return allowed ? { user: { id: 'owner' } } : { errorResponse: { status: 403 } }
       },
       supabaseAdmin: { from(table) {
@@ -87,7 +88,18 @@ test('the team endpoint checks access, handles capped results and never falls ba
   assert.match(result.headers['Cache-Control'], /no-store/)
   assert.deepEqual(Array.from(result.body.team, t => t.id), ['owner'])
   assert.doesNotMatch(JSON.stringify(result.body), /private@example/)
+  permissionNeeded = 'projects:read'
+  const projects = { nextUrl: new URL('https://portal.test/api/team?scope=projects') }
+  const roster = await GET(projects)
+  assert.deepEqual(Array.from(roster.body.team, t => t.id), ['owner'])
+  assert.equal(roster.body.team[0].team_member_id, null)
+  assert.equal('email' in roster.body.team[0], false)
+  tables.team_members.push({ id: 'real', profile_id: 'owner' }, { id: 'invited', profile_id: 'client' })
+  const linked = await GET(projects)
+  assert.deepEqual(Array.from(linked.body.team, t => t.team_member_id), ['real'])
   failure = true
+  assert.equal((await GET(projects)).status, 503)
+  permissionNeeded = 'team:read'
   const failed = await GET({})
   assert.equal(failed.status, 503)
   assert.ok(!failed.body.team)

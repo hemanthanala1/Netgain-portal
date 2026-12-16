@@ -8,7 +8,7 @@ import { Button } from './button'
 import { Badge } from './badge'
 import { ScrollArea } from './scroll-area'
 import { Popover, PopoverAnchor, PopoverContent } from './popover'
-import { Search, Loader2, X, Clock, HelpCircle } from 'lucide-react'
+import { Search, Loader2, X, Clock, HelpCircle } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 
 import { SEARCH_LIMIT, highlightParts, type SearchItem as SearchResultItem } from '@/lib/global-search'

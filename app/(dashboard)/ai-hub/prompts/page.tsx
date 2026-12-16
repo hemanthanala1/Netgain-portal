@@ -12,7 +12,7 @@ import { Badge } from '@/components/ui/badge'
 import {
   BookOpen, Search, Plus, Copy, Download, Edit, Trash2, Archive,
   Filter, Eye, Tag, Check
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { formatDate } from '@/lib/utils'
 import { copyToClipboard, downloadAsTextFile, PROMPT_CATEGORIES } from '@/lib/ai-utils'
 import { useToast } from '@/hooks/use-toast'

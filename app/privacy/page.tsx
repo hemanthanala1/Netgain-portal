@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { Shield, ArrowLeft, Lock, FileText, CheckCircle2 } from 'lucide-react'
+import { Shield, ArrowLeft, Lock, FileText, CheckCircle2 } from '@/components/ui/icons'
 import { Button } from '@/components/ui/button'
 
 export const metadata = {

@@ -1,6 +1,6 @@
 'use client'
 import { cn } from '@/lib/utils'
-import { Edit, Sparkles, Download, ExternalLink, FileText, Upload, CheckCircle2 } from 'lucide-react'
+import { Edit, Sparkles, Download, ExternalLink, FileText, Upload, CheckCircle2 } from '@/components/ui/icons'
 
 const STEP_ICONS = {
   edit: Edit,

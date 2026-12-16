@@ -25,7 +25,7 @@ import { DeleteDialog } from '@/components/ui/dialog-variants'
 import { Switch } from '@/components/ui/switch'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Search, Plus, Download, Send, Trash2, Pencil, Loader2, FileText, History, Globe, MoreHorizontal, Eye } from 'lucide-react'
+import { Wallet, AlertTriangle, Search, Plus, Download, Send, Trash2, Pencil, Loader2, FileText, History, Globe, MoreHorizontal, Eye } from '@/components/ui/icons'
 import { DocumentPreviewModal, useDocumentPreview } from '@/components/ui/document-preview-modal'
 import { formatCurrency, formatDate, getDocStatusColor, generateDocId, roundToTwo } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
@@ -257,7 +257,7 @@ const FormBody = ({ form, setForm, allSvcs, selSvcs, subtotal, discAmt, gstAmt, 
     {selSvcs.some(s => s.catId === '3') && (
       <div className="border border-gold/30 rounded-lg p-4 bg-gold/5 space-y-4">
         <p className="text-xs font-semibold text-gold uppercase tracking-wide flex items-center gap-1.5">
-          💰 Paid Advertising Settings
+          <Wallet className="inline-block size-4 shrink-0 align-text-bottom" /> Paid Advertising Settings
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">
@@ -434,7 +434,7 @@ function QuotationsPageContent() {
           )}
           {q.status === 'needs revision' && (
             <div className="mt-1.5 text-[10px] bg-amber-500/10 border border-amber-500/20 rounded px-2 py-1 text-amber-400 font-semibold flex items-center gap-1">
-              ⚠ Client requested changes
+              <AlertTriangle className="inline-block size-4 shrink-0 align-text-bottom" /> Client requested changes
             </div>
           )}
         </div>
@@ -1780,7 +1780,7 @@ function QuotationsPageContent() {
               const revEntry = (historyDoc as any).history?.slice().reverse().find((h: any) => h.action.startsWith('Client requested changes'))
               return revEntry ? (
                 <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 mb-3">
-                  <p className="text-xs font-bold text-amber-400 mb-1">⚠ Client Requested Changes</p>
+                  <p className="text-xs font-bold text-amber-400 mb-1"><AlertTriangle className="inline-block size-4 shrink-0 align-text-bottom" /> Client Requested Changes</p>
                   <p className="text-sm text-amber-200 leading-snug">{revEntry.action.replace('Client requested changes: ', '').replace(/^"|"$/g, '')}</p>
                   <p className="text-[10px] text-amber-400 mt-1">{revEntry.date}</p>
                 </div>

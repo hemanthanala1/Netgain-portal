@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import {
   Search, FileText, Download, Clock, CheckCircle2, AlertTriangle, FileCheck2, ArrowRight, FolderOpen,
   Calendar, Building2, User, Mail, ShieldAlert, Loader2, RefreshCw
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { useToast } from '@/hooks/use-toast'
 
 interface ClientDoc {

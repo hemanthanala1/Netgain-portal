@@ -1,12 +1,6 @@
 'use client'
 import { useState, useEffect } from 'react'
-import Link from 'next/link'
-import { Card, CardContent } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import {
-  Sparkles, BookOpen, FileText, Brain, Cpu, ArrowRight,
-  Download, Zap, TrendingUp, Shield, FolderOpen, Clock
-} from 'lucide-react'
+import { ActionTile } from '@/components/ui/action-tile'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { PageHeader } from '@/components/ui/page-header'
 import { KPICard } from '@/components/ui/kpi-card'
@@ -35,78 +29,6 @@ export default function AIHubPage() {
     loadStats()
   }, [])
 
-  const libraryItems = [
-    {
-      title: 'Skills Library',
-      description: 'Download official Claude Skills for AI document generation',
-      icon: Sparkles,
-      href: '/ai-hub/skills',
-      color: 'text-amber-400',
-      bg: 'bg-amber-500/10',
-    },
-    {
-      title: 'Prompt Library',
-      description: 'Browse and manage reusable AI prompts across categories',
-      icon: BookOpen,
-      href: '/ai-hub/prompts',
-      color: 'text-violet-400',
-      bg: 'bg-violet-500/10',
-    },
-    {
-      title: 'Knowledge Base',
-      description: 'Company documents, SOPs, brand guidelines, and templates',
-      icon: FolderOpen,
-      href: '/ai-hub/knowledge',
-      color: 'text-cyan-400',
-      bg: 'bg-cyan-500/10',
-    },
-  ]
-
-  const quickActions = [
-    ...libraryItems,
-    {
-      title: 'AI Providers (Integrations)',
-      description: 'Configure AI provider connections inside Integrations & Settings',
-      icon: Cpu,
-      href: '/settings?tab=ai',
-      color: 'text-emerald-400',
-      bg: 'bg-emerald-500/10',
-    },
-  ]
-
-  const engines = [
-    {
-      title: 'Campaign Strategy Engine',
-      description: 'Generate complete marketing strategies with AI-powered prompts',
-      icon: TrendingUp,
-      href: '/campaign-strategy',
-      tag: 'Marketing',
-    },
-    {
-      title: 'Development Blueprint Engine',
-      description: 'Create comprehensive PRDs for development projects',
-      icon: FileText,
-      href: '/prd',
-      tag: 'Product',
-    },
-    {
-      title: 'Marketing Intelligence Engine',
-      description: 'Analyze and generate marketing performance reports',
-      icon: Brain,
-      href: '/marketing',
-      tag: 'Analytics',
-    },
-  ]
-
-  const workflow = [
-    { step: 1, label: 'Enter Details', desc: 'Fill in business or project information in the ERP', icon: '📝' },
-    { step: 2, label: 'Generate Prompt', desc: 'AI prompt is auto-generated from your data', icon: '✨' },
-    { step: 3, label: 'Download Skill', desc: 'Get the matching Claude Skill from the library', icon: '⬇️' },
-    { step: 4, label: 'Open Claude', desc: 'Import the skill and paste the prompt', icon: '🤖' },
-    { step: 5, label: 'Generate Document', desc: 'Claude generates your strategy, PRD, or report', icon: '📄' },
-    { step: 6, label: 'Upload & Store', desc: 'Upload the generated document back to ERP', icon: '☁️' },
-  ]
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -119,101 +41,38 @@ export default function AIHubPage() {
       />
 
       {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <KPICard title="Skills" value={stats.skills} trend="neutral" />
         <KPICard title="Prompts" value={stats.prompts} trend="neutral" />
         <KPICard title="Documents" value={stats.documents} trend="up" />
         <KPICard title="Pending Approvals" value={stats.pendingApprovals} status={stats.pendingApprovals > 0 ? 'Action Needed' : 'Clear'} />
       </div>
 
-      {/* Library & Integrations */}
-      <div>
-        <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">Library & Integrations</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {quickActions.map(action => (
-            <Link key={action.href} href={action.href}>
-              <Card className="ai-card ai-card-glow h-full group cursor-pointer">
-                <CardContent className="p-5">
-                  <div className={`h-10 w-10 rounded-xl ${action.bg} flex items-center justify-center mb-3`}>
-                    <action.icon className={`h-5 w-5 ${action.color}`} />
-                  </div>
-                  <h3 className="text-sm font-semibold mb-1 group-hover:text-gold transition-colors">{action.title}</h3>
-                  <p className="text-xs text-muted-foreground leading-relaxed">{action.description}</p>
-                  <div className="flex items-center gap-1 mt-3 text-[10px] font-medium text-gold/70 group-hover:text-gold transition-colors">
-                    Open <ArrowRight className="h-3 w-3" />
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
-          ))}
+      <section>
+        <h2 className="mb-3 text-lg font-semibold tracking-tight">Library and settings</h2>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <ActionTile kind="spark" title="Skills" detail="Download skills for Claude" href="/ai-hub/skills" />
+          <ActionTile kind="chat" title="Prompts" detail="Find and reuse prompts" href="/ai-hub/prompts" />
+          <ActionTile kind="folder" title="Knowledge base" detail="Brand guides, files and templates" href="/ai-hub/knowledge" />
+          <ActionTile kind="settings" title="AI providers" detail="Manage your connections" href="/settings?tab=ai" />
         </div>
-      </div>
-
-      {/* AI Engines */}
-      <div>
-        <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">AI-Powered Engines</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {engines.map(engine => (
-            <Link key={engine.href} href={engine.href}>
-              <Card className="ai-card ai-card-glow h-full group cursor-pointer">
-                <CardContent className="p-5">
-                  <div className="flex items-start justify-between mb-3">
-                    <div className="h-10 w-10 rounded-xl bg-gold/10 flex items-center justify-center">
-                      <engine.icon className="h-5 w-5 text-gold" />
-                    </div>
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gold/10 text-gold/80">{engine.tag}</span>
-                  </div>
-                  <h3 className="text-sm font-semibold mb-1 group-hover:text-gold transition-colors">{engine.title}</h3>
-                  <p className="text-xs text-muted-foreground leading-relaxed">{engine.description}</p>
-                  <div className="flex items-center gap-1 mt-3 text-[10px] font-medium text-gold/70 group-hover:text-gold transition-colors">
-                    Launch Engine <ArrowRight className="h-3 w-3" />
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
-          ))}
+      </section>
+      <section>
+        <h2 className="mb-3 text-lg font-semibold tracking-tight">Tools</h2>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <ActionTile kind="chart" title="Campaign strategy" detail="Plan a marketing campaign" href="/campaign-strategy" />
+          <ActionTile kind="document" title="Product requirements" detail="Outline a development project" href="/prd" />
+          <ActionTile kind="folder" title="Marketing reports" detail="Review campaign performance" href="/marketing" />
         </div>
-      </div>
-
-      {/* Workflow */}
-      <div>
-        <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">How It Works</h2>
-        <Card className="ai-card ai-card-glow">
-          <CardContent className="p-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-              {workflow.map((step, i) => (
-                <div key={step.step} className="relative text-center group">
-                  <div className="flex flex-col items-center">
-                    <div className="text-2xl mb-2">{step.icon}</div>
-                    <div className="text-[10px] font-bold text-gold/60 mb-0.5">STEP {step.step}</div>
-                    <p className="text-xs font-semibold mb-1">{step.label}</p>
-                    <p className="text-[10px] text-muted-foreground leading-relaxed">{step.desc}</p>
-                  </div>
-                  {i < workflow.length - 1 && (
-                    <div className="hidden lg:block absolute top-5 -right-2 text-muted-foreground/30">→</div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Future Integration Notice */}
-      <Card className="border-gold/20 bg-gold/[0.02]">
-        <CardContent className="p-5 flex items-start gap-4">
-          <div className="h-10 w-10 rounded-xl bg-gold/10 flex items-center justify-center shrink-0">
-            <Clock className="h-5 w-5 text-gold" />
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold mb-1">API Integration Coming Soon</h3>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Currently, Claude Skills are used manually. The ERP is designed for seamless API integration — when ready,
-              documents will be generated directly inside the ERP without changing your workflow.
-            </p>
-          </div>
-        </CardContent>
-      </Card>
+      </section>
+      <details className="rounded-2xl border bg-card p-5">
+        <summary className="cursor-pointer font-semibold">How to create a document with Claude</summary>
+        <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
+          <li>Choose a tool and enter your project details to generate a prompt.</li>
+          <li>Download the matching skill and import it into Claude.</li>
+          <li>Paste your prompt into Claude, then upload the finished document here.</li>
+        </ol>
+      </details>
     </div>
   )
 }

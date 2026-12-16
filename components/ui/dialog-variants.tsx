@@ -20,7 +20,7 @@ import {
   AlertDialogTitle,
 } from './alert-dialog'
 import { Button, buttonVariants } from './button'
-import { CheckCircle2, AlertTriangle, AlertCircle, ShieldAlert, HelpCircle } from 'lucide-react'
+import { CheckCircle2, AlertTriangle, AlertCircle, ShieldAlert, HelpCircle } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 
 interface BaseDialogProps {

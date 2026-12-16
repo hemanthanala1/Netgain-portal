@@ -24,7 +24,7 @@ import {
   Search, Plus, Zap, Calendar, DollarSign, Users, Download, Edit, Trash2,
   History, Loader2, Sparkles, Copy, ExternalLink, Upload, Eye,
   TrendingUp, Target, Globe, Phone, Mail, MapPin, Building2, FileText, X, Link2
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { formatCurrency, formatDate, generateDocId } from '@/lib/utils'
 import { generateCampaignPrompt, copyToClipboard, downloadAsTextFile, WORKFLOW_STEPS } from '@/lib/ai-utils'
 import type { CampaignStrategyForm } from '@/lib/ai-types'
@@ -1128,11 +1128,8 @@ export default function CampaignStrategyPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                       <div className="space-y-1">
                         <Label>Select File *</Label>
-                        <Input 
-                          type="file" 
-                          onChange={e => setUploadFile(e.target.files ? e.target.files[0] : null)} 
-                          className="h-8 bg-transparent border-input file:bg-primary file:text-primary-foreground file:border-none file:rounded file:px-3 file:py-1 file:text-xs file:font-semibold"
-                        />
+                        <FileUpload compact label="Choose file" maxSizeMB={null} busy={uploadingFileState}
+                          selectedFiles={uploadFile ? [uploadFile] : []} onFilesSelected={files => setUploadFile(files[0] || null)} />
                       </div>
                       <div className="space-y-1">
                         <Label>Category</Label>
@@ -1255,11 +1252,8 @@ export default function CampaignStrategyPage() {
                       </div>
                       <div className="space-y-1">
                         <Label>Select PDF / Excel File *</Label>
-                        <Input 
-                          type="file" 
-                          onChange={e => setUploadReportFile(e.target.files ? e.target.files[0] : null)} 
-                          className="h-8 p-0 flex items-center text-xs text-muted-foreground cursor-pointer bg-transparent border-input file:h-full file:bg-primary file:text-primary-foreground file:border-none file:px-3 file:mr-2 file:text-xs file:font-semibold file:cursor-pointer"
-                        />
+                        <FileUpload compact label="Choose report" maxSizeMB={null} busy={uploadingReportState}
+                          selectedFiles={uploadReportFile ? [uploadReportFile] : []} onFilesSelected={files => setUploadReportFile(files[0] || null)} />
                       </div>
                       <div className="space-y-1">
                         <Label>Storage Destination</Label>
@@ -1692,7 +1686,7 @@ export default function CampaignStrategyPage() {
                   {cat !== 'Other' && (
                     <Button
                       variant="ghost"
-                      size="icon" aria-label="Action"
+                      size="icon" aria-label="Delete Category"
                       className="h-7 w-7 text-red-400 hover:text-red-400"
                       onClick={() => handleDeleteCategory(cat)}
                       title="Delete Category"

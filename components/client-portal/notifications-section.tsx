@@ -1,6 +1,6 @@
 'use client'
 
-import { Bell } from 'lucide-react'
+import { Bell } from '@/components/ui/icons'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { formatDate } from '@/lib/utils'
@@ -27,14 +27,14 @@ export function NotificationsSection({ notifications, docs, onMarkRead, onMarkAl
     return <SectionLoadingState label="Loading notifications..." />
   }
   return (
-    <div className="p-4 sm:p-6 lg:px-8 space-y-6 max-w-3xl">
+    <div className="min-w-0 space-y-5">
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="workspace-title">Client Notifications</h1>
-          <p className="text-xs text-muted-foreground mt-1">Receive live system logs, publication schedules, and signature confirmations.</p>
+          <p className="text-sm text-muted-foreground mt-1">Receive live system logs, publication schedules, and signature confirmations.</p>
         </div>
         {notifications.some(n => !n.is_read) && (
-          <Button variant="outline" size="sm" onClick={onMarkAllRead} className="text-xs h-8 shrink-0">
+          <Button variant="outline" onClick={onMarkAllRead} className="shrink-0">
             Mark all read
           </Button>
         )}

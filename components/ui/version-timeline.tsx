@@ -7,7 +7,7 @@ import {
   Upload, MessageSquare, DollarSign, FileSignature, AlertTriangle,
   Eye, Send, Archive, RefreshCw, Lock, User, Clock, ExternalLink,
   Search, SlidersHorizontal, X
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'

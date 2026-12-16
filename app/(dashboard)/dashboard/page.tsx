@@ -1,13 +1,14 @@
 'use client'
 
 import * as React from 'react'
-import { motion } from 'framer-motion'
+import dynamic from 'next/dynamic'
+import { WorkspaceLoading } from '@/components/ui/workspace-loading'
+import { ActionTile } from '@/components/ui/action-tile'
 import {
-  Plus, Settings, Loader2, Sparkles, LayoutDashboard, BarChart3,
+  Plus, Settings, Sparkles, LayoutDashboard, BarChart3,
   Activity, DollarSign, TrendingUp, Briefcase, Clock, Users, CheckCircle2, AlertCircle, Calendar
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
 import Link from 'next/link'
@@ -33,26 +34,28 @@ import { StackedBarCard, DonutDistributionCard } from '@/components/ui/reference
 import { BreakdownTableCard } from '@/components/ui/breakdown-table-card'
 import { BusinessHealthPanel } from '@/components/ui/business-health'
 import { ActivityFeed } from '@/components/ui/activity-feed'
-import { DashboardCustomization, WidgetConfig } from '@/components/dashboard/dashboard-customization'
-import {
-  RevenueChart,
-  LeadConversionChart,
-  ProjectProgressChart,
-  InvoiceStatusChart,
-  MeetingAnalyticsChart,
-  TaskCompletionChart,
-  SupportTicketAnalytics,
-  RevenueForecastChart,
-  CashFlowChart,
-  SalesFunnelChart,
-  TopClientsServices,
-  ProjectProfitabilityTable,
-  EmployeeUtilizationList
-} from '@/components/ui/analytics-widgets'
+import type { WidgetConfig } from '@/components/dashboard/dashboard-customization'
+
 import { FounderIntelligence } from '@/components/ui/founder-intelligence'
 
-const fadeUp = { hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }
-const stagger = { show: { transition: { staggerChildren: 0.05 } } }
+function ChartLoading() {
+  return <div role="status" aria-label="Loading chart" className="h-60 rounded-2xl bg-card motion-safe:animate-pulse" />
+}
+
+const DashboardCustomization = dynamic(() => import('@/components/dashboard/dashboard-customization').then(m => m.DashboardCustomization))
+const RevenueChart = dynamic(() => import('@/components/ui/analytics-widgets').then(m => m.RevenueChart), { loading: ChartLoading })
+const LeadConversionChart = dynamic(() => import('@/components/ui/analytics-widgets').then(m => m.LeadConversionChart), { loading: ChartLoading })
+const ProjectProgressChart = dynamic(() => import('@/components/ui/analytics-widgets').then(m => m.ProjectProgressChart), { loading: ChartLoading })
+const InvoiceStatusChart = dynamic(() => import('@/components/ui/analytics-widgets').then(m => m.InvoiceStatusChart), { loading: ChartLoading })
+const MeetingAnalyticsChart = dynamic(() => import('@/components/ui/analytics-widgets').then(m => m.MeetingAnalyticsChart), { loading: ChartLoading })
+const TaskCompletionChart = dynamic(() => import('@/components/ui/analytics-widgets').then(m => m.TaskCompletionChart), { loading: ChartLoading })
+const SupportTicketAnalytics = dynamic(() => import('@/components/ui/analytics-widgets').then(m => m.SupportTicketAnalytics), { loading: ChartLoading })
+const RevenueForecastChart = dynamic(() => import('@/components/ui/analytics-widgets').then(m => m.RevenueForecastChart), { loading: ChartLoading })
+const CashFlowChart = dynamic(() => import('@/components/ui/analytics-widgets').then(m => m.CashFlowChart), { loading: ChartLoading })
+const SalesFunnelChart = dynamic(() => import('@/components/ui/analytics-widgets').then(m => m.SalesFunnelChart), { loading: ChartLoading })
+const TopClientsServices = dynamic(() => import('@/components/ui/analytics-widgets').then(m => m.TopClientsServices), { loading: ChartLoading })
+const ProjectProfitabilityTable = dynamic(() => import('@/components/ui/analytics-widgets').then(m => m.ProjectProfitabilityTable), { loading: ChartLoading })
+const EmployeeUtilizationList = dynamic(() => import('@/components/ui/analytics-widgets').then(m => m.EmployeeUtilizationList), { loading: ChartLoading })
 
 // Default layouts by role
 const ROLE_DEFAULT_LAYOUTS: Record<string, WidgetConfig[]> = {
@@ -691,15 +694,9 @@ export default function DashboardPage() {
     }
   }, [rawData, dateRange])
 
-  if (userLoading || loading) {
-    return (
-      <div className="flex flex-col justify-center items-center py-48 gap-3">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    )
-  }
+  if (userLoading || loading) return <WorkspaceLoading />
 
-  // Role-based 4-cell Dark Plum Hero KPI Strip
+  // Role-specific metrics
   const getHeroKpis = (): HeroKpiItem[] => {
     if (currentRole === 'Founder') {
       return [
@@ -1092,7 +1089,7 @@ export default function DashboardPage() {
   const firstName = user?.name?.split(' ')[0] || 'there'
 
   return (
-    <motion.div variants={stagger} initial="hidden" animate="show" className="space-y-4">
+    <div className="space-y-4">
       {/* Page Header (Reference Style) */}
       <ReferencePageHeader
         title={`${getGreeting()}, ${firstName}`}
@@ -1101,32 +1098,33 @@ export default function DashboardPage() {
           <div className="flex flex-wrap items-center gap-2">
             {isFounder && (
               <Select value={currentRole} onValueChange={(val) => setRoleOverride(val)}>
-                <SelectTrigger className="h-8 text-xs w-40 bg-card border-border text-foreground font-medium shadow-none">
+                <SelectTrigger aria-label="Dashboard role" className="h-9 text-xs w-40 bg-card border-border text-foreground font-medium shadow-none">
                   <Sparkles className="h-3.5 w-3.5 text-orchid mr-1.5 shrink-0" />
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Founder">Founder Command</SelectItem>
-                  <SelectItem value="Admin">Admin Overview</SelectItem>
+                  <SelectItem value="Founder">Founder</SelectItem>
+                  <SelectItem value="Admin">Admin</SelectItem>
                   <SelectItem value="Project Manager">Project Manager</SelectItem>
                   <SelectItem value="Sales Executive">Sales Executive</SelectItem>
-                  <SelectItem value="Employee">Team Employee</SelectItem>
+                  <SelectItem value="Employee">Employee</SelectItem>
                 </SelectContent>
               </Select>
             )}
             <Button
               variant="outline"
               size="sm"
-              className="h-8 gap-1.5 text-xs shadow-none border-border"
+              aria-label="Customize dashboard"
+              className="size-9 gap-1.5 p-0 text-xs shadow-none border-border sm:w-auto sm:px-3"
               onClick={() => setIsCustomizing(true)}
             >
               <Settings className="h-3.5 w-3.5" />
-              Customize
+              <span className="hidden sm:inline">Customize</span>
             </Button>
-            {hasPermission('documents', 'create') && <Button asChild size="sm" className="h-8 gap-1.5 text-xs bg-primary text-primary-foreground hover:bg-primary/90 shadow-none">
+            {hasPermission('documents', 'create') && <Button asChild size="sm" className="h-9 gap-1.5 text-xs bg-primary text-primary-foreground hover:bg-primary/90 shadow-none">
               <Link href="/documents/quotations?autoOpen=true">
                 <Plus className="h-3.5 w-3.5" />
-                New Quotation
+                <span className="sm:hidden">New quote</span><span className="hidden sm:inline">New quotation</span>
               </Link>
             </Button>}
           </div>
@@ -1139,8 +1137,8 @@ export default function DashboardPage() {
         onChange={setActiveOverviewTab}
         tabs={[
           { id: 'summary', label: 'Summary', icon: <LayoutDashboard className="h-3.5 w-3.5" /> },
-          ...(accessibleWidgetLayout.some(widget => widget.visible) ? [{ id: 'detailed', label: 'Analytics & BI', icon: <BarChart3 className="h-3.5 w-3.5" />, count: accessibleWidgetLayout.filter((w) => w.visible).length }] : []),
-          ...(hasPermission('team', 'manage') ? [{ id: 'activity', label: 'Operations & Audit', icon: <Activity className="h-3.5 w-3.5" />, count: activities.length }] : []),
+          ...(accessibleWidgetLayout.some(widget => widget.visible) ? [{ id: 'detailed', label: 'Analytics', icon: <BarChart3 className="h-3.5 w-3.5" />, count: accessibleWidgetLayout.filter((w) => w.visible).length }] : []),
+          ...(hasPermission('team', 'manage') ? [{ id: 'activity', label: 'Activity', icon: <Activity className="h-3.5 w-3.5" />, count: activities.length }] : []),
         ]}
       />
 
@@ -1174,87 +1172,39 @@ export default function DashboardPage() {
             </div>
           </div>
         }
-        compareLabel="Show outflow overlay"
+        compareLabel="Show expenses"
         compareChecked={compareLastPeriod}
         onCompareChange={setCompareLastPeriod}
       />
 
-      {/* Signature 4-Cell Dark Plum KPI Hero Strip */}
-      <motion.div variants={fadeUp}>
-        <HeroKpiStrip items={getHeroKpis()} />
-      </motion.div>
+      <HeroKpiStrip items={getHeroKpis()} />
 
       {/* Tab 1: Actionable Admin Summary View (Prioritized Action Queues + Charts + Breakdown Table) */}
       {activeOverviewTab === 'summary' && (
-        <motion.div variants={fadeUp} className="space-y-4">
-          {/* Actionable Operations Queue */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="portal-enter space-y-4">
+          <nav aria-label="Quick links" className="grid grid-cols-2 gap-2.5 empty:hidden sm:gap-3 lg:grid-flow-col lg:auto-cols-fr lg:grid-cols-none max-lg:[&>*:last-child:nth-child(odd)]:col-span-2">
             {(hasPermission('documents', 'read') || hasPermission('finance', 'read')) && (
-              <Link href="/documents/invoices">
-                <Card className="bg-card border-border hover:border-primary/40 transition-colors cursor-pointer">
-                  <CardContent className="p-3.5 space-y-1">
-                    <p className="text-[10.5px] uppercase tracking-wider text-muted-foreground font-semibold">Overdue Invoices</p>
-                    <p className={`text-lg font-bold tabular-nums-lining ${actionSummary.overdueInvoicesCount > 0 ? 'text-destructive' : 'text-foreground'}`}>
-                      {actionSummary.overdueInvoicesCount}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground truncate">
-                      {actionSummary.overdueInvoicesAmount > 0 ? formatCurrency(actionSummary.overdueInvoicesAmount) : 'None overdue'}
-                    </p>
-                  </CardContent>
-                </Card>
-              </Link>
+              <ActionTile kind="wallet" href="/documents/invoices" title="Overdue invoices"
+                count={actionSummary.overdueInvoicesCount}
+                detail={actionSummary.overdueInvoicesAmount > 0 ? formatCurrency(actionSummary.overdueInvoicesAmount) + ' overdue' : 'None overdue'} />
             )}
             {hasPermission('documents', 'read') && (
-              <Link href="/documents/agreements">
-                <Card className="bg-card border-border hover:border-primary/40 transition-colors cursor-pointer">
-                  <CardContent className="p-3.5 space-y-1">
-                    <p className="text-[10.5px] uppercase tracking-wider text-muted-foreground font-semibold">Pending Signatures</p>
-                    <p className="text-lg font-bold tabular-nums-lining text-foreground">{actionSummary.pendingSignaturesCount}</p>
-                    <p className="text-[11px] text-muted-foreground truncate">Agreements & SOWs awaiting client</p>
-                  </CardContent>
-                </Card>
-              </Link>
+              <ActionTile kind="document" href="/documents/agreements" title="Signatures"
+                count={actionSummary.pendingSignaturesCount} detail="Waiting for clients" />
             )}
             {hasPermission('projects', 'read') && (
-              <Link href="/projects">
-                <Card className="bg-card border-border hover:border-primary/40 transition-colors cursor-pointer">
-                  <CardContent className="p-3.5 space-y-1">
-                    <p className="text-[10.5px] uppercase tracking-wider text-muted-foreground font-semibold">Blocked / Delayed</p>
-                    <p className={`text-lg font-bold tabular-nums-lining ${actionSummary.blockedProjectsCount > 0 ? 'text-amber-500' : 'text-foreground'}`}>
-                      {actionSummary.blockedProjectsCount}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground truncate">Projects needing PM review</p>
-                  </CardContent>
-                </Card>
-              </Link>
+              <ActionTile kind="folder" href="/projects" title="Projects"
+                count={actionSummary.blockedProjectsCount} detail="Blocked or delayed" />
             )}
             {hasPermission('meetings', 'read') && (
-              <Link href="/meetings">
-                <Card className="bg-card border-border hover:border-primary/40 transition-colors cursor-pointer">
-                  <CardContent className="p-3.5 space-y-1">
-                    <p className="text-[10.5px] uppercase tracking-wider text-muted-foreground font-semibold">Upcoming Meetings</p>
-                    <p className="text-lg font-bold tabular-nums-lining text-foreground">{actionSummary.upcomingMeetingsCount}</p>
-                    <p className="text-[11px] text-muted-foreground truncate">
-                      {actionSummary.nextMeetingLabel ? `Next: ${actionSummary.nextMeetingLabel}` : 'No upcoming syncs'}
-                    </p>
-                  </CardContent>
-                </Card>
-              </Link>
+              <ActionTile kind="calendar" href="/meetings" title="Meetings"
+                count={actionSummary.upcomingMeetingsCount} detail={actionSummary.nextMeetingLabel || 'None scheduled'} />
             )}
             {hasPermission('support', 'read') && (
-              <Link href="/support">
-                <Card className="bg-card border-border hover:border-primary/40 transition-colors cursor-pointer">
-                  <CardContent className="p-3.5 space-y-1">
-                    <p className="text-[10.5px] uppercase tracking-wider text-muted-foreground font-semibold">Open Support</p>
-                    <p className={`text-lg font-bold tabular-nums-lining ${actionSummary.openSupportCount > 0 ? 'text-primary' : 'text-foreground'}`}>
-                      {actionSummary.openSupportCount}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground truncate">Unresolved client requests</p>
-                  </CardContent>
-                </Card>
-              </Link>
+              <ActionTile kind="support" href="/support" title="Support"
+                count={actionSummary.openSupportCount} detail="Open requests" />
             )}
-          </div>
+          </nav>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <StackedBarCard
@@ -1306,19 +1256,19 @@ export default function DashboardPage() {
               </Button>
             }
           />
-        </motion.div>
+        </div>
       )}
 
       {/* Tab 2: Detailed Configured BI Widgets (Symmetric 12-Col Grid) */}
       {activeOverviewTab === 'detailed' && (
-        <motion.div variants={fadeUp} className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <div className="portal-enter grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
           {renderConfiguredWidgets()}
-        </motion.div>
+        </div>
       )}
 
       {/* Tab 3: Operations Health & Real-Time Activity Trail */}
       {activeOverviewTab === 'activity' && hasPermission('team', 'manage') && (
-        <motion.div variants={fadeUp} className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <div className="portal-enter grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
           <div className="lg:col-span-4">
             <BusinessHealthPanel
               metrics={{
@@ -1335,18 +1285,18 @@ export default function DashboardPage() {
           <div className="lg:col-span-8">
             <ActivityFeed activities={activities} onRefresh={loadData} />
           </div>
-        </motion.div>
+        </div>
       )}
 
       {/* Layout Personalization Drawer */}
-      <DashboardCustomization
+      {isCustomizing && <DashboardCustomization
         isOpen={isCustomizing}
         onClose={() => setIsCustomizing(false)}
         role={currentRole}
         currentConfig={accessibleWidgetLayout}
         onSave={handleSaveLayout}
         onReset={handleResetLayout}
-      />
-    </motion.div>
+      />}
+    </div>
   )
 }

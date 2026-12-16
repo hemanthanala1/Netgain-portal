@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from './button'
 import { Badge } from './badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './select'
-import { Maximize2, Minimize2, Download, RefreshCw, AlertTriangle, FileBarChart2 } from 'lucide-react'
+import { Maximize2, Minimize2, Download, RefreshCw, AlertTriangle, FileBarChart2 } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 
 interface ChartContainerProps {
