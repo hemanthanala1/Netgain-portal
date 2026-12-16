@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 
-const PUBLIC_EXACT = ['/', '/logo.png', '/favicon.ico', '/privacy', '/terms', '/sw.js', '/manifest.json', '/icon-192.png', '/icon-72.png']
+const PUBLIC_EXACT = ['/', '/logo.png', '/netgain-landscape.webp', '/favicon.ico', '/privacy', '/terms', '/sw.js', '/manifest.json', '/icon-192.png', '/icon-72.png']
 const PUBLIC_PREFIXES = ['/login', '/client', '/sign']
 
 import {createHash} from 'node:crypto'
