@@ -16,6 +16,8 @@ type PickerProps = {
   busyLabel?: string
   disabled?: boolean
   compact?: boolean
+  fullWidth?: boolean
+  buttonRef?: RefObject<HTMLButtonElement | null>
   spreadsheet?: boolean
   inputRef?: RefObject<HTMLInputElement | null>
   onPick: (files: File[]) => void
@@ -36,7 +38,7 @@ function matchesAccept(file: File, accept?: string) {
 // owns selection and transfer state, including any server-side validation.
 export function UploadPicker({
   label, description, accept, multiple, directory, count = 0, busy, busyLabel = 'Uploading…',
-  disabled, compact, spreadsheet, inputRef, onPick,
+  disabled, compact, fullWidth, buttonRef, spreadsheet, inputRef, onPick,
 }: PickerProps) {
   const localInput = useRef<HTMLInputElement>(null)
   const input = inputRef ?? localInput
@@ -58,7 +60,7 @@ export function UploadPicker({
   }
 
   return (
-    <div className="min-w-0 max-w-full"
+    <div className={cn("min-w-0 max-w-full", fullWidth && "w-full sm:w-auto")}
       onDragOver={event => {
         event.preventDefault()
         if (!blocked && !directory && event.dataTransfer.types.includes('Files')) setDragging(true)
@@ -78,17 +80,18 @@ export function UploadPicker({
           choose(event.target.files)
           event.target.value = ''
         }} />
-      <Button type="button" variant="outline" disabled={blocked} aria-busy={!!busy}
+      <Button ref={buttonRef} type="button" variant="outline" disabled={blocked} aria-busy={!!busy}
         aria-label={description ? label + '. ' + description : label}
         onClick={() => input.current?.click()}
         className={cn(
           'h-auto max-w-full whitespace-normal rounded-xl transition-colors disabled:opacity-100',
           compact ? 'min-h-12 justify-start gap-2 px-3 py-1 text-left' : 'w-full flex-col gap-1 border-2 border-dashed p-5 text-center',
+          fullWidth && 'w-full',
           dragging ? 'border-orchid bg-orchid/10' : 'border-border hover:border-orchid/50 hover:bg-muted/40',
           disabled && !busy && 'opacity-60'
         )}>
-        <span className={compact ? 'relative block h-11 w-11 shrink-0' : 'contents'}>
-          <span className={compact ? 'absolute left-0 top-0 origin-top-left scale-[.41]' : 'contents'}>
+        <span className={compact ? 'relative block size-9 shrink-0' : 'contents'}>
+          <span className={compact ? 'absolute left-0 top-0 origin-top-left scale-[.33]' : 'contents'}>
             <UploadMotion key={attempt} spreadsheet={spreadsheet}
               phase={busy ? 'busy' : dragging ? 'drag' : count ? 'ready' : 'idle'}
               detail={!compact && count ? count + (count === 1 ? ' file' : ' files') : undefined} />

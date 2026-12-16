@@ -1751,9 +1751,9 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
 
       {/* Upload File Modal */}
       <Dialog open={uploadModalOpen} onOpenChange={setUploadModalOpen}>
-        <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto bg-card border-border shadow-2xl">
-          <DialogHeader className="pb-2 border-b border-border/50">
-            <DialogTitle className="text-sm font-bold text-foreground flex items-center gap-2">
+        <DialogContent className="max-h-[85dvh] max-w-md grid-cols-[minmax(0,1fr)] overflow-y-auto overscroll-contain border-border bg-card p-4 shadow-2xl sm:p-6">
+          <DialogHeader className="border-b border-border/50 pb-3 pr-8 text-left">
+            <DialogTitle className="text-sm font-bold text-foreground flex items-start gap-2 leading-snug">
               <Upload className="h-4 w-4 text-gold" /> Upload File to Workspace
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground mt-1">
@@ -1761,7 +1761,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 py-3 text-xs">
+          <div className="min-w-0 space-y-4 text-xs">
             {!driveBatch.length && <FileUpload
               busy={actioning}
               label="Choose a file"
@@ -1771,8 +1771,8 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
             />}
 
             {uploadDestination === 'google-drive' && canUploadDrive && adminSettings?.allowFolderUpload && (
-              <div className="flex flex-wrap items-center gap-2">
-                <UploadPicker directory compact={!driveBatch.length}
+              <div className="flex min-w-0 flex-col items-start gap-2">
+                <UploadPicker fullWidth directory compact={!driveBatch.length}
                   label={driveBatch.length ? driveBatch.length + ' files selected. Change folder' : 'Choose a folder'}
                   count={driveBatch.length} disabled={actioning} busy={actioning && driveBatch.length > 0}
                   busyLabel={'Uploading folder. ' + driveBatch.length + ' remaining'}
@@ -1786,7 +1786,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-foreground">Storage Location</Label>
               <Select value={uploadDestination} onValueChange={(v: any) => {if(driveBatch.length){setDriveBatch([]);setSelectedUploadFile(null)} setUploadDestination(v)}}>
-                <SelectTrigger className="h-9 text-xs bg-background border-input"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="h-11 min-w-0 text-xs bg-background border-input [&>span]:truncate sm:h-9"><SelectValue /></SelectTrigger>
                 <SelectContent className="bg-popover border-border text-xs">
                   <SelectItem value="internal">Netgain Internal Storage</SelectItem>
                   <SelectItem
@@ -1838,11 +1838,11 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
             )}
 
             {uploadDestination === 'internal' && (
-              <div className="grid grid-cols-2 gap-3">
+              <div className={isClientSession ? "min-w-0" : "grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2"}>
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold text-foreground">Category</Label>
                   <Select value={uploadCategory} onValueChange={setUploadCategory}>
-                    <SelectTrigger className="h-9 text-xs bg-background border-input"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="h-11 min-w-0 text-xs bg-background border-input [&>span]:truncate sm:h-9"><SelectValue /></SelectTrigger>
                     <SelectContent className="bg-popover border-border text-xs">
                       {['Proposal', 'Quotation', 'SOW', 'Agreement', 'Invoice', 'Reports', 'Design', 'Code', 'Manuals', 'Other Documents'].map(c => (
                         <SelectItem key={c} value={c}>{c}</SelectItem>
@@ -1854,7 +1854,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                   <div className="space-y-1.5">
                     <Label className="text-xs font-semibold text-foreground">Visibility</Label>
                     <Select value={uploadVisibility} onValueChange={(v: any) => setUploadVisibility(v)}>
-                      <SelectTrigger className="h-9 text-xs bg-background border-input"><SelectValue /></SelectTrigger>
+                      <SelectTrigger className="h-11 min-w-0 text-xs bg-background border-input [&>span]:truncate sm:h-9"><SelectValue /></SelectTrigger>
                       <SelectContent className="bg-popover border-border text-xs">
                         <SelectItem value="Published to Client">Published to Client</SelectItem>
                         <SelectItem value="Internal Only">Internal Only</SelectItem>
@@ -1884,7 +1884,7 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
                   )}
                 </div>
                 <Select value={uploadTargetFolderId} onValueChange={setUploadTargetFolderId}>
-                  <SelectTrigger className="h-9 text-xs bg-background border-input"><SelectValue placeholder="Select target folder" /></SelectTrigger>
+                  <SelectTrigger className="h-11 min-w-0 text-xs bg-background border-input [&>span]:truncate sm:h-9"><SelectValue placeholder="Select target folder" /></SelectTrigger>
                   <SelectContent className="bg-card border-border text-xs">
                     <SelectItem value="root"><Folder className="inline-block size-4 shrink-0 align-text-bottom" /> Root Workspace Folder ({workspace.folderName || 'Root'})</SelectItem>
                     {moveDestinations.map((f: FileItem) => (
@@ -1896,11 +1896,11 @@ export function GoogleDriveExplorer({ projectId, projectTitle, clientName, admin
             )}
           </div>
 
-          <DialogFooter className="gap-2 pt-2 border-t border-border/50">
-            <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => { setUploadModalOpen(false); setSelectedUploadFile(null); setDriveBatch([]); }}>
+          <DialogFooter className="grid grid-cols-1 gap-2 border-t border-border/50 pt-3 sm:grid-cols-[auto_auto] sm:justify-end sm:space-x-0">
+            <Button variant="outline" size="sm" className="order-last h-11 w-full text-xs sm:order-none sm:h-9 sm:w-auto" onClick={() => { setUploadModalOpen(false); setSelectedUploadFile(null); setDriveBatch([]); }}>
               Cancel
             </Button>
-            <Button variant="gold" size="sm" className="h-8 text-xs font-bold px-4" onClick={handleExecuteUpload} disabled={actioning || !selectedUploadFile}>
+            <Button variant="gold" size="sm" className="h-11 w-full px-4 text-xs font-bold sm:h-9 sm:w-auto" onClick={handleExecuteUpload} disabled={actioning || !selectedUploadFile}>
               {actioning ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null} Upload File
             </Button>
           </DialogFooter>

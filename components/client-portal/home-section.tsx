@@ -1,6 +1,6 @@
 'use client'
 
-import { documentStatus } from '@/lib/document-status'
+import { clientInvoicePaymentState, documentStatus, documentStatusLabel } from '@/lib/document-status'
 import { useState } from 'react'
 import {
   BarChart3, Calendar, ChevronRight, Clock,
@@ -83,43 +83,44 @@ export function HomeSection({
   const [biChartMode, setBiChartMode] = useState<'pipeline' | 'campaigns'>('pipeline')
   const [auditFilterModule, setAuditFilterModule] = useState<'All' | 'Documents' | 'Projects' | 'Meetings' | 'Support'>('All')
 
-  const paidInvoices = docs.filter((d) => d.type === 'Invoice' && d.status.toLowerCase() === 'paid')
-  const unpaidInvoicesList = docs.filter((d) => d.type === 'Invoice' && d.status.toLowerCase() !== 'paid')
+  const invoiceDocs = docs.filter(d => d.type === 'Invoice')
+  const paymentState = (d: ClientDoc) => clientInvoicePaymentState({ ...d.raw, status: d.status, signed_at: d.signed_at })
+  const paidInvoices = invoiceDocs.filter(d => paymentState(d) === 'paid')
+  const unpaidInvoicesList = invoiceDocs.filter(d => paymentState(d) === 'unpaid')
   const sharedDocumentValueSummary = getClientProjectValueSummary(docs, projects)
   const documentContribution = (doc: ClientDoc) => sharedDocumentValueSummary.contributionByDocument.get(`${doc.type}:${doc.id}`) || 0
-  const totalPaidAmount = paidInvoices.reduce((sum, d) => sum + Math.max(0, Number(d.amount) || 0), 0)
-  const totalPendingAmount = unpaidInvoicesList.reduce((sum, d) => sum + Math.max(0, Number(d.amount) || 0), 0)
+  const sumInvoices = (items: ClientDoc[]) => items.reduce((sum, d) => sum + Math.max(0, Number(d.amount) || 0), 0)
+  const totalPaidAmount = sumInvoices(paidInvoices)
+  const totalPendingAmount = sumInvoices(unpaidInvoicesList)
 
-  const monthBuckets = Array.from({ length: 6 }, (_, idx) => {
-    const dt = new Date()
-    dt.setMonth(dt.getMonth() - (5 - idx))
+  const monthFormat = new Intl.DateTimeFormat('en', { year: 'numeric', month: '2-digit', timeZone: 'Asia/Kolkata' })
+  const monthKey = (value?: string) => {
+    if (!value) return ''
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value.slice(0, 7)
+    const date = new Date(value)
+    if (Number.isNaN(date.getTime())) return ''
+    const parts = monthFormat.formatToParts(date)
+    return [parts.find(part => part.type === 'year')?.value, parts.find(part => part.type === 'month')?.value].join('-')
+  }
+  const [year, month] = monthKey(new Date().toISOString()).split('-').map(Number)
+  const issueMonth = (d: ClientDoc) => monthKey(d.date) || monthKey(d.published_at)
+  const clientBarData = Array.from({ length: 6 }, (_, idx) => {
+    const dt = new Date(Date.UTC(year, month - 6 + idx, 1))
+    const key = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`
+    const paid = paidInvoices.filter(d => (monthKey(d.raw?.paid_at) || monthKey(d.raw?.payment_date) || issueMonth(d)) === key)
+    const unpaid = unpaidInvoicesList.filter(d => issueMonth(d) === key)
     return {
-      label: dt.toLocaleString('default', { month: 'short' }),
-      monthIdx: dt.getMonth(),
-      year: dt.getFullYear(),
+      label: dt.toLocaleString('en-IN', { month: 'short', timeZone: 'UTC' }),
+      primary: sumInvoices(paid),
+      secondary: compareBillingOverlay ? sumInvoices(unpaid) : undefined,
+      visibleCount: paid.length + (compareBillingOverlay ? unpaid.length : 0),
+      tooltipDetail: compareBillingOverlay ? `${paid.length} paid · ${unpaid.length} unpaid` : `${paid.length} paid`,
     }
   })
 
-  const clientBarData = monthBuckets.map((b) => {
-    const monthDocs = docs.filter((d) => {
-      if (d.type !== 'Invoice') return false
-      const dt = new Date(d.date || d.published_at || '')
-      return !Number.isNaN(dt.getTime()) && dt.getMonth() === b.monthIdx && dt.getFullYear() === b.year
-    })
-    const settled = monthDocs
-      .filter((d) => d.status.toLowerCase() === 'paid')
-      .reduce((s, d) => s + Math.max(0, Number(d.amount) || 0), 0)
-    const pending = monthDocs
-      .filter((d) => d.status.toLowerCase() !== 'paid')
-      .reduce((s, d) => s + Math.max(0, Number(d.amount) || 0), 0)
-    return {
-      label: b.label,
-      primary: settled,
-      secondary: compareBillingOverlay ? pending : 0,
-      displayValue: monthDocs.length === 0 ? '—' : settled > 0 ? formatCurrency(settled) : `${monthDocs.length} invoice(s)`,
-      tooltipDetail: `${monthDocs.length} invoice(s) · ${formatCurrency(pending)} pending`,
-    }
-  })
+  const visibleInvoiceCount = clientBarData.reduce((sum, month) => sum + month.visibleCount, 0)
+  const visibleInvoiceAmount = clientBarData.reduce((sum, month) => sum + month.primary + (month.secondary ?? 0), 0)
+  const invoiceChartSummary = `${formatCurrency(visibleInvoiceAmount)} ${compareBillingOverlay ? 'paid + unpaid' : 'paid'} · ${visibleInvoiceCount} ${visibleInvoiceCount === 1 ? 'invoice' : 'invoices'} · Last 6 months`
 
   const completedDocsCount = docs.filter((d) => ['completed', 'signed', 'paid', 'approved'].includes(d.status.toLowerCase())).length
   const pendingDocsCount = docs.filter((d) => ['payment due', 'overdue', 'needs revision'].includes(documentStatus(d.type, { ...d.raw, status: d.status, signed_at: d.signed_at }, true)) || (['Quotation', 'SOW', 'Agreement'].includes(d.type) && documentStatus(d.type, { ...d.raw, status: d.status, signed_at: d.signed_at }, true) === 'published')).length
@@ -144,7 +145,7 @@ export function HomeSection({
       primaryMetric: formatDate(doc.date),
       sharePct,
       secondaryMetric: doc.type === 'Invoice'
-        ? `${Number(doc.amount) > 0 ? formatCurrency(Number(doc.amount)) : '—'} · ${doc.status}`
+        ? `${Number(doc.amount) > 0 ? formatCurrency(Number(doc.amount)) : '—'} · ${documentStatusLabel(documentStatus(doc.type, { ...doc.raw, status: doc.status, signed_at: doc.signed_at }, true))}`
         : amt > 0
           ? formatCurrency(amt)
           : Number(doc.amount) > 0
@@ -241,9 +242,13 @@ export function HomeSection({
             <StackedBarCard
               className="lg:col-span-8"
               title="Monthly invoices"
-              subtitle={`${formatCurrency(totalPaidAmount)} collected · ${docs.filter(d => d.type === 'Invoice').length} invoices`}
+              subtitle={invoiceChartSummary}
               primaryLabel="Paid invoices"
               secondaryLabel="Unpaid invoices"
+              showSecondary={compareBillingOverlay}
+              layout="grouped"
+              primaryColorClass="bg-emerald-600 dark:bg-emerald-500"
+              secondaryColorClass="bg-amber-500 dark:bg-amber-400"
               data={clientBarData}
               valueFormatter={(v) => formatCurrency(v)}
             />

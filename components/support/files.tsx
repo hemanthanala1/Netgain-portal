@@ -28,7 +28,7 @@ export function FilePicker({ files, setFiles, disabled }: {
   const [error, setError] = useState('')
   return (
     <div className="min-w-0 space-y-1">
-      <UploadPicker compact multiple accept={extensions} count={files.length}
+      <UploadPicker compact fullWidth multiple accept={extensions} count={files.length}
         label="Attach files" busy={disabled && files.length > 0} busyLabel="Sending attachments..."
         disabled={disabled || files.length >= 10}
         onPick={picked => {
@@ -44,9 +44,9 @@ export function FilePicker({ files, setFiles, disabled }: {
 
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       {files.map((file, index) => (
-        <div key={index} className="flex min-w-0 items-center gap-1 text-xs">
+        <div key={index} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-lg bg-muted/20 pl-2 text-xs">
           <span className="truncate">{file.name}</span>
-          <Button type="button" variant="ghost" size="icon" className="size-7 shrink-0" disabled={disabled}
+          <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0 sm:size-9" disabled={disabled}
             aria-label={'Remove ' + file.name} onClick={() => { setFiles(files.filter((_, i) => index !== i)); setError('') }}>
             <X />
           </Button>

@@ -1077,7 +1077,7 @@ export function StatusPill({ status }: { status: string }) {
   const tone = /^(paid|published|approved|signed|completed|active|won|converted)$/i.test(status)
     ? 'bg-emerald-500'
     : /overdue|cancel|reject|lost|failed/i.test(status) ? 'bg-orange-600'
-    : /pending|progress|revision|scheduled/i.test(status) ? 'bg-amber-500' : 'bg-zinc-400'
+    : /pending|progress|revision|scheduled|payment due/i.test(status) ? 'bg-amber-500' : 'bg-zinc-400'
   return (
     <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border bg-card px-2 py-0.5 text-[11px] font-medium capitalize text-foreground">
       <span className={cn('size-1.5 shrink-0 rounded-full', tone)} />{status}

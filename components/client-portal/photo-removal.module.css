@@ -1,0 +1,45 @@
+.scene {
+  position: relative;
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  place-items: center;
+}
+.scene > span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  inset: 0;
+}
+.scene .photo {
+  opacity: 0;
+}
+.scene[data-phase="removing"] .bin {
+  transform: translateY(2px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scene[data-phase="removing"] .photo {
+    animation: discard-photo .68s ease-in both;
+  }
+  .scene[data-phase="removing"] .bin {
+    animation: catch-photo .68s ease-out both;
+  }
+  .scene[data-phase="removed"] .done {
+    animation: removal-check .3s ease-out both;
+  }
+}
+@keyframes discard-photo {
+  0% { opacity: 0; transform: translate(0, -4px) scale(.8); }
+  33% { opacity: 1; transform: translate(-9px, -9px) rotate(-17deg) scale(.8); }
+  78%, 100% { opacity: 0; transform: translate(0, 3px) rotate(14deg) scale(.4); }
+}
+@keyframes catch-photo {
+  0%, 55% { transform: translateY(3px); }
+  80% { transform: translateY(3px) scale(.87); }
+  100% { transform: translateY(2px); }
+}
+@keyframes removal-check {
+  from { opacity: .55; transform: scale(.75); }
+  to { opacity: 1; transform: scale(1); }
+}
