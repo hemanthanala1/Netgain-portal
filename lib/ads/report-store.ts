@@ -366,10 +366,6 @@ export async function replaceReportRecord(
   const existing = await fetchReportById(id)
   if (!existing) throw new Error('Report not found to replace')
 
-  // Remove old file from storage if path changed
-  if (existing.storage_path && existing.storage_path !== newReportData.storage_path) {
-    await deleteReportFile(existing.storage_path)
-  }
 
   const now = new Date().toISOString()
   if (isLiveSupabaseAvailable && supabaseAdmin) {
@@ -399,6 +395,10 @@ export async function replaceReportRecord(
       throw new Error(`Failed to replace report: ${error?.message || 'Unknown error'}`)
     }
 
+    if (existing.storage_path && existing.storage_path !== newReportData.storage_path) {
+      await deleteReportFile(existing.storage_path)
+    }
+
     await recordAdsAudit(
       'report_replaced',
       id,
@@ -417,6 +417,9 @@ export async function replaceReportRecord(
     updated_at: now
   }
   inMemoryReports.set(id, updated)
+  if (existing.storage_path && existing.storage_path !== newReportData.storage_path) {
+    await deleteReportFile(existing.storage_path)
+  }
 
   await recordAdsAudit(
     'report_replaced',
@@ -429,3 +432,4 @@ export async function replaceReportRecord(
 
   return updated
 }
+

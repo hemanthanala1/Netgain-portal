@@ -1191,8 +1191,8 @@ function ReportsPageContent() {
                 tabletColumns={['report_name', 'clientName', 'visibility', 'spend', 'actions']}
                 compact={row => ({
                   title: row.report_name,
-                  subtitle: [row.clientName, formatDate(row.period_end || row.created_at)].join(' · '),
-                  value: formatCurrency(row.spend),
+                  subtitle: [row.platform === 'google' ? 'Google Ads' : 'Meta Ads', row.clientName, formatDate(row.period_end || row.created_at)].join(' · '),
+                  value: formatters.inr2(row.summary_metrics?.spend ?? null, row.currency || '₹'),
                   status: row.visibility,
                 })}
                 filterDefs={[
@@ -1212,7 +1212,7 @@ function ReportsPageContent() {
                       <Link className="block truncate font-semibold hover:underline" title={r.report_name} href={`/reports/${r.id}`}>{r.report_name}</Link>
                       <p title={r.file_name} className="truncate text-[11px] text-muted-foreground">
                         {r.period_start && r.period_end ? r.period_start + ' – ' + r.period_end : formatDate(r.created_at)}
-                        {r.file_name && ' · ' + r.file_name}
+                        {r.platform === 'google' ? ' · Google Ads' : ' · Meta Ads'}{Number(r.summary_metrics?.sourceCount) > 1 && ` · ${r.summary_metrics.sourceCount} files`}
                       </p>
                     </div>
                   ) },
@@ -1223,9 +1223,9 @@ function ReportsPageContent() {
                     </div>
                   ) },
                   { header: 'Platform', accessor: 'platform', cell: r => <Badge variant="secondary" className="capitalize">{r.platform}</Badge> },
-                  { header: 'Impressions', accessor: 'impressions', sortable: true, className: 'text-right', cell: r => formatters.int(r.impressions) },
+                  { header: 'Impressions', accessor: 'impressions', sortable: true, className: 'text-right', cell: r => formatters.int(r.summary_metrics?.impressions ?? null) },
                   { header: 'Clicks / CTR', accessor: 'clicks', className: 'text-right', cell: r => (
-                    <div>{formatters.int(r.clicks)}<p className="text-[11px] text-muted-foreground">{Number(r.summary_metrics?.ctr || 0).toFixed(2)}%</p></div>
+                    <div>{formatters.int(r.summary_metrics?.clicks ?? null)}<p className="text-[11px] text-muted-foreground">{formatters.pct(r.summary_metrics?.ctr ?? null)}</p></div>
                   ) },
                   { header: 'ROAS', accessor: 'roas', className: 'text-right', cell: r => r.roas ? r.roas.toFixed(2) + 'x' : '–' },
                   { header: 'Status', accessor: 'visibility', sortable: true, cell: r => (
@@ -1235,7 +1235,7 @@ function ReportsPageContent() {
                       {togglingReportId === r.id ? <Loader2 className="size-4 animate-spin" /> : <StatusPill status={r.visibility} />}
                     </button>
                   ) },
-                  { header: 'Spend', accessor: 'spend', sortable: true, className: 'text-right', cell: r => <strong>{formatCurrency(r.spend)}</strong> },
+                  { header: 'Spend', accessor: 'spend', sortable: true, className: 'text-right', cell: r => <strong>{formatters.inr2(r.summary_metrics?.spend ?? null, r.currency || '₹')}</strong> },
                   { header: 'Actions', accessor: 'actions', className: 'text-right', cell: r => (
                       <div className="flex items-center justify-end gap-1">
                         <Button
@@ -1356,3 +1356,4 @@ export default function ReportsPage() {
     </Suspense>
   )
 }
+

@@ -28,13 +28,11 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
-  Calendar,
-  Layers,
-  ChevronRight,
-  Eye,
-  FileText
+  Layers
 } from '@/components/ui/icons'
 import { formatters } from '@/lib/ads/aggregator'
+import { GOOGLE_KIND_LABELS } from '@/lib/ads/google-report'
+import type { GoogleReportKind } from '@/lib/ads/types'
 import { supabase } from '@/lib/supabase'
 
 interface UploadReportModalProps {
@@ -55,7 +53,9 @@ export function UploadReportModal({
   const { clients, loading: loadingClients } = useCRMClients()
   const { toast } = useToast()
 
-  const [file, setFile] = useState<File | null>(null)
+  const [files, setFiles] = useState<File[]>([])
+  const file = files[0]
+  const previewRequest = useRef(0)
   const [dragging, setDragging] = useState(false)
   const [imported, setImported] = useState<number | null>(null)
   const [clientId, setClientId] = useState<string>(replaceReport?.clientId || defaultClientId || '')
@@ -91,7 +91,12 @@ export function UploadReportModal({
           setClientId(defaultClientId)
         }
       } else {
-        setFile(null)
+        setFiles([])
+        previewRequest.current++
+        setPeriodStart('')
+        setPeriodEnd('')
+        setReportName('')
+        setPlatform('meta')
         setImported(null)
         setDragging(false)
         setValidationError(null)
@@ -108,11 +113,13 @@ export function UploadReportModal({
   }, [open, replaceReport, defaultClientId])
 
   // File selection handler
-  const handleFileChange = async (selectedFile: File | null) => {
-    if (!selectedFile) return
+  const handleFileChange = async (selectedFiles: File[]) => {
+    if (!selectedFiles.length) return
+    const selectedFile = selectedFiles[0]
+    if (platform === 'meta' && selectedFiles.length > 1) { setValidationError('Choose one Meta export, or select Google Ads for multiple files.'); return }
     setAvailableSheets([])
     setSelectedSheet('')
-    setFile(selectedFile)
+    setFiles(selectedFiles)
     setValidationError(null)
     setPreviewData(null)
 
@@ -123,17 +130,20 @@ export function UploadReportModal({
     }
 
     // Trigger pre-upload parse & preview
-    await runPreview(selectedFile, undefined)
+    await runPreview(selectedFiles, undefined)
   }
 
   // Pre-upload validation & preview request
-  const runPreview = async (fileToPreview: File, sheetName?: string) => {
+  const runPreview = async (filesToPreview: File[], sheetName?: string) => {
+    const requestId=++previewRequest.current
+    setPreviewData(null)
     setValidating(true)
     setValidationError(null)
 
     try {
       const fd = new FormData()
-      fd.append('file', fileToPreview)
+      filesToPreview.forEach(f=>fd.append('file', f))
+      fd.append('platform', platform)
       if (sheetName) fd.append('sheetName', sheetName)
 
       const session = (await supabase.auth.getSession()).data.session
@@ -154,17 +164,18 @@ export function UploadReportModal({
         throw new Error(data.error || 'Failed to inspect file')
       }
 
+      if(requestId!==previewRequest.current) return
       setPreviewData(data)
       if (data.sheets && data.sheets.length > 0) {
         setAvailableSheets(data.sheets)
         setSelectedSheet(data.activeSheet || data.sheets[0].name)
       }
-      if (data.periodStart && !periodStart) setPeriodStart(data.periodStart)
-      if (data.periodEnd && !periodEnd) setPeriodEnd(data.periodEnd)
+      setPeriodStart(data.periodStart || '')
+      setPeriodEnd(data.periodEnd || '')
     } catch (err: any) {
-      setValidationError(err.message || 'File validation failed.')
+      if(requestId===previewRequest.current) setValidationError(err.message || 'File validation failed.')
     } finally {
-      setValidating(false)
+      if(requestId===previewRequest.current) setValidating(false)
     }
   }
 
@@ -172,7 +183,7 @@ export function UploadReportModal({
   const handleSheetChange = async (newSheet: string) => {
     setSelectedSheet(newSheet)
     if (file) {
-      await runPreview(file, newSheet)
+      await runPreview(files, newSheet)
     }
   }
 
@@ -180,7 +191,7 @@ export function UploadReportModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (!file) {
+    if (!file || !previewData || validating || validationError) {
       toast({ title: 'File Required', description: 'Please choose a report file to upload.', variant: 'destructive' })
       return
     }
@@ -196,7 +207,7 @@ export function UploadReportModal({
     setSubmitting(true)
     try {
       const fd = new FormData()
-      fd.append('file', file)
+      files.forEach(f=>fd.append('file', f))
       fd.append('clientId', clientId)
       fd.append('reportName', reportName.trim())
       fd.append('platform', platform)
@@ -254,7 +265,7 @@ export function UploadReportModal({
           <div className="flex flex-col items-center gap-3 py-8 text-center" role="status">
             <UploadMotion spreadsheet phase={submitting ? 'busy' : 'success'} detail={submitting ? 'Importing' : undefined} rows={imported ?? undefined} />
             <p className="flex items-center gap-2 font-semibold">{submitting ? <><Loader2 className="size-4 animate-spin text-orchid" />Uploading files</> : 'Import successful'}</p>
-            <p className="max-w-full break-words text-sm text-muted-foreground">{file?.name}{imported !== null && <> &middot; {formatters.int(imported)} rows imported</>}</p>
+            <p className="max-w-full break-words text-sm text-muted-foreground">{files.length > 1 ? `${files.length} source files` : file?.name}{imported !== null && <> &middot; {formatters.int(imported)} rows imported</>}</p>
             {!submitting && <Button onClick={() => onOpenChange(false)}>Done</Button>}
           </div>
         ) : <form onSubmit={handleSubmit} className="space-y-4 pt-2">
@@ -284,15 +295,13 @@ export function UploadReportModal({
               <Label htmlFor="platform" className="text-xs font-semibold">
                 Platform
               </Label>
-              <Select value={platform} onValueChange={setPlatform}>
+              <Select value={platform} disabled={validating} onValueChange={v=>{ setPlatform(v); setFiles([]); setPreviewData(null); setValidationError(null); setAvailableSheets([]); setSelectedSheet(''); setPeriodStart(''); setPeriodEnd('') }}>
                 <SelectTrigger id="platform" className="text-xs h-9 bg-background">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="meta">Meta Ads</SelectItem>
-                  <SelectItem value="google" disabled>
-                    Google Ads (Phase 2)
-                  </SelectItem>
+                  <SelectItem value="google">Google Ads</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -315,13 +324,14 @@ export function UploadReportModal({
           {/* File Dropzone */}
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold">
-              Report File (.csv, .tsv, .xlsx, .xls) <span className="text-red-500">*</span>
+              {platform === 'google' ? 'Report files (up to 8)' : 'Report file'} <span className="text-red-500">*</span>
             </Label>
             <input
               ref={fileInputRef}
               type="file"
               accept=".csv,.tsv,.txt,.xlsx,.xls,.xlsm"
-              onChange={e => { void handleFileChange(e.target.files?.[0] || null); e.target.value = '' }}
+              multiple={platform === 'google'}
+              onChange={e => { void handleFileChange(Array.from(e.target.files || [])); e.target.value = '' }}
               className="hidden"
             />
             <Button
@@ -335,8 +345,7 @@ export function UploadReportModal({
               onDrop={(e) => {
                 e.preventDefault()
                 setDragging(false)
-                const dropped = e.dataTransfer.files?.[0]
-                if (dropped) handleFileChange(dropped)
+                if (!validating) void handleFileChange(Array.from(e.dataTransfer.files || []))
               }}
               className={`h-auto w-full flex-col whitespace-normal p-5 rounded-xl border-2 border-dashed transition-all text-center disabled:opacity-100 ${
                 dragging ? 'border-orchid bg-orchid/5' : validationError ? 'border-destructive/60' : 'border-border hover:border-orchid/60 bg-muted/20'
@@ -346,9 +355,9 @@ export function UploadReportModal({
                 detail={validating ? 'Checking' : previewData ? formatters.int(previewData.rowCount) + ' rows' : ''} />
               {file ? (
                 <span className="block">
-                  <span className="block text-xs font-bold text-foreground truncate max-w-sm mx-auto">{file.name}</span>
+                  <span className="block text-xs font-bold text-foreground truncate max-w-sm mx-auto">{files.length > 1 ? `${files.length} exports selected` : file.name}</span>
                   <span className="block text-[11px] text-muted-foreground mt-0.5">
-                    {validating ? 'Checking file…' : 'Click or drop a new file to replace'}
+                    {validating ? 'Checking file…' : 'Click or drop files to replace selection'}
                   </span>
                 </span>
               ) : (
@@ -356,12 +365,19 @@ export function UploadReportModal({
                   <span className="block text-sm font-semibold text-foreground">Upload files</span>
                   <span className="block text-xs text-muted-foreground">Drag and drop your files here, or <span className="text-orchid">click to select</span></span>
                   <span className="block text-[11px] text-muted-foreground mt-0.5">
-                    Supports CSV, TSV, and Excel spreadsheets (.xlsx, .xls)
+                    {platform === 'google' ? 'Select Basic Reporting, Keywords, Audiences and Auction insights together. Use the same account and date range.' : 'Supports CSV, TSV, and Excel spreadsheets (.xlsx, .xls)'}
                   </span>
                 </span>
               )}
             </Button>
           </div>
+
+          {files.length > 1 && <div className="space-y-1 rounded-lg border p-2">
+            {files.map((f,i)=><div key={i} className="flex items-center justify-between gap-2 text-xs">
+              <span className="min-w-0 truncate" title={f.name}>{f.name}</span>
+              <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0" disabled={validating} onClick={()=>{const remaining=files.filter((_,j)=>i!==j); setFiles(remaining); setAvailableSheets([]); setSelectedSheet(''); void runPreview(remaining)}}>Remove</Button>
+            </div>)}
+          </div>}
 
           {/* Excel Worksheet Selector (when multiple sheets found) */}
           {availableSheets.length > 1 && (
@@ -429,16 +445,22 @@ export function UploadReportModal({
                 </div>
                 <div className="p-2 rounded bg-background/80 border border-border">
                   <span className="text-[10px] text-muted-foreground block font-sans">
-                    {previewData.efficiencyMetric?.resLabel || 'Leads'}
+                    {platform === 'google' ? 'Conversions' : 'Leads / results'}
                   </span>
                   <span className="font-bold text-foreground">
-                    {formatters.int(previewData.summary.leads || previewData.summary.results)}
+                    {formatters.int(platform === 'google' ? previewData.summary.conversions : previewData.summary.leads ?? previewData.summary.results)}
                   </span>
                 </div>
               </div>
 
+              {previewData.sources?.map((source:{name:string;kind:GoogleReportKind;rows:number;primary:boolean},i:number)=>
+                <div key={i} className="flex flex-wrap items-center justify-between gap-1 rounded-md border bg-background p-2">
+                  <span className="min-w-0 break-all font-medium text-foreground">{source.name}</span>
+                  <span className="text-muted-foreground">{GOOGLE_KIND_LABELS[source.kind]} · {formatters.int(source.rows)} rows{source.primary ? ' · Overview source' : ''}</span>
+                </div>)}
+              {previewData.warnings?.map((warning:string)=><p key={warning} className="text-xs text-amber-700 dark:text-amber-300">{warning}</p>)}
               <p className="text-[10px] text-muted-foreground">
-                Mapped {previewData.mappedFieldCount} standard Meta fields. Reporting period:{' '}
+                Mapped {previewData.mappedFieldCount} standard performance fields. Reporting period:{' '}
                 {previewData.periodStart ? formatters.date(previewData.periodStart) : 'N/A'} to{' '}
                 {previewData.periodEnd ? formatters.date(previewData.periodEnd) : 'N/A'}.
               </p>
@@ -500,7 +522,7 @@ export function UploadReportModal({
             <Button
               type="submit"
               size="sm"
-              disabled={!file || !clientId || submitting || validating || Boolean(validationError)}
+              disabled={!file || !previewData || !clientId || submitting || validating || Boolean(validationError)}
               className="text-xs font-bold gap-1.5"
             >
               {submitting ? (
@@ -521,3 +543,4 @@ export function UploadReportModal({
     </Dialog>
   )
 }
+

@@ -74,6 +74,7 @@ import {
   parseTargetRange
 } from '@/lib/ads/aggregator'
 import { META_FIELDS } from '@/lib/ads/fields'
+import { GoogleAdsDashboard } from './google-ads-dashboard'
 
 interface AdsDashboardProps {
   reportData: ParsedAdsReportData
@@ -145,7 +146,14 @@ function buildCampaignGroups(
   })
 }
 
-export function AdsDashboard({
+export function AdsDashboard(props: AdsDashboardProps) {
+  if (props.reportData.google) {
+    return <GoogleAdsDashboard key={props.reportId || props.reportData.meta.name} bundle={props.reportData.google} reportTitle={props.reportTitle} clientName={props.clientName} downloadUrl={props.downloadUrl} />
+  }
+  return <MetaAdsDashboard {...props} />
+}
+
+function MetaAdsDashboard({
   reportData,
   reportTitle,
   clientName,
@@ -436,7 +444,7 @@ export function AdsDashboard({
               onClick={async () => {
                 setDownloadingRaw(true)
                 try {
-                  await downloadAuthorizedFile(downloadUrl, reportTitle ? `${reportTitle}.xlsx` : undefined)
+                  await downloadAuthorizedFile(downloadUrl)
                 } catch (err: any) {
                   toast({ title: 'Download Failed', description: err?.message || 'Unable to download report file.', variant: 'destructive' })
                 } finally {
@@ -813,26 +821,6 @@ function OverviewSection({
 
   return (
     <div className="space-y-6">
-      {/* ── Funnel Visualization ── */}
-      {funnelStages.length >= 2 && (
-        <Card className="border-border bg-card shadow-sm overflow-hidden">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base font-bold flex items-center justify-between">
-              <span>Performance Conversion Funnel</span>
-              <span className="text-xs font-normal text-muted-foreground">
-                {funnelStages.map((s) => s.label).join(' → ')}
-              </span>
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Visualizes audience progression and cost efficiency across each customer journey stage.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="pt-2">
-            <FunnelSvg stages={funnelStages} currency={currency} />
-          </CardContent>
-        </Card>
-      )}
-
       {/* ── Key Figures (KPI Grid) ── */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
         {has.spend && (
@@ -977,7 +965,35 @@ function OverviewSection({
             />
           </>
         )}
+        {has.engagements && <KPICard label="Engagements" value={formatters.int(filteredTotal.engagements)} sub="Post and page engagement" />}
+        {has.engagements && has.spend && filteredTotal.engagements > 0 && <KPICard label="Cost / engagement" value={formatters.inr2(filteredTotal.spend / filteredTotal.engagements, currency)} sub="Spend / engagements" />}
+        {has.video && <KPICard label="Video plays" value={formatters.int(filteredTotal.video)} sub="Reported video events" />}
+        {has.messages && <KPICard label="Conversations started" value={formatters.int(filteredTotal.messages)} sub="Messaging results" />}
+        {has.messages && has.spend && filteredTotal.messages > 0 && <KPICard label="Cost / conversation" value={formatters.inr2(filteredTotal.spend / filteredTotal.messages, currency)} sub="Spend / conversations" />}
+        {has.leads && filteredTotal.clicks != null && filteredTotal.clicks > 0 && <KPICard label="Click-to-lead rate" value={formatters.pct(filteredTotal.leads / filteredTotal.clicks * 100)} sub="Leads / clicks" />}
+        {has.purchases && filteredTotal.clicks != null && filteredTotal.clicks > 0 && <KPICard label="Click-to-purchase rate" value={formatters.pct(filteredTotal.purchases / filteredTotal.clicks * 100)} sub="Purchases / clicks" />}
+        {has.revenue && <KPICard label="Conversion value" value={formatters.inr2(filteredTotal.revenue, currency)} sub="Reported purchase value" />}
       </div>
+
+      {/* ── Funnel Visualization ── */}
+      {funnelStages.length >= 2 && (
+        <Card className="border-border bg-card shadow-sm overflow-hidden">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base font-bold flex items-center justify-between">
+              <span>Performance Conversion Funnel</span>
+              <span className="text-xs font-normal text-muted-foreground">
+                {funnelStages.map((s) => s.label).join(' → ')}
+              </span>
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Visualizes audience progression and cost efficiency across each customer journey stage.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-2">
+            <FunnelSvg stages={funnelStages} currency={currency} />
+          </CardContent>
+        </Card>
+      )}
 
       {/* ── Efficiency Highlights Strip ── */}
       {highlights.length > 0 && (
@@ -2029,7 +2045,7 @@ function KPICard({
       <CardContent className="p-3.5">
         <p className="text-[11px] text-muted-foreground font-semibold tracking-tight">{label}</p>
         <p
-          className={`text-xl sm:text-2xl font-black tracking-tight mt-1 truncate ${
+          className={`text-xl sm:text-2xl font-semibold tabular-nums tracking-tight mt-1 break-words ${
             targetClass === 'good'
               ? 'text-emerald-600 dark:text-emerald-400'
               : targetClass === 'bad'
@@ -2043,8 +2059,9 @@ function KPICard({
         >
           {value}
         </p>
-        {sub && <p className="text-[10px] text-muted-foreground mt-0.5 truncate">{sub}</p>}
+        {sub && <p className="text-xs text-muted-foreground mt-0.5 leading-snug">{sub}</p>}
       </CardContent>
     </Card>
   )
 }
+

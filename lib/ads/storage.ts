@@ -55,12 +55,12 @@ export async function uploadReportFile(
         })
 
       if (error) {
-        console.warn('[Ads Storage] Supabase upload failed, falling back to secure local:', error.message)
+        return { success: false, storageType: 'supabase', error: error.message }
       } else {
         return { success: true, storageType: 'supabase' }
       }
     } catch (err: any) {
-      console.warn('[Ads Storage] Supabase upload error:', err.message)
+      return { success: false, storageType: 'supabase', error: err.message || 'Upload failed' }
     }
   }
 
@@ -136,3 +136,4 @@ export async function deleteReportFile(storagePath: string): Promise<boolean> {
 
   return true
 }
+

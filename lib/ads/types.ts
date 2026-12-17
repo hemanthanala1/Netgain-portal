@@ -116,6 +116,7 @@ export interface ParsedAdsReportData {
   dateList: string[]
   rawRows: (string | number | null)[][]
   currency: string
+  google?: GoogleReportBundle
   isSample?: boolean
   meta: {
     source: 'file' | 'sample' | 'paste'
@@ -277,4 +278,32 @@ export interface AuthenticatedStaff {
   email: string
   role: string
   permissions: string[]
+}
+
+
+/** Google templates are different views of the same ad delivery, not additive datasets. */
+export type GoogleReportKind = 'performance' | 'keywords' | 'search-terms' | 'audiences' | 'auction' | 'demographics' | 'devices' | 'locations' | 'placements'
+export type GoogleMetric = 'spend' | 'impressions' | 'clicks' | 'conversions' | 'value' | 'interactions' | 'viewThrough'
+export interface GoogleInsightRow {
+  label: string
+  campaign: string
+  adGroup: string
+  date: string
+  metrics: Partial<Record<GoogleMetric, number>>
+  details: Record<string, string>
+}
+export interface GoogleInsightDataset {
+  name: string
+  kind: GoogleReportKind
+  currency: string
+  periodStart: string | null
+  periodEnd: string | null
+  overlapRisk?: boolean
+  metrics: GoogleMetric[]
+  rows: GoogleInsightRow[]
+}
+export interface GoogleReportBundle {
+  datasets: GoogleInsightDataset[]
+  primaryIndex: number
+  warnings: string[]
 }

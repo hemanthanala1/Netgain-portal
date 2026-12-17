@@ -152,13 +152,13 @@ function PerformanceReportDetailContent({ id }: { id: string }) {
     <div className="space-y-6">
       {/* ── Top Bar with Back and Publication Controls ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-4">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Button variant="outline" size="sm" asChild className="text-xs h-8 gap-1.5">
             <Link href="/reports?tab=performance">
               <ArrowLeft className="h-3.5 w-3.5" /> Back to Reports
             </Link>
           </Button>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold text-foreground">{clientName}</span>
             {report.client?.business && (
               <span className="text-xs text-muted-foreground">({report.client.business})</span>
@@ -176,7 +176,7 @@ function PerformanceReportDetailContent({ id }: { id: string }) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {canManage && (
             <Button
               variant={report.published_to_client ? 'outline' : 'default'}
@@ -202,10 +202,17 @@ function PerformanceReportDetailContent({ id }: { id: string }) {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => window.open(downloadUrl, '_blank')}
+            onClick={async () => {
+              try {
+                const { downloadAuthorizedFile } = await import('@/lib/download-helper')
+                await downloadAuthorizedFile(downloadUrl, report.file_name)
+              } catch (err: any) {
+                toast({ title: 'Download Failed', description: err.message || 'Unable to download the source files.', variant: 'destructive' })
+              }
+            }}
             className="text-xs h-8 font-semibold gap-1.5"
           >
-            <Download className="h-3.5 w-3.5 text-primary" /> Download Raw File
+            <Download className="h-3.5 w-3.5 text-primary" /> Download Source Files
           </Button>
         </div>
       </div>
@@ -222,7 +229,7 @@ function PerformanceReportDetailContent({ id }: { id: string }) {
           </span>
         </div>
         <div>
-          <span className="text-muted-foreground block text-[10px]">Source File</span>
+          <span className="text-muted-foreground block text-[10px]">Source File(s)</span>
           <span className="font-mono text-foreground block truncate mt-0.5" title={report.file_name}>
             {report.file_name} ({(report.file_size_bytes / 1024).toFixed(1)} KB)
           </span>
@@ -234,7 +241,7 @@ function PerformanceReportDetailContent({ id }: { id: string }) {
           </span>
         </div>
         <div>
-          <span className="text-muted-foreground block text-[10px]">Archived At</span>
+          <span className="text-muted-foreground block text-[10px]">Uploaded At</span>
           <span className="text-muted-foreground mt-0.5 block">
             {formatters.date(report.created_at.split('T')[0])} by {report.created_by || 'Admin'}
           </span>
@@ -268,4 +275,5 @@ export default function PerformanceReportDetailPage() {
     </Suspense>
   )
 }
+
 

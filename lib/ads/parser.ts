@@ -90,16 +90,20 @@ export function toISODate(v: any): string {
 
 export function parseDelimitedText(text: string): (string | number)[][] {
   text = String(text).replace(/^\uFEFF/, '')
-  const first = text.split(/\r?\n/, 1)[0] || ''
+  // Google exports may begin with a title and a quoted date range.
+  // Count only unquoted delimiters across candidate lines, rather than line one.
   let delim = ','
   let best = -1
-  ;['\t', ',', ';'].forEach((d) => {
-    const count = first.split(d).length - 1
-    if (count > best) {
-      best = count
-      delim = d
+  for (const d of [',', '\t', ';']) {
+    for (const line of text.split(/\r?\n/).slice(0, 20)) {
+      let count = 0, quoted = false
+      for (const c of line) {
+        if (c === '"') quoted = !quoted
+        else if (!quoted && c === d) count++
+      }
+      if (count > best) { best = count; delim = d }
     }
-  })
+  }
 
   const rows: string[][] = []
   let row: string[] = []
@@ -398,3 +402,4 @@ export function generateSampleAdsData(): { header: string[]; rows: any[][] } {
 
   return { header, rows }
 }
+
