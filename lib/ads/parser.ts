@@ -49,6 +49,7 @@ export function parseNumber(v: any): number | null {
   let s = String(v).trim()
   if (s === '' || s === '-' || s === '\u2013' || s === '\u2014' || /^n\/?a$/i.test(s)) return null
   s = s.replace(/[\u20B9$\u20AC\u00A3,\s%]|INR|USD|EUR|GBP/gi, '')
+  if (!s) return null
   if (/^\(.*\)$/.test(s)) s = '-' + s.slice(1, -1)
   const n = Number(s)
   return isFinite(n) ? n : null
@@ -90,16 +91,13 @@ export function toISODate(v: any): string {
 
 export function parseDelimitedText(text: string): (string | number)[][] {
   text = String(text).replace(/^\uFEFF/, '')
-  const first = text.split(/\r?\n/, 1)[0] || ''
-  let delim = ','
-  let best = -1
-  ;['\t', ',', ';'].forEach((d) => {
-    const count = first.split(d).length - 1
-    if (count > best) {
-      best = count
-      delim = d
-    }
-  })
+  // Google and LinkedIn exports often start with a report title and date range.
+  const lines = text.split(/\r?\n/, 40).map(line => line.replace(/"(?:[^"]|"")*"/g, ''))
+  const score = (separator: string) => lines.reduce((total, line) => {
+    const fields = line.split(separator)
+    return total + (fields.length > 1 ? fields.length : 0)
+  }, 0)
+  const delim = [',', '\t', ';'].sort((a, b) => score(b) - score(a))[0]
 
   const rows: string[][] = []
   let row: string[] = []

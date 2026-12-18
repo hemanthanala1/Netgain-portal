@@ -1923,7 +1923,7 @@ function CampaignStrategyPageContent() {
       if (session?.access_token) {
         headers['Authorization'] = `Bearer ${session.access_token}`
       }
-      const res = await fetch(`/api/ads/reports/${report.id}`, {
+      const res = await fetch(`/api/ads/reports/${report.id}?metadata=1`, {
         headers,
         credentials: 'include',
         cache: 'no-store'
@@ -3883,10 +3883,10 @@ function CampaignStrategyPageContent() {
                                 <TableBody>
                                   {projectPerfReports.map((r) => {
                                     const metrics = r.summary_metrics || {}
-                                    const spend = metrics.spend || 0
-                                    const clicks = metrics.clicks || 0
-                                    const ctr = metrics.ctr || 0
-                                    const leads = metrics.leads || metrics.results || 0
+                                    const spend = metrics.spend
+                                    const clicks = metrics.clicks
+                                    const ctr = metrics.ctr
+                                    const leads = metrics.leads
                                     return (
                                       <TableRow key={r.id} className="border-b border-border hover:bg-muted/30 transition-colors">
                                         <TableCell className="py-2.5 px-3 font-semibold text-foreground max-w-[240px]">
@@ -3918,14 +3918,14 @@ function CampaignStrategyPageContent() {
                                           )}
                                         </TableCell>
                                         <TableCell className="py-2.5 px-3 text-right font-semibold text-foreground">
-                                          {formatters.inr(spend, r.currency || '₹')}
+                                          {spend == null ? '—' : formatters.inr(spend, r.currency || '₹')}
                                         </TableCell>
                                         <TableCell className="py-2.5 px-3 text-right">
-                                          <div className="font-medium text-foreground">{formatters.int(clicks)}</div>
-                                          <div className="text-[10px] text-muted-foreground">{ctr.toFixed(2)}% CTR</div>
+                                          <div className="font-medium text-foreground">{clicks == null ? "—" : formatters.int(clicks)}</div>
+                                          <div className="text-[10px] text-muted-foreground">{ctr == null ? "—" : ctr.toFixed(2) + "% CTR"}</div>
                                         </TableCell>
                                         <TableCell className="py-2.5 px-3 text-right">
-                                          <div className="font-semibold text-emerald-700 dark:text-emerald-400">{formatters.int(leads)}</div>
+                                          <div className="font-semibold text-emerald-700 dark:text-emerald-400">{leads == null ? "—" : formatters.int(leads)}</div>
                                           {metrics.cpl ? (
                                             <div className="text-[10px] text-muted-foreground">{formatters.inr2(metrics.cpl, r.currency || '₹')} CPL</div>
                                           ) : metrics.cpr ? (
@@ -5202,7 +5202,7 @@ function CampaignStrategyPageContent() {
         onSuccess={(newReport) => {
           if (newReport) {
             setPerfReportsError(null)
-            setPerfReports(prev => [newReport, ...prev.filter(r => r.id !== newReport.id)])
+            setPerfReports(prev => [newReport, ...prev.filter(r => r.id !== newReport.id && r.id !== replacePerfTarget?.id)])
             const assignedToCurrentClient =
               (matchedClient?.id && newReport.client_id === matchedClient.id) ||
               (detailProject?.client && (
@@ -5221,16 +5221,16 @@ function CampaignStrategyPageContent() {
         }}
       />
 
-      {/* Delete Performance Report Dialog */}
+      {/* Archive Performance Report Dialog */}
       <Dialog open={!!deletePerfTarget} onOpenChange={(open) => !open && setDeletePerfTarget(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="text-base font-bold flex items-center gap-2 text-destructive">
-              <Trash2 className="h-4 w-4" /> Delete Performance Report
+              <Trash2 className="h-4 w-4" /> Archive Performance Report
             </DialogTitle>
           </DialogHeader>
           <p className="text-xs text-muted-foreground">
-            Are you sure you want to delete <span className="font-semibold text-foreground">{deletePerfTarget?.report_name}</span>? This will permanently remove all parsed metrics and delete the original upload.
+            Archive <span className="font-semibold text-foreground">{deletePerfTarget?.report_name}</span>? It will leave active analytics and the client portal. Versioned originals stay private.
           </p>
           <DialogFooter className="pt-2">
             <Button
@@ -5250,7 +5250,7 @@ function CampaignStrategyPageContent() {
               className="text-xs font-bold gap-1.5"
             >
               {deletingPerfReport ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-              Confirm Delete
+              Confirm Archive
             </Button>
           </DialogFooter>
         </DialogContent>

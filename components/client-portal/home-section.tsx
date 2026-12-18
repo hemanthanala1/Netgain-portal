@@ -18,7 +18,16 @@ import { DonutDistributionCard, StackedBarCard } from '@/components/ui/reference
 import { FilterRibbon, ReferencePageHeader, UnderlineTabs } from '@/components/ui/reference-header'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { UniversalTimeline } from '@/components/ui/version-timeline'
-import { formatters } from '@/lib/ads/aggregator'
+import { UnifiedShowcase } from '@/components/ads/unified-showcase'
+
+function display(value: number | null | undefined, key: string, currency = '') {
+  if (value == null || !Number.isFinite(value)) return '—'
+  const code = currency === '₹' ? 'INR' : currency
+  if (key === 'spend' && /^[A-Z]{3}$/.test(code)) {
+    return value.toLocaleString('en-IN', { style: 'currency', currency: code, maximumFractionDigits: 2, minimumFractionDigits: 0 })
+  }
+  return value.toLocaleString('en-IN', { maximumFractionDigits: 2 })
+}
 import { getClientProjectValueSummary } from '@/lib/client-project-value'
 import { calculateProjectProgress } from '@/lib/project-execution-types'
 import { cn, formatCurrency, formatDate } from '@/lib/utils'
@@ -75,7 +84,6 @@ export function HomeSection({
   clientSupportTickets,
   onNavigate,
   onOpenDoc,
-  onViewAdsReport,
   onOpenAuditReports,
 }: HomeSectionProps) {
   const [overviewSubTab, setOverviewSubTab] = useState<string>('summary')
@@ -312,34 +320,21 @@ export function HomeSection({
           }
         })
 
-        const adsTotals = adsReports.reduce(
-          (acc, r) => {
-            const sm = r.summary_metrics || {}
-            acc.spend += Number(sm.spend || 0)
-            acc.impressions += Number(sm.impressions || 0)
-            acc.clicks += Number(sm.clicks || 0)
-            acc.results += Number(sm.results || sm.leads || sm.purchases || 0)
-            return acc
-          },
-          { spend: 0, impressions: 0, clicks: 0, results: 0 }
-        )
-        const avgCtr = adsTotals.impressions > 0 ? (adsTotals.clicks / adsTotals.impressions) * 100 : 0
-        const avgCpr = adsTotals.results > 0 ? adsTotals.spend / adsTotals.results : 0
-
-        const campaignBarPoints = adsReports.slice(0, 6).map((r) => {
+        const campaigns = adsReports.filter(r => r.summary_metrics?.spend != null && ['₹', 'INR'].includes(r.currency))
+        const campaignBarPoints = campaigns.slice(0, 6).map((r) => {
           const sm = r.summary_metrics || {}
           const spend = Number(sm.spend || 0)
-          const clicks = Number(sm.clicks || 0)
+          const clicks = display(sm.clicks, 'clicks')
           return {
             label: (r.report_name || 'Campaign').slice(0, 12),
             primary: spend,
             secondary: 0,
             displayValue: formatCurrency(spend),
-            tooltipDetail: `${clicks.toLocaleString()} clicks · ${Number(sm.results || sm.leads || 0).toLocaleString()} results`,
+            tooltipDetail: `${clicks} clicks · ${display(sm.results ?? sm.leads, 'results')} results`,
           }
         })
 
-        const activeBiMode = biChartMode === 'campaigns' && adsReports.length > 0 ? 'campaigns' : 'pipeline'
+        const activeBiMode = biChartMode === 'campaigns' && campaigns.length > 0 ? 'campaigns' : 'pipeline'
         const docCategoryColors = ['#10B981', '#FA6528', '#27272A', '#E03E36']
         const docCategorySlices = docTypesOrder
           .map((t, idx) => {
@@ -387,10 +382,10 @@ export function HomeSection({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
               <StackedBarCard
                 className="lg:col-span-8"
-                title={activeBiMode === 'campaigns' ? 'Ad spend by published campaign' : 'Project value by document type'}
+                title={activeBiMode === 'campaigns' ? 'Ad spend by source file (INR)' : 'Project value by document type'}
                 subtitle={
                   activeBiMode === 'campaigns'
-                    ? `${formatCurrency(adsTotals.spend)} total ad spend across ${adsReports.length} report(s)`
+                    ? 'File totals may overlap. See Reports for combined spend.'
                     : `${formatCurrency(totalPaidAmount + totalPendingAmount)} invoiced across ${docs.filter(d => d.type === 'Invoice').length} invoices`
                 }
                 primaryLabel={activeBiMode === 'campaigns' ? 'Ad Spend' : 'Accepted / Settled'}
@@ -398,12 +393,12 @@ export function HomeSection({
                 data={activeBiMode === 'campaigns' ? campaignBarPoints : pipelineByType}
                 valueFormatter={(v) => formatCurrency(v)}
                 rightSlot={
-                  adsReports.length > 0 ? (
+                  campaigns.length > 0 ? (
                     <Select value={biChartMode} onValueChange={(v) => setBiChartMode(v as 'pipeline' | 'campaigns')}>
                       <SelectTrigger className="h-7 w-36 text-[11px] border-border bg-card shadow-none"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="pipeline">By Document Type</SelectItem>
-                        <SelectItem value="campaigns">By Ad Campaign</SelectItem>
+                        <SelectItem value="campaigns">By source file</SelectItem>
                       </SelectContent>
                     </Select>
                   ) : undefined
@@ -440,44 +435,25 @@ export function HomeSection({
                     <div className="py-8 text-center border border-dashed border-border rounded-xl space-y-1.5">
                       <BarChart3 className="h-6 w-6 text-muted-foreground mx-auto" />
                       <p className="text-xs font-medium text-foreground">No campaign reports published yet</p>
-                      <p className="text-[11px] text-muted-foreground">Published Meta & Google Ads reports will appear here automatically.</p>
+                      <p className="text-[11px] text-muted-foreground">Published ad reports will appear here automatically.</p>
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                        <div className="p-2.5 rounded-lg bg-muted/60 border border-border/70">
-                          <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Ad Spend</p>
-                          <p className="text-sm font-semibold text-foreground tabular-nums-lining mt-1">{formatCurrency(adsTotals.spend)}</p>
-                        </div>
-                        <div className="p-2.5 rounded-lg bg-muted/60 border border-border/70">
-                          <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Impressions</p>
-                          <p className="text-sm font-semibold text-foreground tabular-nums-lining mt-1">{adsTotals.impressions.toLocaleString()}</p>
-                        </div>
-                        <div className="p-2.5 rounded-lg bg-muted/60 border border-border/70">
-                          <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Results</p>
-                          <p className="text-sm font-semibold text-lime-text tabular-nums-lining mt-1">{adsTotals.results.toLocaleString()}</p>
-                        </div>
-                        <div className="p-2.5 rounded-lg bg-muted/60 border border-border/70">
-                          <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Avg CTR / CPR</p>
-                          <p className="text-sm font-semibold text-foreground tabular-nums-lining mt-1">
-                            {avgCtr.toFixed(2)}%{avgCpr > 0 ? ` · ${formatters.inr2(avgCpr)}` : ''}
-                          </p>
-                        </div>
-                      </div>
+                      <UnifiedShowcase key={adsReports[0].id} reportId={adsReports[0].id} clientView compact />
                       <div className="divide-y divide-border/70 border border-border/70 rounded-lg">
                         {adsReports.slice(0, 3).map((rep) => {
                           const sm = rep.summary_metrics || {}
                           return (
                             <div
                               key={rep.id}
-                              onClick={() => { onNavigate('workspace-reports'); void onViewAdsReport(rep.id) }}
+                              onClick={() => onNavigate('workspace-reports')}
                               className="px-3 py-2 flex items-center justify-between gap-2 hover:bg-muted/50 cursor-pointer text-xs"
                             >
                               <div className="min-w-0">
                                 <p className="font-medium text-foreground truncate">{rep.report_name}</p>
-                                <p className="text-[10.5px] text-muted-foreground">{rep.platform || 'Ads'} · {Number(sm.clicks || 0).toLocaleString()} clicks</p>
+                                <p className="text-[10.5px] text-muted-foreground">{rep.platform || 'Ads'} · {display(sm.clicks, 'clicks')} clicks</p>
                               </div>
-                              <span className="font-semibold tabular-nums-lining text-foreground shrink-0">{formatCurrency(Number(sm.spend || 0))}</span>
+                              <span className="font-semibold tabular-nums-lining text-foreground shrink-0">{display(sm.spend, 'spend', rep.currency)}</span>
                             </div>
                           )
                         })}

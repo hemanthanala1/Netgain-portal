@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(request: NextRequest) {
   try {
-    const { user, errorResponse } = await authenticateStaffRequest(request, 'ads')
+    const { user, errorResponse } = await authenticateStaffRequest(request, 'ads:read')
     if (errorResponse) return errorResponse
 
     const { searchParams } = new URL(request.url)

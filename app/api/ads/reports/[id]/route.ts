@@ -14,7 +14,7 @@ export async function GET(
 ) {
   const params = await paramsPromise
   try {
-    const { user, errorResponse } = await authenticateStaffRequest(request, 'ads')
+    const { user, errorResponse } = await authenticateStaffRequest(request, 'ads:read')
     if (errorResponse) return errorResponse
 
     const reportId = params.id
@@ -30,7 +30,7 @@ export async function GET(
     return NextResponse.json(
       {
         success: true,
-        report
+        report: request.nextUrl.searchParams.has('metadata') ? { ...report, parsed_data: undefined } : report
       },
       {
         headers: {
@@ -53,7 +53,7 @@ export async function PATCH(
 ) {
   const params = await paramsPromise
   try {
-    const { user, errorResponse } = await authenticateStaffRequest(request, 'ads')
+    const { user, errorResponse } = await authenticateStaffRequest(request, 'ads:create')
     if (errorResponse) return errorResponse
 
     const reportId = params.id
@@ -94,7 +94,7 @@ export async function PATCH(
         }
       }
       return NextResponse.json(
-        { success: true, report: updated },
+        { success: true, report: updated && { ...updated, parsed_data: undefined } },
         { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
       )
     }
@@ -115,7 +115,7 @@ export async function DELETE(
 ) {
   const params = await paramsPromise
   try {
-    const { user, errorResponse } = await authenticateStaffRequest(request, 'ads')
+    const { user, errorResponse } = await authenticateStaffRequest(request, 'ads:create')
     if (errorResponse) return errorResponse
 
     const reportId = params.id

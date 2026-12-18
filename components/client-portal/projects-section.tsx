@@ -103,11 +103,9 @@ export function ProjectsWorkspaceSection({
   workspaceAnnouncements,
   adsReports,
   selectedAdsReport,
-  loadingAdsReport,
   clientReportsTab,
   setClientReportsTab,
   onSelectAdsReport,
-  onViewAdsReport,
   onRefreshWorkspace,
 }: ProjectsWorkspaceSectionProps) {
   const { toast } = useToast()
@@ -850,6 +848,7 @@ export function ProjectsWorkspaceSection({
               <ArrowLeft className="h-3.5 w-3.5" /> Back to Reports
             </Button>
             <AdsDashboard
+              clientView reportId={selectedAdsReport.id}
               reportData={selectedAdsReport.parsed_data}
               reportTitle={selectedAdsReport.report_name}
               clientName={session?.name}
@@ -893,68 +892,8 @@ export function ProjectsWorkspaceSection({
                     </p>
                   </Card>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {adsReports.map((r) => {
-                      const m = r.summary_metrics || {}
-                      return (
-                        <Card key={r.id} className="border-border bg-card hover:border-primary/40 transition-all shadow-sm">
-                          <CardHeader className="pb-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25 font-semibold">
-                                Performance Report
-                              </Badge>
-                              <span className="text-[11px] text-muted-foreground font-sans tabular-nums-lining">
-                                {r.period_start && r.period_end ? `${r.period_start} to ${r.period_end}` : 'Recent'}
-                              </span>
-                            </div>
-                            <CardTitle className="text-base font-bold text-foreground mt-1 truncate">
-                              {r.report_name}
-                            </CardTitle>
-                          </CardHeader>
-                          <CardContent className="space-y-4">
-                            <div className="grid grid-cols-3 gap-2 p-2.5 rounded-lg bg-muted/40 font-sans tabular-nums-lining text-xs">
-                              <div>
-                                <span className="text-[10px] text-muted-foreground block font-sans">Spend</span>
-                                <span className="font-bold text-foreground">{r.currency || '₹'}{Math.round(m.spend || 0).toLocaleString()}</span>
-                              </div>
-                              <div>
-                                <span className="text-[10px] text-muted-foreground block font-sans">Clicks</span>
-                                <span className="font-bold text-foreground">{(m.clicks || 0).toLocaleString()}</span>
-                              </div>
-                              <div>
-                                <span className="text-[10px] text-muted-foreground block font-sans">{m.leads ? 'Leads' : 'Results'}</span>
-                                <span className="font-bold text-foreground">{(m.leads || m.results || 0).toLocaleString()}</span>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <Button
-                                onClick={() => onViewAdsReport(r.id)}
-                                disabled={loadingAdsReport}
-                                className="flex-1"
-                              >
-                                {loadingAdsReport ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eye className="h-3.5 w-3.5" />}
-                                Open Performance Showcase
-                              </Button>
-                              <Button
-                                variant="outline"
-                                onClick={async () => {
-                                  try {
-                                    await downloadAuthorizedFile(`/api/ads/reports/${r.id}/download`, r.file_name || `${r.report_name}.xlsx`)
-                                  } catch (err: any) {
-                                    toast({ title: 'Download Failed', description: err?.message || 'Unable to download report.', variant: 'destructive' })
-                                  }
-                                }}
-                                className="text-muted-foreground hover:text-foreground"
-                                title="Download Raw File"
-                              >
-                                <Download className="h-3.5 w-3.5" />
-                              </Button>
-                            </div>
-                          </CardContent>
-                        </Card>
-                      )
-                    })}
-                  </div>
+                  <AdsDashboard clientView reportId={adsReports[0].id}
+                    reportData={adsReports[0].parsed_data} clientName={session?.name} />
                 )}
               </div>
             ) : (

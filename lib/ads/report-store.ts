@@ -9,7 +9,6 @@ import type {
   AdsReportRecord,
   ReportStatus
 } from './types'
-import { deleteReportFile } from './storage'
 
 // Local in-memory store for fallback / dev environments when Supabase is not configured
 const inMemoryReports: Map<string, AdsReportRecord> = new Map()
@@ -154,7 +153,7 @@ export async function fetchReportsList(filters?: {
       query = query.eq('status', filters.status)
     } else {
       // Archived records are deleted reports and are never part of normal lists.
-      query = query.neq('status', 'archived')
+      query = query.eq('status', 'active')
     }
     if (filters?.platform) {
       query = query.eq('platform', filters.platform)
@@ -176,7 +175,7 @@ export async function fetchReportsList(filters?: {
 
       if (filters?.clientId) fallbackQuery = fallbackQuery.eq('client_id', filters.clientId)
       if (filters?.status) fallbackQuery = fallbackQuery.eq('status', filters.status)
-      else fallbackQuery = fallbackQuery.neq('status', 'archived')
+      else fallbackQuery = fallbackQuery.eq('status', 'active')
       if (filters?.platform) fallbackQuery = fallbackQuery.eq('platform', filters.platform)
       if (filters?.publishedOnly) fallbackQuery = fallbackQuery.eq('published_to_client', true)
       if (filters?.search) fallbackQuery = fallbackQuery.ilike('report_name', `%${filters.search}%`)
@@ -201,7 +200,7 @@ export async function fetchReportsList(filters?: {
   if (filters?.status) {
     list = list.filter((r) => r.status === filters.status)
   } else {
-    list = list.filter((r) => r.status !== 'archived')
+    list = list.filter((r) => r.status === 'active')
   }
   if (filters?.platform) {
     list = list.filter((r) => r.platform === filters.platform)
@@ -231,14 +230,14 @@ export async function fetchReportById(
       query = query.eq('published_to_client', true)
     }
     // Never return archived reports by ID, including to clients with stale links.
-    query = query.neq('status', 'archived')
+    query = query.eq('status', 'active')
 
     let { data, error } = await query.maybeSingle()
     if (error) {
       console.warn('[Ads Store] fetchReportById join error, trying simple query:', error)
       let fallback = supabaseAdmin.from('ads_reports').select('*').eq('id', id)
       if (enforcePublishedOnly) fallback = fallback.eq('published_to_client', true)
-      fallback = fallback.neq('status', 'archived')
+      fallback = fallback.eq('status', 'active')
       const res = await fallback.maybeSingle()
       data = res.data
     }
@@ -248,7 +247,7 @@ export async function fetchReportById(
 
   const record = inMemoryReports.get(id)
   if (!record) return null
-  if (record.status === 'archived') return null
+  if (record.status !== 'active') return null
   if (enforcePublishedOnly && !record.published_to_client) return null
   return record
 }
@@ -272,6 +271,7 @@ export async function setReportPublication(
         updated_at: new Date().toISOString()
       })
       .eq('id', id)
+      .eq('status', 'active')
       .select('*, client:crm_clients(id, name, business, email)')
       .single()
 
@@ -330,7 +330,7 @@ export async function deleteReportRecord(
         updated_at: new Date().toISOString()
       })
       .eq('id', id)
-      .neq('status', 'archived')
+      .eq('status', 'active')
       .select('id')
       .maybeSingle()
     if (error) {
@@ -341,10 +341,7 @@ export async function deleteReportRecord(
     inMemoryReports.delete(id)
   }
 
-  if (existing.storage_path) {
-    await deleteReportFile(existing.storage_path)
-  }
-
+  // Retain the original for audit. Active-source guards remove access immediately.
   await recordAdsAudit(
     'report_deleted',
     null,
@@ -366,11 +363,7 @@ export async function replaceReportRecord(
   const existing = await fetchReportById(id)
   if (!existing) throw new Error('Report not found to replace')
 
-  // Remove old file from storage if path changed
-  if (existing.storage_path && existing.storage_path !== newReportData.storage_path) {
-    await deleteReportFile(existing.storage_path)
-  }
-
+  // The active importer uses versioned inserts. Never delete the previous file here.
   const now = new Date().toISOString()
   if (isLiveSupabaseAvailable && supabaseAdmin) {
     const { data, error } = await supabaseAdmin

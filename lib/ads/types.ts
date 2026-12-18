@@ -3,7 +3,7 @@
  * Phase 1: Admin Report Upload and Dashboard Integration
  */
 
-export type AdPlatform = 'meta' | 'google'
+export type AdPlatform = 'meta' | 'google' | 'linkedin' | 'chatgpt' | 'x' | 'jiohotstar' | 'mixed'
 
 export type ReportStatus = 'active' | 'archived' | 'replaced'
 

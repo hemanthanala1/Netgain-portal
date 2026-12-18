@@ -1,5 +1,6 @@
 'use client'
 
+import { UnifiedShowcase } from './unified-showcase'
 import { useState, useMemo } from 'react'
 import { downloadAuthorizedFile } from '@/lib/download-helper'
 import { useToast } from '@/hooks/use-toast'
@@ -76,6 +77,7 @@ import {
 import { META_FIELDS } from '@/lib/ads/fields'
 
 interface AdsDashboardProps {
+  clientView?: boolean
   reportData: ParsedAdsReportData
   reportTitle?: string
   clientName?: string
@@ -145,7 +147,14 @@ function buildCampaignGroups(
   })
 }
 
-export function AdsDashboard({
+export function AdsDashboard(props: AdsDashboardProps) {
+  if (props.reportId && !props.isSample) {
+    return <UnifiedShowcase key={props.reportId} reportId={props.reportId} clientView={props.clientView} />
+  }
+  return <SampleDashboard {...props} />
+}
+
+function SampleDashboard({
   reportData,
   reportTitle,
   clientName,
