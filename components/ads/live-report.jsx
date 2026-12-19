@@ -8,7 +8,7 @@ import {adsFetch, saveReportFile, UnifiedShowcase} from './unified-showcase'
 
 // Keep the selected worksheet and its filters mounted when opening the
 // separate, client-wide analysis. Never mix the scopes on the same screen.
-export function LiveReport({reportId, clientView=false, Dashboard, reportTitle=''}) {
+export function LiveReport({reportId, clientView=false, Dashboard, reportTitle='', downloadUrl=''}) {
   const [sheet, choose] = useState('')
   const [attempt, retry] = useState(0)
   const [model, setModel] = useState(null)
@@ -48,7 +48,7 @@ export function LiveReport({reportId, clientView=false, Dashboard, reportTitle='
   return <>
     <div hidden={more}>
       <Dashboard key={d.selected.i} reportTitle={title||reportTitle} reportData={data}
-        platformLabel={d.platform}
+        platformLabel={d.platform} downloadUrl={downloadUrl}
         sheetPicker={d.options.length>1 && <label className="flex min-w-0 max-w-full flex-col gap-1 text-[11px] font-semibold text-muted-foreground">
           Worksheet
           <select className="h-8 max-w-full rounded-full border bg-background px-3 text-xs text-foreground" value={d.selected.i}
@@ -72,7 +72,7 @@ export function LiveReport({reportId, clientView=false, Dashboard, reportTitle='
       <Button size="sm" variant="outline" className="mb-4 gap-2" onClick={()=>setMore(false)}>
         <ArrowLeft className="size-4"/> Back to this report
       </Button>
-      <UnifiedShowcase reportId={reportId} clientView={clientView} initialSheet={String(d.selected.i)}/>
+      <UnifiedShowcase key={d.selected.i} reportId={reportId} clientView={clientView} initialSheet={String(d.selected.i)}/>
     </div>}
   </>
 }

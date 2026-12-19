@@ -149,7 +149,7 @@ function buildCampaignGroups(
 export function AdsDashboard(props: AdsDashboardProps) {
   if (props.reportId && !props.isSample) {
     return <LiveReport key={props.reportId} reportId={props.reportId} clientView={props.clientView}
-      reportTitle={props.reportTitle} Dashboard={PerformanceDashboard} />
+      reportTitle={props.reportTitle} downloadUrl={props.downloadUrl} Dashboard={PerformanceDashboard} />
   }
   return <PerformanceDashboard {...props} />
 }
@@ -334,7 +334,7 @@ function PerformanceDashboard({
 
   const handleExportFilteredCsv = () => {
     const levelDef = getActiveLevelDef(groupLevel)
-    const grouped = groupRowsBy(filteredRows, levelDef.key, reportData.has)
+    const grouped = buildCampaignGroups(filteredRows, groupLevel, reportData.has, activeView === 'table' ? tableSearch : '', sortKey, sortDir)
     const headers = [
       levelDef.label,
       'Spend',
@@ -359,17 +359,17 @@ function PerformanceDashboard({
     const csvRows = grouped.map((g) => [
       levelDef.name(g.first).replace(/^(?=\s*[=+@-])/, "'"),
       g.spend.toFixed(2),
-      Math.round(g.impr),
-      Math.round(g.reach),
-      g.clicks ?? 0,
+      reportData.has.impr ? Math.round(g.impr) : '',
+      reportData.has.reach ? Math.round(g.reach) : '',
+      g.clicks ?? '',
       g.ctr != null ? g.ctr.toFixed(2) : '',
       fmtCsvDec(g.cpc),
       fmtCsvDec(g.cpm),
-      g.leads,
+      reportData.has.leads ? g.leads : '',
       fmtCsvDec(g.cpl),
-      g.results,
+      reportData.has.results ? g.results : '',
       fmtCsvDec(g.cpr),
-      g.purchases,
+      reportData.has.purchases ? g.purchases : '',
       g.roas != null ? g.roas.toFixed(2) : ''
     ])
     const csvContent = [
@@ -416,7 +416,7 @@ function PerformanceDashboard({
         </div>
 
         {/* Top actions */}
-        <div className="flex max-w-full min-w-0 flex-col items-start gap-2.5 lg:items-end">
+        <div className="flex w-fit min-w-0 max-w-full flex-col items-start gap-2.5 lg:max-w-[60%] lg:items-end">
           <div className="flex max-w-full flex-wrap items-center gap-2 lg:justify-end">
           {filteredRows.length > 0 && (
             <Button
@@ -447,7 +447,7 @@ function PerformanceDashboard({
               }}
             >
               {downloadingRaw ? <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> : <Download className="h-3.5 w-3.5 text-primary" />}
-              Download Raw File
+              Raw file
             </Button>
           )}
 
@@ -496,7 +496,7 @@ function PerformanceDashboard({
               <div className="space-y-1">
                 <Label className="text-[11px] text-muted-foreground font-semibold">Time Frame</Label>
                 <Select value={selectedRange} onValueChange={setSelectedRange}>
-                  <SelectTrigger className="h-8 rounded-full text-xs w-[140px] bg-background">
+                  <SelectTrigger aria-label="Time frame" className="h-8 rounded-full text-xs w-[140px] bg-background">
                     <SelectValue placeholder="All dates" />
                   </SelectTrigger>
                   <SelectContent>
@@ -548,7 +548,7 @@ function PerformanceDashboard({
               <div className="space-y-1">
                 <Label className="text-[11px] text-muted-foreground font-semibold">Campaign</Label>
                 <Select value={selectedCampaign} onValueChange={setSelectedCampaign}>
-                  <SelectTrigger className="h-8 rounded-full text-xs max-w-[200px] bg-background truncate">
+                  <SelectTrigger aria-label="Campaign" className="h-8 rounded-full text-xs max-w-[200px] bg-background truncate">
                     <SelectValue placeholder="All campaigns" />
                   </SelectTrigger>
                   <SelectContent className="max-h-60">
@@ -568,7 +568,7 @@ function PerformanceDashboard({
               <div className="space-y-1">
                 <Label className="text-[11px] text-muted-foreground font-semibold">Age</Label>
                 <Select value={selectedAge} onValueChange={setSelectedAge}>
-                  <SelectTrigger className="h-8 rounded-full text-xs w-[110px] bg-background">
+                  <SelectTrigger aria-label="Age" className="h-8 rounded-full text-xs w-[110px] bg-background">
                     <SelectValue placeholder="All ages" />
                   </SelectTrigger>
                   <SelectContent>
@@ -588,7 +588,7 @@ function PerformanceDashboard({
               <div className="space-y-1">
                 <Label className="text-[11px] text-muted-foreground font-semibold">Gender</Label>
                 <Select value={selectedGender} onValueChange={setSelectedGender}>
-                  <SelectTrigger className="h-8 rounded-full text-xs w-[110px] bg-background capitalize">
+                  <SelectTrigger aria-label="Gender" className="h-8 rounded-full text-xs w-[110px] bg-background capitalize">
                     <SelectValue placeholder="All genders" />
                   </SelectTrigger>
                   <SelectContent>
@@ -822,7 +822,7 @@ function OverviewSection({
               </span>
             </CardTitle>
             <CardDescription className="text-xs">
-              Visualizes audience progression and cost efficiency across each customer journey stage.
+              Compare volume, cost and conversion rates at each stage.
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-2">

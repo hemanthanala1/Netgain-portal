@@ -1146,7 +1146,6 @@ function CampaignStrategyPageContent() {
   const [perfReports, setPerfReports] = useState<AdsReportRecord[]>([])
   const [loadingPerfReports, setLoadingPerfReports] = useState(false)
   const [perfReportsError, setPerfReportsError] = useState<string | null>(null)
-  const [loadingPerfShowcaseId, setLoadingPerfShowcaseId] = useState<string | null>(null)
   const [selectedPerfReport, setSelectedPerfReport] = useState<AdsReportRecord | null>(null)
   const deletedPerfIdsRef = useRef<Set<string>>(new Set())
   const [showUploadPerfModal, setShowUploadPerfModal] = useState(false)
@@ -1910,40 +1909,6 @@ function CampaignStrategyPageContent() {
   useEffect(() => {
     fetchPerfReportsRef.current = fetchPerfReports
   })
-
-  const handleOpenPerfShowcase = async (report: AdsReportRecord) => {
-    if (report?.parsed_data && Array.isArray((report.parsed_data as any).rows)) {
-      setSelectedPerfReport(report)
-      return
-    }
-    setLoadingPerfShowcaseId(report.id)
-    try {
-      const session = (await supabase.auth.getSession()).data.session
-      const headers: Record<string, string> = {}
-      if (session?.access_token) {
-        headers['Authorization'] = `Bearer ${session.access_token}`
-      }
-      const res = await fetch(`/api/ads/reports/${report.id}?metadata=1`, {
-        headers,
-        credentials: 'include',
-        cache: 'no-store'
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok || !data.report) {
-        throw new Error(data?.error || 'Unable to load report showcase')
-      }
-      setPerfReports(prev => prev.map(item => (item.id === report.id ? data.report : item)))
-      setSelectedPerfReport(data.report)
-    } catch (err: any) {
-      toast({
-        title: 'Unable to Open Showcase',
-        description: err?.message || 'Failed to load full report analytics.',
-        variant: 'destructive'
-      })
-    } finally {
-      setLoadingPerfShowcaseId(null)
-    }
-  }
 
   const handleTogglePublishPerf = async (reportId: string, currentPublished: boolean, reportName: string) => {
     try {
@@ -3589,37 +3554,11 @@ function CampaignStrategyPageContent() {
                     <div className="space-y-4">
                       {selectedPerfReport ? (
                         <div className="space-y-4">
-                          {/* Viewer Header */}
-                          <div className="p-3 rounded-xl bg-card border border-border flex flex-wrap items-center justify-between gap-3">
-                            <div className="flex items-center gap-3">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setSelectedPerfReport(null)}
-                                className="h-8 text-xs gap-1.5 border-border"
-                              >
-                                <ArrowLeft className="h-3.5 w-3.5" /> Back to Reports
-                              </Button>
-                              <div>
-                                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                                  <h3 className="font-bold text-sm text-foreground">{selectedPerfReport.report_name}</h3>
-                                  <Badge className="bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-500/20 text-[10px] font-semibold uppercase">
-                                    {selectedPerfReport.platform}
-                                  </Badge>
-                                </div>
-                                <p className="text-[11px] text-muted-foreground">
-                                  {selectedPerfReport.period_start && selectedPerfReport.period_end ? (
-                                    <span>Period: {selectedPerfReport.period_start} → {selectedPerfReport.period_end}</span>
-                                  ) : (
-                                    <span>Uploaded on {formatDate(selectedPerfReport.created_at)}</span>
-                                  )}
-                                  {detailProject.client && (
-                                    <span className="ml-2 font-medium text-gold/90">• {detailProject.client}</span>
-                                  )}
-                                </p>
-                              </div>
-                            </div>
-
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <Button variant="outline" size="sm" onClick={() => setSelectedPerfReport(null)}
+                              className="h-8 text-xs gap-1.5 border-border">
+                              <ArrowLeft className="h-3.5 w-3.5" /> Back to Reports
+                            </Button>
                             <div className="flex min-w-0 flex-wrap items-center gap-2">
                               {/* Publication toggle */}
                               <Button
@@ -3704,7 +3643,6 @@ function CampaignStrategyPageContent() {
                               reportTitle={selectedPerfReport.report_name}
                               clientName={detailProject.client}
                               reportId={selectedPerfReport.id}
-                              downloadUrl={`/api/ads/reports/${selectedPerfReport.id}/download`}
                             />
                           </div>
                         </div>
@@ -3965,12 +3903,11 @@ function CampaignStrategyPageContent() {
                                             <Button
                                               variant="outline"
                                               size="sm"
-                                              onClick={() => handleOpenPerfShowcase(r)}
-                                              disabled={loadingPerfShowcaseId === r.id}
+                                              onClick={() => setSelectedPerfReport(r)}
                                               className="h-7 text-[11px] border-cyan-500/30 text-cyan-700 dark:text-cyan-400 hover:bg-cyan-500/10 font-medium gap-1"
                                               title="View Interactive Showcase"
                                             >
-                                              {loadingPerfShowcaseId === r.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Eye className="h-3 w-3" />} View Showcase
+                                              <Eye className="h-3 w-3" /> View Showcase
                                             </Button>
                                             <Button
                                               variant="ghost"

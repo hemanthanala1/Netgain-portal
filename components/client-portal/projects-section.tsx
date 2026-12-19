@@ -109,6 +109,8 @@ export function ProjectsWorkspaceSection({
   onRefreshWorkspace,
 }: ProjectsWorkspaceSectionProps) {
   const { toast } = useToast()
+  const [performanceId, setPerformanceId] = useState('')
+  const performance = adsReports.find(r => r.id === performanceId) || adsReports[0]
   const [clientProjectTab, setClientProjectTab] = useState<'overview' | 'milestones' | 'tasks' | 'files' | 'timeline'>('overview')
   const [activeSubmittingReq, setActiveSubmittingReq] = useState<any | null>(null)
   const [clientTextResponse, setClientTextResponse] = useState('')
@@ -892,8 +894,25 @@ export function ProjectsWorkspaceSection({
                     </p>
                   </Card>
                 ) : (
-                  <AdsDashboard clientView reportId={adsReports[0].id}
-                    reportData={adsReports[0].parsed_data} clientName={session?.name} />
+                  <>
+                    {adsReports.length > 1 && (
+                      <Select value={performance.id} onValueChange={setPerformanceId}>
+                        <SelectTrigger aria-label="Published report" className="w-full max-w-sm bg-card">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {adsReports.map(r => (
+                            <SelectItem key={r.id} value={r.id}>
+                              {r.report_name || r.file_name}{r.period_end ? ' · ' + formatDate(r.period_end) : ''}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                    <AdsDashboard clientView reportId={performance.id} reportTitle={performance.report_name}
+                      reportData={performance.parsed_data} clientName={session?.name}
+                      downloadUrl={`/api/ads/reports/${performance.id}/download`} />
+                  </>
                 )}
               </div>
             ) : (

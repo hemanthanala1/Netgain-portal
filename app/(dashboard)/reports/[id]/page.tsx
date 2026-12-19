@@ -157,7 +157,7 @@ function PerformanceReportDetailContent({ id }: { id: string }) {
           </Button>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="max-w-xs truncate text-xs font-medium" title={report.file_name || report.report_name}>
-              Source · {report.report_name}
+              Source · {report.file_name || report.report_name}
             </span>
             {report.published_to_client ? (
               <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-600 border-emerald-500/30 gap-1 font-semibold">
