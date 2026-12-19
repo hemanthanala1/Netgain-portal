@@ -1,5 +1,6 @@
 'use client'
 
+import { withPortalLoadDeadline } from '@/lib/portal-load'
 import { UploadPicker } from '@/components/ui/upload-picker'
 import { useState, useEffect, useRef } from 'react'
 import { FileUpload } from '@/components/ui/file-upload'
@@ -208,6 +209,8 @@ export default function CommunicationsPage() {
   const [waEdgeStatus, setWaEdgeStatus] = useState<WhatsAppIntegrationStatus | null>(null)
   const [waTemplates, setWaTemplates] = useState<WhatsAppTemplateSummary[]>([])
   const [loadingWaTemplates, setLoadingWaTemplates] = useState(false)
+  const [inboxState, setInboxState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [loadedThreadId, setLoadedThreadId] = useState<string | null>(null)
   const [waConversations, setWaConversations] = useState<any[]>([])
   const [waMessages, setWaMessages] = useState<any[]>([])
   const [selectedConvoId, setSelectedConvoId] = useState<string | null>(null)
@@ -248,6 +251,7 @@ export default function CommunicationsPage() {
     const container = threadRef.current
     if (container && !threadSearch) container.scrollTop = container.scrollHeight
   }, [lastMessageId, selectedConvoId, threadSearch, mobileThread])
+  const threadReady = loadedThreadId === selectedConvoId && !loadingMessages && !messageError
   const [sendingInboxReply, setSendingInboxReply] = useState(false)
   const inFlightSendRef = useRef(false)
   const pendingIdempotencyKeyRef = useRef<string | null>(null)
@@ -294,19 +298,24 @@ export default function CommunicationsPage() {
   }, [form.waMediaFile])
 
   const loadWhatsAppInbox = async () => {
-    if (!isSupabaseConfigured()) return
     const request = ++inboxRequest.current
+    setInboxState('loading')
     try {
-      const { data: convos } = await supabase
+      if (!isSupabaseConfigured()) throw new Error('Inbox data source unavailable')
+      const { data: convos, error } = await withPortalLoadDeadline(signal => supabase
         .from('whatsapp_conversations')
         .select('*')
         .order('last_message_at', { ascending: false, nullsFirst: false })
         .limit(100)
-      if (convos && request === inboxRequest.current) {
-        setWaConversations(convos)
-        setSelectedConvoId(prev => convos.some(c => c.id === prev) ? prev : convos[0]?.id || null)
-      }
-    } catch { /* migration may not have run yet */ }
+        .abortSignal(signal))
+      if (request !== inboxRequest.current) return
+      if (error || !convos) throw error || new Error('Inbox data unavailable')
+      setWaConversations(convos)
+      setSelectedConvoId(prev => convos.some(c => c.id === prev) ? prev : convos[0]?.id || null)
+      setInboxState('ready')
+    } catch {
+      if (request === inboxRequest.current) setInboxState('error')
+    }
   }
 
   const loadConversationMessages = async (convoId: string | null) => {
@@ -316,15 +325,17 @@ export default function CommunicationsPage() {
     setLoadingMessages(true)
     setMessageError(false)
     try {
-      const { data, error } = await supabase
+      const { data, error } = await withPortalLoadDeadline(signal => supabase
         .from('whatsapp_messages')
         .select('*')
         .eq('conversation_id', convoId)
         .order('message_timestamp', { ascending: false })
         .limit(200)
+        .abortSignal(signal))
       if (error) throw error
       if (request !== messageRequest.current || activeId.current !== convoId) return
       setWaMessages((data || []).reverse())
+      setLoadedThreadId(convoId)
       setLoadingMessages(false)
       // The list may preselect a thread on a phone, and hidden tabs do not count as read.
       if (snapshot?.unread_count > 0 && snapshot.updated_at &&
@@ -416,15 +427,21 @@ export default function CommunicationsPage() {
       void loadEdgeTemplatesAndStatus()
       void loadWhatsAppInbox()
     })
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_ev, session) => {
-      if (session?.access_token) {
-        loadCommConfig(session.access_token)
-        loadEdgeTemplatesAndStatus()
-        loadWhatsAppInbox()
-      }
+    let authTimer: ReturnType<typeof setTimeout> | undefined
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event !== 'SIGNED_IN' || !session?.access_token) return
+      clearTimeout(authTimer)
+      authTimer = setTimeout(() => {
+        if (!active) return
+        void loadCommConfig(session.access_token)
+        void loadEdgeTemplatesAndStatus()
+        void loadWhatsAppInbox()
+      }, 0)
     })
     return () => {
       active = false
+      inboxRequest.current++
+      clearTimeout(authTimer)
       subscription?.unsubscribe()
     }
   }, [])
@@ -1004,7 +1021,9 @@ export default function CommunicationsPage() {
                 ))}
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto">
-                {visibleConvos.length === 0 && <p className="p-6 text-center text-sm text-muted-foreground">{waConversations.length ? 'No matching chats.' : 'No WhatsApp conversations yet.'}</p>}
+                {inboxState === 'loading' && <p role="status" className="p-4 text-center text-sm text-muted-foreground">{waConversations.length ? 'Refreshing conversations…' : 'Loading conversations…'}</p>}
+                {inboxState === 'error' && <div role="alert" className="space-y-2 p-4 text-center text-sm text-destructive"><p>Couldn’t load conversations.</p><Button type="button" size="sm" variant="outline" onClick={() => void loadWhatsAppInbox()}>Retry</Button></div>}
+                {inboxState === 'ready' && visibleConvos.length === 0 && <p className="p-6 text-center text-sm text-muted-foreground">{waConversations.length ? 'No matching chats.' : 'No WhatsApp conversations yet.'}</p>}
                 {visibleConvos.map(c => (
                   <button key={c.id} type="button" aria-current={selectedConvoId === c.id}
                     onClick={() => { setSelectedConvoId(c.id); setMobileThread(true) }}
@@ -1026,7 +1045,7 @@ export default function CommunicationsPage() {
               </div>
             </aside>
             {!activeConvo ? <div className="hidden flex-1 flex-col items-center justify-center gap-3 text-sm text-muted-foreground md:flex">
-              <MessageSquare className="size-8 text-orchid" />Choose a chat or compose a message
+              <MessageSquare className="size-8 text-orchid" />{inboxState === 'ready' ? 'Choose a chat or compose a message' : inboxState === 'error' ? 'Retry to load your conversations.' : 'Loading your inbox…'}
             </div> : (
                     <div className={cn('relative min-w-0 flex-1 md:flex', mobileThread ? 'flex' : 'hidden')}>
                     <section className="flex min-w-0 flex-1 flex-col">
@@ -1041,6 +1060,7 @@ export default function CommunicationsPage() {
                         <div>
                           <Button
                             type="button"
+                            disabled={inboxState !== 'ready' || !threadReady}
                             variant="outline"
                             size="sm"
                             className="h-7 text-xs"
@@ -1064,9 +1084,11 @@ export default function CommunicationsPage() {
                       {searchOpen && <div className="border-b p-2"><Input autoFocus type="search" aria-label="Find messages" placeholder="Search recent messages" value={threadSearch} onChange={e => setThreadSearch(e.target.value)} /></div>}
                       <div ref={threadRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-muted/15 p-4">
                         {messageError && <button type="button" className="text-sm text-destructive" onClick={() => loadConversationMessages(selectedConvoId)}>Couldn’t load messages. Retry</button>}
-                        {!thread.length && !messageError ? (
-                          <p className="py-8 text-center text-xs text-muted-foreground">{loadingMessages ? 'Loading messages…' : threadSearch ? 'No matching messages.' : 'No messages yet.'}</p>
-                        ) : thread.map(m => {
+                        {!messageError && !threadReady ? (
+                          <p role="status" className="py-8 text-center text-xs text-muted-foreground">Loading messages…</p>
+                        ) : threadReady && !thread.length ? (
+                          <p className="py-8 text-center text-xs text-muted-foreground">{threadSearch ? 'No matching messages.' : 'No messages yet.'}</p>
+                        ) : threadReady && thread.map(m => {
                           const isOut = m.direction === 'outgoing'
                           return (
                             <div key={m.id} className={cn('flex flex-col max-w-[82%]', isOut ? 'ml-auto items-end' : 'mr-auto items-start')}>
@@ -1107,7 +1129,7 @@ export default function CommunicationsPage() {
                           aria-label="Reply via WhatsApp"
                           placeholder={windowOpen ? 'Write a reply…' : 'The 24-hour reply window has closed. Use a template.'}
                           value={inboxReplyText}
-                          disabled={!windowOpen || sendingInboxReply}
+                          disabled={inboxState !== 'ready' || !threadReady || !windowOpen || sendingInboxReply}
                           onChange={e => setDrafts(prev => ({ ...prev, [activeConvo.id]: e.target.value }))}
                           onKeyDown={e => {
                             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -1121,10 +1143,10 @@ export default function CommunicationsPage() {
                           variant="gold"
                           size="sm"
                           ref={replyButton}
-                          disabled={!windowOpen || !inboxReplyText.trim() || sendingInboxReply}
+                          disabled={inboxState !== 'ready' || !threadReady || !windowOpen || !inboxReplyText.trim() || sendingInboxReply}
                           className="h-9 gap-1.5 shrink-0"
                           onClick={async () => {
-                            if (sendingInboxReply || !inboxReplyText.trim()) return
+                            if (inboxState !== 'ready' || !threadReady || sendingInboxReply || !inboxReplyText.trim()) return
                             setSendingInboxReply(true)
                             try {
                               const res = await sendWhatsAppViaEdge({

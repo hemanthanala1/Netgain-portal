@@ -1,5 +1,7 @@
 'use client'
 
+import { PageLoadState } from '@/components/ui/page-load-state'
+import { withPortalLoadDeadline } from '@/lib/portal-load'
 import { DocumentActivitySummary, DocumentVisibilityHint } from '@/components/ui/document-activity-summary'
 import { documentStatus, documentStatusLabel } from '@/lib/document-status'
 import { requireSavedRow } from '@/lib/confirmed-write'
@@ -43,29 +45,9 @@ function nextSowId() {
   return String(Date.now())
 }
 
-function hydrateCachedSows(
-  cached: { sows: SOW[]; sourceDocs: any[]; servicesMap: Record<string, any>; companyDocs?: any },
-  setSows: (v: SOW[]) => void,
-  setSourceDocs: (v: any[]) => void,
-  setServicesMap: (v: Record<string, any>) => void,
-  setCompanyDocs: (v: any) => void,
-  setLoading: (v: boolean) => void,
-  onCompanyDocs: (docs: any) => void
-) {
-  queueMicrotask(() => {
-    setSows(cached.sows)
-    setSourceDocs(cached.sourceDocs)
-    setServicesMap(cached.servicesMap)
-    if (cached.companyDocs) {
-      setCompanyDocs(cached.companyDocs)
-      onCompanyDocs(cached.companyDocs)
-    }
-    setLoading(false)
-  })
-}
 import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { ServiceAutocomplete } from '@/components/ui/service-autocomplete'
-import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
+import { setCachedData, invalidateCache } from '@/lib/data-cache'
 import { LineItemsTable } from '@/components/ui/line-items-table'
 import { DocumentDetails } from '@/components/documents/document-details'
 import { readDetails, writeDetails } from '@/lib/document-templates/details'
@@ -123,6 +105,7 @@ function SOWPageContent() {
   const [quotations, setQuotations] = useState<any[]>([])
   const [servicesMap, setServicesMap] = useState<Record<string, any>>({})
   const [loading, setLoading] = useState(true)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [previewSourceState, setPreviewSourceState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [search, setSearch] = useState('')
   const [showCreate, setShowCreate] = useState(false)
@@ -418,21 +401,27 @@ function SOWPageContent() {
   }
 
   useEffect(() => {
-    const cached = getCachedData<{ sows: SOW[], sourceDocs: any[], servicesMap: Record<string, any>, companyDocs?: any }>('sows')
-    if (cached) hydrateCachedSows(cached, setSows, setSourceDocs, setServicesMap, setCompanyDocs, setLoading, (docs) => setForm(prev => ({ ...prev, customTerms: compileDefaultSowTerms(docs) })))
+    let active = true
+    let requestId = 0
 
     async function loadSOWs() {
-      if (!cached) setLoading(true)
+      const request = ++requestId
+      setPreviewSourceState('loading')
       if (isSupabaseConfigured()) {
         try {
-          const [sRes, qRes, svRes, cRes] = await Promise.all([
-            supabase.from('sows').select('*, sow_items(*)').order('created_at', { ascending: false }),
-            supabase.from('quotations').select('*, quotation_items(*)').order('created_at', { ascending: false }),
-            supabase.from('services').select('id, name, deliverables').eq('status', 'active'),
-            supabase.from('company_settings').select('*').limit(1).maybeSingle()
-          ])
+          const [sRes, qRes, svRes, cRes] = await withPortalLoadDeadline(signal => Promise.all([
+            supabase.from('sows').select('*, sow_items(*)').order('created_at', { ascending: false }).abortSignal(signal),
+            supabase.from('quotations').select('*, quotation_items(*)').order('created_at', { ascending: false }).abortSignal(signal),
+            supabase.from('services').select('id, name, deliverables').eq('status', 'active').abortSignal(signal),
+            supabase.from('company_settings').select('*').limit(1).abortSignal(signal).maybeSingle()
+          ]))
+          if (!active || request !== requestId) return
 
           if (sRes.error) throw sRes.error
+
+          if (qRes.error) throw qRes.error
+          if (svRes.error) throw svRes.error
+          if (cRes.error) throw cRes.error
 
           let mappedSvMap: Record<string, any> = {}
           if (svRes.data) {
@@ -536,9 +525,9 @@ function SOWPageContent() {
 
           setCachedData('sows', { sows: mappedSows, sourceDocs: docs, servicesMap: mappedSvMap, companyDocs: docsSettings })
           setPreviewSourceState('ready')
-        } catch (err: any) {
+        } catch {
+          if (!active || request !== requestId) return
           setPreviewSourceState('error')
-          toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
         }
       } else {
         setSows(mockSOWs)
@@ -547,7 +536,7 @@ function SOWPageContent() {
       }
       setLoading(false)
     }
-    loadSOWs()
+    queueMicrotask(() => { if (active) void loadSOWs() })
 
     let rtTimer: ReturnType<typeof setTimeout> | null = null
     let rtChannel: any = null
@@ -563,10 +552,11 @@ function SOWPageContent() {
         .subscribe()
     }
     return () => {
+      active = false
       if (rtTimer) clearTimeout(rtTimer)
       if (rtChannel) supabase.removeChannel(rtChannel)
     }
-  }, [])
+  }, [loadAttempt])
 
 
   function handleQuotationSelect(docId: string) {
@@ -1099,6 +1089,21 @@ function SOWPageContent() {
   }
 
 
+
+  if (previewSourceState !== 'ready') return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Scope of Work"
+        description="Generate detailed scope of work documents."
+        breadcrumbs={[
+          { label: 'Dashboard', href: '/dashboard' },
+          { label: 'Documents', href: '/documents' },
+          { label: 'Scope of Work' }
+        ]}
+      />
+      <PageLoadState label="scope of work documents" failed={previewSourceState === 'error'} onRetry={() => { setPreviewSourceState('loading'); setLoadAttempt(attempt => attempt + 1) }} />
+    </div>
+  )
 
   return (
     <div className="space-y-6">

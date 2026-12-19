@@ -55,6 +55,7 @@ export interface ParsedAdsRow {
   lpv: number | null
   leads: number | null
   results: number | null
+  resultType?: string
   purchases: number | null
   revenue: number | null
   engagements: number | null

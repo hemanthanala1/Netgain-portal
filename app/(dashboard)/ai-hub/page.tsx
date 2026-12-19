@@ -3,31 +3,44 @@ import { useState, useEffect } from 'react'
 import { ActionTile } from '@/components/ui/action-tile'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { PageHeader } from '@/components/ui/page-header'
+import { PageLoadState } from '@/components/ui/page-load-state'
+import { withPortalLoadDeadline } from '@/lib/portal-load'
+import { AI_PROMPT_LIBRARY_STATUS } from '@/lib/ai-prompt-scope'
 import { KPICard } from '@/components/ui/kpi-card'
 
 export default function AIHubPage() {
-  const [stats, setStats] = useState({ skills: 0, prompts: 0, documents: 0, pendingApprovals: 0 })
+  const [stats, setStats] = useState<{ skills: number; prompts: number; documents: number; pendingApprovals: number } | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    let active = true
     async function loadStats() {
-      if (!isSupabaseConfigured()) return
       try {
-        const [skillsRes, promptsRes, docsRes, approvalsRes] = await Promise.all([
-          supabase.from('ai_skills').select('id', { count: 'exact', head: true }),
-          supabase.from('ai_prompts').select('id', { count: 'exact', head: true }),
-          supabase.from('ai_documents').select('id', { count: 'exact', head: true }),
-          supabase.from('ai_approvals').select('id', { count: 'exact', head: true }).eq('status', 'pending_review'),
-        ])
+        if (!isSupabaseConfigured()) throw new Error('AI Hub data source unavailable')
+        const [skills, prompts, documents, approvals] = await withPortalLoadDeadline(signal => Promise.all([
+          supabase.from('ai_skills').select('id', { count: 'exact', head: true }).abortSignal(signal),
+          supabase.from('ai_prompts').select('id', { count: 'exact', head: true }).eq('status', AI_PROMPT_LIBRARY_STATUS).abortSignal(signal),
+          supabase.from('ai_documents').select('id', { count: 'exact', head: true }).abortSignal(signal),
+          supabase.from('ai_approvals').select('id', { count: 'exact', head: true }).eq('status', 'pending_review').abortSignal(signal),
+        ]))
+        if (!active) return
+        if ([skills, prompts, documents, approvals].some(result => result.error || result.count === null)) {
+          throw new Error('Incomplete AI Hub totals')
+        }
         setStats({
-          skills: skillsRes.count || 0,
-          prompts: promptsRes.count || 0,
-          documents: docsRes.count || 0,
-          pendingApprovals: approvalsRes.count || 0,
+          skills: skills.count!,
+          prompts: prompts.count!,
+          documents: documents.count!,
+          pendingApprovals: approvals.count!,
         })
-      } catch { /* silently fail — tables may not exist yet */ }
+      } catch {
+        if (active) setFailed(true)
+      }
     }
-    loadStats()
-  }, [])
+    void loadStats()
+    return () => { active = false }
+  }, [attempt])
 
   return (
     <div className="space-y-6">
@@ -41,12 +54,12 @@ export default function AIHubPage() {
       />
 
       {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {stats ? <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <KPICard title="Skills" value={stats.skills} trend="neutral" />
         <KPICard title="Prompts" value={stats.prompts} trend="neutral" />
         <KPICard title="Documents" value={stats.documents} trend="up" />
         <KPICard title="Pending Approvals" value={stats.pendingApprovals} status={stats.pendingApprovals > 0 ? 'Action Needed' : 'Clear'} />
-      </div>
+      </div> : <PageLoadState label="AI Hub totals" failed={failed} onRetry={() => { setFailed(false); setAttempt(n => n + 1) }} />}
 
       <section>
         <h2 className="mb-3 text-lg font-semibold tracking-tight">Library and settings</h2>

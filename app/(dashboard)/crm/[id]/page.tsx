@@ -24,6 +24,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { invalidateCache } from '@/lib/data-cache'
 import { ShareDialog } from '@/components/ui/share-dialog'
 import { PublishDialog } from '@/components/ui/publish-dialog'
+import { clientFor, finished, sortedTickets, statusLabel, supportKeysForClient, type Ticket } from '@/lib/support'
 import { UniversalTimeline } from '@/components/ui/version-timeline'
 
 const LEAD_STATUSES = ['new', 'contacted', 'proposal_sent', 'quotation_sent', 'negotiation', 'won', 'lost', 'active']
@@ -81,7 +82,10 @@ function ClientDetailPage({ id }: { id: string }) {
   const [clientProjects, setClientProjects] = useState<any[]>([])
   const [clientRequirements, setClientRequirements] = useState<any[]>([])
   const [clientFiles, setClientFiles] = useState<any[]>([])
-  const [clientSupport, setClientSupport] = useState<any[]>([])
+  const [supportResult, setSupportResult] = useState<{ clientId: string; tickets?: Ticket[]; error?: boolean }>()
+  const clientSupport = supportResult?.clientId === client?.id ? (supportResult?.tickets ?? []) : []
+  const [supportAttempt, setSupportAttempt] = useState(0)
+  const canReadSupport = hasPermission('crm', 'read') && hasPermission('support', 'read')
   const [clientReports, setClientReports] = useState<any[]>([])
   const [docTimeline, setDocTimeline] = useState<any[]>([])
   const [loadingTimeline, setLoadingTimeline] = useState(false)
@@ -174,17 +178,15 @@ function ClientDetailPage({ id }: { id: string }) {
     const canReadDocs = hasPermission('documents', 'read') || hasPermission('finance', 'read')
     const canReadProjects = hasPermission('projects', 'read')
     const canReadMeetings = hasPermission('meetings', 'read')
-    const canReadSupport = hasPermission('support', 'read')
     const canReadReports = hasPermission('ads', 'read')
     try {
-      const [quotes, invs, sws, agrs, projs, meets, support, adsReps] = await Promise.all([
+      const [quotes, invs, sws, agrs, projs, meets, adsReps] = await Promise.all([
         canReadDocs ? supabase.from('quotations').select('*').eq('client_id', clientInfo.id).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
         canReadDocs ? supabase.from('invoices').select('*').eq('client_id', clientInfo.id).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
         canReadDocs ? supabase.from('sows').select('*').eq('client_id', clientInfo.id).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
         canReadDocs ? supabase.from('agreements').select('*').eq('client_id', clientInfo.id).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
         canReadProjects ? supabase.from('projects').select('*').eq('client_id', clientInfo.id).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
         canReadMeetings && clientInfo.email ? supabase.from('meetings').select('*').eq('client_email', clientInfo.email).order('meeting_date', { ascending: false }) : Promise.resolve({ data: [] }),
-        canReadSupport ? supabase.from('client_notifications').select('*').eq('client_id', clientInfo.id).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
         canReadReports ? supabase.from('ads_reports').select('id, report_name, platform, period_start, period_end, status, published_to_client, summary_metrics, currency, created_at').eq('client_id', clientInfo.id).eq('status', 'active').order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
       ])
 
@@ -197,7 +199,6 @@ function ClientDetailPage({ id }: { id: string }) {
       setDocuments(allDocs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()))
 
       if (meets.data) setMeetings(meets.data)
-      if (support.data) setClientSupport(support.data)
       setClientReports(adsReps.data || [])
 
       const mappedProjs = (projs.data || []).map((p: any) => {
@@ -264,6 +265,39 @@ function ClientDetailPage({ id }: { id: string }) {
     }
     fetchClient()
   }, [id])
+
+  const supportClientId: string | undefined = client?.id === id ? id : undefined
+  useEffect(() => {
+    if (!supportClientId || !canReadSupport) return
+    let active = true
+    async function loadSupport(clientId: string) {
+      setSupportResult({ clientId })
+      try {
+        const clients = await supabase.from('crm_clients').select('id, name, business, email')
+        if (clients.error) throw clients.error
+        const directory = { clients: clients.data || [], staff: [], bookingUrl: '' }
+        const tickets = new Map<string, Ticket>()
+        const keys = supportKeysForClient(clientId, directory)
+        const responses = await Promise.all(keys.map(key => {
+          const query = supabase.from('client_notifications')
+            .select('id, client_id, title, message, status, request_type, is_read, created_at, updated_at')
+            .eq('type', 'support').neq('client_id', 'admin').order('updated_at', { ascending: false })
+          return key === clientId ? query.eq('client_id', key) : query.ilike('client_id', key.replace(/[\\%_]/g, '\\$&'))
+        }))
+        for (const { data, error } of responses) {
+          if (error) throw error
+          for (const ticket of data || []) {
+            if (ticket.client_id === clientId || clientFor(ticket, directory)?.id === clientId) tickets.set(ticket.id, ticket)
+          }
+        }
+        if (active) setSupportResult({ clientId, tickets: sortedTickets([...tickets.values()]) })
+      } catch {
+        if (active) setSupportResult({ clientId, error: true })
+      }
+    }
+    void loadSupport(supportClientId)
+    return () => { active = false }
+  }, [supportClientId, canReadSupport, supportAttempt])
 
   useEffect(() => {
     if (!client) return
@@ -523,7 +557,7 @@ function ClientDetailPage({ id }: { id: string }) {
     ] : []),
     ...(hasPermission('projects', 'read') ? [{ label: 'Active projects', value: clientProjects.filter(p => p.status === 'active').length, icon: Briefcase }] : []),
     ...(hasPermission('meetings', 'read') ? [{ label: 'Upcoming meetings', value: meetings.filter(m => ['upcoming', 'rescheduled'].includes(m.status)).length, icon: Calendar }] : []),
-    ...(hasPermission('support', 'read') ? [{ label: 'Open tickets', value: clientSupport.filter(s => !['resolved', 'closed'].includes(s.status)).length, icon: LifeBuoy }] : []),
+    ...(hasPermission('support', 'read') ? [{ label: 'Open tickets', value: supportResult?.clientId === id && supportResult.tickets ? clientSupport.filter(s => !finished(s)).length : '—', icon: LifeBuoy }] : []),
   ]
 
   const portalUrl = typeof window !== 'undefined' ? `${window.location.origin}/client/login` : '/client/login'
@@ -1056,7 +1090,12 @@ function ClientDetailPage({ id }: { id: string }) {
 
             {/* 11. Support Tab */}
             <TabsContent value="support">
-              {clientSupport.length === 0 ? (
+              <p className="text-xs text-muted-foreground mb-3">Support history includes open, resolved, and closed tickets.</p>
+              {supportResult?.clientId === id && supportResult.error ? (
+                <Card><CardContent className="text-sm text-center py-8">Couldn’t load support history. <Button variant="link" onClick={() => setSupportAttempt(value => value + 1)}>Try again</Button></CardContent></Card>
+              ) : supportResult?.clientId !== id || !supportResult.tickets ? (
+                <Card><CardContent className="text-sm text-muted-foreground text-center py-8" role="status">Loading support history…</CardContent></Card>
+              ) : clientSupport.length === 0 ? (
                 <Card><CardContent className="p-4 text-sm text-muted-foreground text-center py-8">No support tickets reported.</CardContent></Card>
               ) : (
                 <div className="grid grid-cols-1 gap-3">
@@ -1069,8 +1108,8 @@ function ClientDetailPage({ id }: { id: string }) {
                         </div>
                         <p className="text-xs text-muted-foreground leading-relaxed">{ticket.message}</p>
                         <div className="flex justify-between items-center text-[10px] pt-1">
-                          <span className="text-muted-foreground">Type: <span className="font-semibold text-gold capitalize">{ticket.type}</span></span>
-                          <Badge variant={ticket.read ? 'outline' : 'default'} className="text-[9px]">{ticket.read ? 'Read' : 'Unread'}</Badge>
+                          <span className="text-muted-foreground">Status: <span className="font-semibold text-foreground">{statusLabel(ticket, true)}</span></span>
+                          <Badge variant={ticket.is_read ? 'outline' : 'default'} className="text-[9px]">{ticket.is_read ? 'Read' : 'Unread'}</Badge>
                         </div>
                       </CardContent>
                     </Card>

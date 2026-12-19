@@ -1,4 +1,6 @@
 'use client'
+import { invoiceAmount, invoiceFinancialState } from '@/lib/invoice-financials'
+import { getFirstValidDate } from '@/lib/date-range-filter'
 import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -58,7 +60,7 @@ export default function FinancePage() {
 
   useEffect(() => {
     async function loadFinanceData() {
-      const cached = getCachedData<any>('finance')
+      const cached = getCachedData<any>('finance-payments-v2')
       if (cached) {
         setExpenses(cached.expenses || [])
         setSalaries(cached.salaries || [])
@@ -74,12 +76,12 @@ export default function FinancePage() {
           const [
             { data: dbExpenses, error: expErr },
             { data: dbSalaries, error: salErr },
-            { data: paidInvoices, error: invErr },
+            { data: invoiceRows, error: invErr },
             reviews
           ] = await Promise.all([
             supabase.from('expenses').select('*').order('date', { ascending: false }),
             supabase.from('salaries').select('*').order('date', { ascending: false }),
-            supabase.from('invoices').select('amount, created').eq('status', 'paid'),
+            supabase.from('invoices').select('amount,status,paid_at,payment_date'),
             supabase.from('payment_reconciliation').select('payment_id,order_id,invoice_ref,amount_minor,currency,reason')
               .is('resolved_at', null).order('first_seen_at', { ascending: true })
           ])
@@ -108,10 +110,9 @@ export default function FinancePage() {
             setSalaries(mappedSalaries)
           }
 
-          let calculatedRevenue = 0
-          if (!invErr && paidInvoices) {
-            calculatedRevenue = paidInvoices.reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0)
-          }
+          if (invErr) toast({ title: 'Error loading paid invoices', description: invErr.message, variant: 'destructive' })
+          const paidInvoices = (invoiceRows || []).filter(invoice => invoiceFinancialState(invoice) === 'paid')
+          const calculatedRevenue = paidInvoices.reduce((sum, invoice) => sum + invoiceAmount(invoice), 0)
           setCurrentRevenue(calculatedRevenue)
 
           // Group by month for dynamic chart data
@@ -130,8 +131,11 @@ export default function FinancePage() {
             const monthSal = dbSalaries ? dbSalaries.filter((s: any) => s.date && s.date.startsWith(`${year}-${monthStr}`)) : []
             const salSum = monthSal.reduce((sum: number, s: any) => sum + (Number(s.base_salary) + Number(s.bonus || 0)), 0)
 
-            const monthInv = paidInvoices ? paidInvoices.filter((inv: any) => inv.created && inv.created.startsWith(`${year}-${monthStr}`)) : []
-            const revSum = monthInv.reduce((sum: number, inv: any) => sum + (Number(inv.amount) || 0), 0)
+            const monthInv = paidInvoices.filter(invoice => {
+              const paidDate = getFirstValidDate([invoice.payment_date, invoice.paid_at])
+              return paidDate?.getFullYear() === year && paidDate.getMonth() === d.getMonth()
+            })
+            const revSum = monthInv.reduce((sum, invoice) => sum + invoiceAmount(invoice), 0)
 
             computedChartData.push({
               name: monthName,
@@ -152,7 +156,7 @@ export default function FinancePage() {
           const catChart = Object.entries(catMap).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)
           setCategoryData(catChart)
 
-          setCachedData('finance', {
+          setCachedData('finance-payments-v2', {
             expenses: dbExpenses || [],
             salaries: mappedSalaries,
             currentRevenue: calculatedRevenue,
@@ -321,7 +325,7 @@ export default function FinancePage() {
           <CardContent className="p-4">
             <div className="flex justify-between items-start">
               <div>
-                <p className="text-xs text-muted-foreground font-medium">Total Revenue</p>
+                <p className="text-xs text-muted-foreground font-medium">Paid Invoices (All Time)</p>
                 <p className="text-2xl font-bold mt-1 text-emerald-400">{formatCurrency(currentRevenue)}</p>
               </div>
               <div className="p-2 bg-emerald-500/20 rounded-lg text-emerald-400"><TrendingUp className="h-4 w-4" /></div>
@@ -369,7 +373,7 @@ export default function FinancePage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle className="text-sm font-semibold">Revenue vs Expenses</CardTitle>
+            <CardTitle className="text-sm font-semibold">Dated Payments vs Expenses</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="h-[300px]">
@@ -382,7 +386,7 @@ export default function FinancePage() {
                     formatter={(value) => formatCurrency(Number(value ?? 0))}
                     contentStyle={{ backgroundColor: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '8px', color: 'hsl(var(--popover-foreground))', fontSize: 12 }}
                   />
-                  <Bar dataKey="revenue" name="Revenue" fill="#20A879" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="revenue" name="Payments received" fill="#20A879" radius={[4, 4, 0, 0]} />
                   <Bar dataKey="expenses" name="Expenses" fill="#E05252" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>

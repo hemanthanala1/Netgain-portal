@@ -45,7 +45,7 @@ export function FounderIntelligence({ metrics }: FounderIntelligenceProps) {
     const list: { text: string; type: 'info' | 'warning' | 'success' }[] = []
 
     list.push({
-      text: `Realized revenue is ${formatCurrency(metrics.revenueMtd)} MTD (${formatCurrency(metrics.revenueYtd)} YTD).`,
+      text: `Paid invoices total ${formatCurrency(metrics.revenueMtd)} MTD (${formatCurrency(metrics.revenueYtd)} YTD).`,
       type: metrics.revenueYtd > 0 ? 'success' : 'info',
     })
 

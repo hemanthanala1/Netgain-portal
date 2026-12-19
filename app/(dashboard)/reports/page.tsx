@@ -1,4 +1,7 @@
 'use client'
+import { invoiceAmount, invoiceFinancialState, isIssuedInvoice } from '@/lib/invoice-financials'
+import { DEFAULT_SERVICE_CATEGORIES, servicePriceAverage, servicePricingLabel } from '@/lib/service-report-pricing'
+import { finished } from '@/lib/support'
 import { useState, useEffect, useMemo, useRef, Suspense } from 'react'
 import Link from 'next/link'
 import { useSearchParams, useRouter } from 'next/navigation'
@@ -94,7 +97,7 @@ function ReportsPageContent() {
   const [dateRange, setDateRange] = useState('365')
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<any>({
-    clients: [], projects: [], invoices: [], expenses: [], salaries: [], meetings: [], tickets: [], team: [], services: []
+    clients: [], projects: [], invoices: [], expenses: [], salaries: [], meetings: [], tickets: [], team: [], services: [], serviceCategories: []
   })
   const { toast } = useToast()
 
@@ -110,7 +113,7 @@ function ReportsPageContent() {
     }
     if (!isSupabaseConfigured()) { setLoading(false); return }
     try {
-      const [clients, projects, invoices, expenses, salaries, meetings, tickets, team, services] = await Promise.all([
+      const [clients, projects, invoices, expenses, salaries, meetings, tickets, team, services, companySettings] = await Promise.all([
         supabase.from('crm_clients').select('*'),
         supabase.from('projects').select('*'),
         supabase.from('invoices').select('*'),
@@ -120,6 +123,7 @@ function ReportsPageContent() {
         supabase.from('client_notifications').select('*').eq('type', 'support').neq('client_id', 'admin'),
         supabase.from('team_members').select('*'),
         supabase.from('services').select('*'),
+        supabase.from('company_settings').select('docs').limit(1).maybeSingle(),
       ])
       const hydratedProjects = (projects.data || []).map((p: any) => {
         let progress = Number(p.progress) || 0
@@ -142,6 +146,8 @@ function ReportsPageContent() {
         tickets: tickets.data || [],
         team: team.data || [],
         services: services.data || [],
+        serviceCategories: !companySettings.error && Array.isArray(companySettings.data?.docs?.serviceCategories)
+          ? companySettings.data.docs.serviceCategories : DEFAULT_SERVICE_CATEGORIES,
       }
       setData(nextData)
       setCachedData('enterprise_reports_all', nextData)
@@ -320,10 +326,7 @@ function ReportsPageContent() {
     const { clients, projects, invoices, expenses, salaries, meetings, tickets, team, services } = data
 
     const scopedInvoices = (invoices || []).filter((i: any) =>
-      isWithinTimeframe(
-        i.status === 'paid' ? [i.paid_at, i.created, i.created_at] : [i.created, i.created_at],
-        dateRange
-      )
+      isIssuedInvoice(i) && isWithinTimeframe([i.created, i.created_at], dateRange)
     )
     const scopedExpenses = (expenses || []).filter((e: any) =>
       isWithinTimeframe([e.date, e.created_at], dateRange)
@@ -363,35 +366,36 @@ function ReportsPageContent() {
       isWithinTimeframe([s.created_at], dateRange)
     )
 
-    // Revenue
-    const paidInv = scopedInvoices.filter((i: any) => i.status === 'paid')
-    const totalRevenue = paidInv.reduce((s: number, i: any) => s + (Number(i.amount) || 0), 0)
-    const outstandingRev = scopedInvoices.filter((i: any) => i.status !== 'paid').reduce((s: number, i: any) => s + (Number(i.amount) || 0), 0)
+    const paidInv = scopedInvoices.filter((i: any) => invoiceFinancialState(i) === 'paid')
+    const paidInPeriod = (invoices || []).filter((i: any) =>
+      invoiceFinancialState(i) === 'paid' && isWithinTimeframe([i.payment_date, i.paid_at], dateRange) &&
+      getFirstValidDate([i.payment_date, i.paid_at])
+    )
+    const totalRevenue = paidInPeriod.reduce((sum: number, i: any) => sum + invoiceAmount(i), 0)
+    const outstandingInvoices = scopedInvoices.filter((i: any) => ['pending', 'overdue'].includes(invoiceFinancialState(i)))
+    const outstandingRev = outstandingInvoices.reduce((sum: number, i: any) => sum + invoiceAmount(i), 0)
 
-    // Dynamic period buckets for selected timeframe
     const invoiceBuckets = buildTimeframeBuckets(
-      scopedInvoices,
+      paidInPeriod,
       dateRange,
-      (i: any) => getFirstValidDate(i.status === 'paid' ? [i.paid_at, i.created, i.created_at] : [i.created, i.created_at])
+      (i: any) => getFirstValidDate([i.payment_date, i.paid_at])
     )
     const monthlyRevenue = invoiceBuckets.map(b => ({
       month: b.label,
-      revenue: b.items
-        .filter((i: any) => i.status === 'paid')
-        .reduce((s: number, i: any) => s + (Number(i.amount) || 0), 0),
+      revenue: b.items.reduce((sum: number, i: any) => sum + invoiceAmount(i), 0),
       invoices: b.items.length,
     }))
 
-    // Invoice aging
+    // Age the balances from their invoice issue date, not their payment date.
     const now = Date.now()
     const agingBuckets = { 'Current': 0, '1-30 days': 0, '31-60 days': 0, '60+ days': 0 }
-    scopedInvoices.filter((i: any) => i.status !== 'paid').forEach((i: any) => {
+    outstandingInvoices.forEach((i: any) => {
       const invDate = getFirstValidDate([i.created, i.created_at])
       const age = invDate ? Math.floor((now - invDate.getTime()) / (1000 * 60 * 60 * 24)) : 0
-      if (age <= 0) agingBuckets['Current'] += Number(i.amount) || 0
-      else if (age <= 30) agingBuckets['1-30 days'] += Number(i.amount) || 0
-      else if (age <= 60) agingBuckets['31-60 days'] += Number(i.amount) || 0
-      else agingBuckets['60+ days'] += Number(i.amount) || 0
+      if (age <= 0) agingBuckets['Current'] += invoiceAmount(i)
+      else if (age <= 30) agingBuckets['1-30 days'] += invoiceAmount(i)
+      else if (age <= 60) agingBuckets['31-60 days'] += invoiceAmount(i)
+      else agingBuckets['60+ days'] += invoiceAmount(i)
     })
 
     // Expenses
@@ -427,13 +431,13 @@ function ReportsPageContent() {
     })
 
     // Support
-    const openTickets = scopedTickets.filter((t: any) => !t.is_read || (t.status !== 'resolved' && t.status !== 'closed')).length
-    const resolvedTickets = scopedTickets.filter((t: any) => t.status === 'resolved' || t.status === 'closed').length
+    const openTickets = scopedTickets.filter((t: any) => !finished(t)).length
+    const resolvedTickets = scopedTickets.filter(finished).length
 
     return {
       scopedInvoices, scopedExpenses, scopedSalaries, scopedProjects,
       scopedClients, scopedMeetings, scopedTickets, scopedTeam, scopedServices,
-      paidInv,
+      paidInv, paidInPeriod,
       totalRevenue, outstandingRev, monthlyRevenue, agingBuckets,
       totalExpenses, totalSalaries, netProfit, expenseByCategory,
       activeProjects, completedProjects, delayedProjects, totalBudget, totalSpent, projectsByStatus,
@@ -456,6 +460,15 @@ function ReportsPageContent() {
   const collectionRate = derived.scopedInvoices.length > 0
     ? Math.round((derived.paidInv.length / derived.scopedInvoices.length) * 100)
     : 0
+
+  const servicesCategoryName = (categoryId: unknown) => {
+    const categories: { id: unknown; name?: string }[] = data.serviceCategories?.length === undefined
+      ? DEFAULT_SERVICE_CATEGORIES : data.serviceCategories
+    return categories.find(category => String(category.id) === String(categoryId))?.name ||
+      (categoryId == null || categoryId === '' ? 'Uncategorized' : 'Unknown category')
+  }
+  const fixedPriceAverage = servicePriceAverage(derived.scopedServices, 'fixed')
+  const monthlyPriceAverage = servicePriceAverage(derived.scopedServices, 'monthly')
 
   const monthlyRevBarPoints = derived.monthlyRevenue.map((m: any) => ({
     label: m.month,
@@ -576,10 +589,10 @@ function ReportsPageContent() {
           <TabsContent value="revenue" className="space-y-4 mt-0">
             <HeroKpiStrip
               items={[
-                { id: 'rev-total', label: 'Total Revenue', value: formatCurrency(derived.totalRevenue), delta: `${collectionRate}% collected`, deltaTone: 'positive', icon: <DollarSign className="h-3.5 w-3.5" /> },
+                { id: 'rev-total', label: 'Payments Received', value: formatCurrency(derived.totalRevenue), subtext: 'Excludes payments without a date', icon: <DollarSign className="h-3.5 w-3.5" /> },
                 { id: 'rev-out', label: 'Outstanding', value: formatCurrency(derived.outstandingRev), delta: derived.outstandingRev > 0 ? 'Unpaid balance' : 'Zero balance', deltaTone: derived.outstandingRev > 0 ? 'negative' : 'positive', icon: <Calendar className="h-3.5 w-3.5" /> },
-                { id: 'rev-inv', label: 'Total Invoices', value: derived.scopedInvoices.length, subtext: `${derived.paidInv.length} paid invoices`, icon: <FileText className="h-3.5 w-3.5" /> },
-                { id: 'rev-rate', label: 'Collection Rate', value: `${collectionRate}%`, subtext: `${getTimeframeOption(dateRange).label}`, icon: <TrendingUp className="h-3.5 w-3.5" /> },
+                { id: 'rev-inv', label: 'Invoices Issued', value: derived.scopedInvoices.length, subtext: `${derived.paidInv.length} paid invoices`, icon: <FileText className="h-3.5 w-3.5" /> },
+                { id: 'rev-rate', label: 'Invoices Paid by Count', value: derived.scopedInvoices.length ? `${collectionRate}%` : '—', subtext: `${derived.paidInv.length} of ${derived.scopedInvoices.length} issued invoices`, icon: <TrendingUp className="h-3.5 w-3.5" /> },
               ]}
             />
 
@@ -587,7 +600,7 @@ function ReportsPageContent() {
               <StackedBarCard
                 className="lg:col-span-8"
                 title={dateRange === '7' || dateRange === 'mtd' || dateRange === '30' ? 'Revenue by period' : 'Revenue by month'}
-                subtitle={`${formatCurrency(derived.totalRevenue)} collected across ${derived.scopedInvoices.length} invoices (${getTimeframeOption(dateRange).label})`}
+                subtitle={`${formatCurrency(derived.totalRevenue)} collected across ${derived.paidInPeriod.length} paid invoices (${getTimeframeOption(dateRange).label})`}
                 primaryLabel="Paid Revenue"
                 data={monthlyRevBarPoints}
                 valueFormatter={(v) => formatCurrency(v)}
@@ -635,7 +648,7 @@ function ReportsPageContent() {
           <TabsContent value="sales" className="space-y-6">
             <ReportHeader
               title="Sales Pipeline Report"
-              description={`Lead conversion, pipeline value, and client acquisition performance (${getTimeframeOption(dateRange).label}).`}
+              description={`CRM records by status and business type (${getTimeframeOption(dateRange).label}).`}
               onExport={() => exportCSV('sales_report',
                 ['Client', 'Business', 'Status', 'City'],
                 derived.scopedClients.map((c: any) => [c.name, c.business, c.status, c.city || ''])
@@ -643,7 +656,7 @@ function ReportsPageContent() {
             />
             <HeroKpiStrip
               items={[
-                { id: 'sales-total', label: 'Total Leads', value: derived.scopedClients.length, icon: <Users className="h-3.5 w-3.5" /> },
+                { id: 'sales-total', label: 'CRM Records', value: derived.scopedClients.length, icon: <Users className="h-3.5 w-3.5" /> },
                 { id: 'sales-active', label: 'Active Clients', value: derived.scopedClients.filter((c: any) => c.status === 'active').length, delta: 'Active roster', deltaTone: 'positive', icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
                 { id: 'sales-won', label: 'Won Deals', value: derived.scopedClients.filter((c: any) => c.status === 'won').length, deltaTone: 'positive', icon: <TrendingUp className="h-3.5 w-3.5" /> },
                 { id: 'sales-lost', label: 'Lost Deals', value: derived.scopedClients.filter((c: any) => c.status === 'lost').length, deltaTone: 'neutral', icon: <XCircle className="h-3.5 w-3.5" /> },
@@ -651,7 +664,7 @@ function ReportsPageContent() {
             />
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <DonutDistributionCard
-                title="Pipeline by Status"
+                title="CRM Records by Status"
                 centerValue={String(derived.scopedClients.length)}
                 centerLabel="Total records"
                 slices={clientStatusData.map((entry: { name: string; value: number }, index: number) => ({
@@ -663,7 +676,7 @@ function ReportsPageContent() {
               />
               <Card className="bg-card border-border/50">
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold text-gold">Lead Sources by Business Type</CardTitle>
+                  <CardTitle className="text-sm font-semibold text-gold">CRM Records by Business Type</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-2.5 mt-2">
@@ -890,7 +903,7 @@ function ReportsPageContent() {
           <TabsContent value="support" className="space-y-6">
             <ReportHeader
               title="Support Report"
-              description={`Ticket volume, resolution performance, and client satisfaction summary (${getTimeframeOption(dateRange).label}).`}
+              description={`Client support tickets grouped by the date opened (${getTimeframeOption(dateRange).label}).`}
               onExport={() => exportCSV('support_report',
                 ['Title', 'Client', 'Status', 'Priority', 'Date'],
                 derived.scopedTickets.map((t: any) => [t.title, t.client_id, t.status || 'open', t.priority || 'medium', formatDate(t.created_at)])
@@ -900,8 +913,8 @@ function ReportsPageContent() {
               items={[
                 { id: 'sup-total', label: 'Total Tickets', value: derived.scopedTickets.length, icon: <LifeBuoy className="h-3.5 w-3.5" /> },
                 { id: 'sup-open', label: 'Open', value: derived.openTickets, deltaTone: derived.openTickets > 0 ? 'negative' : 'positive', icon: <Calendar className="h-3.5 w-3.5" /> },
-                { id: 'sup-res', label: 'Resolved', value: derived.resolvedTickets, deltaTone: 'positive', icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
-                { id: 'sup-rate', label: 'Resolution Rate', value: `${derived.scopedTickets.length > 0 ? Math.round((derived.resolvedTickets / derived.scopedTickets.length) * 100) : 0}%`, icon: <TrendingUp className="h-3.5 w-3.5" /> },
+                { id: 'sup-res', label: 'Done', value: derived.resolvedTickets, deltaTone: 'positive', icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
+                { id: 'sup-rate', label: 'Done Rate', value: `${derived.scopedTickets.length > 0 ? Math.round((derived.resolvedTickets / derived.scopedTickets.length) * 100) : 0}%`, icon: <TrendingUp className="h-3.5 w-3.5" /> },
               ]}
             />
             <Card className="bg-card border-border/50">
@@ -925,7 +938,7 @@ function ReportsPageContent() {
                         <TableCell className="py-2.5 px-3 font-medium text-foreground max-w-48 truncate">{t.title}</TableCell>
                         <TableCell className="py-2.5 px-3 text-muted-foreground">{t.client_id}</TableCell>
                         <TableCell className="py-2.5 px-3 text-center">
-                          <Badge variant="outline" className={`text-[9px] capitalize ${t.status === 'resolved' || t.status === 'closed' ? 'text-emerald-400 border-emerald-500/20' : 'text-amber-400 border-amber-500/20'}`}>
+                          <Badge variant="outline" className={`text-[9px] capitalize ${finished(t) ? 'text-emerald-400 border-emerald-500/20' : 'text-amber-400 border-amber-500/20'}`}>
                             {t.status || 'open'}
                           </Badge>
                         </TableCell>
@@ -1004,16 +1017,16 @@ function ReportsPageContent() {
               title="Services Catalog Report"
               description={`Review of service listings, base pricing, and categories (${getTimeframeOption(dateRange).label}).`}
               onExport={() => exportCSV('services_report',
-                ['Service Name', 'Category ID', 'Pricing model', 'Base Price (₹)', 'Status'],
-                derived.scopedServices.map((s: any) => [s.name, s.cat_id, s.pricing, s.base_price, s.status])
+                ['Service Name', 'Category', 'Pricing model', 'Base Price (₹)', 'Status'],
+                derived.scopedServices.map((s: any) => [s.name, servicesCategoryName(s.cat_id), servicePricingLabel(s.pricing), s.base_price, s.status])
               )}
             />
             <HeroKpiStrip
               items={[
                 { id: 'srv-total', label: 'Listed Services', value: derived.scopedServices.length, icon: <FileText className="h-3.5 w-3.5" /> },
                 { id: 'srv-active', label: 'Active Services', value: derived.scopedServices.filter((s: any) => s.status === 'active').length, deltaTone: 'positive', icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
-                { id: 'srv-avg', label: 'Average Base Price', value: formatCurrency(derived.scopedServices.reduce((acc: number, curr: any) => acc + (Number(curr.base_price) || 0), 0) / (derived.scopedServices.length || 1)), icon: <DollarSign className="h-3.5 w-3.5" /> },
-                { id: 'srv-custom', label: 'Custom Models', value: derived.scopedServices.filter((s: any) => s.pricing === 'custom').length, icon: <Sparkles className="h-3.5 w-3.5" /> },
+                { id: 'srv-avg-fixed', label: 'Avg. One-time Base Price', value: fixedPriceAverage === null ? '—' : formatCurrency(fixedPriceAverage), icon: <DollarSign className="h-3.5 w-3.5" /> },
+                { id: 'srv-avg-monthly', label: 'Avg. Monthly Base Price', value: monthlyPriceAverage === null ? '—' : formatCurrency(monthlyPriceAverage), icon: <DollarSign className="h-3.5 w-3.5" /> },
               ]}
             />
             <Card className="bg-card border-border/50">
@@ -1025,7 +1038,7 @@ function ReportsPageContent() {
                   <TableHeader>
                     <TableRow className="border-b border-border/60 text-muted-foreground hover:bg-transparent">
                       <TableHead className="py-2 px-3 h-auto text-left font-semibold text-xs">Service Name</TableHead>
-                      <TableHead className="py-2 px-3 h-auto text-left font-semibold text-xs">Category ID</TableHead>
+                      <TableHead className="py-2 px-3 h-auto text-left font-semibold text-xs">Category</TableHead>
                       <TableHead className="py-2 px-3 h-auto text-left font-semibold text-xs">Pricing Model</TableHead>
                       <TableHead className="py-2 px-3 h-auto text-right font-semibold text-xs">Base Price</TableHead>
                       <TableHead className="py-2 px-3 h-auto text-center font-semibold text-xs">Status</TableHead>
@@ -1035,9 +1048,9 @@ function ReportsPageContent() {
                     {derived.scopedServices.map((s: any) => (
                       <TableRow key={s.id} className="hover:bg-muted/10">
                         <TableCell className="py-2.5 px-3 font-medium text-foreground">{s.name}</TableCell>
-                        <TableCell className="py-2.5 px-3 text-muted-foreground">{s.cat_id}</TableCell>
-                        <TableCell className="py-2.5 px-3 text-muted-foreground capitalize">{s.pricing}</TableCell>
-                        <TableCell className="py-2.5 px-3 text-right font-semibold text-gold">{formatCurrency(s.base_price)}</TableCell>
+                        <TableCell className="py-2.5 px-3 text-muted-foreground">{servicesCategoryName(s.cat_id)}</TableCell>
+                        <TableCell className="py-2.5 px-3 text-muted-foreground capitalize">{servicePricingLabel(s.pricing)}</TableCell>
+                        <TableCell className="py-2.5 px-3 text-right font-semibold text-gold">{s.base_price == null || s.base_price === '' ? '—' : `${formatCurrency(s.base_price)}${s.pricing === 'monthly' ? ' / mo' : ''}`}</TableCell>
                         <TableCell className="py-2.5 px-3 text-center">
                           <Badge variant="outline" className={`text-[9px] capitalize ${s.status === 'active' ? 'text-emerald-400 border-emerald-500/20' : 'text-muted-foreground border-slate-500/20'}`}>
                             {s.status || 'active'}
@@ -1062,7 +1075,7 @@ function ReportsPageContent() {
                   r.summary_metrics?.cpr ?? '',r.published_to_client ? 'Published' : 'Draft']))} />
             <Card className="divide-y">
               {!byClient.length && <p className="p-5 text-sm">No campaign reports in this period.</p>}
-              {byClient.map(r => <Link href={'/reports/'+r.id} key={r.client_id} className="flex items-center justify-between gap-3 p-4 hover:bg-muted">
+              {byClient.map(r => <Link href={'/reports/'+encodeURIComponent(r.id)+'?from=marketing'} key={r.client_id} className="flex items-center justify-between gap-3 p-4 hover:bg-muted">
                 <strong>{r.client?.business || r.client?.name || r.report_name}</strong>
                 <span className="text-sm text-muted-foreground">View Showcase →</span>
               </Link>)}

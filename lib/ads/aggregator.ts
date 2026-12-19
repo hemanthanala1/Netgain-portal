@@ -1,3 +1,4 @@
+import { summarizeReportResults } from './unified/result-scope.mjs'
 /**
  * Netgain Ads — Aggregator, Recalculation & Insights Engine
  * Ported and enhanced from Meta Ads Performance Dashboard artifact.
@@ -131,11 +132,11 @@ export function aggregateRows(
   a.cpc = a.clicks != null ? cost(a.clicks) : null
   a.cpm = a.impr > 0 && has?.spend !== false ? (a.spend / a.impr) * 1000 : null
   a.cpl = a.leads > 0 ? cost(a.leads) : null
-  a.cpr = a.results > 0 ? cost(a.results) : null
+  a.cpr = a.results > 0 && summarizeReportResults(rows).comparable ? cost(a.results) : null
   a.cpp = a.purchases > 0 ? cost(a.purchases) : null
   a.cplpv = a.lpv > 0 ? cost(a.lpv) : null
   a.lpvRate = a.lpv > 0 && a.clicks && a.clicks > 0 ? (a.lpv / a.clicks) * 100 : null
-  a.freq = a.reach > 0 && a.impr > 0 ? a.impr / a.reach : null
+  a.freq = rows.length === 1 && a.reach > 0 && a.impr > 0 ? a.impr / a.reach : null
   a.roas = a.revenue > 0 && sp ? a.revenue / a.spend : null
 
   return a

@@ -23,7 +23,9 @@ function verify(data,name,platform){
   assert.equal(total('spend'),a.totals.spend)
   assert.equal(total('impr'),a.totals.impressions??0)
   assert.equal(total('clicksLink')+total('clicksAll')+total('clicksOut'),a.totals.clicks??0)
-  assert.equal(total(view.has.leads?'leads':view.has.results?'results':'purchases'),a.totals.results??0)
+  const selectedRows=a.result.type ? view.rows.filter(row=>String(row.resultType||'').trim().toLowerCase()===a.result.type.trim().toLowerCase()) : view.rows
+  const measure=view.has.leads?'leads':view.has.results?'results':'purchases'
+  assert.equal(selectedRows.reduce((n,row)=>n+(row[measure]||0),0),a.totals.results??0)
   assert.equal(view.currency,a.sign)
   assert.equal(view.dim.gender,!!a.sets.gender.length)
   const file=analysisWorkbook(a,doc,raw,'Test')
@@ -126,8 +128,10 @@ test('Saved report filters use one worksheet and never count reach as leads',()=
   assert.equal(d.values.length,4)
   assert.equal(dashboard(doc,'1').values.length,1)
   const v=expandDashboard(d)
-  assert.equal(v.rows.filter(r=>r.gender==='male' && r.age==='18-24').reduce((t,r)=>t+r.leads,0),6)
-  assert.equal(v.rows.find(r=>r.campaign==='Awareness').leads,0)
+  assert.equal(v.rows.filter(r=>r.gender==='male' && r.age==='18-24' && r.resultType==='Leads').reduce((t,r)=>t+r.results,0),6)
+  const awareness=v.rows.find(r=>r.campaign==='Awareness')
+  assert.deepEqual([awareness.results, awareness.resultType, awareness.leads],[50,'Reach',undefined])
+  assert.equal(require('../lib/ads/unified/result-scope.mjs').summarizeReportResults(v.rows).display,false)
   assert.equal(v.has.hasClicks,true)
   assert.equal(v.has.lpv,undefined)
 })

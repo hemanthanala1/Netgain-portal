@@ -1,0 +1,13 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+const read=p=>fs.readFileSync(require('node:path').join(__dirname,'..',p),'utf8')
+test('Marketing Showcase has its own return destination and draft label',()=>{
+  assert.match(read('app/(dashboard)/reports/page.tsx'),/encodeURIComponent\(r.id\)\+'\?from=marketing'/)
+  const detail=read('app/(dashboard)/reports/[id]/page.tsx')
+  assert.match(detail,/fromMarketing \? '\/reports\?tab=marketing' : '\/reports\?tab=performance'/)
+  assert.equal((detail.match(/href=\{backUrl\}/g)||[]).length,3)
+  const form=read('app/(dashboard)/marketing/page.tsx')
+  assert.match(form,/label: 'New Draft Report'/)
+  assert.match(form,/<DialogTitle>New Draft Report<\/DialogTitle>/)
+})

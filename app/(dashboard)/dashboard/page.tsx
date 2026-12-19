@@ -1,5 +1,6 @@
 'use client'
 
+import { invoiceAmount, invoiceFinancialState, invoiceFinancialTotals, isIssuedInvoice } from '@/lib/invoice-financials'
 import * as React from 'react'
 import dynamic from 'next/dynamic'
 import { WorkspaceLoading } from '@/components/ui/workspace-loading'
@@ -33,6 +34,7 @@ import { ReferencePageHeader, UnderlineTabs, FilterRibbon } from '@/components/u
 import { StackedBarCard, DonutDistributionCard } from '@/components/ui/reference-charts'
 import { BreakdownTableCard } from '@/components/ui/breakdown-table-card'
 import { BusinessHealthPanel } from '@/components/ui/business-health'
+import { finished } from '@/lib/support'
 import { ActivityFeed } from '@/components/ui/activity-feed'
 import type { WidgetConfig } from '@/components/dashboard/dashboard-customization'
 
@@ -106,6 +108,7 @@ export default function DashboardPage() {
   const permissionKey = permissions.join('|')
 
   const [loading, setLoading] = React.useState(true)
+  const [auditError, setAuditError] = React.useState(false)
   const [roleOverride, setRoleOverride] = React.useState<string | null>(null)
   const isFounder = user?.role === 'Founder'
   const currentRole = isFounder && roleOverride ? roleOverride : (user?.role || 'Employee')
@@ -191,7 +194,7 @@ export default function DashboardPage() {
       setLoading(false)
       return
     }
-    const cacheKey = `dashboard_raw_v5_${user.id}_${permissionKey}`
+    const cacheKey = `dashboard_raw_v6_${user.id}_${permissionKey}`
     const cached = getCachedData<any>(cacheKey)
     if (cached) {
       setRawData(cached)
@@ -215,7 +218,7 @@ export default function DashboardPage() {
           { data: agreements },
           { data: dbMeetings },
           { data: approvals },
-          { data: systemLogs },
+          { data: systemLogs, error: auditQueryError },
           { data: teamMembers },
           { data: expenses },
           { data: supportTickets },
@@ -228,12 +231,13 @@ export default function DashboardPage() {
           hasPermission('documents', 'read') ? supabase.from('agreements').select('id, status, signed_at, created, created_at') : Promise.resolve({ data: null }),
           hasPermission('meetings', 'read') ? supabase.from('meetings').select('id, status, meeting_date, created_at') : Promise.resolve({ data: null }),
           hasPermission('support', 'read') ? supabase.from('document_approvals').select('status, created_at') : Promise.resolve({ data: null }),
-          hasPermission('team', 'manage') ? supabase.from('system_activities').select('id, user_email, action, module, record_id, created_at').order('created_at', { ascending: false }).limit(50) : Promise.resolve({ data: null }),
+          hasPermission('team', 'manage') ? supabase.from('system_activities').select('id, user_name, action, module, record_id, created_at').order('created_at', { ascending: false }).limit(50) : Promise.resolve({ data: null, error: null }),
           hasPermission('team', 'read') ? supabase.from('team_members').select('id, name, role, hourly_rate') : Promise.resolve({ data: null }),
           hasPermission('finance', 'read') ? supabase.from('expenses').select('id, amount, date, created_at') : Promise.resolve({ data: null }),
-          hasPermission('support', 'read') ? supabase.from('client_notifications').select('id, title, status, created_at, type').eq('type', 'support') : Promise.resolve({ data: null }),
+          hasPermission('support', 'read') ? supabase.from('client_notifications').select('id, status').eq('type', 'support').neq('client_id', 'admin') : Promise.resolve({ data: null }),
         ])
 
+        setAuditError(Boolean(auditQueryError))
         const nextRaw = {
           clients: clients || [],
           invoices: invoices || [],
@@ -294,7 +298,9 @@ export default function DashboardPage() {
       channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'meetings' }, scheduleReload)
     }
     if (hasPermission('support', 'read')) {
-      channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'document_approvals' }, scheduleReload)
+      channel = channel
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'document_approvals' }, scheduleReload)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'client_notifications', filter: 'type=eq.support' }, scheduleReload)
     }
     if (hasPermission('team', 'manage')) {
       channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'system_activities' }, scheduleReload)
@@ -348,12 +354,13 @@ export default function DashboardPage() {
       supportTickets: rawSupportTickets,
     } = rawData
 
-    const scopedInvoices = invoices.filter((i: any) =>
-      isWithinTimeframe(
-        i.status === 'paid' ? [i.paid_at, i.created, i.created_at] : [i.created, i.created_at],
-        dateRange,
-        today
-      )
+    const paidBy = (range: string) => invoices.filter((invoice: any) =>
+      invoiceFinancialState(invoice) === 'paid' && !!getFirstValidDate([invoice.payment_date, invoice.paid_at]) &&
+      isWithinTimeframe([invoice.payment_date, invoice.paid_at], range, today)
+    )
+    const paidInvoices = paidBy(dateRange)
+    const scopedInvoices = invoices.filter((invoice: any) =>
+      isIssuedInvoice(invoice) && isWithinTimeframe([invoice.created, invoice.created_at], dateRange, today)
     )
     const scopedClients = clients.filter((c: any) =>
       isWithinTimeframe([c.created_at, c.last_contact], dateRange, today)
@@ -388,21 +395,16 @@ export default function DashboardPage() {
       isWithinTimeframe([e.date, e.created_at], dateRange, today)
     )
 
-    // Scoped Revenue Computations
-    const paidInvoices = scopedInvoices.filter((i: any) => i.status === 'paid')
-    const periodRevenue = paidInvoices.reduce((sum: number, i: any) => sum + (Number(i.amount) || 0), 0)
-    const totalInvoicedPeriod = scopedInvoices.reduce((sum: number, i: any) => sum + (Number(i.amount) || 0), 0)
+    const periodRevenue = paidInvoices.reduce((sum: number, invoice: any) => sum + invoiceAmount(invoice), 0)
+    const totalInvoicedPeriod = scopedInvoices.reduce((sum: number, invoice: any) => sum + invoiceAmount(invoice), 0)
     const periodExpenses = scopedExpenses.reduce((sum: number, e: any) => sum + (Number(e.amount) || 0), 0)
 
-    // Unpaid / Overdue Computations (scoped to timeframe)
-    const unpaidInvoices = scopedInvoices.filter((i: any) => i.status === 'sent' || i.status === 'overdue')
-    const outstandingPayments = unpaidInvoices.reduce((sum: number, i: any) => sum + (Number(i.amount) || 0), 0)
-    const invoicesDue = unpaidInvoices
-      .filter((i: any) => i.due && new Date(i.due) >= today)
-      .reduce((sum: number, i: any) => sum + (Number(i.amount) || 0), 0)
-    const invoicesOverdue = unpaidInvoices
-      .filter((i: any) => i.status === 'overdue' || (i.due && new Date(i.due) < today))
-      .reduce((sum: number, i: any) => sum + (Number(i.amount) || 0), 0)
+    // Receivables are the current outstanding position, independent of issue date.
+    const receivables = invoiceFinancialTotals(invoices)
+    const unpaidInvoices = invoices.filter((i: any) => ['pending', 'overdue'].includes(invoiceFinancialState(i)))
+    const outstandingPayments = receivables.pending
+    const invoicesDue = receivables.pending - receivables.overdue
+    const invoicesOverdue = receivables.overdue
 
     // Lead & Pipeline Details (scoped to timeframe)
     const activeClientsCount = scopedClients.filter((c: any) => c.status === 'active').length
@@ -430,13 +432,6 @@ export default function DashboardPage() {
     const settledDocStates = new Set(['paid', 'signed', 'approved', 'completed', 'cancelled', 'rejected', 'declined'])
     const dedup = <T extends { id?: string }>(arr: T[]) => Array.from(new Map(arr.filter(x => x.id).map(x => [x.id, x])).values())
 
-    const overdueInvoicesList = dedup(
-      invoices.filter((i: any) => {
-        const s = String(i.status || '').toLowerCase()
-        if (settledDocStates.has(s)) return false
-        return s === 'overdue' || (Boolean(i.due) && new Date(i.due) < today)
-      })
-    )
     const pendingSignaturesList = dedup([
       ...agreements.filter((a: any) => !a.signed_at && !settledDocStates.has(String(a.status || '').toLowerCase()) && ['sent', 'sent to client', 'published', 'viewed', 'pending'].includes(String(a.status || '').toLowerCase())).map((a: any) => ({ ...a, id: `Agreement:${a.id}` })),
       ...sows.filter((s: any) => !s.signed_at && !settledDocStates.has(String(s.status || '').toLowerCase()) && ['sent', 'sent to client', 'published', 'viewed', 'pending'].includes(String(s.status || '').toLowerCase())).map((s: any) => ({ ...s, id: `SOW:${s.id}` })),
@@ -452,12 +447,12 @@ export default function DashboardPage() {
       })
     )
     const openSupportList = dedup(
-      (rawSupportTickets || []).filter((t: any) => !['closed', 'resolved', 'cancelled'].includes(String(t.status || 'open').toLowerCase()))
+      (rawSupportTickets || []).filter((t: any) => !finished(t))
     )
 
     const actionSummary = {
-      overdueInvoicesCount: overdueInvoicesList.length,
-      overdueInvoicesAmount: overdueInvoicesList.reduce((sum: number, i: any) => sum + (Number(i.amount) || 0), 0),
+      overdueInvoicesCount: receivables.overdueCount,
+      overdueInvoicesAmount: receivables.overdue,
       pendingSignaturesCount: pendingSignaturesList.length,
       blockedProjectsCount: blockedProjectsList.length,
       upcomingMeetingsCount: upcomingMeetingsList.length,
@@ -465,13 +460,13 @@ export default function DashboardPage() {
       openSupportCount: openSupportList.length,
     }
 
-    const supportTickets = openSupportList.length || scopedSystemLogs.filter((l: any) => l.module === 'support' && l.action?.includes('opened')).length
+    const supportTickets = openSupportList.length
     const openTasksCount = unpaidInvoices.length + scopedQuotations.filter((q: any) => q.status === 'sent').length
     const upcomingRenewalsCount = scopedAgreements.filter((a: any) => a.status === 'signed').length
 
     const computedStats = {
-      revenueMtd: periodRevenue,
-      revenueYtd: totalInvoicedPeriod,
+      revenueMtd: paidBy('mtd').reduce((sum: number, invoice: any) => sum + invoiceAmount(invoice), 0),
+      revenueYtd: paidBy('365').reduce((sum: number, invoice: any) => sum + invoiceAmount(invoice), 0),
       periodRevenue,
       totalInvoicedPeriod,
       periodExpenses,
@@ -498,9 +493,9 @@ export default function DashboardPage() {
 
     // Chart 1 & Cash Flow: Dynamic Buckets for Selected Timeframe
     const invoiceBuckets = buildTimeframeBuckets(
-      scopedInvoices,
+      paidInvoices,
       dateRange,
-      (inv: any) => getFirstValidDate(inv.status === 'paid' ? [inv.paid_at, inv.created, inv.created_at] : [inv.created, inv.created_at]),
+      (inv: any) => getFirstValidDate([inv.payment_date, inv.paid_at]),
       today
     )
     const expenseBuckets = buildTimeframeBuckets(
@@ -509,12 +504,10 @@ export default function DashboardPage() {
       (exp: any) => getFirstValidDate([exp.date, exp.created_at]),
       today
     )
-    const hasExpenseRows = expenses.length > 0
 
     const computedRevenueChart = invoiceBuckets.reduce<{ rows: { month: string; revenue: number; target: number }[]; lastTarget: number }>(
       (acc, bucket) => {
         const bucketPaid = bucket.items
-          .filter((inv: any) => inv.status === 'paid')
           .reduce((sum: number, inv: any) => sum + (Number(inv.amount) || 0), 0)
         const row = {
           month: bucket.label,
@@ -531,13 +524,12 @@ export default function DashboardPage() {
 
     const computedCashFlow = invoiceBuckets.map((bucket, idx) => {
       const inflow = bucket.items
-        .filter((inv: any) => inv.status === 'paid')
         .reduce((sum: number, inv: any) => sum + (Number(inv.amount) || 0), 0)
       const bucketExp = expenseBuckets[idx]?.items.reduce((sum: number, e: any) => sum + (Number(e.amount) || 0), 0) || 0
       return {
         month: bucket.label,
         inflow,
-        outflow: hasExpenseRows ? bucketExp : inflow * 0.3,
+        outflow: bucketExp,
       }
     })
 
@@ -566,13 +558,12 @@ export default function DashboardPage() {
       }
     })
 
-    // Chart 4: Invoices Pie (scoped)
+    // Current invoice position: status categories are mutually exclusive.
     const invoicesStatusData = [
-      { name: 'Paid', value: periodRevenue },
+      { name: 'Paid', value: receivables.paid },
       { name: 'Overdue', value: invoicesOverdue },
       { name: 'Sent / Unpaid', value: invoicesDue },
-      { name: 'Draft', value: scopedInvoices.filter((i: any) => i.status === 'draft').reduce((sum: number, i: any) => sum + (Number(i.amount) || 0), 0) },
-    ]
+    ].filter(entry => entry.value > 0)
 
     // Chart 5: Meetings & Tasks across timeframe buckets
     const meetingBuckets = buildTimeframeBuckets(
@@ -598,15 +589,14 @@ export default function DashboardPage() {
       completed: Math.floor(b.items.length * 0.8),
     }))
 
-    const computedSupportChart = [
-      { category: 'CRM', open: supportTickets, resolved: Math.max(supportTickets - 1, 0) },
-      { category: 'Billing', open: unpaidInvoices.length, resolved: paidInvoices.length },
-      { category: 'Tech', open: projectsDelayed, resolved: projectsCompleted },
-    ]
+    const completedSupport = dedup(rawSupportTickets.filter(finished)).length
+    const computedSupportChart = supportTickets + completedSupport > 0
+      ? [{ category: 'Client support', open: supportTickets, resolved: completedSupport }]
+      : []
 
-    const computedActivities = scopedSystemLogs.slice(0, 20).map((l: any) => ({
+    const computedActivities = systemLogs.map((l: any) => ({
       id: l.id,
-      user_email: l.user_email || 'System',
+      user_name: l.user_name || 'System',
       action: l.action,
       module: l.module || 'general',
       record_id: l.record_id,
@@ -678,7 +668,7 @@ export default function DashboardPage() {
       revenueChartData: computedRevenueChart,
       leadsChartData: leadsCountByStatus,
       projectsChartData: projectsBudgetData.length ? projectsBudgetData.slice(0, 5) : [{ name: 'No Projects', budget: 0, spent: 0 }],
-      invoicesChartData: invoicesStatusData.some((d) => d.value > 0) ? invoicesStatusData : [{ name: 'No Data', value: 1 }],
+      invoicesChartData: invoicesStatusData,
       meetingsChartData: computedMeetingsChart,
       tasksChartData: computedTasksChart,
       supportChartData: computedSupportChart,
@@ -726,7 +716,7 @@ export default function DashboardPage() {
           value: formatCurrency(stats.outstandingPayments),
           delta: stats.invoicesOverdue > 0 ? `${formatCurrency(stats.invoicesOverdue)} overdue` : 'All current',
           deltaTone: stats.invoicesOverdue > 0 ? 'negative' : 'positive',
-          tooltip: `Sum of unpaid invoices within ${timeframeOpt.label}.`,
+          tooltip: `Current unpaid invoice balance, regardless of issue date.`,
           icon: <Clock className="h-3.5 w-3.5" />,
         },
         {
@@ -1016,7 +1006,7 @@ export default function DashboardPage() {
                 <BusinessHealthPanel
                   metrics={{
                     revenueMtd: stats.revenueMtd,
-                    overdueInvoicesCount: stats.invoicesOverdue > 0 ? 2 : 0,
+                    overdueInvoicesCount: actionSummary.overdueInvoicesCount,
                     overdueInvoicesVal: stats.invoicesOverdue,
                     delayedProjectsCount: stats.projectsDelayed,
                     meetingsTodayCount: stats.meetingsToday,
@@ -1069,9 +1059,10 @@ export default function DashboardPage() {
               </div>
             )
           case 'activity-feed':
+            if (!hasPermission('team', 'manage')) return null
             return (
               <div key={widget.id} className="lg:col-span-12">
-                <ActivityFeed activities={activities} onRefresh={loadData} />
+                <ActivityFeed activities={activities} error={auditError} onRefresh={loadData} />
               </div>
             )
           default:
@@ -1273,7 +1264,7 @@ export default function DashboardPage() {
             <BusinessHealthPanel
               metrics={{
                 revenueMtd: stats.revenueMtd,
-                overdueInvoicesCount: stats.invoicesOverdue > 0 ? 2 : 0,
+                overdueInvoicesCount: actionSummary.overdueInvoicesCount,
                 overdueInvoicesVal: stats.invoicesOverdue,
                 delayedProjectsCount: stats.projectsDelayed,
                 meetingsTodayCount: stats.meetingsToday,
@@ -1283,7 +1274,7 @@ export default function DashboardPage() {
             />
           </div>
           <div className="lg:col-span-8">
-            <ActivityFeed activities={activities} onRefresh={loadData} />
+            <ActivityFeed activities={activities} error={auditError} onRefresh={loadData} />
           </div>
         </div>
       )}

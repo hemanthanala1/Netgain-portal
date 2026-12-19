@@ -20,13 +20,18 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { useUser } from '@/components/user-provider'
 import { EmptyState } from '@/components/ui/empty-state'
 import type { Prompt } from '@/lib/ai-types'
-import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
+import { PageLoadState } from '@/components/ui/page-load-state'
+import { withPortalLoadDeadline } from '@/lib/portal-load'
+import { AI_PROMPT_LIBRARY_STATUS } from '@/lib/ai-prompt-scope'
+import { setCachedData, invalidateCache } from '@/lib/data-cache'
 import { PageHeader } from '@/components/ui/page-header'
 import { usePermissions } from '@/hooks/use-permissions'
 
 export default function PromptLibraryPage() {
   const [prompts, setPrompts] = useState<Prompt[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>("loading")
+  const [attempt, setAttempt] = useState(0)
+  const [categorySettingsAvailable, setCategorySettingsAvailable] = useState(false)
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [showCreate, setShowCreate] = useState(false)
@@ -46,32 +51,37 @@ export default function PromptLibraryPage() {
 
   useEffect(() => {
     let active = true
-    const cached = getCachedData<Prompt[]>('ai_prompts')
-
-    async function load() {
-      if (!cached && active) setLoading(true)
-      if (isSupabaseConfigured()) {
-        try {
-          const { data, error } = await supabase.from('ai_prompts').select('*').eq('status', 'active').order('created_at', { ascending: false })
-          if (active && !error && data) { setPrompts(data as Prompt[]); setCachedData('ai_prompts', data) }
-
-          // Fetch custom categories
-          const { data: settings } = await supabase.from('company_settings').select('docs').limit(1).maybeSingle()
-          if (active && settings?.docs?.promptCategories) {
-            setCategories(settings.docs.promptCategories)
-          }
-        } catch { /* tables may not exist */ }
+    async function loadPrompts() {
+      try {
+        if (!isSupabaseConfigured()) throw new Error('Prompt Library data source unavailable')
+        const { data, error } = await withPortalLoadDeadline(signal =>
+          supabase.from('ai_prompts').select('*').eq('status', AI_PROMPT_LIBRARY_STATUS).order('created_at', { ascending: false }).abortSignal(signal)
+        )
+        if (!active) return
+        if (error || !data) throw error || new Error('Prompt Library data unavailable')
+        setPrompts(data as Prompt[])
+        setCachedData('ai_prompts', data)
+        setLoadState('ready')
+      } catch {
+        if (active) setLoadState('error')
       }
-      if (active) setLoading(false)
+    }
+    async function loadCategories() {
+      if (!isSupabaseConfigured()) return
+      try {
+        const { data, error } = await withPortalLoadDeadline(signal =>
+          supabase.from('company_settings').select('docs').limit(1).abortSignal(signal).maybeSingle()
+        )
+        if (!active || error) return
+        if (Array.isArray(data?.docs?.promptCategories)) setCategories(data.docs.promptCategories)
+        setCategorySettingsAvailable(true)
+      } catch { /* Stored prompts remain usable without custom category settings. */ }
     }
 
-    queueMicrotask(() => {
-      if (!active) return
-      if (cached) { setPrompts(cached); setLoading(false) }
-      void load()
-    })
+    void loadPrompts()
+    void loadCategories()
     return () => { active = false }
-  }, [])
+  }, [attempt])
 
   const saveCategories = async (updatedCats: string[]) => {
     setCategories(updatedCats)
@@ -188,19 +198,22 @@ export default function PromptLibraryPage() {
           { label: 'AI Studio', href: '/ai-hub' },
           { label: 'Prompt Library' }
         ]}
-        primaryAction={isFounder ? {
+        primaryAction={isFounder && loadState === 'ready' ? {
           label: 'Create Prompt',
           onClick: () => setShowCreate(true),
           icon: Plus,
           variant: 'gold'
         } : undefined}
-        secondaryActions={isFounder ? (
+        secondaryActions={isFounder && loadState === 'ready' && categorySettingsAvailable ? (
           <Button variant="outline" size="sm" onClick={() => setShowManageCategories(true)} className="h-9 gap-1.5">
             Manage Categories
           </Button>
         ) : undefined}
       />
 
+      {loadState !== 'ready' ? (
+        <PageLoadState label="prompts" failed={loadState === 'error'} onRetry={() => { setLoadState('loading'); setAttempt(n => n + 1) }} />
+      ) : <>
       {/* Category Pills */}
       <div className="flex flex-wrap gap-2">
         <Button
@@ -212,7 +225,7 @@ export default function PromptLibraryPage() {
         >
           All ({prompts.length})
         </Button>
-        {categories.map(cat => {
+        {Array.from(new Set([...categories, ...prompts.map(p => p.category)])).map(cat => {
           const count = prompts.filter(p => p.category === cat).length
           return (
             <Button
@@ -312,7 +325,10 @@ export default function PromptLibraryPage() {
         </div>
       )}
 
+      </>}
+
       {/* Create Dialog */}
+
       <Dialog open={showCreate} onOpenChange={setShowCreate}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Create New Prompt</DialogTitle></DialogHeader>
