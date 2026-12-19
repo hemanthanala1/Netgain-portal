@@ -1,5 +1,7 @@
 'use client'
 
+import { PageLoadState } from '@/components/ui/page-load-state'
+import { withPortalLoadDeadline } from '@/lib/portal-load'
 import { UploadPicker } from '@/components/ui/upload-picker'
 import { safeSettings, settingsError, sections, auditCsv, filterAudit } from '@/lib/workspace-settings'
 import NextLink from 'next/link'
@@ -373,6 +375,8 @@ function SettingsPageContent() {
   
   // Audit Logs State
   const [auditLogs, setAuditLogs] = useState<any[]>([])
+  const [auditLoadState, setAuditLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const auditLoadId = useRef(0)
   const [auditSearch, setAuditSearch] = useState('')
   const [auditFilter, setAuditFilter] = useState('all')
   const revision=useRef<string|null>(null)
@@ -498,27 +502,48 @@ function SettingsPageContent() {
   const [loadError,setLoadError]=useState('')
   const loadId=useRef(0)
   const initial=useRef({company,founder,bank,comm,ai,docs,payment,storage})
+  const loadAuditLogs = async () => {
+    const requestId = ++auditLoadId.current
+    setAuditLoadState('loading')
+    try {
+      const { data, error } = await withPortalLoadDeadline(signal =>
+        supabase.from('system_activities').select('*').order('created_at', { ascending: false }).limit(500).abortSignal(signal)
+      )
+      if (requestId !== auditLoadId.current) return
+      if (error || !data) throw error || new Error('Audit history unavailable')
+      setAuditLogs(data)
+      setAuditLoadState('ready')
+    } catch {
+      if (requestId === auditLoadId.current) setAuditLoadState('error')
+    }
+  }
+
   const loadSettings = async (overrideToken?: string) => {
     const requestId=++loadId.current
     try {
-      const { data: { session } } = await supabase.auth.getSession()
-      const token = overrideToken || session?.access_token
-      if(!token || !session?.user) throw new Error('Sign in again to load workspace settings.')
-      const [res,logs,registry]=await Promise.all([
-        fetch('/api/settings',{headers:{Authorization:'Bearer '+token},cache:'no-store'}),
-        supabase.from('system_activities').select('*').order('created_at',{ascending:false}).limit(500),
-        fetch('/api/document-templates',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null)
+      const [settings, registry] = await Promise.all([
+        withPortalLoadDeadline(async signal => {
+          const { data: { session } } = await supabase.auth.getSession()
+          const token = overrideToken || session?.access_token
+          if (!token || !session?.user) throw new Error('Sign in again to load workspace settings.')
+          const res = await fetch('/api/settings', {headers:{Authorization:'Bearer '+token},cache:'no-store',signal})
+          const data = await res.json()
+          if (!res.ok || !data?.comm || !data?.company) throw new Error(data?.error || 'Full workspace settings could not be loaded.')
+          return { data, userId: session.user.id }
+        }),
+        withPortalLoadDeadline(async signal => {
+          const res = await fetch('/api/document-templates', { cache:'no-store', signal })
+          return res.ok ? await res.json() : null
+        }, 3500).catch(() => null),
       ])
-      const data=await res.json()
       if(requestId!==loadId.current) return
-      if(!res.ok || !data?.comm || !data?.company) throw new Error(data?.error || 'Full workspace settings could not be loaded.')
-      setAuditLogs(logs.data || [])
-      if(logs.error) toast({title:'Audit history unavailable',description:logs.error.message,variant:'destructive'})
+      const { data, userId } = settings
+      void loadAuditLogs()
       authedLoadDoneRef.current=true
       setLoadError('')
       if(hasUnsavedRef.current) return
       revision.current=data.updatedAt??null
-      draftKey.current=SETTINGS_DRAFT_KEY+':'+session.user.id
+      draftKey.current=SETTINGS_DRAFT_KEY+':'+userId
       const base=Object.fromEntries(sections.map(k=>[k,{...initial.current[k],...data[k]}]))
       if(registry?.defaults) base.docs.defaultTemplateIds=registry.defaults
       const snapshot=JSON.stringify(base)
@@ -626,15 +651,24 @@ function SettingsPageContent() {
       void refreshWhatsAppEdgeStatus(true)
       void fetchDriveConnection()
     })
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.access_token && !authedLoadDoneRef.current) {
-        loadSettings(session.access_token)
-        refreshWhatsAppEdgeStatus(true)
+    let authTimer: ReturnType<typeof setTimeout> | undefined
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event !== 'SIGNED_IN' || !session?.access_token) return
+      clearTimeout(authTimer)
+      // Leave the auth callback before starting any reads that may need its session lock.
+      authTimer = setTimeout(() => {
+        if (!active || authedLoadDoneRef.current) return
+        setLoading(true)
+        void loadSettings(session.access_token)
+        void refreshWhatsAppEdgeStatus(true)
         void fetchDriveConnection(session.access_token)
-      }
+      }, 0)
     })
     return () => {
       active = false
+      clearTimeout(authTimer)
+      loadId.current++
+      auditLoadId.current++
       subscription?.unsubscribe()
     }
   }, [])
@@ -929,13 +963,7 @@ function SettingsPageContent() {
     return () => window.removeEventListener('beforeunload', handler)
   }, [hasUnsavedChanges])
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
-    )
-  }
+  if (loading) return <PageLoadState label="workspace settings" />
 
   if (loadError) return <Card className="p-6 space-y-3"><p role="alert">{loadError}</p><Button onClick={()=>{setLoading(true);void loadSettings()}}>Retry</Button></Card>
   const visibleLogs=filterAudit(auditLogs,auditSearch,auditFilter)
@@ -2332,10 +2360,10 @@ function SettingsPageContent() {
                   <CardTitle className="text-sm flex items-center gap-2"><History className="h-4 w-4 text-gold" />Enterprise Security Audit Trail</CardTitle>
                   <p className="text-xs text-muted-foreground mt-0.5">Search the latest 500 events. CSV export includes the matching rows.</p>
                 </div>
-                <Button type="button" variant="outline" size="sm" className="text-xs gap-1.5 h-8 font-medium" onClick={() => {
+                <Button type="button" variant="outline" size="sm" className="text-xs gap-1.5 h-8 font-medium" disabled={auditLoadState !== 'ready'} onClick={() => {
                   downloadSettingsFile('audit-'+new Date().toISOString().slice(0,10)+'.csv',auditCsv(visibleLogs),'text/csv')
                 }}>
-                  Export {visibleLogs.length} rows
+                  {auditLoadState === 'ready' ? `Export ${visibleLogs.length} rows` : 'Export CSV'}
                 </Button>
               </div>
             </CardHeader>
@@ -2360,6 +2388,11 @@ function SettingsPageContent() {
                 </Select>
               </div>
 
+              {auditLoadState !== 'ready' ? (
+                <PageLoadState label="workspace audit history" failed={auditLoadState === 'error'} onRetry={() => void loadAuditLogs()} />
+              ) : visibleLogs.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No matching workspace audit events.</p>
+              ) : (
               <div className="rounded-lg border border-border/60 overflow-hidden bg-card/25">
                 <div className="max-h-[400px] overflow-auto">
                   <Table className="text-[11px] text-left min-w-[700px]">
@@ -2385,6 +2418,7 @@ function SettingsPageContent() {
                   </Table>
                 </div>
               </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -2616,7 +2650,7 @@ function SettingsPageContent() {
 
 export default function SettingsPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<PageLoadState label="workspace settings" />}>
       <SettingsPageContent />
     </Suspense>
   )

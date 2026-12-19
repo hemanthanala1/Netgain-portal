@@ -15,7 +15,7 @@ import Link from 'next/link'
 
 interface Activity {
   id: string
-  user_email: string
+  user_name: string
   action: string
   module: string
   record_id?: string
@@ -25,14 +25,16 @@ interface Activity {
 interface ActivityFeedProps {
   activities: Activity[]
   loading?: boolean
+  error?: boolean
   onRefresh?: () => void
 }
 
-export function ActivityFeed({ activities, loading = false, onRefresh }: ActivityFeedProps) {
+export function ActivityFeed({ activities, loading = false, error = false, onRefresh }: ActivityFeedProps) {
   const [search, setSearch] = React.useState('')
   const [moduleFilter, setModuleFilter] = React.useState('all')
   const [dateFilter, setDateFilter] = React.useState('all')
 
+  const modules = [...new Set(activities.map(activity => activity.module))].sort()
   const filteredActivities = React.useMemo(() => {
     return activities.filter((act) => {
       if (moduleFilter !== 'all' && act.module !== moduleFilter) return false
@@ -40,7 +42,7 @@ export function ActivityFeed({ activities, loading = false, onRefresh }: Activit
       if (search) {
         const query = search.toLowerCase()
         const matchAction = act.action?.toLowerCase().includes(query)
-        const matchUser = act.user_email?.toLowerCase().includes(query)
+        const matchUser = act.user_name?.toLowerCase().includes(query)
         if (!matchAction && !matchUser) return false
       }
 
@@ -124,13 +126,13 @@ export function ActivityFeed({ activities, loading = false, onRefresh }: Activit
           <CardTitle className="text-[14px] font-semibold tracking-[-0.01em] text-foreground flex items-center gap-2">
             System Audit Trail
             <Badge variant="secondary" className="text-[10px] font-semibold">
-              {filteredActivities.length}
+              {error ? 'Unavailable' : filteredActivities.length}
             </Badge>
           </CardTitle>
-          <p className="text-[11px] text-muted-foreground">Chronological log of workspace operating activities</p>
+          <p className="text-[11px] text-muted-foreground">Latest 50 recorded system events. CRM activity and support status history are tracked separately.</p>
         </div>
         {onRefresh && (
-          <Button variant="outline" size="icon" onClick={onRefresh} disabled={loading} className="h-7 w-7 shadow-none shrink-0">
+          <Button variant="outline" size="icon" onClick={onRefresh} disabled={loading} aria-label="Refresh system audit trail" className="h-7 w-7 shadow-none shrink-0">
             <RotateCcw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
           </Button>
         )}
@@ -153,19 +155,15 @@ export function ActivityFeed({ activities, loading = false, onRefresh }: Activit
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all" className="text-xs">All Modules</SelectItem>
-            <SelectItem value="crm" className="text-xs">CRM Client</SelectItem>
-            <SelectItem value="projects" className="text-xs">Projects</SelectItem>
-            <SelectItem value="documents" className="text-xs">Documents</SelectItem>
-            <SelectItem value="meetings" className="text-xs">Meetings</SelectItem>
-            <SelectItem value="team" className="text-xs">Team</SelectItem>
+            {modules.map(module => <SelectItem key={module} value={module} className="text-xs capitalize">{module.replaceAll('_', ' ')}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={dateFilter} onValueChange={setDateFilter}>
           <SelectTrigger className="h-8 text-xs bg-card border-border shadow-none">
-            <SelectValue placeholder="All Time" />
+            <SelectValue placeholder="Any date (loaded events)" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all" className="text-xs">All Time</SelectItem>
+            <SelectItem value="all" className="text-xs">Any date (loaded events)</SelectItem>
             <SelectItem value="today" className="text-xs">Today</SelectItem>
             <SelectItem value="yesterday" className="text-xs">Yesterday</SelectItem>
             <SelectItem value="week" className="text-xs">Last 7 Days</SelectItem>
@@ -179,10 +177,15 @@ export function ActivityFeed({ activities, loading = false, onRefresh }: Activit
             <RotateCcw className="h-5 w-5 animate-spin text-primary" />
             <span className="mt-2 text-xs text-muted-foreground">Loading audit logs...</span>
           </div>
+        ) : error ? (
+          <div className="flex flex-col items-center py-14 text-center text-muted-foreground">
+            <p className="text-xs font-semibold">System audit events couldn’t be loaded.</p>
+            {onRefresh && <Button variant="link" onClick={onRefresh}>Try again</Button>}
+          </div>
         ) : filteredActivities.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-14 text-center text-muted-foreground">
             <Filter className="h-7 w-7 text-muted-foreground/30 mb-2" />
-            <p className="text-xs font-semibold">No activities match your filters</p>
+            <p className="text-xs font-semibold">{activities.length === 0 ? 'No system events recorded' : 'No system events match your filters'}</p>
             <Button variant="link" onClick={handleResetFilters} className="text-primary dark:text-orchid text-xs h-auto p-0 mt-1">
               Reset filters
             </Button>
@@ -200,7 +203,7 @@ export function ActivityFeed({ activities, loading = false, onRefresh }: Activit
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-xs font-semibold text-foreground truncate max-w-[200px]">
-                          {act.user_email}
+                          {act.user_name}
                         </span>
                         <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 capitalize border-0">
                           {act.module}

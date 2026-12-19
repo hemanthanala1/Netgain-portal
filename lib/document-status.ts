@@ -32,7 +32,7 @@ export function documentStatus(type: string, doc: DocumentStatusRecord, client =
   const status = normalizeDocumentStatus(doc.status)
   const visibility = portalVisibility(doc)
   if (!client && status === 'archived') return 'archived'
-  if (client && type === 'Invoice') {
+  if (type === 'Invoice') {
     if (status === 'cancelled' || status === 'canceled') return 'cancelled'
     if (status === 'void' || status === 'voided') return 'void'
     if (status === 'refunded' || status === 'archived') return status

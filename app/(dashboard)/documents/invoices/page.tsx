@@ -1,7 +1,10 @@
 'use client'
 
+import { PageLoadState } from '@/components/ui/page-load-state'
+import { withPortalLoadDeadline } from '@/lib/portal-load'
 import { DocumentActivitySummary, DocumentVisibilityHint } from '@/components/ui/document-activity-summary'
 import { FormActions } from '@/components/ui/form-actions'
+import { invoiceFinancialTotals } from '@/lib/invoice-financials'
 import { DOCUMENT_STATUS_LABELS as STATUS_LABELS, documentStatus, documentStatusLabel } from '@/lib/document-status'
 import { requireSavedRow } from '@/lib/confirmed-write'
 import { fetchStaffPdf } from '@/lib/staff-pdf-fetch'
@@ -53,7 +56,7 @@ function nextInvoiceId() {
 }
 import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { formatPaymentTimestamp } from '@/lib/date-format'
-import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
+import { setCachedData, invalidateCache } from '@/lib/data-cache'
 import { LineItemsTable } from '@/components/ui/line-items-table'
 import { DocumentDetails } from '@/components/documents/document-details'
 import { writeDetails } from '@/lib/document-templates/details'
@@ -202,6 +205,7 @@ function InvoicesPageContent() {
   const [servicesData, setServicesData] = useState<any[]>([])
   const [paymentSchedules, setPaymentSchedules] = useState<any[]>(()=>withNetgainProjectPlan([]))
   const [loading, setLoading] = useState(true)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [previewSourceState, setPreviewSourceState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [search, setSearch] = useState('')
   const [showCreate, setShowCreate] = useState(false)
@@ -561,34 +565,24 @@ function InvoicesPageContent() {
 
   useEffect(() => {
     let active = true
-    const cached = getCachedData<{ invoices: Invoice[], servicesData: any[], paymentSchedules?: any[], companyDocs?: any }>('invoices')
-    queueMicrotask(() => {
-      if (!active || !cached) return
-      setInvoices(cached.invoices)
-      setServicesData(cached.servicesData)
-      if (cached.paymentSchedules) setPaymentSchedules(withNetgainProjectPlan(cached.paymentSchedules))
-      if (cached.companyDocs) {
-        setCompanyDocs(cached.companyDocs)
-        setForm(blankForm(cached.companyDocs))
-        if (cached.companyDocs.businessTypes && Array.isArray(cached.companyDocs.businessTypes)) {
-          setBusinessTypes(cached.companyDocs.businessTypes)
-        }
-      }
-      setLoading(false)
-    })
+    let requestId = 0
 
     async function loadData() {
-      if (!cached) setLoading(true)
+      const request = ++requestId
+      setPreviewSourceState('loading')
       if (isSupabaseConfigured()) {
         try {
-          const [invRes, sRes, cRes] = await Promise.all([
-            supabase.from('invoices').select('*, invoice_items(*)').order('created', { ascending: false }),
-            supabase.from('services').select('*').eq('status', 'active').order('created_at', { ascending: false }),
-            supabase.from('company_settings').select('*').limit(1).maybeSingle()
-          ])
+          const [invRes, sRes, cRes] = await withPortalLoadDeadline(signal => Promise.all([
+            supabase.from('invoices').select('*, invoice_items(*)').order('created', { ascending: false }).abortSignal(signal),
+            supabase.from('services').select('*').eq('status', 'active').order('created_at', { ascending: false }).abortSignal(signal),
+            supabase.from('company_settings').select('*').limit(1).abortSignal(signal).maybeSingle()
+          ]))
+          if (!active || request !== requestId) return
 
           if (invRes.error) throw invRes.error
           if (sRes.error) throw sRes.error
+
+          if (cRes.error) throw cRes.error
 
           let schedules = withNetgainProjectPlan<any>([])
           let docsSettings: any = null
@@ -683,9 +677,9 @@ function InvoicesPageContent() {
 
           setCachedData('invoices', { invoices: mappedInvoices, servicesData: mappedSvcs, paymentSchedules: schedules, companyDocs: docsSettings })
           setPreviewSourceState('ready')
-        } catch (err: any) {
+        } catch {
+          if (!active || request !== requestId) return
           setPreviewSourceState('error')
-          toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
         }
       } else {
         setInvoices(INITIAL)
@@ -694,7 +688,7 @@ function InvoicesPageContent() {
       }
       setLoading(false)
     }
-    loadData()
+    queueMicrotask(() => { if (active) void loadData() })
 
     let rtTimer: ReturnType<typeof setTimeout> | null = null
     let rtChannel: any = null
@@ -710,10 +704,11 @@ function InvoicesPageContent() {
         .subscribe()
     }
     return () => {
+      active = false
       if (rtTimer) clearTimeout(rtTimer)
       if (rtChannel) supabase.removeChannel(rtChannel)
     }
-  }, [])
+  }, [loadAttempt])
 
 
   const selSvcs = servicesData.filter(s => form.selectedIds.includes(s.id))
@@ -1622,7 +1617,22 @@ function InvoicesPageContent() {
 
 
 
-  const totals = { total: invoices.reduce((a, i) => a + i.amount, 0), paid: invoices.filter(i => i.status === 'paid').reduce((a, i) => a + i.amount, 0), pending: invoices.filter(i => i.status !== 'paid').reduce((a, i) => a + i.amount, 0), overdue: invoices.filter(i => i.status === 'overdue').reduce((a, i) => a + i.amount, 0) }
+  const totals = invoiceFinancialTotals(invoices)
+
+  if (previewSourceState !== 'ready') return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Invoices"
+        description="Create and manage tax invoices for clients."
+        breadcrumbs={[
+          { label: 'Dashboard', href: '/dashboard' },
+          { label: 'Documents', href: '/documents' },
+          { label: 'Invoices' }
+        ]}
+      />
+      <PageLoadState label="invoices" failed={previewSourceState === 'error'} onRetry={() => { setPreviewSourceState('loading'); setLoadAttempt(attempt => attempt + 1) }} />
+    </div>
+  )
 
   return (
     <div className="space-y-6">

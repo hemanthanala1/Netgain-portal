@@ -11,7 +11,7 @@ export function useAdminDocumentPreview<T extends { id: string }>(
   open: (item: T) => unknown,
 ) {
   const id = useSearchParams().get(ADMIN_DOCUMENT_PREVIEW_PARAM)
-  const handled = useRef<string | null>(null)
+  const handled = useRef<{ id: string; state: 'ready' | 'error' } | null>(null)
   const { toast } = useToast()
 
   const openRequestedDocument = useEffectEvent((documentId: string) => {
@@ -24,7 +24,7 @@ export function useAdminDocumentPreview<T extends { id: string }>(
     }
     toast({
       title: sourceState === 'error' ? 'Could not load the document' : 'Document not found',
-      description: sourceState === 'error' ? 'Reload this page to try again.' : 'The document may have been removed or you may not have access.',
+      description: sourceState === 'error' ? 'Retry loading this page to try again.' : 'The document may have been removed or you may not have access.',
       variant: 'destructive',
     })
   })
@@ -34,8 +34,9 @@ export function useAdminDocumentPreview<T extends { id: string }>(
       handled.current = null
       return
     }
-    if (sourceState === 'loading' || handled.current === id) return
-    handled.current = id
+    if (sourceState === 'loading') return
+    if (handled.current?.id === id && (handled.current.state === 'ready' || sourceState === 'error')) return
+    handled.current = { id, state: sourceState }
     openRequestedDocument(id)
   }, [id, sourceState])
 }

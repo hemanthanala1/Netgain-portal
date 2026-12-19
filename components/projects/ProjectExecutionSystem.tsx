@@ -1268,9 +1268,10 @@ export function MilestonesTaskTree({
 interface ProjectAnalyticsProps {
   analytics: ProjectAnalytics;
   budgetModeLabel?: string;
+  hasApprovedWorkLogs: boolean;
 }
 
-export function ProjectAnalyticsDashboard({ analytics, budgetModeLabel = 'Fixed Client Contract' }: ProjectAnalyticsProps) {
+export function ProjectAnalyticsDashboard({ analytics, budgetModeLabel = 'Fixed Client Contract', hasApprovedWorkLogs }: ProjectAnalyticsProps) {
   const isOverBudget = analytics.internal_cost > analytics.budget;
   const overBudgetAmount = Math.round((analytics.internal_cost - analytics.budget) * 100) / 100;
   const estHours = Math.round((analytics.estimated_hours || 0) * 100) / 100;
@@ -1290,20 +1291,22 @@ export function ProjectAnalyticsDashboard({ analytics, budgetModeLabel = 'Fixed 
 
         <Card className="bg-card border-border min-w-0">
           <CardContent className="p-4 space-y-1">
-            <p className="text-[10px] text-muted-foreground uppercase font-semibold">Internal Cost</p>
-            <p className={`text-xl font-bold truncate tabular-nums-lining ${isOverBudget ? 'text-red-600 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'}`}>{formatCurrency(analytics.internal_cost)}</p>
-            <p className="text-[10px] text-muted-foreground">Approved Hours × Employee Rates</p>
+            <p className="text-[10px] text-muted-foreground uppercase font-semibold">Approved Labor Cost</p>
+            <p className={`text-xl font-bold truncate tabular-nums-lining ${isOverBudget ? 'text-red-600 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'}`}>{hasApprovedWorkLogs ? formatCurrency(analytics.internal_cost) : 'No data yet'}</p>
+            <p className="text-[10px] text-muted-foreground">{hasApprovedWorkLogs ? 'Approved hours × employee rates' : 'Updates after work logs are approved'}</p>
           </CardContent>
         </Card>
 
         <Card className="bg-card border-border min-w-0">
           <CardContent className="p-4 space-y-1">
-            <p className="text-[10px] text-muted-foreground uppercase font-semibold">{isOverBudget ? 'Budget Overrun' : 'Remaining Budget'}</p>
+            <p className="text-[10px] text-muted-foreground uppercase font-semibold">{isOverBudget ? 'Labor Cost Over Budget' : 'Project Budget Less Labor'}</p>
             <p className={`text-xl font-bold truncate tabular-nums-lining ${isOverBudget ? 'text-red-600 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
-              {isOverBudget ? `-${formatCurrency(overBudgetAmount)}` : formatCurrency(analytics.remaining_budget)}
+              {!hasApprovedWorkLogs ? 'No data yet' : isOverBudget ? `-${formatCurrency(overBudgetAmount)}` : formatCurrency(analytics.remaining_budget)}
             </p>
             <p className={`text-[10px] tabular-nums-lining ${analytics.profitability_margin < 0 ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-muted-foreground'}`}>
-              Profitability Margin: {analytics.profitability_margin}%
+              {!hasApprovedWorkLogs ? 'No approved work logs yet'
+                : analytics.budget > 0 ? `${analytics.profitability_margin}% after approved labor only`
+                : 'No project budget set'}
             </p>
           </CardContent>
         </Card>

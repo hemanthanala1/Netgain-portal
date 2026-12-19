@@ -2683,13 +2683,14 @@ function CampaignStrategyPageContent() {
         {[
           { label: 'Total Projects', value: projects.length },
           { label: 'Active', value: projects.filter(p => p.status === 'active').length },
-          { label: 'Total Budget', value: formatCurrency(projects.reduce((s, p) => s + p.budget, 0)) },
+          { label: 'Project Budgets', value: formatCurrency(projects.reduce((sum, project) => sum + getProjectBudgetSummary(project).totalBudget, 0)), detail: 'Fixed budgets + tracked recurring months' },
           { label: 'Planned', value: projects.filter(p => p.status === 'planned').length },
         ].map(s => (
           <Card key={s.label} className="min-w-0">
             <CardContent className="p-4">
               <p className="text-xs text-muted-foreground">{s.label}</p>
               <p className="text-xl font-bold mt-1 truncate">{s.value}</p>
+              {s.detail && <p className="mt-1 text-[10px] text-muted-foreground">{s.detail}</p>}
             </CardContent>
           </Card>
         ))}
@@ -2936,6 +2937,9 @@ function CampaignStrategyPageContent() {
                     : approvedLogs.length > 0
                       ? totalBillableCost
                       : (detailProject.spent || 0)
+                const spendBasis = recordedMonthlySpent > 0
+                  ? approvedLogs.length > 0 ? 'Monthly ledger + approved labor' : 'Monthly ledger only'
+                  : approvedLogs.length > 0 ? 'Approved labor only' : liveSpent > 0 ? 'Recorded on project' : 'No project spend recorded yet'
                 const projBudget = budgetSummary.totalBudget
                 const burnRatePct = projBudget > 0
                   ? Math.round((liveSpent / projBudget) * 100)
@@ -2947,25 +2951,26 @@ function CampaignStrategyPageContent() {
                       <Card className="bg-card border-border min-w-0">
                         <CardContent className="p-3.5">
                           <p className="text-[10px] text-muted-foreground uppercase">
-                            {budgetSummary.mode === 'recurring_monthly' ? 'Cumulative Budget' : 'Budget'}
+                            {budgetSummary.mode === 'recurring_monthly' ? 'Recurring Project Budget' : 'Fixed Project Budget'}
                           </p>
-                          <p className="text-base font-bold text-primary dark:text-orchid mt-0.5 truncate tabular-nums-lining">{formatCurrency(projBudget)}</p>
+                          <p className="text-base font-bold text-primary dark:text-orchid mt-0.5 truncate tabular-nums-lining">{projBudget > 0 ? formatCurrency(projBudget) : 'Not set'}</p>
                           {budgetSummary.mode === 'recurring_monthly' && (
                             <p className="text-[10px] text-muted-foreground mt-0.5 truncate tabular-nums-lining">
                               {budgetSummary.activeMonthEntry
                                 ? `${formatMonthKeyLabel(budgetSummary.activeMonthEntry.month)}: ${formatCurrency(budgetSummary.activeMonthEntry.budget)}/mo`
                                 : 'Recurring monthly'}
-                              {budgetSummary.monthCount > 0 ? ` · ${budgetSummary.monthCount} ${budgetSummary.monthCount === 1 ? 'mo' : 'mos'}` : ''}
+                              {budgetSummary.monthCount > 0 ? ` · ${budgetSummary.monthCount} tracked ${budgetSummary.monthCount === 1 ? 'month' : 'months'} total` : ' · no monthly entries'}
                             </p>
                           )}
                         </CardContent>
                       </Card>
                       <Card className="bg-card border-border min-w-0">
                         <CardContent className="p-3.5">
-                          <p className="text-[10px] text-muted-foreground uppercase">Spent</p>
+                          <p className="text-[10px] text-muted-foreground uppercase">Project Cost</p>
                           <p className={`text-base font-bold mt-0.5 truncate tabular-nums-lining ${projBudget > 0 && liveSpent > projBudget ? 'text-destructive' : 'text-foreground'}`}>
-                            {formatCurrency(liveSpent)}
+                            {liveSpent > 0 || approvedLogs.length > 0 ? formatCurrency(liveSpent) : 'No data yet'}
                           </p>
+                          <p className="text-[10px] text-muted-foreground mt-0.5">{spendBasis}. Not ad report spend.</p>
                           {recordedMonthlySpent > 0 && approvedLogs.length > 0 && (
                             <p className="text-[10px] text-muted-foreground mt-0.5 truncate tabular-nums-lining">
                               Worklogs: {formatCurrency(totalBillableCost)} · Monthly: {formatCurrency(recordedMonthlySpent)}
@@ -3247,11 +3252,11 @@ function CampaignStrategyPageContent() {
                 const bSummary = detailProject ? getProjectBudgetSummary(detailProject) : null
                 const budgetLabel =
                   bSummary?.mode === 'recurring_monthly'
-                    ? `Recurring Monthly (${bSummary.monthCount} ${bSummary.monthCount === 1 ? 'mo' : 'mos'} tracked)`
+                    ? bSummary.monthCount > 0 ? `Total across ${bSummary.monthCount} tracked ${bSummary.monthCount === 1 ? 'month' : 'months'}` : 'Recurring budget (no monthly entries)'
                     : 'Fixed Client Contract'
                 return (
                   <>
-                    <ProjectAnalyticsDashboard analytics={projectAnalytics} budgetModeLabel={budgetLabel} />
+                    <ProjectAnalyticsDashboard analytics={projectAnalytics} budgetModeLabel={budgetLabel} hasApprovedWorkLogs={staffLogs.some(log => log.status === 'Approved')} />
                     {detailProject && (
                       <MonthlyBudgetLedgerCard
                         budgetMode={bSummary?.mode}

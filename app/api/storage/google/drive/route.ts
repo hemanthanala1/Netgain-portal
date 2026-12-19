@@ -435,14 +435,19 @@ export async function GET(request: NextRequest) {
 
       if (folderId === 'root' && projectId) {
         // Return active top-level linked Google Drive folders as folder FileItems
-        const { data: mappings } = await supabaseAdmin
+        const { data: mappings, error: mappingError } = await supabaseAdmin
           .from('project_drive_mapping')
           .select('*')
           .eq('project_id', projectId)
 
+        if (mappingError) return NextResponse.json({ error: 'Could not load linked Google Drive folders.' }, { status: 503 })
         if (mappings && mappings.length > 0) {
           const accessToken = await client.getValidAccessToken().catch(() => '')
-          const { activeFolders } = await verifyAndPruneProjectDriveMappings(projectId, mappings, accessToken, user)
+          if (!accessToken) return NextResponse.json({ error: 'Could not verify Google Drive access.' }, { status: 503 })
+          const { activeFolders } = await verifyAndPruneProjectDriveMappings(projectId, mappings, accessToken, user, false)
+          if (!activeFolders.some(folder => folder.verified)) {
+            return NextResponse.json({ error: 'Could not verify any linked Google Drive folders.' }, { status: 503 })
+          }
           const folderItems = activeFolders.filter(folder => folder.verified).map((folder) => ({
             id: folder.folderId,
             name: folder.folderName,

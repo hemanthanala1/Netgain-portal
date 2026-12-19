@@ -1,5 +1,5 @@
 'use client'
-import { useParams } from 'next/navigation'
+import { useParams, useSearchParams } from 'next/navigation'
 
 import { useState, useEffect, Suspense } from 'react'
 import Link from 'next/link'
@@ -23,6 +23,9 @@ import { supabase } from '@/lib/supabase'
 function PerformanceReportDetailContent({ id }: { id: string }) {
   const { hasPermission } = usePermissions()
   const { toast } = useToast()
+  const fromMarketing = useSearchParams().get('from') === 'marketing'
+  const backUrl = fromMarketing ? '/reports?tab=marketing' : '/reports?tab=performance'
+  const backLabel = fromMarketing ? 'Back to Marketing' : 'Back to Performance'
 
   const [report, setReport] = useState<AdsReportRecord | null>(null)
   const [loading, setLoading] = useState<boolean>(true)
@@ -124,8 +127,8 @@ function PerformanceReportDetailContent({ id }: { id: string }) {
     return (
       <div className="space-y-4">
         <Button variant="ghost" size="sm" asChild className="text-xs gap-1.5">
-          <Link href="/reports?tab=performance">
-            <ArrowLeft className="h-4 w-4" /> Back to Reports
+          <Link href={backUrl}>
+            <ArrowLeft className="h-4 w-4" /> {backLabel}
           </Link>
         </Button>
         <Card className="border-border p-12 text-center bg-card">
@@ -135,7 +138,7 @@ function PerformanceReportDetailContent({ id }: { id: string }) {
             {error || 'This report may have been deleted or moved.'}
           </p>
           <Button asChild size="sm" className="mt-4 text-xs font-semibold">
-            <Link href="/reports?tab=performance">Return to Reports</Link>
+            <Link href={backUrl}>{backLabel}</Link>
           </Button>
         </Card>
       </div>
@@ -151,8 +154,8 @@ function PerformanceReportDetailContent({ id }: { id: string }) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-4">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
           <Button variant="outline" size="sm" asChild className="text-xs h-8 gap-1.5">
-            <Link href="/reports?tab=performance">
-              <ArrowLeft className="h-3.5 w-3.5" /> Back to Reports
+            <Link href={backUrl}>
+              <ArrowLeft className="h-3.5 w-3.5" /> {backLabel}
             </Link>
           </Button>
           <div className="flex min-w-0 flex-wrap items-center gap-2">

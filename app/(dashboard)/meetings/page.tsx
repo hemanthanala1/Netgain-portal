@@ -410,8 +410,14 @@ function MeetingsListContent() {
         if (token) headers['Authorization'] = `Bearer ${token}`
         const res = await fetch('/api/meetings/cancel', { method: 'POST', headers, body: JSON.stringify({ ids }) })
         const data = await res.json()
-        if (!res.ok) throw new Error(data.error || 'Failed to cancel')
-        setMeetings(prev => prev.map(m => ids.includes(m.id) ? { ...m, status: 'cancelled' } : m))
+        const confirmed = new Set(Array.isArray(data.confirmedIds)
+          ? data.confirmedIds.filter((id: unknown) => typeof id === 'string' && ids.includes(id)) : [])
+        setMeetings(prev => prev.map(m => confirmed.has(m.id) ? { ...m, status: 'cancelled' } : m))
+        if (!res.ok || confirmed.size !== new Set(ids).size) {
+          toast({ title: confirmed.size ? `${confirmed.size} cancelled; some not confirmed` : 'Could not confirm cancellation',
+            description: data.error || 'Refresh and check the remaining meetings before retrying.', variant: 'destructive' })
+          return
+        }
         toast({ title: 'Meetings cancelled' })
       } catch (err: any) {
         toast({ title: 'Error', description: err.message, variant: 'destructive' })

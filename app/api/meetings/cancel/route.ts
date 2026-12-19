@@ -27,11 +27,11 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json()
-    const { ids } = body
-
-    if (!ids || !Array.isArray(ids) || ids.length === 0) {
-      return NextResponse.json({ error: 'No meeting IDs provided' }, { status: 400 })
+    const requested = body?.ids
+    if (!Array.isArray(requested) || !requested.length || requested.some(id => typeof id !== 'string' || !id.trim())) {
+      return NextResponse.json({ error: 'No valid meeting IDs provided' }, { status: 400 })
     }
+    const ids = [...new Set<string>(requested)]
 
     // Fetch the meetings to check if they have calendar_event_id
     const { data: meetings, error: fetchError } = await supabase
@@ -43,7 +43,10 @@ export async function POST(request: NextRequest) {
       throw fetchError
     }
 
-    const meetingsWithCalendarIds = meetings.filter(m => m.calendar_event_id && !m.calendar_event_id.startsWith('mock_'))
+    const requiresCalendar = (eventId: string | null) => Boolean(eventId && !eventId.startsWith('mock_'))
+    const meetingsWithCalendarIds = meetings.filter(m => requiresCalendar(m.calendar_event_id))
+    const readyIds = meetings.filter(m => !requiresCalendar(m.calendar_event_id)).map(m => m.id)
+    const calendarConfirmedIds: string[] = []
     
     // If there are meetings tied to Google Calendar, retrieve Google credentials
     if (meetingsWithCalendarIds.length > 0) {
@@ -100,7 +103,7 @@ export async function POST(request: NextRequest) {
         for (const meeting of meetingsWithCalendarIds) {
           try {
             const res = await fetch(
-              `https://www.googleapis.com/calendar/v3/calendars/primary/events/${meeting.calendar_event_id}?sendUpdates=all`,
+              `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(meeting.calendar_event_id)}?sendUpdates=all`,
               {
                 method: 'DELETE',
                 headers: { 
@@ -108,11 +111,11 @@ export async function POST(request: NextRequest) {
                 }
               }
             )
-            // It's okay if it fails (e.g. already deleted), we just log and proceed
-            if (!res.ok) {
-              const errorData = await res.json().catch(() => ({}))
-              console.warn(`Failed to delete event ${meeting.calendar_event_id}:`, errorData)
+            if (res.ok || res.status === 410) {
+              // Google returns 410 when this event has already been deleted.
+              calendarConfirmedIds.push(meeting.id)
             }
+            // 404 may mean this Google account cannot see the event, not that it was cancelled.
           } catch (err) {
             console.warn(`Error deleting event ${meeting.calendar_event_id} from Google Calendar:`, err)
           }
@@ -120,17 +123,28 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Now update all requested meetings to 'cancelled' status in Supabase
-    const { error: updateError } = await supabase
-      .from('meetings')
-      .update({ status: 'cancelled' })
-      .in('id', ids)
-
-    if (updateError) {
-      throw updateError
+    readyIds.push(...calendarConfirmedIds)
+    const saved = readyIds.length
+      ? await supabase.from('meetings').update({ status: 'cancelled' }).in('id', readyIds).select('id')
+      : { data: [], error: null }
+    const confirmedIds = saved.error ? [] : (saved.data || []).map(row => row.id)
+    const confirmed = new Set(confirmedIds)
+    const calendarConfirmed = new Set(calendarConfirmedIds)
+    const foundIds = new Set(meetings.map(row => row.id))
+    const failed = ids.filter(id => !confirmed.has(id))
+    if (failed.length) {
+      const unconfirmedCalendar = meetingsWithCalendarIds.some(row => !calendarConfirmed.has(row.id))
+      const missing = failed.some(id => !foundIds.has(id))
+      const saveFailure = readyIds.some(id => !confirmed.has(id))
+      const message = [
+        unconfirmedCalendar ? 'Google Calendar did not confirm cancellation for some meetings. Check the connection or the event, then retry.' : '',
+        missing ? 'Some meetings could not be found.' : '',
+        saveFailure ? 'The portal did not confirm all status changes. Refresh before retrying.' : '',
+      ].filter(Boolean).join(' ')
+      return NextResponse.json({ success: false, count: confirmedIds.length, confirmedIds, error: message },
+        { status: saveFailure ? 503 : unconfirmedCalendar ? 502 : 404 })
     }
-
-    return NextResponse.json({ success: true, count: ids.length })
+    return NextResponse.json({ success: true, count: confirmedIds.length, confirmedIds })
   } catch (err: any) {
     console.error('Cancel meetings error:', err)
     return NextResponse.json({ error: err.message }, { status: 500 })

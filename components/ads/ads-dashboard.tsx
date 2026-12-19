@@ -1,5 +1,6 @@
 'use client'
 
+import { summarizeReportResults } from '@/lib/ads/unified/result-scope.mjs'
 import { LiveReport } from './live-report'
 import { useState, useMemo, useId } from 'react'
 import { downloadAuthorizedFile } from '@/lib/download-helper'
@@ -116,7 +117,10 @@ function buildCampaignGroups(
   sortDir: number
 ) {
   const levelDef = getActiveLevelDef(safeLevel)
-  const base = groupRowsBy(rows, levelDef.key, has)
+  const base = groupRowsBy(rows, levelDef.key, has).map(g => {
+    const scope = summarizeReportResults(g.rows)
+    return { ...g, reportedResults: scope.display ? g.results : null, resultLabel: scope.display ? scope.label : '' }
+  })
   const filtered = search.trim()
     ? base.filter((g) => {
         const q = search.trim().toLowerCase()
@@ -140,7 +144,7 @@ function buildCampaignGroups(
     if (x == null && y == null) return 0
     if (x == null) return 1
     if (y == null) return -1
-    return sortDir * (x - y)
+    return sortDir * (typeof x==='string'||typeof y==='string' ? String(x).localeCompare(String(y)) : x-y)
   })
 }
 
@@ -283,9 +287,10 @@ function PerformanceDashboard({
   }, [filteredRows, reportData.has])
 
   // Primary efficiency metric (CPL, CPR, CPP, CPLPV, CPC)
+  const resultScope = useMemo(() => summarizeReportResults(filteredRows), [filteredRows])
   const eff = useMemo(() => {
-    return getEfficiencyMetric(reportData.has)
-  }, [reportData.has])
+    return getEfficiencyMetric({ ...reportData.has, results: reportData.has.results && resultScope.comparable })
+  }, [reportData.has, resultScope.comparable])
 
   // Funnel stages
   const funnelStages = useMemo(() => {
@@ -329,14 +334,15 @@ function PerformanceDashboard({
       levelDef.label,
       'Spend',
       'Impressions',
-      'Reach',
+      'Reach (row sum, not unique)',
       'Clicks',
       'CTR (%)',
       'CPC',
       'CPM',
       'Leads',
       'Cost/Lead',
-      'Results',
+      'Reported results',
+      'Result type',
       'Cost/Result',
       'Purchases',
       'ROAS'
@@ -357,7 +363,8 @@ function PerformanceDashboard({
       fmtCsvDec(g.cpm),
       reportData.has.leads ? g.leads : '',
       fmtCsvDec(g.cpl),
-      reportData.has.results ? g.results : '',
+      reportData.has.results ? (g.reportedResults ?? '') : '',
+      g.resultLabel.replace(/^(?=\s*[=+@-])/, "'"),
       fmtCsvDec(g.cpr),
       reportData.has.purchases ? g.purchases : '',
       g.roas != null ? g.roas.toFixed(2) : ''
@@ -538,13 +545,13 @@ function PerformanceDashboard({
               <div className="space-y-1">
                 <Label className="text-[11px] text-muted-foreground font-semibold">Campaign</Label>
                 <Select value={selectedCampaign} onValueChange={setSelectedCampaign}>
-                  <SelectTrigger aria-label="Campaign" className="h-8 rounded-full text-xs max-w-[200px] bg-background truncate">
+                  <SelectTrigger aria-label="Campaign" title={selectedCampaign === 'all' ? 'All campaigns' : selectedCampaign} className="h-8 rounded-full text-xs max-w-[200px] bg-background truncate">
                     <SelectValue placeholder="All campaigns" />
                   </SelectTrigger>
                   <SelectContent className="max-h-60">
                     <SelectItem value="all">All campaigns</SelectItem>
                     {campaigns.map((c) => (
-                      <SelectItem key={c} value={c} className="truncate">
+                      <SelectItem key={c} value={c} title={c} className="whitespace-normal [overflow-wrap:anywhere]">
                         {c}
                       </SelectItem>
                     ))}
@@ -651,6 +658,7 @@ function PerformanceDashboard({
         <OverviewSection
           filteredTotal={filteredTotal}
           filteredRows={filteredRows}
+          resultScope={resultScope}
           has={reportData.has}
           dim={reportData.dim}
           eff={eff}
@@ -713,6 +721,7 @@ function PerformanceDashboard({
 function OverviewSection({
   filteredTotal,
   filteredRows,
+  resultScope,
   has,
   dim,
   eff,
@@ -722,6 +731,7 @@ function OverviewSection({
 }: {
   filteredTotal: AggregatedMetrics
   filteredRows: ParsedAdsRow[]
+  resultScope: ReturnType<typeof summarizeReportResults>
   has: any
   dim: any
   eff: EfficiencyMetric | null
@@ -730,6 +740,10 @@ function OverviewSection({
   currency: string
 }) {
   const [trendMetric, setTrendMetric] = useState<'clicks' | 'impr' | 'results'>(has.hasClicks ? 'clicks' : has.impr ? 'impr' : 'results')
+  const canShowOutcomeTrend = has.leads || has.purchases || (has.showResults && resultScope.display)
+  const outcomeLabel = has.leads ? 'Leads' : has.purchases ? 'Purchases' : resultScope.label
+  const shownTrendMetric = trendMetric==='results'&&!canShowOutcomeTrend ? (has.hasClicks?'clicks':'impr') : trendMetric
+  const trendLabel = shownTrendMetric==='clicks' ? (has.clicksLink?'Link Clicks':'Clicks') : shownTrendMetric==='impr' ? 'Impressions' : outcomeLabel
   const lvl: GroupLevel | null = dim.campaign
     ? 'campaign'
     : dim.adset
@@ -754,7 +768,8 @@ function OverviewSection({
   // Chronological daily performance series when date dimension exists
   const dailySeries = useMemo(() => {
     if (!dim.date) return []
-    const grouped = groupRowsBy(filteredRows, (r) => r.date || 'Undated', has)
+    const dailyRows = filteredRows.filter(r => r.date && (!r.dateEnd || r.dateEnd === r.date))
+    const grouped = groupRowsBy(dailyRows, (r) => r.date || 'Undated', has)
       .filter((g) => g.key !== 'Undated')
       .sort((a, b) => a.key.localeCompare(b.key))
     return grouped.map((g) => ({
@@ -763,10 +778,10 @@ function OverviewSection({
       spend: Math.round(g.spend * 100) / 100,
       clicks: Math.round(g.clicks || 0),
       impr: Math.round(g.impr || 0),
-      results: Math.round(eff ? (g[eff.res] as number) || 0 : g.leads || g.results || 0),
+      results: has.leads ? g.leads : has.purchases ? g.purchases : summarizeReportResults(g.rows).display ? g.results : null,
       ctr: g.ctr != null ? Math.round(g.ctr * 100) / 100 : 0
     }))
-  }, [filteredRows, dim.date, has, eff])
+  }, [filteredRows, dim.date, has])
 
   const highlights = useMemo(() => {
     const items: { label: string; value: string; sub: string }[] = []
@@ -793,7 +808,7 @@ function OverviewSection({
       const bestCtrDay = [...dailySeries].sort((a, b) => b.ctr - a.ctr)[0]
       if (bestCtrDay && bestCtrDay.ctr > 0) {
         items.push({
-          label: 'Highest Engagement Day',
+          label: 'Highest CTR day',
           value: `${bestCtrDay.ctr.toFixed(2)}% CTR`,
           sub: `${bestCtrDay.label} • ${formatters.int(bestCtrDay.clicks)} clicks`
         })
@@ -815,7 +830,7 @@ function OverviewSection({
               </span>
             </CardTitle>
             <CardDescription className="text-xs">
-              Compare reported impressions, link clicks and click-through rate.
+              Compare reported impressions, link clicks and click-through rate. Illustration not to scale.
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-2">
@@ -853,25 +868,14 @@ function OverviewSection({
             />
           </>
         )}
-        {has.showResults && (
-          <>
-            <KPICard
-              label="Results"
-              value={formatters.int(filteredTotal.results)}
-              sub="Primary result events"
-            />
-            <KPICard
-              label="Cost Per Result"
-              value={formatters.inr2(filteredTotal.cpr, currency)}
-              sub="Spend / results"
-              targetClass={getTargetClass(
-                filteredTotal.cpr,
-                filteredTotal.cpr,
-                1,
-                target
-              )}
-            />
-          </>
+        {has.showResults && resultScope.display && (
+          <KPICard label={resultScope.label} value={formatters.int(filteredTotal.results)}
+            sub={resultScope.missing?'Result type incomplete':resultScope.nonUnique?'Row sum · not unique people':'Reported by the source'} />
+        )}
+        {has.showResults && filteredTotal.cpr != null && resultScope.comparable && (
+          <KPICard label="Cost Per Result" value={formatters.inr2(filteredTotal.cpr, currency)}
+            sub={'Spend / '+resultScope.label.toLowerCase()}
+            targetClass={getTargetClass(filteredTotal.cpr,filteredTotal.cpr,1,target)} />
         )}
         {has.purchases && (
           <>
@@ -904,23 +908,13 @@ function OverviewSection({
         )}
         {has.reach && (
           <KPICard
-            label="Reach"
+            label="Reach (row sum)"
             value={formatters.int(filteredTotal.reach)}
-            sub="Reported reach across rows"
+            sub="Not deduplicated across rows"
           />
         )}
         {filteredTotal.freq != null && (
-          <KPICard
-            label="Frequency"
-            value={formatters.dec(filteredTotal.freq)}
-            sub={
-              filteredTotal.freq > 3 ? (
-                <span className="text-amber-500 font-semibold">High (&gt; 3 per person)</span>
-              ) : (
-                'Avg impressions/person'
-              )
-            }
-          />
+          <KPICard label="Frequency" value={formatters.dec(filteredTotal.freq)} sub="Impressions per person for this source row" />
         )}
         {filteredTotal.clicks != null && (
           <KPICard
@@ -970,6 +964,24 @@ function OverviewSection({
         )}
       </div>
 
+      {has.showResults && resultScope.hasResults && (!resultScope.comparable || !resultScope.display) && (
+        <details className="rounded-xl border border-border bg-card px-3.5 py-2.5" open={!resultScope.display||undefined}>
+          <summary className="cursor-pointer text-sm font-semibold">Results by campaign and type</summary>
+          <p className="mt-1 text-xs text-muted-foreground">Different outcomes aren’t combined or ranked. Untyped counts stay separate; reach is not deduplicated.</p>
+          <ul className="mt-2 divide-y divide-border text-xs">
+            {resultScope.groups.map(group=>(
+              <li key={group.campaign} className="flex flex-wrap justify-between gap-1.5 py-2">
+                <span className="min-w-0 break-words font-medium">{group.campaign}</span>
+                <span className="text-muted-foreground">
+                  {[...group.types.map((type: {label: string; value: number; nonUnique: boolean})=>formatters.int(type.value)+' '+type.label+(type.nonUnique?' (row sum)':'')),
+                    ...(group.untyped ? [formatters.int(group.untyped)+' type unavailable'] : [])].join(' · ') || 'No typed events reported'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       {/* ── Efficiency Highlights Strip ── */}
       {highlights.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -981,8 +993,8 @@ function OverviewSection({
                 </div>
                 <div className="min-w-0">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{h.label}</p>
-                  <p className="text-sm font-bold text-foreground truncate mt-0.5" title={h.value}>{h.value}</p>
-                  <p className="text-[11px] text-muted-foreground truncate">{h.sub}</p>
+                  <p className="text-sm font-bold text-foreground mt-0.5 [overflow-wrap:anywhere]" title={h.value}>{h.value}</p>
+                  <p className="text-[11px] text-muted-foreground break-words">{h.sub}</p>
                 </div>
               </CardContent>
             </Card>
@@ -1005,7 +1017,7 @@ function OverviewSection({
             </div>
             <ToggleGroup
               type="single"
-              value={trendMetric}
+              value={shownTrendMetric}
               onValueChange={(v) => { if (v) setTrendMetric(v as any) }}
               className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px] gap-0.5 self-start sm:self-auto"
             >
@@ -1019,9 +1031,9 @@ function OverviewSection({
                   Impressions
                 </ToggleGroupItem>
               )}
-              {(has.leads || has.showResults || has.purchases) && (
+              {canShowOutcomeTrend && (
                 <ToggleGroupItem value="results" size="sm" className="h-6 px-2.5 text-[11px] font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground">
-                  {eff?.resLabel || 'Results'}
+                  {outcomeLabel}
                 </ToggleGroupItem>
               )}
             </ToggleGroup>
@@ -1065,6 +1077,7 @@ function OverviewSection({
                     width={52}
                   />
                   <RechartsTooltip
+                    payloadUniqBy={item => item.dataKey ?? item.name}
                     contentStyle={{
                       backgroundColor: 'hsl(var(--card))',
                       borderColor: 'hsl(var(--border))',
@@ -1088,8 +1101,8 @@ function OverviewSection({
                   />
                   <Bar
                     yAxisId="right"
-                    dataKey={trendMetric}
-                    name={trendMetric === 'clicks' ? 'Clicks' : trendMetric === 'impr' ? 'Impressions' : eff?.resLabel || 'Results'}
+                    dataKey={shownTrendMetric}
+                    name={trendLabel}
                     fill="#D4AF37"
                     radius={[3, 3, 0, 0]}
                     barSize={14}
@@ -1098,8 +1111,8 @@ function OverviewSection({
                   <Line
                     yAxisId="right"
                     type="monotone"
-                    dataKey={trendMetric}
-                    name={trendMetric === 'clicks' ? 'Clicks' : trendMetric === 'impr' ? 'Impressions' : eff?.resLabel || 'Results'}
+                    dataKey={shownTrendMetric}
+                    name={trendLabel}
                     stroke="#C084FC"
                     strokeWidth={2}
                     dot={false}
@@ -1131,7 +1144,7 @@ function OverviewSection({
                 return (
                   <div key={g.key} className="space-y-1">
                     <div className="flex justify-between items-center text-xs">
-                      <span className="font-semibold text-foreground truncate max-w-[260px] sm:max-w-[340px]" title={name}>
+                      <span className="font-semibold text-foreground min-w-0 [overflow-wrap:anywhere]" title={name}>
                         {name}
                       </span>
                       <div className="flex items-center gap-2 tabular-nums-lining shrink-0">
@@ -1514,7 +1527,7 @@ function CampaignsTableSection({
     const c: { k: string; label: string; fmt: (v: any) => string }[] = []
     if (has.spend) c.push({ k: 'spend', label: 'Spent', fmt: (v) => formatters.inr2(v, currency) })
     if (has.impr) c.push({ k: 'impr', label: 'Impressions', fmt: formatters.int })
-    if (has.reach) c.push({ k: 'reach', label: 'Reach', fmt: formatters.int })
+    if (has.reach) c.push({ k: 'reach', label: 'Reach (row sum)', fmt: formatters.int })
     if (has.reach && has.impr) c.push({ k: 'freq', label: 'Frequency', fmt: formatters.dec })
     if (has.hasClicks) c.push({ k: 'clicks', label: has.clicksLink ? 'Link Clicks' : 'Clicks', fmt: formatters.int })
     if (has.hasClicks && has.impr) c.push({ k: 'ctr', label: 'CTR', fmt: formatters.pct })
@@ -1524,7 +1537,10 @@ function CampaignsTableSection({
     if (has.lpv && has.spend) c.push({ k: 'cplpv', label: 'Cost/LPV', fmt: (v) => formatters.inr2(v, currency) })
     if (has.leads) c.push({ k: 'leads', label: 'Leads', fmt: formatters.int })
     if (has.leads && has.spend) c.push({ k: 'cpl', label: 'Cost/Lead', fmt: (v) => formatters.inr2(v, currency) })
-    if (has.showResults) c.push({ k: 'results', label: 'Results', fmt: formatters.int })
+    if (has.showResults) {
+      c.push({ k: 'reportedResults', label: 'Reported results', fmt: formatters.int })
+      c.push({ k: 'resultLabel', label: 'Result type', fmt: (v) => v || '—' })
+    }
     if (has.showResults && has.spend) c.push({ k: 'cpr', label: 'Cost/Result', fmt: (v) => formatters.inr2(v, currency) })
     if (has.purchases) c.push({ k: 'purchases', label: 'Purchases', fmt: formatters.int })
     if (has.purchases && has.spend) c.push({ k: 'cpp', label: 'Cost/Purchase', fmt: (v) => formatters.inr2(v, currency) })
@@ -1620,12 +1636,12 @@ function CampaignsTableSection({
 
                 return (
                   <TableRow key={g.key} className="hover:bg-muted/40 transition-colors">
-                    <TableCell className="py-2 px-3 text-left sticky left-0 bg-card z-10 max-w-[240px] truncate">
-                      <span className="font-semibold text-foreground block truncate" title={name}>
+                    <TableCell className="py-2 px-3 text-left sticky left-0 bg-card z-10 max-w-[240px] whitespace-normal">
+                      <span className="font-semibold text-foreground block [overflow-wrap:anywhere]" title={name}>
                         {name}
                       </span>
                       {sub && (
-                        <span className="text-[10px] text-muted-foreground block truncate" title={sub}>
+                        <span className="text-[10px] text-muted-foreground block [overflow-wrap:anywhere]" title={sub}>
                           {sub}
                         </span>
                       )}

@@ -162,7 +162,7 @@ export function InvoiceStatusChart({ data, loading = false }: { data: { name: st
   return (
     <ChartContainer
       title="Invoice Receivables"
-      description="Outstanding and settled invoice value by status"
+      description="Current outstanding and settled invoice value (all issue dates)"
       loading={loading}
       isEmpty={!data || data.length === 0}
       onExport={() =>
@@ -283,7 +283,7 @@ export function SupportTicketAnalytics({ data, loading = false }: { data: { cate
       onExport={() =>
         exportToCSV(
           'support_ticket_analytics',
-          ['Category / Client', 'Open Tickets', 'Resolved Tickets'],
+          ['Category / Client', 'Open Tickets', 'Done Tickets'],
           data.map((d) => [d.category, d.open, d.resolved])
         )
       }
@@ -295,7 +295,7 @@ export function SupportTicketAnalytics({ data, loading = false }: { data: { cate
           <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} allowDecimals={false} />
           <Tooltip contentStyle={TOOLTIP_STYLE} />
           <Bar dataKey="open" name="Active / Open" fill="#E03E36" radius={[5, 5, 0, 0]} />
-          <Bar dataKey="resolved" name="Resolved" fill="#10B981" radius={[5, 5, 0, 0]} />
+          <Bar dataKey="resolved" name="Done" fill="#10B981" radius={[5, 5, 0, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </ChartContainer>

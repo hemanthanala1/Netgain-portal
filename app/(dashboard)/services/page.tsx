@@ -1,5 +1,6 @@
 'use client'
 
+import { DEFAULT_SERVICE_CATEGORIES as DEFAULT_CATEGORIES } from '@/lib/service-report-pricing'
 import { UploadPicker } from '@/components/ui/upload-picker'
 
 import { useRef, useState, useEffect } from 'react'
@@ -48,16 +49,7 @@ function CategoryIcon({ value }: { value?: string }) {
   return <Icon className="inline-block size-4 align-text-bottom" />
 }
 
-const DEFAULT_CATEGORIES = [
-  { id: '1', name: 'Web Development', icon: '🌐' },
-  { id: '2', name: 'Digital Marketing', icon: '📢' },
-  { id: '3', name: 'Paid Advertising', icon: '💰' },
-  { id: '4', name: 'SEO & GEO', icon: '🔍' },
-  { id: '5', name: 'Automation', icon: '⚡' },
-  { id: '6', name: 'Brand Design', icon: '🎨' },
-  { id: '7', name: 'Content Creation', icon: '✍️' },
-  { id: '8', name: 'CRM & Analytics', icon: '📊' },
-]
+
 
 export interface Service {
   id: string

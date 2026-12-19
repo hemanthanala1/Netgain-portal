@@ -1,5 +1,7 @@
 'use client'
 
+import { PageLoadState } from '@/components/ui/page-load-state'
+import { withPortalLoadDeadline } from '@/lib/portal-load'
 import { DocumentActivitySummary, DocumentVisibilityHint } from '@/components/ui/document-activity-summary'
 import { DOCUMENT_STATUS_LABELS as STATUS_LABELS, documentStatus, documentStatusLabel } from '@/lib/document-status'
 import { requireSavedRow } from '@/lib/confirmed-write'
@@ -46,7 +48,7 @@ function nextAgreementId() {
 }
 import { ClientAutocomplete } from '@/components/ui/client-autocomplete'
 import { ServiceAutocomplete } from '@/components/ui/service-autocomplete'
-import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
+import { setCachedData, invalidateCache } from '@/lib/data-cache'
 import { LineItemsTable } from '@/components/ui/line-items-table'
 import { DocumentDetails } from '@/components/documents/document-details'
 import { readDetails, writeDetails } from '@/lib/document-templates/details'
@@ -121,6 +123,7 @@ function AgreementsPageContent() {
   const [sourceDocs, setSourceDocs] = useState<any[]>([])
   const [servicesMap, setServicesMap] = useState<Record<string, any>>({})
   const [loading, setLoading] = useState(true)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [previewSourceState, setPreviewSourceState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [search, setSearch] = useState('')
   const [showCreate, setShowCreate] = useState(false)
@@ -419,32 +422,28 @@ function AgreementsPageContent() {
 
   useEffect(() => {
     let active = true
-    const cached = getCachedData<{ agreements: Agreement[], sourceDocs: any[], servicesMap: Record<string, any>, companyDocs?: any }>('agreements')
-    queueMicrotask(() => {
-      if (!active || !cached) return
-      setAgreements(cached.agreements)
-      setSourceDocs(cached.sourceDocs)
-      setServicesMap(cached.servicesMap)
-      if (cached.companyDocs) {
-        setCompanyDocs(cached.companyDocs)
-        setForm(blank(cached.companyDocs))
-      }
-      setLoading(false)
-    })
+    let requestId = 0
 
     async function loadAgreements() {
-      if (!cached) setLoading(true)
+      const request = ++requestId
+      setPreviewSourceState('loading')
       if (isSupabaseConfigured()) {
         try {
-          const [aRes, qRes, sRes, svRes, cRes] = await Promise.all([
-            supabase.from('agreements').select('*, agreement_items(*)').order('created_at', { ascending: false }),
-            supabase.from('quotations').select('id, doc_id, client, contact, phone, email, client_address, project_title, project_id, amount, service_ids, payment_terms_one_time, payment_schedule_id, quotation_items(*), status').order('created_at', { ascending: false }),
-            supabase.from('sows').select('id, doc_id, client, contact, phone, email, client_address, quotation_ref, project, project_id, value, deliverables, payment, custom_terms, revisions, exclusions, timeline, status, sow_items(*)').order('created_at', { ascending: false }),
-            supabase.from('services').select('id, name, deliverables').eq('status', 'active'),
-            supabase.from('company_settings').select('*').limit(1).maybeSingle()
-          ])
+          const [aRes, qRes, sRes, svRes, cRes] = await withPortalLoadDeadline(signal => Promise.all([
+            supabase.from('agreements').select('*, agreement_items(*)').order('created_at', { ascending: false }).abortSignal(signal),
+            supabase.from('quotations').select('id, doc_id, client, contact, phone, email, client_address, project_title, project_id, amount, service_ids, payment_terms_one_time, payment_schedule_id, quotation_items(*), status').order('created_at', { ascending: false }).abortSignal(signal),
+            supabase.from('sows').select('id, doc_id, client, contact, phone, email, client_address, quotation_ref, project, project_id, value, deliverables, payment, custom_terms, revisions, exclusions, timeline, status, sow_items(*)').order('created_at', { ascending: false }).abortSignal(signal),
+            supabase.from('services').select('id, name, deliverables').eq('status', 'active').abortSignal(signal),
+            supabase.from('company_settings').select('*').limit(1).abortSignal(signal).maybeSingle()
+          ]))
+          if (!active || request !== requestId) return
 
           if (aRes.error) throw aRes.error
+
+          if (qRes.error) throw qRes.error
+          if (sRes.error) throw sRes.error
+          if (svRes.error) throw svRes.error
+          if (cRes.error) throw cRes.error
 
           let mappedSvMap: Record<string, any> = {}
           if (svRes.data) {
@@ -518,9 +517,9 @@ function AgreementsPageContent() {
 
           setCachedData('agreements', { agreements: mappedAgreements, sourceDocs: docs, servicesMap: mappedSvMap, companyDocs: docsSettings })
           setPreviewSourceState('ready')
-        } catch (err: any) {
+        } catch {
+          if (!active || request !== requestId) return
           setPreviewSourceState('error')
-          toast({ title: 'Database Error', description: err.message, variant: 'destructive' })
         }
       } else {
         setAgreements(INITIAL)
@@ -529,7 +528,7 @@ function AgreementsPageContent() {
       }
       setLoading(false)
     }
-    loadAgreements()
+    queueMicrotask(() => { if (active) void loadAgreements() })
 
     let rtTimer: ReturnType<typeof setTimeout> | null = null
     let rtChannel: any = null
@@ -545,10 +544,11 @@ function AgreementsPageContent() {
         .subscribe()
     }
     return () => {
+      active = false
       if (rtTimer) clearTimeout(rtTimer)
       if (rtChannel) supabase.removeChannel(rtChannel)
     }
-  }, [])
+  }, [loadAttempt])
 
 
   function handleSourceDocSelect(docId: string) {
@@ -1202,6 +1202,21 @@ function AgreementsPageContent() {
 
 
   
+  if (previewSourceState !== 'ready') return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Client Agreements"
+        description="Generate legally structured client agreements."
+        breadcrumbs={[
+          { label: 'Dashboard', href: '/dashboard' },
+          { label: 'Documents', href: '/documents' },
+          { label: 'Client Agreements' }
+        ]}
+      />
+      <PageLoadState label="agreements" failed={previewSourceState === 'error'} onRetry={() => { setPreviewSourceState('loading'); setLoadAttempt(attempt => attempt + 1) }} />
+    </div>
+  )
+
   return (
     <div className="space-y-6">
       <PageHeader

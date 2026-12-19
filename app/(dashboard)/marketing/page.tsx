@@ -338,7 +338,7 @@ function MarketingIntelligencePageContent() {
           </Button>
         }
         primaryAction={{
-          label: 'New Draft Strategy',
+          label: 'New Draft Report',
           onClick: () => { setForm(emptyForm); setGeneratedPrompt(''); setCurrentStep(1); setShowCreate(true) },
           icon: Plus,
           variant: 'gold'
@@ -407,7 +407,7 @@ function MarketingIntelligencePageContent() {
       <Dialog open={showCreate} onOpenChange={setShowCreate}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>New Marketing Intelligence Report</DialogTitle>
+            <DialogTitle>New Draft Report</DialogTitle>
             <div className="mt-3"><WorkflowSteps steps={WORKFLOW_STEPS} currentStep={currentStep} /></div>
           </DialogHeader>
           <Tabs defaultValue="data" className="mt-2">

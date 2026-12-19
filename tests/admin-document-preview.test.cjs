@@ -58,10 +58,13 @@ test('deep links wait for fresh rows, use the native handler once, and fail clos
   assert.deepEqual(opened, [actual])
   id = 'b'
   useAdminDocumentPreview([{ id }], 'error', open)
+  const retried = { id, template: 'retry' }
+  useAdminDocumentPreview([retried], 'loading', open)
+  useAdminDocumentPreview([retried], 'ready', open)
   id = 'missing'
   useAdminDocumentPreview([actual], 'ready', open)
   assert.deepEqual(errors, ['Could not load the document', 'Document not found'])
-  assert.deepEqual(opened, [actual])
+  assert.deepEqual(opened, [actual, retried])
 })
 
 test('Vault has no alternate current PDF generator and uses the same handlers as the category pages', () => {

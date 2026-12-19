@@ -47,10 +47,10 @@ export const statuses: Record<string, string> = {
   resolved: 'Resolved', closed: 'Closed',
 }
 
-export function statusOf(ticket: Ticket) {
+export function statusOf(ticket: Pick<Ticket, 'status'>) {
   return ticket.status?.trim().toLowerCase() || 'open'
 }
-export function finished(ticket: Ticket) {
+export function finished(ticket: Pick<Ticket, 'status'>) {
   return ['resolved', 'closed'].includes(statusOf(ticket))
 }
 export function needsReply(ticket: Ticket, admin: boolean) {
@@ -67,12 +67,21 @@ export function topicLabel(ticket: Ticket) {
   return topics[topic] || topic.replaceAll('_', ' ')
 }
 
-export function clientFor(ticket: Ticket, directory?: Directory) {
+export function clientFor(ticket: Pick<Ticket, 'client_id'>, directory?: Directory) {
   const key = ticket.client_id?.trim().toLowerCase()
   if (!key) return
+  if (key === 'admin') return
+  const canonical = directory?.clients.find(client => client.id.toLowerCase() === key)
+  if (canonical) return canonical
   const matches = directory?.clients.filter(client =>
-    [client.id, client.business, client.name, client.email].some(value => value?.trim().toLowerCase() === key))
+    [client.business, client.name, client.email].some(value => value?.trim().toLowerCase() === key))
   if (matches?.length === 1) return matches[0]
+}
+export function supportKeysForClient(clientId: string, directory: Directory) {
+  const client = directory.clients.find(entry => entry.id === clientId)
+  if (!client) return [clientId]
+  return [...new Set([clientId, ...[client.name, client.business, client.email]
+    .map(value => value?.trim()).filter(value => value && clientFor({ client_id: value }, directory)?.id === clientId)])]
 }
 export function clientLabel(ticket: Ticket, directory?: Directory) {
   const client = clientFor(ticket, directory)

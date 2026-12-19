@@ -12,7 +12,7 @@ function load(name, mocks={},globals={}) {
     if(id.startsWith('.'))return load(path.resolve(path.dirname(file),id)+'.ts',mocks,globals)
     return require(id)
   }
-  vm.runInNewContext(out,{exports,require:resolve,console,URL,URLSearchParams,AbortSignal,Buffer,Response,Request,queueMicrotask,structuredClone,process:{env:{},cwd:()=>process.cwd()},...globals})
+  vm.runInNewContext(out,{exports,require:resolve,console,URL,URLSearchParams,AbortSignal,AbortController,Buffer,Response,Request,queueMicrotask,structuredClone,process:{env:{},cwd:()=>process.cwd()},...globals})
   return exports
 }
 const settings=load('lib/workspace-settings.ts')
@@ -117,7 +117,7 @@ test('all 13 workspace sections open, edit, discard and save without provider ca
   let idx=0,tree,changed=true,stored={company:{name:'Test company'},comm:{},ai:{},updatedAt:'v1'}
   const mocks={}
   for(const [,id] of src.matchAll(/from ['"]([^'"]+)['"]/g)){
-    if(id==='@/lib/workspace-settings')continue
+    if(id==='@/lib/workspace-settings' || id==='@/lib/portal-load')continue
     mocks[id]=new Proxy({},{get:(_,key)=>String(key)})
   }
   const session={user:{id:'account'},access_token:'test'}
@@ -125,7 +125,9 @@ test('all 13 workspace sections open, edit, discard and save without provider ca
   const params=new URLSearchParams()
   mocks['next/navigation']={useSearchParams:()=>params}
   mocks['@/hooks/use-toast']={useToast:()=>({toast:t=>alerts.push(t)})}
-  mocks['@/lib/supabase']={supabase:{auth:{getSession:async()=>({data:{session}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})},from:()=>({select(){return this},order(){return this},limit:async()=>({data:[]})})}}
+  let finishAudit
+  const auditResult = new Promise(resolve => { finishAudit = resolve })
+  mocks['@/lib/supabase']={supabase:{auth:{getSession:async()=>({data:{session}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})},from:()=>({select(){return this},order(){return this},limit(){return this},abortSignal:()=>auditResult})}}
   mocks['@/lib/data-cache']={invalidateCache(){},invalidateCacheByPrefix(){}}
   mocks['@/lib/google-drive-feedback']={getGoogleDriveConnectionState:()=>({})}
   mocks['@/lib/download-helper']={invalidateSharedSettingsCache(){}}
@@ -147,7 +149,7 @@ test('all 13 workspace sections open, edit, discard and save without provider ca
   const {default:Page}=load(file,mocks,{
     window:{addEventListener(){},removeEventListener(){},dispatchEvent(){},history:{replaceState(){}}},
     sessionStorage:{setItem:(k,v)=>drafts.set(k,v),getItem:k=>drafts.get(k),removeItem:k=>drafts.delete(k)},
-    CustomEvent:class{},setTimeout(){},
+    CustomEvent:class{},setTimeout,clearTimeout,
     fetch:async(url,init)=>{
       if(url==='/api/settings'){
         if(init.method==='POST')stored={...JSON.parse(init.body),ok:true,updatedAt:'v2'}
@@ -176,7 +178,9 @@ test('all 13 workspace sections open, edit, discard and save without provider ca
   const click=async label=>{const b=find('Button',p=>p.children===label||nodes(p.children).some(x=>x.props.children===label));assert(b,label);await b.props.onClick();await render()}
   await render()
   const nav=nodes(find('nav')).filter(n=>n.type==='Button')
-  assert.equal(nav.length,13)
+  assert.equal(nav.length,13, 'Settings becomes usable while the audit query is still pending')
+  finishAudit({data:[]})
+  await render()
   const visited=new Set()
   for(const n of nav){
     n.props.onClick();await render()
