@@ -306,7 +306,8 @@ function ReportsPageContent() {
     spend: report.summary_metrics?.spend ?? null,
     impressions: report.summary_metrics?.impressions ?? null,
     clicks: report.summary_metrics?.clicks ?? null,
-    roas: report.summary_metrics?.roas ?? null,
+    clickRate: report.summary_metrics?.ctr ?? report.summary_metrics?.linkCtr ?? null,
+    roas: report.summary_metrics?.roas ?? report.summary_metrics?.purchaseRoas ?? null,
   })), [scopedPerfReports])
 
   const byClient = useMemo(() => Array.from(new Map(scopedPerfReports.map(r => [r.client_id, r])).values()), [scopedPerfReports])
@@ -1118,7 +1119,7 @@ function ReportsPageContent() {
                   { header: 'Platform', accessor: 'platform', cell: r => <Badge variant="secondary" className="capitalize">{r.platform}</Badge> },
                   { header: 'Impressions', accessor: 'impressions', sortable: true, className: 'text-right', cell: r => r.impressions == null ? '—' : formatters.int(r.impressions) },
                   { header: 'Clicks / CTR', accessor: 'clicks', className: 'text-right', cell: r => (
-                    <div>{r.clicks == null ? '—' : formatters.int(r.clicks)}<p className="text-[11px] text-muted-foreground">{r.summary_metrics?.ctr == null ? '' : Number(r.summary_metrics.ctr).toFixed(2)+'%'}</p></div>
+                    <div>{r.clicks == null ? '—' : formatters.int(r.clicks)}<p className="text-[11px] text-muted-foreground">{r.clickRate == null ? '' : Number(r.clickRate).toFixed(2)+'%'}</p></div>
                   ) },
                   { header: 'ROAS', accessor: 'roas', className: 'text-right', cell: r => r.roas != null ? r.roas.toFixed(2) + 'x' : '–' },
                   { header: 'Status', accessor: 'visibility', sortable: true, cell: r => (
@@ -1137,11 +1138,11 @@ function ReportsPageContent() {
                           size="sm"
                           asChild
                           className="h-7 text-xs px-2 gap-1 text-foreground hover:bg-muted"
-                          title="View interactive report dashboard"
+                          title="View summary"
                         >
                           <Link href={`/reports/${r.id}`}>
                             <Eye className="h-3.5 w-3.5" />
-                            <span className="sr-only">Showcase</span>
+                            <span className="sr-only">View summary for {r.clientName}</span>
                           </Link>
                         </Button>
                         <Button

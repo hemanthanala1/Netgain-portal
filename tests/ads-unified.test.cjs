@@ -6,7 +6,7 @@ const root='../lib/ads/unified/'
 const {analyze,legacy,sum,offset}=require(root+'analytics.mjs')
 const {ingest,day,number}=require(root+'import.mjs')
 const {fields,identify,detect}=require(root+'fields.mjs')
-const {render}=require(root+'view.mjs')
+const {render,change}=require(root+'view.mjs')
 const {scope,visible}=require(root+'scope.mjs')
 const {workbook,archive}=require(root+'export.mjs')
 const {brief}=require(root+'pdf.mjs')
@@ -131,6 +131,13 @@ test('Real Hearth workbook, five original files, combined duplicates, exports an
  }
  for(const platform of ['','meta','google']){
   const d=analyze(originals,{platform})
+  if(!platform){
+    const html=render(d)
+    for(const text of ['415','₹3.95','₹29.64','0.08%','Highest link CTR','Peak spend day'])assert(html.includes(text))
+    const q=change({from:d.from,page:3,sort:'clicks'},'detail','meta|ad')
+    assert.deepEqual(q,{from:d.from,tab:'Creatives',dim:'ad',platform:'meta'})
+    assert.match(render(analyze(originals,q),q),/M1-C1/)
+  }
   for(const tab of ['Overview','Performance','Audience','Creatives','Insights','Data Sources']){
     const opts=tab==='Data Sources'?['Reconciliation','Additional data','Organized data','Metric glossary']:available(d,tab)
     for(const dim of ['',...opts])assert(render(d,{platform,tab,dim},true).includes('Report sections'))
@@ -145,4 +152,61 @@ test('Real Hearth workbook, five original files, combined duplicates, exports an
  const zipped=archive(files.map(n=>[n,fs.readFileSync(path.join(dir,n))]))
  const z=xlsx.CFB.read(zipped,{type:'buffer'})
  for(const file of files)assert(Buffer.from(xlsx.CFB.find(z,file).content).equals(fs.readFileSync(path.join(dir,file))))
+})
+
+test('Summary reconciles sparse link clicks only against a matching total and preserves original blanks',()=>{
+  const rows=[
+    row({campaign:'A',spend:30,impressions:100,linkClicks:6}),
+    row({campaign:'B',spend:10,impressions:100}),
+    row({impressions:200,spend:40,linkClicks:6},undefined,{total:true})]
+  const d=analyze([doc('meta',rows)])
+  assert.equal(d.totals.cpc,40/6)
+  assert.equal(d.totals.ctr,3)
+  assert.equal(d.raw[1].m.linkClicks,undefined)
+  assert.equal(analyze([doc('meta',rows.slice(0,2))]).totals.cpc,undefined)
+  rows[2].m.linkClicks=7
+  assert.equal(analyze([doc('meta',rows)]).totals.linkCtr,undefined)
+  assert.equal(analyze([doc('meta',rows)]).totals.cpc,undefined)
+})
+test('Legacy reports retain link click priority, weighted traffic rates and the top ad',()=>{
+  const record=legacy({id:'old',file_name:'old.csv',created_at:'2026-12-01',platform:'meta',currency:'₹',
+    parsed_data:{has:{clicksLink:true,clicksAll:true},rows:[
+      {campaign:'A',ad:'<Budget>',impr:150,spend:75,clicksLink:10,clicksAll:19},
+      {campaign:'A',ad:'Other',impr:50,spend:5,clicksLink:null,clicksAll:2}
+    ]}})
+  const d=analyze([record]),html=render(d)
+  assert.equal(d.totals.clicks,10)
+  assert.equal(d.totals.cpc,8)
+  assert.equal(d.totals.ctr,5)
+  assert.match(html,/Link clicks/)
+  assert.match(html,/Top ad by spend/)
+  assert.match(html,/&lt;Budget&gt;/)
+  assert(!html.includes('<Budget>'))
+  assert(!html.includes('Peak spend day'))
+})
+test('Highlights use the selected dates and prioritize verified outcomes over cheap clicks',()=>{
+  const data=doc('sales',[
+    row({campaign:'A',spend:100,clicks:100,impressions:1000,leads:1}),
+    row({campaign:'B',spend:150,clicks:15,impressions:200,leads:5},'2026-12-02'),
+    row({campaign:'C',spend:50,clicks:2,impressions:100,leads:0},'2026-12-03')
+  ])
+  const d=analyze([data]),items=d.highlights[0].items
+  assert.equal(items.find(i=>i.title==='Lowest cost per lead').value,30)
+  assert.equal(items.find(i=>i.title==='Highest CTR').name,'2026-12-01')
+  assert.equal(d.highlights[0].without.amount,50)
+  const filtered=analyze([data],{from:'2026-12-02',to:'2026-12-02'})
+  assert.equal(filtered.highlights[0].items.length,0)
+  assert.equal(filtered.highlights[0].without,undefined)
+})
+test('Combined dashboards keep different click types and currencies separate',()=>{
+  const d=analyze([doc('mixed',[
+    row({spend:80,clicks:10,impressions:200,conversions:0}),
+    row({spend:12,linkClicks:7,impressions:80},'2026-12-02',{platform:'meta',currency:'USD'})
+  ])])
+  assert.equal(d.totals.clicks,undefined)
+  assert.equal(d.totals.spend,undefined)
+  assert(d.trend.every(r=>r.clicks===undefined&&r.spend===undefined))
+  const html=render(d)
+  for(const text of ['No lead or conversion field','0 recorded conversions','USD 12.00','₹80.00','Select one currency','View details'])assert(html.includes(text))
+  assert(!html.includes('NaN'))
 })

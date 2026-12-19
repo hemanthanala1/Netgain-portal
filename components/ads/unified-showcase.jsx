@@ -55,6 +55,10 @@ export function UnifiedShowcase({reportId,clientView=false,compact=false}){
   }
   function update(key,value){
     if(!key||busy)return
+    if((key==='from'&&value&&q.to&&value>q.to)||(key==='to'&&value&&q.from&&value<q.from)){
+      setError('The start date must be on or before the end date.')
+      return
+    }
     if(key==='raw')return download('raw',value)
     if(strategy!==model.strategy&&!window.confirm('Discard unsaved strategy edits?'))return
     setStatus('');setQ(old=>change(old,key,value))
@@ -80,7 +84,8 @@ export function UnifiedShowcase({reportId,clientView=false,compact=false}){
       </div>
     </div>
     {busy&&<p role="status"><Loader2 className="inline size-4 animate-spin"/> {busy}…</p>}
-    {error&&<div role="alert">{error} <Button variant="outline" onClick={reload}>Reload</Button></div>}
+    {error&&<div role="alert">{error} <Button variant="outline" onClick={reload}>Reload</Button>
+      {!model&&Object.keys(q).length>0&&<Button variant="outline" onClick={()=>setQ({})}>Reset filters</Button>}</div>}
     {status&&<p role="status">{status}</p>}
     {model&&<>
       {/* Only escaped SSR markup from the fixed report renderer. No uploaded HTML. */}

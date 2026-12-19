@@ -146,21 +146,19 @@ function PerformanceReportDetailContent({ id }: { id: string }) {
   const downloadUrl = `/api/ads/reports/${report.id}/download`
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-4">
       {/* ── Top Bar with Back and Publication Controls ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-4">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <Button variant="outline" size="sm" asChild className="text-xs h-8 gap-1.5">
             <Link href="/reports?tab=performance">
               <ArrowLeft className="h-3.5 w-3.5" /> Back to Reports
             </Link>
           </Button>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-foreground">{clientName}</span>
-            {report.client?.business && (
-              <span className="text-xs text-muted-foreground">({report.client.business})</span>
-            )}
-            <span className="text-muted-foreground">•</span>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="max-w-xs truncate text-xs font-medium" title={report.file_name || report.report_name}>
+              Source · {report.report_name}
+            </span>
             {report.published_to_client ? (
               <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-600 border-emerald-500/30 gap-1 font-semibold">
                 <CheckCircle2 className="h-3 w-3" /> Published in Client Portal
