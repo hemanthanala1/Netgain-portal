@@ -3,7 +3,7 @@
  * Phase 1: Admin Report Upload and Dashboard Integration
  */
 
-export type AdPlatform = 'meta' | 'google'
+export type AdPlatform = keyof typeof import('./unified/platforms.json').networks | 'mixed'
 
 export type ReportStatus = 'active' | 'archived' | 'replaced'
 

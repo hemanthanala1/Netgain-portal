@@ -6,6 +6,7 @@ const nextConfig = {
   outputFileTracingIncludes: {
     '/api/**': ['./public/fonts/*.ttf', './public/icon-192.png'],
     '/api/generate-pdf': ['./node_modules/@sparticuz/chromium/bin/**'],
+    '/api/ads/showcase': ['./components/ads/showcase.css', './node_modules/@sparticuz/chromium/bin/**'],
     '/api/document-editions': ['./node_modules/@sparticuz/chromium/bin/**'],
     '/api/document-pdf': ['./node_modules/@sparticuz/chromium/bin/**'],
     '/api/meetings/send': ['./node_modules/@sparticuz/chromium/bin/**'],

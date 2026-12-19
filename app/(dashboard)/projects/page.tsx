@@ -1146,7 +1146,6 @@ function CampaignStrategyPageContent() {
   const [perfReports, setPerfReports] = useState<AdsReportRecord[]>([])
   const [loadingPerfReports, setLoadingPerfReports] = useState(false)
   const [perfReportsError, setPerfReportsError] = useState<string | null>(null)
-  const [loadingPerfShowcaseId, setLoadingPerfShowcaseId] = useState<string | null>(null)
   const [selectedPerfReport, setSelectedPerfReport] = useState<AdsReportRecord | null>(null)
   const deletedPerfIdsRef = useRef<Set<string>>(new Set())
   const [showUploadPerfModal, setShowUploadPerfModal] = useState(false)
@@ -1910,40 +1909,6 @@ function CampaignStrategyPageContent() {
   useEffect(() => {
     fetchPerfReportsRef.current = fetchPerfReports
   })
-
-  const handleOpenPerfShowcase = async (report: AdsReportRecord) => {
-    if (report?.parsed_data && Array.isArray((report.parsed_data as any).rows)) {
-      setSelectedPerfReport(report)
-      return
-    }
-    setLoadingPerfShowcaseId(report.id)
-    try {
-      const session = (await supabase.auth.getSession()).data.session
-      const headers: Record<string, string> = {}
-      if (session?.access_token) {
-        headers['Authorization'] = `Bearer ${session.access_token}`
-      }
-      const res = await fetch(`/api/ads/reports/${report.id}`, {
-        headers,
-        credentials: 'include',
-        cache: 'no-store'
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok || !data.report) {
-        throw new Error(data?.error || 'Unable to load report showcase')
-      }
-      setPerfReports(prev => prev.map(item => (item.id === report.id ? data.report : item)))
-      setSelectedPerfReport(data.report)
-    } catch (err: any) {
-      toast({
-        title: 'Unable to Open Showcase',
-        description: err?.message || 'Failed to load full report analytics.',
-        variant: 'destructive'
-      })
-    } finally {
-      setLoadingPerfShowcaseId(null)
-    }
-  }
 
   const handleTogglePublishPerf = async (reportId: string, currentPublished: boolean, reportName: string) => {
     try {
@@ -3589,37 +3554,11 @@ function CampaignStrategyPageContent() {
                     <div className="space-y-4">
                       {selectedPerfReport ? (
                         <div className="space-y-4">
-                          {/* Viewer Header */}
-                          <div className="p-3 rounded-xl bg-card border border-border flex flex-wrap items-center justify-between gap-3">
-                            <div className="flex items-center gap-3">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setSelectedPerfReport(null)}
-                                className="h-8 text-xs gap-1.5 border-border"
-                              >
-                                <ArrowLeft className="h-3.5 w-3.5" /> Back to Reports
-                              </Button>
-                              <div>
-                                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                                  <h3 className="font-bold text-sm text-foreground">{selectedPerfReport.report_name}</h3>
-                                  <Badge className="bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-500/20 text-[10px] font-semibold uppercase">
-                                    {selectedPerfReport.platform}
-                                  </Badge>
-                                </div>
-                                <p className="text-[11px] text-muted-foreground">
-                                  {selectedPerfReport.period_start && selectedPerfReport.period_end ? (
-                                    <span>Period: {selectedPerfReport.period_start} → {selectedPerfReport.period_end}</span>
-                                  ) : (
-                                    <span>Uploaded on {formatDate(selectedPerfReport.created_at)}</span>
-                                  )}
-                                  {detailProject.client && (
-                                    <span className="ml-2 font-medium text-gold/90">• {detailProject.client}</span>
-                                  )}
-                                </p>
-                              </div>
-                            </div>
-
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <Button variant="outline" size="sm" onClick={() => setSelectedPerfReport(null)}
+                              className="h-8 text-xs gap-1.5 border-border">
+                              <ArrowLeft className="h-3.5 w-3.5" /> Back to Reports
+                            </Button>
                             <div className="flex min-w-0 flex-wrap items-center gap-2">
                               {/* Publication toggle */}
                               <Button
@@ -3704,7 +3643,6 @@ function CampaignStrategyPageContent() {
                               reportTitle={selectedPerfReport.report_name}
                               clientName={detailProject.client}
                               reportId={selectedPerfReport.id}
-                              downloadUrl={`/api/ads/reports/${selectedPerfReport.id}/download`}
                             />
                           </div>
                         </div>
@@ -3883,10 +3821,10 @@ function CampaignStrategyPageContent() {
                                 <TableBody>
                                   {projectPerfReports.map((r) => {
                                     const metrics = r.summary_metrics || {}
-                                    const spend = metrics.spend || 0
-                                    const clicks = metrics.clicks || 0
-                                    const ctr = metrics.ctr || 0
-                                    const leads = metrics.leads || metrics.results || 0
+                                    const spend = metrics.spend
+                                    const clicks = metrics.clicks
+                                    const ctr = metrics.ctr
+                                    const leads = metrics.leads
                                     return (
                                       <TableRow key={r.id} className="border-b border-border hover:bg-muted/30 transition-colors">
                                         <TableCell className="py-2.5 px-3 font-semibold text-foreground max-w-[240px]">
@@ -3918,14 +3856,14 @@ function CampaignStrategyPageContent() {
                                           )}
                                         </TableCell>
                                         <TableCell className="py-2.5 px-3 text-right font-semibold text-foreground">
-                                          {formatters.inr(spend, r.currency || '₹')}
+                                          {spend == null ? '—' : formatters.inr(spend, r.currency || '₹')}
                                         </TableCell>
                                         <TableCell className="py-2.5 px-3 text-right">
-                                          <div className="font-medium text-foreground">{formatters.int(clicks)}</div>
-                                          <div className="text-[10px] text-muted-foreground">{ctr.toFixed(2)}% CTR</div>
+                                          <div className="font-medium text-foreground">{clicks == null ? "—" : formatters.int(clicks)}</div>
+                                          <div className="text-[10px] text-muted-foreground">{ctr == null ? "—" : ctr.toFixed(2) + "% CTR"}</div>
                                         </TableCell>
                                         <TableCell className="py-2.5 px-3 text-right">
-                                          <div className="font-semibold text-emerald-700 dark:text-emerald-400">{formatters.int(leads)}</div>
+                                          <div className="font-semibold text-emerald-700 dark:text-emerald-400">{leads == null ? "—" : formatters.int(leads)}</div>
                                           {metrics.cpl ? (
                                             <div className="text-[10px] text-muted-foreground">{formatters.inr2(metrics.cpl, r.currency || '₹')} CPL</div>
                                           ) : metrics.cpr ? (
@@ -3965,12 +3903,11 @@ function CampaignStrategyPageContent() {
                                             <Button
                                               variant="outline"
                                               size="sm"
-                                              onClick={() => handleOpenPerfShowcase(r)}
-                                              disabled={loadingPerfShowcaseId === r.id}
+                                              onClick={() => setSelectedPerfReport(r)}
                                               className="h-7 text-[11px] border-cyan-500/30 text-cyan-700 dark:text-cyan-400 hover:bg-cyan-500/10 font-medium gap-1"
                                               title="View Interactive Showcase"
                                             >
-                                              {loadingPerfShowcaseId === r.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Eye className="h-3 w-3" />} View Showcase
+                                              <Eye className="h-3 w-3" /> View Showcase
                                             </Button>
                                             <Button
                                               variant="ghost"
@@ -5202,7 +5139,7 @@ function CampaignStrategyPageContent() {
         onSuccess={(newReport) => {
           if (newReport) {
             setPerfReportsError(null)
-            setPerfReports(prev => [newReport, ...prev.filter(r => r.id !== newReport.id)])
+            setPerfReports(prev => [newReport, ...prev.filter(r => r.id !== newReport.id && r.id !== replacePerfTarget?.id)])
             const assignedToCurrentClient =
               (matchedClient?.id && newReport.client_id === matchedClient.id) ||
               (detailProject?.client && (
@@ -5221,16 +5158,16 @@ function CampaignStrategyPageContent() {
         }}
       />
 
-      {/* Delete Performance Report Dialog */}
+      {/* Archive Performance Report Dialog */}
       <Dialog open={!!deletePerfTarget} onOpenChange={(open) => !open && setDeletePerfTarget(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="text-base font-bold flex items-center gap-2 text-destructive">
-              <Trash2 className="h-4 w-4" /> Delete Performance Report
+              <Trash2 className="h-4 w-4" /> Archive Performance Report
             </DialogTitle>
           </DialogHeader>
           <p className="text-xs text-muted-foreground">
-            Are you sure you want to delete <span className="font-semibold text-foreground">{deletePerfTarget?.report_name}</span>? This will permanently remove all parsed metrics and delete the original upload.
+            Archive <span className="font-semibold text-foreground">{deletePerfTarget?.report_name}</span>? It will leave active analytics and the client portal. Versioned originals stay private.
           </p>
           <DialogFooter className="pt-2">
             <Button
@@ -5250,7 +5187,7 @@ function CampaignStrategyPageContent() {
               className="text-xs font-bold gap-1.5"
             >
               {deletingPerfReport ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-              Confirm Delete
+              Confirm Archive
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,7 +1,7 @@
 'use client'
 import { useState, useEffect, useMemo, useRef, Suspense } from 'react'
 import Link from 'next/link'
-import { useSearchParams } from 'next/navigation'
+import { useSearchParams, useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -40,6 +40,7 @@ import { usePermissions } from '@/hooks/use-permissions'
 import { useCRMClients } from '@/hooks/use-crm-clients'
 import { UploadReportModal } from '@/components/ads/upload-report-modal'
 import type { AdsReportRecord } from '@/lib/ads/types'
+import { networks } from '@/lib/ads/unified/fields.mjs'
 import { formatters } from '@/lib/ads/aggregator'
 
 import {
@@ -85,6 +86,7 @@ function ReportHeader({ title, description, onExport }: { title: string; descrip
 
 function ReportsPageContent() {
   const searchParams = useSearchParams()
+  const router = useRouter()
   const urlTabParam = searchParams.get('tab')
   const [tabOverride, setTabOverride] = useState<{ param: string | null; value: string } | null>(null)
   const activeTab = tabOverride && tabOverride.param === urlTabParam ? tabOverride.value : (urlTabParam || 'revenue')
@@ -274,8 +276,8 @@ function ReportsPageContent() {
 
       deletedPerfIdsRef.current.add(targetId)
       toast({
-        title: '🗑️ Report Deleted',
-        description: `Successfully removed ${targetName}`
+        title: 'Report archived',
+        description: `Archived ${targetName}`
       })
       setPerfReports(prev => prev.filter(r => r.id !== targetId))
       const { invalidateCache } = await import('@/lib/data-cache')
@@ -283,7 +285,7 @@ function ReportsPageContent() {
       setDeleteTarget(null)
     } catch (err: any) {
       toast({
-        title: 'Delete Failed',
+        title: 'Archive failed',
         description: err.message,
         variant: 'destructive'
       })
@@ -303,40 +305,15 @@ function ReportsPageContent() {
     clientName: report.client?.name || 'Unassigned',
     business: report.client?.business,
     visibility: report.published_to_client ? 'Published' : 'Draft',
-    spend: Number(report.summary_metrics?.spend) || 0,
-    impressions: Number(report.summary_metrics?.impressions) || 0,
-    clicks: Number(report.summary_metrics?.clicks) || 0,
-    roas: Number(report.summary_metrics?.roas) || 0,
+    spend: report.summary_metrics?.spend ?? null,
+    impressions: report.summary_metrics?.impressions ?? null,
+    clicks: report.summary_metrics?.clicks ?? null,
+    clickRate: report.summary_metrics?.ctr ?? report.summary_metrics?.linkCtr ?? null,
+    roas: report.summary_metrics?.roas ?? report.summary_metrics?.purchaseRoas ?? null,
   })), [scopedPerfReports])
 
-  const perfTotals = useMemo(() => {
-    let totalSpend = 0
-    let totalImpr = 0
-    let totalClicks = 0
-    let totalResults = 0
-    let publishedCount = 0
-
-    scopedPerfReports.forEach(r => {
-      const sm = r.summary_metrics || {}
-      totalSpend += Number(sm.spend || 0)
-      totalImpr += Number(sm.impressions || 0)
-      totalClicks += Number(sm.clicks || 0)
-      totalResults += Number(sm.results || sm.leads || sm.purchases || 0)
-      if (r.published_to_client) publishedCount++
-    })
-
-    const overallCtr = totalImpr > 0 ? (totalClicks / totalImpr) * 100 : 0
-
-    return {
-      totalReports: scopedPerfReports.length,
-      totalSpend,
-      totalImpr,
-      totalClicks,
-      totalResults,
-      publishedCount,
-      overallCtr
-    }
-  }, [scopedPerfReports])
+  const byClient = useMemo(() => Array.from(new Map(scopedPerfReports.map(r => [r.client_id, r])).values()), [scopedPerfReports])
+  const [replaceSource, setReplaceSource] = useState<{id:string; name:string; clientId:string} | null>(null)
 
   // ── Derived metrics (scoped to selected timeframe) ───────────────────────────
   const derived = useMemo(() => {
@@ -524,7 +501,7 @@ function ReportsPageContent() {
               onClick={() => loadPerformanceReports({ showErrorToast: true })}>
               <RefreshCw className={loadingPerf ? 'animate-spin' : ''} />
             </Button>
-            {canManageAds && <Button variant="outline" size="sm" onClick={() => setShowUploadModal(true)}><Upload />New report</Button>}
+            {canManageAds && <Button variant="outline" size="sm" onClick={() => setShowUploadModal(true)}><Upload />Analyze ad report</Button>}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
@@ -1076,104 +1053,20 @@ function ReportsPageContent() {
 
           {/* ── MARKETING ── */}
           <TabsContent value="marketing" className="space-y-6">
-            <ReportHeader
-              title="Marketing & Campaigns (Overview)"
-              description={`Live analytics aggregated from uploaded campaign performance reports (${getTimeframeOption(dateRange).label}).`}
-              onExport={() => exportCSV('marketing_campaigns_report',
-                ['Report Name', 'Client', 'Platform', 'Spend (₹)', 'Results / Leads', 'Cost Per Result (₹)', 'Status'],
-                scopedPerfReports.map((r) => {
-                  const sm = r.summary_metrics || {}
-                  const spend = Number(sm.spend || 0)
-                  const results = Number(sm.results || sm.leads || sm.purchases || 0)
-                  const rawCpr = results > 0 ? spend / results : 0
-                  const cpr = rawCpr > 0 && rawCpr < 0.01 ? String(Number(rawCpr.toFixed(6))) : rawCpr.toFixed(2)
-                  return [r.report_name, r.client?.name || 'Unassigned', r.platform || 'meta', spend, results, cpr, r.published_to_client ? 'published' : 'draft']
-                })
-              )}
-            />
-            <HeroKpiStrip
-              items={[
-                { id: 'mkt-total', label: 'Campaign Reports', value: perfTotals.totalReports, icon: <BarChart3 className="h-3.5 w-3.5" /> },
-                { id: 'mkt-spend', label: 'Total Ad Spend', value: formatCurrency(perfTotals.totalSpend), icon: <DollarSign className="h-3.5 w-3.5" /> },
-                { id: 'mkt-cpr', label: 'Avg Cost / Result', value: perfTotals.totalResults > 0 ? formatters.inr2(perfTotals.totalSpend / perfTotals.totalResults) : '—', icon: <Target className="h-3.5 w-3.5" /> },
-                { id: 'mkt-res', label: 'Total Results', value: formatters.int(perfTotals.totalResults), deltaTone: 'positive', icon: <TrendingUp className="h-3.5 w-3.5" /> },
-              ]}
-            />
-            
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <Card className="bg-card border-border/50">
-                <CardHeader>
-                  <CardTitle className="text-sm font-semibold text-gold">Campaign Performance</CardTitle>
-                  <CardDescription className="text-[11px] text-muted-foreground">Results generated vs ad spend by report</CardDescription>
-                </CardHeader>
-                <CardContent className="h-[250px]">
-                  {scopedPerfReports.length === 0 ? (
-                    <div className="h-full flex items-center justify-center text-xs text-muted-foreground italic">
-                      No campaign performance reports match the selected timeframe.
-                    </div>
-                  ) : (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={scopedPerfReports.slice(0, 8).map((r) => {
-                          const sm = r.summary_metrics || {}
-                          return {
-                            name: (r.report_name || 'Report').slice(0, 14),
-                            Spend: Math.round(Number(sm.spend || 0)),
-                            Results: Math.round(Number(sm.results || sm.leads || sm.purchases || 0))
-                          }
-                        })}
-                        margin={{ top: 20, right: 30, left: 20, bottom: 5 }}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" className="stroke-border/40" />
-                        <XAxis dataKey="name" tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
-                        <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
-                        <Tooltip contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 11 }} />
-                        <Legend wrapperStyle={{ fontSize: 10 }} />
-                        <Bar dataKey="Spend" name="Spend (₹)" fill="#60a5fa" radius={[4, 4, 0, 0]} />
-                        <Bar dataKey="Results" name="Results" fill="#D4AF37" radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card className="bg-card border-border/50">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold text-gold">Campaign Reports Listing</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {scopedPerfReports.length === 0 ? (
-                    <div className="py-10 text-center text-xs text-muted-foreground italic">
-                      No campaign reports in the selected timeframe. Try expanding the date range or upload a new report.
-                    </div>
-                  ) : (
-                    <div className="space-y-3 text-xs">
-                      {scopedPerfReports.slice(0, 6).map((r) => {
-                        const sm = r.summary_metrics || {}
-                        const spend = Number(sm.spend || 0)
-                        const results = Number(sm.results || sm.leads || sm.purchases || 0)
-                        const cpr = results > 0 ? spend / results : 0
-                        return (
-                          <div key={r.id} className="flex justify-between items-center p-2.5 rounded-lg border border-border/40 bg-muted/10">
-                            <div className="min-w-0 pr-2">
-                              <Link href={`/reports/${r.id}`} className="font-semibold text-foreground hover:text-gold truncate block">
-                                {r.report_name}
-                              </Link>
-                              <p className="text-[10px] text-muted-foreground mt-0.5">
-                                Spend: {formatCurrency(spend)} · Results: {formatters.int(results)}{cpr > 0 ? ` · Cost/Result: ${formatters.inr2(cpr)}` : ''}
-                              </p>
-                            </div>
-                            <Badge variant="outline" className={`text-[9px] capitalize shrink-0 ${r.published_to_client ? 'text-emerald-400 border-emerald-500/20' : 'text-amber-400 border-amber-500/20'}`}>
-                              {r.published_to_client ? 'published' : 'draft'}
-                            </Badge>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            </div>
+            <ReportHeader title="Marketing & Campaigns"
+              description="Open a client to view all reconciled performance. The CSV lists individual sources, which may overlap."
+              onExport={() => exportCSV('marketing_sources',
+                ['Report','Client','Platform','Currency','Spend','Results','Leads','Cost per result','Status'],
+                scopedPerfReports.map(r => [r.report_name.replace(/^[=+@-]/,"'$&"),(r.client?.name||'Unassigned').replace(/^[=+@-]/,"'$&"),r.platform,r.currency,
+                  r.summary_metrics?.spend ?? '',r.summary_metrics?.results ?? '',r.summary_metrics?.leads ?? '',
+                  r.summary_metrics?.cpr ?? '',r.published_to_client ? 'Published' : 'Draft']))} />
+            <Card className="divide-y">
+              {!byClient.length && <p className="p-5 text-sm">No campaign reports in this period.</p>}
+              {byClient.map(r => <Link href={'/reports/'+r.id} key={r.client_id} className="flex items-center justify-between gap-3 p-4 hover:bg-muted">
+                <strong>{r.client?.business || r.client?.name || r.report_name}</strong>
+                <span className="text-sm text-muted-foreground">View Showcase →</span>
+              </Link>)}
+            </Card>
           </TabsContent>
 
           {/* ── PERFORMANCE & ADS REPORTS ── */}
@@ -1192,7 +1085,7 @@ function ReportsPageContent() {
                 compact={row => ({
                   title: row.report_name,
                   subtitle: [row.clientName, formatDate(row.period_end || row.created_at)].join(' · '),
-                  value: formatCurrency(row.spend),
+                  value: row.spend == null ? '—' : formatters.inr2(row.spend,row.currency),
                   status: row.visibility,
                 })}
                 filterDefs={[
@@ -1203,7 +1096,8 @@ function ReportsPageContent() {
                     value: c.id, label: c.business ? c.name + ' (' + c.business + ')' : c.name,
                   })) },
                   { key: 'platform', label: 'Platform', options: [
-                    { label: 'Meta Ads', value: 'meta' }, { label: 'Google Ads', value: 'google' },
+                    ...Object.entries(networks).map(([value, network]) => ({ value, label: network.name })),
+                    { label: 'Mixed', value: 'mixed' },
                   ] },
                 ]}
                 columns={[
@@ -1223,31 +1117,32 @@ function ReportsPageContent() {
                     </div>
                   ) },
                   { header: 'Platform', accessor: 'platform', cell: r => <Badge variant="secondary" className="capitalize">{r.platform}</Badge> },
-                  { header: 'Impressions', accessor: 'impressions', sortable: true, className: 'text-right', cell: r => formatters.int(r.impressions) },
+                  { header: 'Impressions', accessor: 'impressions', sortable: true, className: 'text-right', cell: r => r.impressions == null ? '—' : formatters.int(r.impressions) },
                   { header: 'Clicks / CTR', accessor: 'clicks', className: 'text-right', cell: r => (
-                    <div>{formatters.int(r.clicks)}<p className="text-[11px] text-muted-foreground">{Number(r.summary_metrics?.ctr || 0).toFixed(2)}%</p></div>
+                    <div>{r.clicks == null ? '—' : formatters.int(r.clicks)}<p className="text-[11px] text-muted-foreground">{r.clickRate == null ? '' : Number(r.clickRate).toFixed(2)+'%'}</p></div>
                   ) },
-                  { header: 'ROAS', accessor: 'roas', className: 'text-right', cell: r => r.roas ? r.roas.toFixed(2) + 'x' : '–' },
+                  { header: 'ROAS', accessor: 'roas', className: 'text-right', cell: r => r.roas != null ? r.roas.toFixed(2) + 'x' : '–' },
                   { header: 'Status', accessor: 'visibility', sortable: true, cell: r => (
-                    <button type="button" disabled={togglingReportId === r.id}
+                    <button type="button" disabled={!canManageAds || togglingReportId === r.id}
                       onClick={() => handleTogglePublish(r.id, r.published_to_client, r.report_name)}
                       title="Toggle publication in the client portal">
                       {togglingReportId === r.id ? <Loader2 className="size-4 animate-spin" /> : <StatusPill status={r.visibility} />}
                     </button>
                   ) },
-                  { header: 'Spend', accessor: 'spend', sortable: true, className: 'text-right', cell: r => <strong>{formatCurrency(r.spend)}</strong> },
+                  { header: 'Spend', accessor: 'spend', sortable: true, className: 'text-right', cell: r => <strong>{r.spend == null ? '—' : formatters.inr2(r.spend,r.currency)}</strong> },
                   { header: 'Actions', accessor: 'actions', className: 'text-right', cell: r => (
                       <div className="flex items-center justify-end gap-1">
+                        {canManageAds && <Button variant="ghost" size="sm" onClick={()=>{setReplaceSource({id:r.id,name:r.report_name,clientId:r.client_id});setShowUploadModal(true)}}>Replace</Button>}
                         <Button
                           variant="ghost"
                           size="sm"
                           asChild
                           className="h-7 text-xs px-2 gap-1 text-foreground hover:bg-muted"
-                          title="View interactive report dashboard"
+                          title="View summary"
                         >
                           <Link href={`/reports/${r.id}`}>
                             <Eye className="h-3.5 w-3.5" />
-                            <span className="sr-only">Showcase</span>
+                            <span className="sr-only">View summary for {r.clientName}</span>
                           </Link>
                         </Button>
                         <Button
@@ -1272,7 +1167,7 @@ function ReportsPageContent() {
                             size="icon"
                             onClick={() => setDeleteTarget(r)}
                             className="h-7 w-7 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
-                            title="Delete report"
+                            title="Archive report"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
@@ -1282,31 +1177,25 @@ function ReportsPageContent() {
                 ]}
               />
             )}
-            <HeroKpiStrip
-              items={[
-                { id: 'perf-total', label: 'Total Reports', value: perfTotals.totalReports, delta: `${perfTotals.publishedCount} published to clients`, deltaTone: 'positive', icon: <BarChart3 className="h-3.5 w-3.5" /> },
-                { id: 'perf-spend', label: 'Total Ad Spend', value: formatCurrency(perfTotals.totalSpend), subtext: 'Tracked campaign spend', icon: <DollarSign className="h-3.5 w-3.5" /> },
-                { id: 'perf-reach', label: 'Impressions & Clicks', value: formatters.compact(perfTotals.totalImpr), subtext: `${formatters.int(perfTotals.totalClicks)} total clicks`, icon: <Eye className="h-3.5 w-3.5" /> },
-                { id: 'perf-ctr', label: 'Avg Click Rate (CTR)', value: `${perfTotals.overallCtr.toFixed(2)}%`, deltaTone: 'positive', icon: <TrendingUp className="h-3.5 w-3.5" /> },
-              ]}
-            />
-
+            <p className="text-sm text-muted-foreground">{reportRows.length} sources · {reportRows.filter(r=>r.published_to_client).length} published. Open Showcase for reconciled totals.</p>
           </TabsContent>
         </Tabs>
       )}
 
       {/* Performance Report Upload Modal */}
       <UploadReportModal
+        replaceReport={replaceSource}
         open={showUploadModal}
-        onOpenChange={setShowUploadModal}
+        onOpenChange={value=>{setShowUploadModal(value); if(!value)setReplaceSource(null)}}
         defaultClientId={perfClientFilter !== 'all' ? perfClientFilter : ''}
-        onSuccess={async (newReport) => {
+        onSuccess={async (newReport, single) => {
           if (newReport) {
-            setPerfReports(prev => [newReport, ...prev.filter(r => r.id !== newReport.id)])
+            setPerfReports(prev => [newReport, ...prev.filter(r => r.id !== newReport.id && r.id !== replaceSource?.id)])
           }
           const { invalidateCache } = await import('@/lib/data-cache')
           invalidateCache('reports_perf')
-          loadPerformanceReports({ keepReport: newReport })
+          if (single && newReport?.id) router.push('/reports/' + encodeURIComponent(newReport.id))
+          else loadPerformanceReports({ keepReport: newReport })
         }}
       />
 
@@ -1315,10 +1204,10 @@ function ReportsPageContent() {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="text-base font-bold flex items-center gap-2 text-destructive">
-              <Trash2 className="h-4 w-4" /> Delete Performance Report
+              <Trash2 className="h-4 w-4" /> Archive Performance Report
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Are you sure you want to delete <span className="font-semibold text-foreground">{deleteTarget?.report_name}</span>? This will permanently remove all parsed metrics and original files.
+              Archive <span className="font-semibold text-foreground">{deleteTarget?.report_name}</span>? It will leave active analytics and the client portal. Versioned originals stay private.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="pt-2">
@@ -1339,7 +1228,7 @@ function ReportsPageContent() {
               className="text-xs font-bold gap-1.5"
             >
               {deletingReport ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-              Confirm Delete
+              Confirm Archive
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -12,17 +12,12 @@ import { PermissionDeniedState } from '@/components/ui/permission-denied'
 import { AdsDashboard } from '@/components/ads/ads-dashboard'
 import {
   ArrowLeft,
-  Download,
   CheckCircle2,
   XCircle,
-  Calendar,
-  Layers,
   FileSpreadsheet,
   Loader2,
-  BarChart3
 } from '@/components/ui/icons'
 import type { AdsReportRecord } from '@/lib/ads/types'
-import { formatters } from '@/lib/ads/aggregator'
 import { supabase } from '@/lib/supabase'
 
 function PerformanceReportDetailContent({ id }: { id: string }) {
@@ -45,7 +40,7 @@ function PerformanceReportDetailContent({ id }: { id: string }) {
       if (session?.access_token) {
         headers['Authorization'] = `Bearer ${session.access_token}`
       }
-      const res = await fetch(`/api/ads/reports/${id}`, {
+      const res = await fetch(`/api/ads/reports/${id}?metadata=1`, {
         headers,
         credentials: 'include'
       })
@@ -67,7 +62,9 @@ function PerformanceReportDetailContent({ id }: { id: string }) {
       queueMicrotask(() => {
         if (active) void fetchDetail()
       })
-      return () => { active = false }
+      const refresh = () => { if (active) void fetchDetail() }
+      window.addEventListener('ads-publication', refresh)
+      return () => { active = false; window.removeEventListener('ads-publication', refresh) }
     }
   }, [id])
 
@@ -149,21 +146,19 @@ function PerformanceReportDetailContent({ id }: { id: string }) {
   const downloadUrl = `/api/ads/reports/${report.id}/download`
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-4">
       {/* ── Top Bar with Back and Publication Controls ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-4">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <Button variant="outline" size="sm" asChild className="text-xs h-8 gap-1.5">
             <Link href="/reports?tab=performance">
               <ArrowLeft className="h-3.5 w-3.5" /> Back to Reports
             </Link>
           </Button>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-foreground">{clientName}</span>
-            {report.client?.business && (
-              <span className="text-xs text-muted-foreground">({report.client.business})</span>
-            )}
-            <span className="text-muted-foreground">•</span>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="max-w-xs truncate text-xs font-medium" title={report.file_name || report.report_name}>
+              Source · {report.file_name || report.report_name}
+            </span>
             {report.published_to_client ? (
               <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-600 border-emerald-500/30 gap-1 font-semibold">
                 <CheckCircle2 className="h-3 w-3" /> Published in Client Portal
@@ -189,59 +184,18 @@ function PerformanceReportDetailContent({ id }: { id: string }) {
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : report.published_to_client ? (
                 <>
-                  <XCircle className="h-3.5 w-3.5 text-amber-500" /> Unpublish from Client
+                  <XCircle className="h-3.5 w-3.5 text-amber-500" /> Unpublish this source
                 </>
               ) : (
                 <>
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Publish to Client Portal
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Publish this source
                 </>
               )}
             </Button>
           )}
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => window.open(downloadUrl, '_blank')}
-            className="text-xs h-8 font-semibold gap-1.5"
-          >
-            <Download className="h-3.5 w-3.5 text-primary" /> Download Raw File
-          </Button>
         </div>
       </div>
-
-      {/* ── Metadata Strip ── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-xl bg-card border border-border/60 text-xs">
-        <div>
-          <span className="text-muted-foreground block text-[10px]">Report Period</span>
-          <span className="font-semibold text-foreground flex items-center gap-1 mt-0.5">
-            <Calendar className="h-3 w-3 text-muted-foreground" />
-            {report.period_start && report.period_end
-              ? `${formatters.date(report.period_start)} to ${formatters.date(report.period_end)}`
-              : 'Single Period'}
-          </span>
-        </div>
-        <div>
-          <span className="text-muted-foreground block text-[10px]">Source File</span>
-          <span className="font-mono text-foreground block truncate mt-0.5" title={report.file_name}>
-            {report.file_name} ({(report.file_size_bytes / 1024).toFixed(1)} KB)
-          </span>
-        </div>
-        <div>
-          <span className="text-muted-foreground block text-[10px]">Platform</span>
-          <span className="font-semibold text-foreground capitalize mt-0.5 block">
-            {report.platform} Ads
-          </span>
-        </div>
-        <div>
-          <span className="text-muted-foreground block text-[10px]">Archived At</span>
-          <span className="text-muted-foreground mt-0.5 block">
-            {formatters.date(report.created_at.split('T')[0])} by {report.created_by || 'Admin'}
-          </span>
-        </div>
-      </div>
-
-      {/* ── Interactive Reports Showcase ── */}
       <AdsDashboard
         reportData={report.parsed_data}
         reportTitle={report.report_name}

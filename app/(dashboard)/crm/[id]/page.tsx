@@ -185,7 +185,7 @@ function ClientDetailPage({ id }: { id: string }) {
         canReadProjects ? supabase.from('projects').select('*').eq('client_id', clientInfo.id).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
         canReadMeetings && clientInfo.email ? supabase.from('meetings').select('*').eq('client_email', clientInfo.email).order('meeting_date', { ascending: false }) : Promise.resolve({ data: [] }),
         canReadSupport ? supabase.from('client_notifications').select('*').eq('client_id', clientInfo.id).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
-        canReadReports ? supabase.from('ads_reports').select('id, report_name, platform, period_start, period_end, status, published_to_client, summary_metrics, currency, created_at').eq('client_id', clientInfo.id).neq('status', 'deleted').order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
+        canReadReports ? supabase.from('ads_reports').select('id, report_name, platform, period_start, period_end, status, published_to_client, summary_metrics, currency, created_at').eq('client_id', clientInfo.id).eq('status', 'active').order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
       ])
 
       const allDocs: any[] = [

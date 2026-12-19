@@ -25,7 +25,7 @@ export async function GET(
     let downloaderInfo = { id: '', email: '' }
 
     // 1. Check if request is from Staff
-    const { user: staffUser } = await authenticateStaffRequest(request, 'ads')
+    const { user: staffUser } = await authenticateStaffRequest(request, 'ads:read')
     if (staffUser) {
       isAuthorized = true
       downloaderInfo = { id: staffUser.id, email: staffUser.email }
