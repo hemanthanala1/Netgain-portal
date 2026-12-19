@@ -17,7 +17,7 @@ import {
 import {
   Popover, PopoverContent, PopoverTrigger,
 } from '@/components/ui/popover'
-import {notificationEnabled, brandTokens} from '@/lib/workspace-settings'
+import {notificationEnabled} from '@/lib/workspace-settings'
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { cn, getInitials } from '@/lib/utils'
 import Link from 'next/link'
@@ -144,15 +144,6 @@ export function TopBar({ onMenuClickAction: onMenuClick }: { onMenuClickAction?:
     }).catch(()=>{})
     return ()=>{active=false;window.removeEventListener('company-settings-updated',handleChange)}
   },[])
-  useEffect(()=>{
-    const {primary,slate}=brandTokens(preferences)
-    const root=document.documentElement
-    const keys:Record<string,string>={}
-    if(primary) Object.assign(keys,{'--primary':primary.css,'--primary-foreground':primary.text,'--ring':primary.css})
-    if(slate) Object.assign(keys,{'--workspace-slate':slate.css,'--workspace-slate-text':slate.text})
-    for(const [key,value] of Object.entries(keys)) root.style.setProperty(key,value)
-    return ()=>{for(const key of Object.keys(keys)) root.style.removeProperty(key)}
-  },[preferences])
   const notifs=useMemo(()=>allNotifications.filter(n=>notificationEnabled(preferences,n)),[allNotifications,preferences])
   const [filterCategory, setFilterCategory] = useState('All')
   const unreadCount = notifs.filter(n => !n.read).length

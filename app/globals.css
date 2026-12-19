@@ -32,7 +32,7 @@
     --background: 210 5% 4%;
     --foreground: 240 6% 97%;
     --primary-ink: var(--primary);
-    --card: var(--workspace-slate, 210 3% 10%);
+    --card: 210 3% 10%;
     --popover: 225 6% 14%;
     --muted: 230 5% 15%;
     --muted-foreground: 230 6% 70%;

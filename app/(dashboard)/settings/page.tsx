@@ -18,7 +18,7 @@ import { Separator } from '@/components/ui/separator'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
-import { Mail, MessageCircle, Smartphone, AlertTriangle, Save, Building2, User, CreditCard, MessageSquare, Cpu, Upload, Eye, EyeOff, CheckCircle2, Loader2, FileText, Trash2, Plus, Calendar, Link, Unlink, Shield, History, Bell, Sparkles, Search, HardDrive, Cloud, Layers, RefreshCw, Copy, Send, AlertCircle } from '@/components/ui/icons'
+import { Mail, MessageCircle, Smartphone, AlertTriangle, Save, Building2, User, CreditCard, MessageSquare, Cpu, Upload, Eye, EyeOff, CheckCircle2, Loader2, FileText, Trash2, Plus, Calendar, Link, Unlink, Shield, History, Bell, Search, HardDrive, Cloud, Layers, RefreshCw, Copy, Send, AlertCircle } from '@/components/ui/icons'
 import { Badge } from '@/components/ui/badge'
 import {
   fetchWhatsAppIntegrationStatus,
@@ -226,7 +226,8 @@ function SettingsPageContent() {
   const [showKey, setShowKey] = useState<Record<string, boolean>>({})
   const [revealedSecrets, setRevealedSecrets] = useState<Record<string, string>>({})
   const [revealingKey, setRevealingKey] = useState<Record<string, boolean>>({})
-  const [defaultTab, setDefaultTab] = useState(searchParams.get('tab') || 'company')
+  const requestedTab = searchParams.get('tab')
+  const [defaultTab, setDefaultTab] = useState(!requestedTab || requestedTab === 'branding' ? 'company' : requestedTab)
 
   const [company, setCompany] = useState({
     name: 'Netgain Studio',
@@ -240,9 +241,6 @@ function SettingsPageContent() {
     logo: '',
     stamp: '',
     signature: '',
-    primaryColor: '#D4AF37',
-    secondaryColor: '#1A1A1A',
-    accentColor: '#3B82F6',
     passwordPolicy: 'strong',
     rateLimitRps: '10',
     backupFrequency: 'daily',
@@ -973,7 +971,6 @@ function SettingsPageContent() {
       items: [
         { id: 'company', label: 'Company', icon: Building2 },
         { id: 'founder', label: 'Founder', icon: User },
-        { id: 'branding', label: 'Branding', icon: Sparkles },
       ],
     },
     {
@@ -2194,43 +2191,6 @@ function SettingsPageContent() {
                   <NextLink href="/ai-hub/providers">Open AI Providers</NextLink>
                 </Button>
               </FieldRow>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* ── BRANDING ──────────────────────────────── */}
-        <TabsContent value="branding">
-          <Card>
-            <CardHeader><CardTitle className="text-sm flex items-center gap-2"><Sparkles className="h-4 w-4 text-gold" />Brand Aesthetics & Identity</CardTitle></CardHeader>
-            <CardContent className="space-y-4">
-              <p className="text-xs text-muted-foreground bg-muted/40 rounded-lg p-3">Customize the UI theme colors and portal aesthetics to align with your organization branding.</p>
-              <FieldRow label="Primary Accent Color" hint="Used for active states, borders, and buttons">
-                <div className="flex items-center gap-3">
-                  <Input type="color" className="w-12 h-9 p-0.5 border cursor-pointer rounded" value={company.primaryColor ?? '#D4AF37'} onChange={e => setCompany({ ...company, primaryColor: e.target.value })} />
-                  <Input className="w-36" value={company.primaryColor ?? '#D4AF37'} onChange={e => setCompany({ ...company, primaryColor: e.target.value })} placeholder="#D4AF37" />
-                </div>
-              </FieldRow>
-              <FieldRow label="Secondary Slate Color" hint="Used for layouts, panels, and dark surfaces">
-                <div className="flex items-center gap-3">
-                  <Input type="color" className="w-12 h-9 p-0.5 border cursor-pointer rounded" value={company.secondaryColor ?? '#1A1A1A'} onChange={e => setCompany({ ...company, secondaryColor: e.target.value })} />
-                  <Input className="w-36" value={company.secondaryColor ?? '#1A1A1A'} onChange={e => setCompany({ ...company, secondaryColor: e.target.value })} placeholder="#1A1A1A" />
-                </div>
-              </FieldRow>
-              <FieldRow label="Accent Color" hint="Used for PDF headers, borders, and highlights">
-                <div className="flex items-center gap-3">
-                  <Input type="color" className="w-12 h-9 p-0.5 border cursor-pointer rounded" value={company.accentColor ?? '#3B82F6'} onChange={e => setCompany({ ...company, accentColor: e.target.value })} />
-                  <Input className="w-36" value={company.accentColor ?? '#3B82F6'} onChange={e => setCompany({ ...company, accentColor: e.target.value })} placeholder="#3B82F6" />
-                </div>
-              </FieldRow>
-              <Separator />
-              <div className="space-y-3">
-                <Label className="text-xs font-semibold text-gold">Live Action Preview</Label>
-                <div className="p-4 rounded-lg bg-card/60 border border-border flex flex-wrap gap-3 items-center">
-                  <Button style={{ backgroundColor: company.primaryColor || '#D4AF37', color: '#000' }} className="h-9 text-xs font-bold">Primary Button</Button>
-                  <Button variant="outline" className="h-9 text-xs border-gold/45 text-gold">Outline Button</Button>
-                  <span className="text-xs text-muted-foreground">Sample Typography and Link styling</span>
-                </div>
-              </div>
             </CardContent>
           </Card>
         </TabsContent>

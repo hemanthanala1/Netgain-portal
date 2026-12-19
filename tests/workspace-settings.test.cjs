@@ -30,13 +30,11 @@ test('invalid schedules, rates, account modes and Drive destinations cannot be s
   for (const input of [{docs:{paymentSchedules:[{name:'a',points:[{label:'Deposit',pct:75}]}]}},{docs:{gstRate:'101'}},{company:{rateLimitRps:'0'}},{company:{calBookingUrl:'invalid'}},{storage:{defaultLocation:'google-drive',enableGoogleDrive:false}},{payment:{razorpayEnabled:true,razorpayMode:'live',razorpayKeyId:'rzp_test_123',razorpaySecretKey:'********'}}]) assert.ok(settings.settingsError(input))
   assert.equal(settings.settingsError({docs:{gstRate:'0',taxRateTDS:'0',paymentSchedules:[{name:'Split',points:[{label:'All',pct:100}]}]}}),'')
 })
-test('all four notification rules work independently and branding chooses legible foregrounds',()=>{
+test('all four notification rules work independently',()=>{
   for(const [key,title] of Object.entries({Login:'Signed out',Support:'Ticket updated',Project:'New milestone',Invoice:'Payment received'})){
     assert(!settings.notificationEnabled({['notifyOn'+key]:false},{title}))
     assert(settings.notificationEnabled({}, {title}))
   }
-  assert.equal(settings.brandTokens({primaryColor:'#ffffff'}).primary.text,'0 0% 0%')
-  assert.equal(settings.brandTokens({primaryColor:'#000000'}).primary.text,'0 0% 100%')
 })
 test('audit CSV matches the search and escapes quoted fields and spreadsheet formulas',()=>{
   const filtered=settings.filterAudit([{module:'auth',action:'=SUM(A1)',user_name:'user "one"'},{module:'system',user_name:'user'}],'USER','auth')
@@ -110,7 +108,7 @@ test('workspace API reads and updates the shared row with masked credentials and
   assert.equal((await POST({headers:new Headers(),json:async()=>({})})).status,401)
 })
 
-test('all 13 workspace sections open, edit, discard and save without provider calls',async()=>{
+test('all 12 workspace sections open, edit, discard and save without provider calls',async()=>{
   const file='app/(dashboard)/settings/page.tsx'
   const src=fs.readFileSync(file,'utf8')
   const slots=[],effects=[],drafts=new Map(),alerts=[]
@@ -122,7 +120,7 @@ test('all 13 workspace sections open, edit, discard and save without provider ca
   }
   const session={user:{id:'account'},access_token:'test'}
   mocks['@/lib/utils']={cn:()=>''}
-  const params=new URLSearchParams()
+  const params=new URLSearchParams('tab=branding')
   mocks['next/navigation']={useSearchParams:()=>params}
   mocks['@/hooks/use-toast']={useToast:()=>({toast:t=>alerts.push(t)})}
   let finishAudit
@@ -178,7 +176,8 @@ test('all 13 workspace sections open, edit, discard and save without provider ca
   const click=async label=>{const b=find('Button',p=>p.children===label||nodes(p.children).some(x=>x.props.children===label));assert(b,label);await b.props.onClick();await render()}
   await render()
   const nav=nodes(find('nav')).filter(n=>n.type==='Button')
-  assert.equal(nav.length,13, 'Settings becomes usable while the audit query is still pending')
+  assert.equal(find('Tabs').props.value,'company')
+  assert.equal(nav.length,12, 'Settings becomes usable while the audit query is still pending')
   finishAudit({data:[]})
   await render()
   const visited=new Set()
@@ -188,7 +187,8 @@ test('all 13 workspace sections open, edit, discard and save without provider ca
     assert(find('TabsContent',p=>p.value===tab),tab)
     visited.add(tab)
   }
-  assert.equal(visited.size,13)
+  assert.equal(visited.size,12)
+  assert(!visited.has('branding'))
   const name=()=>nodes(find('TabsContent',p=>p.value==='company')).find(e=>e.type==='Input')
   name().props.onChange({target:{value:'New name'}});await render()
   const secret=()=>nodes(tree).find(n=>n.props.id==='claude' && n.props.onChange)
@@ -279,4 +279,20 @@ test('placeholder credentials never mark WhatsApp messages sent',async()=>{
     assert.equal(result.status,'failed')
     assert.equal(result.ok,false)
   }
+})
+
+test('legacy PDF colors survive Settings saves and no longer control the portal', () => {
+  const saved = settings.mergeCompanySettings(
+    { name: 'Old', logo: 'logo.svg', accentColor: '#1155aa', primaryColor: '#dddddd', secondaryColor: '#111111' },
+    { name: 'New', primaryColor: '#ffffff', secondaryColor: '#ffffff', accentColor: '#ffffff' },
+  )
+  assert.equal(saved.name, 'New')
+  assert.equal(saved.logo, 'logo.svg')
+  assert.equal(saved.accentColor, '#1155aa')
+  assert.equal(saved.primaryColor, '#dddddd')
+  assert.equal(saved.secondaryColor, '#111111')
+  assert.equal(settings.mergeCompanySettings({}, { primaryColor: '#ffffff' }).primaryColor, undefined)
+  const topbar = fs.readFileSync('components/layout/topbar.tsx','utf8')
+  assert.doesNotMatch(topbar, /brandTokens|--workspace-slate|--primary/)
+  assert.match(topbar, /notificationEnabled\(preferences,n\)/)
 })
