@@ -6,7 +6,7 @@ const root='../lib/ads/unified/'
 const {analyze,legacy,sum,offset}=require(root+'analytics.mjs')
 const {ingest,day,number}=require(root+'import.mjs')
 const {fields,identify,detect}=require(root+'fields.mjs')
-const {render,change}=require(root+'view.mjs')
+const {render,change,navigateReport,reportTabs,renderSections}=require(root+'view.mjs')
 const {scope,visible}=require(root+'scope.mjs')
 const {workbook,archive}=require(root+'export.mjs')
 const {brief}=require(root+'pdf.mjs')
@@ -209,4 +209,26 @@ test('Combined dashboards keep different click types and currencies separate',()
   const html=render(d)
   for(const text of ['No lead or conversion field','0 recorded conversions','USD 12.00','₹80.00','Select one currency','View details'])assert(html.includes(text))
   assert(!html.includes('NaN'))
+})
+
+test('Switching sections preserves the request, isolates table settings and keeps filtered results',()=>{
+  const query={tab:'Performance',platform:'google',from:'2026-12-01',dim:'campaign',sort:'spend',page:'1'}
+  const rows=Array.from({length:25},(_,i)=>row({campaign:'Campaign '+i,impressions:200,spend:5,age:'25-34',ad:'Creative '+i}))
+  const d=analyze([doc('one',rows)],query)
+  const {panels,controls}=renderSections(d,query,false)
+  assert(controls.includes('value="google" selected'))
+  assert.match(panels.Performance,/21–25 of 25/)
+  assert.match(panels.Creatives,/1–20 of 25/)
+  let state={query,tab:'Performance'}
+  for(const tab of [...reportTabs,...reportTabs].reverse()){
+    state=navigateReport(state,'tab',tab)
+    assert.equal(state.query,query)
+    assert.equal(state.tab,tab)
+    const expected=tab===query.tab?query:change(query,'tab',tab)
+    assert(render(d,expected,false).endsWith(panels[tab]))
+  }
+  const next=navigateReport(navigateReport(state,'tab','Audience'),'dim','age')
+  assert.deepEqual(next.query,{platform:'google',from:query.from,tab:'Audience',dim:'age'})
+  assert.deepEqual(navigateReport(next,'reset',''),{tab:'Overview',query:{}})
+  assert.equal(navigateReport(next,'tab','unknown'),next)
 })

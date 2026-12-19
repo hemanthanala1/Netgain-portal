@@ -4,7 +4,7 @@ import {useState,useEffect,useCallback,useRef} from 'react'
 import {resolvePortalAuth} from '@/lib/download-helper'
 import {Button} from '@/components/ui/button'
 import {Download,Loader2} from '@/components/ui/icons'
-import {change} from '@/lib/ads/unified/view.mjs'
+import {navigateReport,reportTabs} from '@/lib/ads/unified/view.mjs'
 import './showcase.css'
 
 export async function adsFetch(url,init={},client=false) {
@@ -18,10 +18,12 @@ export async function adsFetch(url,init={},client=false) {
 }
 export function UnifiedShowcase({reportId,clientView=false,compact=false}){
   const content=useRef(null)
-  const [q,setQ]=useState({}),[model,setModel]=useState(null),[revision,refresh]=useState(0)
+  const [navigation,setNavigation]=useState({query:{},tab:'Overview'})
+  const {query:q,tab}=navigation
+  const [model,setModel]=useState(null),[revision,refresh]=useState(0)
   const [strategy,setStrategy]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState('')
   const [status,setStatus]=useState('')
-  const endpoint='/api/ads/showcase?'+new URLSearchParams({...q,id:reportId,compact:compact?'1':'0',viewer:clientView?'client':'admin'})
+  const endpoint='/api/ads/showcase?'+new URLSearchParams({...q,id:reportId,sections:compact?'0':'1',compact:compact?'1':'0',viewer:clientView?'client':'admin'})
   const reload=useCallback(()=>refresh(v=>v+1),[])
   useEffect(()=>{
     const controller=new AbortController()
@@ -60,8 +62,8 @@ export function UnifiedShowcase({reportId,clientView=false,compact=false}){
       return
     }
     if(key==='raw')return download('raw',value)
-    if(strategy!==model.strategy&&!window.confirm('Discard unsaved strategy edits?'))return
-    setStatus('');setQ(old=>change(old,key,value))
+    if(key!=='tab'&&strategy!==model.strategy&&!window.confirm('Discard unsaved strategy edits?'))return
+    setStatus('');setNavigation(old=>navigateReport(old,key,value))
   }
   // Native listener also covers selects inserted as server-rendered markup.
   useEffect(()=>{
@@ -85,16 +87,22 @@ export function UnifiedShowcase({reportId,clientView=false,compact=false}){
     </div>
     {busy&&<p role="status"><Loader2 className="inline size-4 animate-spin"/> {busy}…</p>}
     {error&&<div role="alert">{error} <Button variant="outline" onClick={reload}>Reload</Button>
-      {!model&&Object.keys(q).length>0&&<Button variant="outline" onClick={()=>setQ({})}>Reset filters</Button>}</div>}
+      {!model&&Object.keys(q).length>0&&<Button variant="outline" onClick={()=>setNavigation({query:{},tab:'Overview'})}>Reset filters</Button>}</div>}
     {status&&<p role="status">{status}</p>}
     {model&&<>
       {/* Only escaped SSR markup from the fixed report renderer. No uploaded HTML. */}
       <div inert={!!busy} onClick={e=>{
         const el=e.target.closest('button[data-k]')
         if(el)update(el.dataset.k,el.dataset.v)
-      }} ref={content}
-        dangerouslySetInnerHTML={{__html:model.html}}/>
-      {model.canPublish&&!clientView&&q.tab==='Insights'&&model.names.length>0&&<section className="ar-panel">
+      }} ref={content}>
+        <div dangerouslySetInnerHTML={{__html:model.controls}}/>
+        <nav aria-label="Report sections">
+          {reportTabs.map(name=><button type="button" key={name} data-k="tab" data-v={name}
+            aria-pressed={name===tab}>{name}</button>)}
+        </nav>
+        <div key={tab} dangerouslySetInnerHTML={{__html:model.panels[tab]}}/>
+      </div>
+      {model.canPublish&&!clientView&&tab==='Insights'&&model.names.length>0&&<section className="ar-panel">
         <h3>Next period strategy</h3>
         <p>{model.approved?'Approved plan':'Draft for review'} · Publishing makes every selected original available to this client.</p>
         <textarea aria-label="Next period strategy" rows={10} maxLength={6000} value={strategy} onChange={e=>setStrategy(e.target.value)}/>

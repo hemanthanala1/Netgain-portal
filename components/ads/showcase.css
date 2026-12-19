@@ -114,3 +114,16 @@
  .ar .ar-cards section{padding:11px}
  .ar .ar-tools button{flex:1 1 auto}
 }
+
+/* Native iOS date fields can otherwise expand beyond a narrow project dialog. */
+@container (max-width:760px){
+ .ar .ar-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .ar .ar-filters>select,.ar .ar-filters>label{min-width:0;width:100%}
+ .ar .ar-filters>select:last-of-type:nth-child(odd),.ar .ar-filters>button{grid-column:1/-1}
+ .ar .ar-filters>label{grid-template-columns:minmax(0,1fr)}
+ .ar .ar-filters input[type=date]{min-width:0;max-width:100%;width:100%;min-height:38px;padding-inline:5px}
+ .ar .ar-filters input::-webkit-date-and-time-value{text-align:left;min-width:0}
+}
+@container (max-width:300px){
+ .ar .ar-filters{grid-template-columns:minmax(0,1fr)}
+}

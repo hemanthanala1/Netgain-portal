@@ -8,7 +8,7 @@ import { day, fingerprint } from '@/lib/ads/unified/import.mjs'
 import { scope, visible } from '@/lib/ads/unified/scope.mjs'
 import { archive, workbook, paper } from '@/lib/ads/unified/export.mjs'
 import { plan } from '@/lib/ads/unified/model.mjs'
-import { render } from '@/lib/ads/unified/view.mjs'
+import { render, renderSections } from '@/lib/ads/unified/view.mjs'
 
 export const dynamic='force-dynamic'
 export const maxDuration=90
@@ -123,8 +123,12 @@ async function serve(request,edit){
       if(history.error)return fail('Could not load import history.',503)
       d.history=history.data
     }
-    if(!q.export)return Response.json({canPublish:!client&&auth.user.permissions.some(p=>['all','ads','ads:create'].includes(p)),html:render(d,q,client),scope:key,complete,strategy:d.strategy,approved:latest?.approved,
-      names:d.sources.map(s=>s.name),client:d.client},{headers})
+    if(!q.export){
+      // Send only rendered, authorized panels. Keep raw rows on the server.
+      const view=q.sections==='1'&&q.compact!=='1'?renderSections(d,q,client):{html:render(d,q,client)}
+      return Response.json({...view,canPublish:!client&&auth.user.permissions.some(p=>['all','ads','ads:create'].includes(p)),
+        scope:key,complete,strategy:d.strategy,approved:latest?.approved,names:d.sources.map(s=>s.name),client:d.client},{headers})
+    }
     if(!ids.length)return fail('No sources selected.')
     let bytes,filename='Netgain-'+d.from+'-'+d.to+'.'+q.export
     if(q.export==='xlsx')bytes=workbook(d)
