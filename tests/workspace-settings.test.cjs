@@ -17,7 +17,7 @@ function load(name, mocks={},globals={}) {
 }
 const settings=load('lib/workspace-settings.ts')
 test('backups and browser drafts omit credentials and keep the eight configuration sections',()=>{
-  const data={company:{passwordPolicy:'strong'},comm:{smtpPass:'SECRET',googleRefreshToken:'SECRET',supabaseServiceKey:'SECRET',smtpHost:'mail.example'},ai:{openaiKey:'SECRET'},payment:{currency:'INR',razorpayWebhookSecret:'SECRET'},storage:{enablePreview:true}}
+  const data={company:{passwordPolicy:'strong'},comm:{smtpPass:'SECRET',googleRefreshToken:'SECRET',supabaseServiceKey:'SECRET',smtpHost:'mail.example'},ai:{openaiKey:'SECRET',openrouterKey:'SECRET',customProviderKey:'SECRET'},payment:{currency:'INR',razorpayWebhookSecret:'SECRET'},storage:{enablePreview:true}}
   const out=settings.safeSettings(data)
   assert.equal(Object.keys(out).length,8)
   assert.doesNotMatch(JSON.stringify(out),/SECRET/)
@@ -29,6 +29,19 @@ test('backups and browser drafts omit credentials and keep the eight configurati
 test('invalid schedules, rates, account modes and Drive destinations cannot be saved',()=>{
   for (const input of [{docs:{paymentSchedules:[{name:'a',points:[{label:'Deposit',pct:75}]}]}},{docs:{gstRate:'101'}},{company:{rateLimitRps:'0'}},{company:{calBookingUrl:'invalid'}},{storage:{defaultLocation:'google-drive',enableGoogleDrive:false}},{payment:{razorpayEnabled:true,razorpayMode:'live',razorpayKeyId:'rzp_test_123',razorpaySecretKey:'********'}}]) assert.ok(settings.settingsError(input))
   assert.equal(settings.settingsError({docs:{gstRate:'0',taxRateTDS:'0',paymentSchedules:[{name:'Split',points:[{label:'All',pct:100}]}]}}),'')
+})
+test('Netgain AI validates model billing, custom URLs, and request limits without changing drafting defaults', () => {
+  const good={defaultProvider:'claude',assistantProvider:'openrouter',assistantModel:'openrouter/free',assistantFreeOnly:true,assistantDailyRequests:'20',assistantMonthlyRequests:'300'}
+  assert.equal(settings.settingsError({ai:good}),'')
+  assert.match(settings.settingsError({ai:{...good,assistantModel:'openai/gpt-paid'}}), /Free-only/)
+  assert.match(settings.settingsError({ai:{...good,assistantProvider:'openai'}}), /Free-only/)
+  assert.match(settings.settingsError({ai:{...good,assistantFreeOnly:'false'}}), /free-only/)
+  assert.match(settings.settingsError({ai:{...good,assistantTimeoutMs:'60.5'}}), /whole number/)
+  assert.match(settings.settingsError({ai:{...good,assistantMonthlyRequests:'2'}}), /monthly/)
+  assert.equal(settings.settingsError({ai:{...good,assistantProvider:'custom',assistantFreeOnly:false,assistantModel:'test-model',assistantCustomBaseUrl:'https://provider.example/v1'}}),'')
+  for (const bad of ['http://provider.example','https://127.0.0.1/v1','https://user:pass@provider.example','https://provider.example?token=abc']) {
+    assert.match(settings.settingsError({ai:{...good,assistantProvider:'custom',assistantFreeOnly:false,assistantCustomBaseUrl:bad}}), /approved custom provider/)
+  }
 })
 test('all four notification rules work independently',()=>{
   for(const [key,title] of Object.entries({Login:'Signed out',Support:'Ticket updated',Project:'New milestone',Invoice:'Payment received'})){
@@ -73,8 +86,34 @@ test('SMTP email uses a safe envelope and includes the document attachment',()=>
   assert.match(formatMail(message),/attachment; filename="demo.pdf"/)
   assert.throws(()=>formatMail({...message,recipient:'test@domain.org\r\nBcc:other@domain.org'}))
 })
+test('authorized settings managers cannot reveal AI keys; existing SMTP and payment reveals are preserved', async () => {
+  let decryptions=0
+  const db={auth:{getUser:async()=>({data:{user:{id:'staff',email:'staff@example.org'}}})},from(){
+    return {select(){return this},order(){return this},limit(){return this},async maybeSingle(){
+      return {data:{comm:{smtpPass:'smtp-stored'},payment:{razorpaySecretKey:'payment-stored'}}}
+    }}
+  }}
+  const {POST}=load('app/api/settings/reveal/route.ts',{
+    'next/server':{NextResponse:Response},
+    '@supabase/supabase-js':{createClient:()=>db},
+    '@/lib/crypto-helper':{decrypt:v=>{decryptions++;return 'decrypted-'+v}},
+    '@/lib/server-permissions':{getStaffPermissions:async()=>({}),serverHasPermission:()=>true},
+  },{process:{cwd:()=>process.cwd(),env:{NEXT_PUBLIC_SUPABASE_URL:'mock',SUPABASE_SERVICE_ROLE_KEY:'sample'}}})
+  const headers=new Headers({Authorization:'Bearer example'})
+  for (const field of ['openaiKey','openrouterKey','customProviderKey']) {
+    const denied=await POST({headers,json:async()=>({section:'ai',field})})
+    assert.equal(denied.status,403)
+    assert.equal(decryptions,0)
+  }
+  for (const [section,field] of [['comm','smtpPass'],['payment','razorpaySecretKey']]) {
+    const result=await POST({headers,json:async()=>({section,field})})
+    assert.equal(result.status,200)
+    assert.equal((await result.json()).ok,true)
+  }
+  assert.equal(decryptions,2)
+})
 test('workspace API reads and updates the shared row with masked credentials and checks revision and permissions',async()=>{
-  let row={id:'company',user_id:'original',updated_at:'original',company:{name:'Old'},comm:{smtpPass:'stored'},ai:{geminiKey:'stored'},payment:{currency:'INR'},storage:{enablePreview:true}}
+  let row={id:'company',user_id:'original',updated_at:'original',company:{name:'Old'},comm:{smtpPass:'stored'},ai:{geminiKey:'stored',openrouterKey:'openrouter-stored',customProviderKey:'custom-stored'},payment:{currency:'INR'},storage:{enablePreview:true}}
   let allowed=true
   const db={auth:{getUser:async()=>({data:{user:{id:'another',email:'owner@example.org'}}})},from(name){
     let patch=null
@@ -95,13 +134,17 @@ test('workspace API reads and updates the shared row with masked credentials and
   const headers=new Headers({Authorization:'Bearer example'})
   const before=await (await GET({headers})).json()
   assert(!JSON.stringify(before).includes('stored'))
-  const request={headers,json:async()=>({company:{name:'Updated'},comm:before.comm,ai:{openaiKey:'new'},expectedRevision:'original'})}
+  assert.equal(before.ai.openrouterKey,'••••••••')
+  assert.equal(before.ai.customProviderKey,'••••••••')
+  const request={headers,json:async()=>({company:{name:'Updated'},comm:before.comm,ai:{openaiKey:'new',openrouterKey:before.ai.openrouterKey,customProviderKey:'replacement'},expectedRevision:'original'})}
   assert.equal((await POST(request)).status,200)
   assert.equal(row.company.name,'Updated')
   assert.equal(row.user_id,'original')
   assert.equal(row.storage.enablePreview,true)
   assert.equal(row.comm.smtpPass,'stored')
   assert.equal(row.ai.openaiKey,'cipher-new')
+  assert.equal(row.ai.openrouterKey,'openrouter-stored')
+  assert.equal(row.ai.customProviderKey,'cipher-replacement')
   assert.equal((await POST(request)).status,409)
   allowed=false
   assert.equal((await POST(request)).status,403)
@@ -192,7 +235,7 @@ test('all 12 workspace sections open, edit, discard and save without provider ca
   const name=()=>nodes(find('TabsContent',p=>p.value==='company')).find(e=>e.type==='Input')
   name().props.onChange({target:{value:'New name'}});await render()
   const secret=()=>nodes(tree).find(n=>n.props.id==='claude' && n.props.onChange)
-  secret().props.onChange('raw-secret');await render()
+  secret().props.onChange({target:{value:'raw-secret'}});await render()
   assert(![...drafts.values()].join('').includes('raw-secret'))
   await click('Discard')
   assert.equal(name().props.value,'Test company')

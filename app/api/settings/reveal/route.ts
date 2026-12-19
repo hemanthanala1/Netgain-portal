@@ -47,6 +47,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid settings section' }, { status: 400, headers: NO_STORE_HEADERS })
     }
 
+    if (section === 'ai') {
+      return NextResponse.json({ error: 'AI provider keys can be replaced but not revealed.' }, { status: 403, headers: NO_STORE_HEADERS })
+    }
+
     const allowedFields = SENSITIVE_FIELDS[section] as readonly string[]
     if (!allowedFields.includes(field)) {
       return NextResponse.json({ error: 'Invalid credential field' }, { status: 400, headers: NO_STORE_HEADERS })

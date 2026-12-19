@@ -3,7 +3,7 @@ export const sections = ['company','founder','bank','comm','ai','docs','payment'
 export const secretFields = {
   comm: ['smtpPass','waToken','resendApiKey','sendgridApiKey','twilioAuthToken','msg91Authkey','textlocalApiKey',
     'twilioWaToken','googleAccessToken','googleRefreshToken','supabaseAnonKey','supabaseServiceKey'],
-  ai: ['claudeKey','openaiKey','geminiKey','openrouterKey'],
+  ai: ['claudeKey','openaiKey','geminiKey','openrouterKey','customProviderKey'],
   payment: ['razorpaySecretKey','razorpayWebhookSecret'],
 } as const
 
@@ -23,6 +23,36 @@ export function paymentError(p:Section) {
     return 'Choose the Razorpay environment matching the key ID.'
   if (!String(p.razorpaySecretKey||'').trim()) return 'Enter the Razorpay secret key before enabling payments.'
   if (!/^[A-Z]{3}$/i.test(String(p.currency||'').trim())) return 'Enter a three-letter currency code.'
+  return ''
+}
+
+function assistantSettingsError(ai: Section): string {
+  const provider = ai.assistantProvider
+  if (provider == null || provider === '') return ''
+  if (!['openrouter', 'openai', 'gemini', 'claude', 'custom'].includes(provider)) return 'Choose a supported Netgain AI provider.'
+  const model = ai.assistantModel
+  if (typeof model !== 'string' || !/^[a-zA-Z0-9_][a-zA-Z0-9.:_/-]{0,159}$/.test(model)) return 'Enter a valid model ID for Netgain AI.'
+  if (ai.assistantFreeOnly != null && typeof ai.assistantFreeOnly !== 'boolean') return 'Choose a valid free-only setting.'
+  if (ai.assistantFreeOnly !== false && (provider !== 'openrouter' || !(model === 'openrouter/free' || model.endsWith(':free'))))
+    return 'Free-only mode requires OpenRouter and openrouter/free or an OpenRouter model tagged :free.'
+  for (const [field, label, min, max] of [
+    ['assistantMaxOutputTokens', 'Output token limit', 64, 4096],
+    ['assistantTimeoutMs', 'Timeout in milliseconds', 1000, 60000],
+    ['assistantDailyRequests', 'Daily request limit', 1, 500],
+    ['assistantMonthlyRequests', 'Monthly request limit', 1, 5000],
+  ] as const) {
+    const value = ai[field]
+    if (value != null && (!['string','number'].includes(typeof value) || !/^\d+$/.test(String(value)) || !Number.isSafeInteger(Number(value)) || Number(value) < min || Number(value) > max))
+      return `${label} must be a whole number between ${min} and ${max}.`
+  }
+  if (ai.assistantDailyRequests != null && ai.assistantMonthlyRequests != null && Number(ai.assistantMonthlyRequests) < Number(ai.assistantDailyRequests))
+    return 'The monthly request limit cannot be less than the daily limit.'
+  if (provider === 'custom' || ai.assistantCustomBaseUrl) {
+    try {
+      const url = new URL(ai.assistantCustomBaseUrl)
+      if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || !/^([a-z\d-]+\.)+[a-z][a-z\d-]*$/i.test(url.hostname)) throw Error()
+    } catch { return 'Enter the HTTPS base URL of your approved custom provider.' }
+  }
   return ''
 }
 
@@ -47,7 +77,7 @@ export function settingsError({company:c={},docs:d={},payment:p={},storage:s={},
   }
   if(s.defaultLocation==='google-drive' && s.enableGoogleDrive===false) return 'Enable Google Drive or choose internal storage as the default.'
   if(ai.defaultProvider && !['openai','claude','gemini'].includes(ai.defaultProvider)) return 'Choose a supported drafting provider.'
-  return paymentError(p)
+  return assistantSettingsError(ai) || paymentError(p)
 }
 
 export function staffPasswordError(password:string, policy:string, creating:boolean) {

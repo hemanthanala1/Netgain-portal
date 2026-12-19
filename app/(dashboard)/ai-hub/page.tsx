@@ -53,6 +53,15 @@ export default function AIHubPage() {
         ]}
       />
 
+      <section aria-labelledby="netgain-ai-title" className="rounded-2xl border border-orchid/30 bg-orchid-soft/50 p-4 sm:p-5">
+        <h2 id="netgain-ai-title" className="mb-2 text-lg font-semibold tracking-tight">Netgain AI</h2>
+        <p className="mb-4 text-sm text-muted-foreground">Private assistant for drafting and authorized client lookups. Existing AI Studio workflows stay available below.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <ActionTile kind="chat" title="Open Netgain AI" detail="Chat, drafts and conversation history" href="/ai-hub/assistant" />
+          <ActionTile kind="chart" title="Activity & Usage" detail="Your recent requests and reported token counts" href="/ai-hub/assistant/activity" />
+        </div>
+      </section>
+
       {/* Stats */}
       {stats ? <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <KPICard title="Skills" value={stats.skills} trend="neutral" />

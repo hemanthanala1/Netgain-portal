@@ -188,7 +188,7 @@ export async function POST(request: NextRequest) {
       founder={...existingData?.founder,...founder}
       docs={...existingData?.docs,...docs}
       storage={...existingData?.storage,...storage}
-      const problem=settingsError({company,docs,storage,ai,payment:{...existingPayment,...payment}})
+      const problem=settingsError({company,docs,storage,ai:{...existingAi,...ai},payment:{...existingPayment,...payment}})
       if(problem) return NextResponse.json({error:problem},{status:400})
       // OAuth fields are written exclusively by the connection and disconnect routes.
       comm=Object.fromEntries(Object.entries(comm||{}).filter(([key])=>!key.startsWith('google')))

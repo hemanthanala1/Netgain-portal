@@ -50,7 +50,7 @@ const FieldRow = ({ label, children, hint }: { label: string; children: React.Re
 
 const isMaskedInput = (v: string) => Boolean(v && /^[•*]+$/.test(v.trim()))
 
-const SECRET_FIELD_MAP: Record<string, { section: 'comm' | 'ai' | 'payment'; field: string }> = {
+const SECRET_FIELD_MAP: Record<string, { section: 'comm' | 'payment'; field: string }> = {
   smtp: { section: 'comm', field: 'smtpPass' },
   resend: { section: 'comm', field: 'resendApiKey' },
   sendgrid: { section: 'comm', field: 'sendgridApiKey' },
@@ -59,9 +59,6 @@ const SECRET_FIELD_MAP: Record<string, { section: 'comm' | 'ai' | 'payment'; fie
   msg91: { section: 'comm', field: 'msg91Authkey' },
   twilio: { section: 'comm', field: 'twilioAuthToken' },
   textlocal: { section: 'comm', field: 'textlocalApiKey' },
-  claude: { section: 'ai', field: 'claudeKey' },
-  openai: { section: 'ai', field: 'openaiKey' },
-  gemini: { section: 'ai', field: 'geminiKey' },
   supabaseAnon: { section: 'comm', field: 'supabaseAnonKey' },
   supabaseService: { section: 'comm', field: 'supabaseServiceKey' },
   rzp_secret: { section: 'payment', field: 'razorpaySecretKey' },
@@ -285,7 +282,10 @@ function SettingsPageContent() {
   })
 
   const [ai, setAi] = useState({
-    claudeKey: '', openaiKey: '', geminiKey: '', defaultProvider: 'claude',
+    claudeKey: '', openaiKey: '', geminiKey: '', openrouterKey: '', customProviderKey: '',
+    defaultProvider: 'claude', assistantProvider: 'openrouter', assistantModel: 'openrouter/free',
+    assistantFreeOnly: true, assistantMaxOutputTokens: '800', assistantTimeoutMs: '25000',
+    assistantDailyRequests: '20', assistantMonthlyRequests: '300', assistantCustomBaseUrl: '',
   })
 
   const [docs, setDocs] = useState({
@@ -2164,8 +2164,8 @@ function SettingsPageContent() {
           <Card>
             <CardHeader><CardTitle className="text-sm flex items-center gap-2"><Cpu className="h-4 w-4 text-gold" />AI Engine Configuration</CardTitle></CardHeader>
             <CardContent className="space-y-4">
-              <p className="text-xs text-muted-foreground bg-muted/40 rounded-lg p-3">AI powers PRD generation, project planning, and marketing analysis. Keys are stored locally and never shared.</p>
-              <FieldRow label="Default Provider">
+              <p className="text-xs text-muted-foreground bg-muted/40 rounded-lg p-3">Configure Netgain AI and existing drafting tools. API keys are encrypted on the server. Saved keys can be replaced but not revealed.</p>
+              <FieldRow label="Existing drafting provider" hint="Kept separate from Netgain AI so meeting drafts keep working.">
                 <Select value={ai.defaultProvider} onValueChange={v => setAi({ ...ai, defaultProvider: v })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -2176,15 +2176,57 @@ function SettingsPageContent() {
                 </Select>
               </FieldRow>
               <Separator />
-              <FieldRow label="Claude API Key" hint="Anthropic">
-                <SecretField id="claude" value={ai.claudeKey} onChange={v => setAi({ ...ai, claudeKey: v })} placeholder="sk-ant-..." showKey={showKey} setShowKey={setShowKey} revealedValue={revealedSecrets.claude} revealing={revealingKey.claude} onReveal={handleRevealSecret} />
+              <FieldRow label="Netgain AI provider">
+                <Select value={ai.assistantProvider} onValueChange={v => setAi(current => ({
+                  ...current, assistantProvider: v,
+                  assistantModel: v === current.assistantProvider ? current.assistantModel : v === 'openrouter' ? 'openrouter/free' : '',
+                }))}>
+                  <SelectTrigger aria-label="Netgain AI provider"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="openrouter">OpenRouter</SelectItem>
+                    <SelectItem value="openai">OpenAI</SelectItem>
+                    <SelectItem value="gemini">Google Gemini</SelectItem>
+                    <SelectItem value="claude">Anthropic Claude</SelectItem>
+                    <SelectItem value="custom">Approved OpenAI-compatible provider</SelectItem>
+                  </SelectContent>
+                </Select>
               </FieldRow>
-              <FieldRow label="OpenAI API Key" hint="ChatGPT / GPT-4">
-                <SecretField id="openai" value={ai.openaiKey} onChange={v => setAi({ ...ai, openaiKey: v })} placeholder="sk-..." showKey={showKey} setShowKey={setShowKey} revealedValue={revealedSecrets.openai} revealing={revealingKey.openai} onReveal={handleRevealSecret} />
+              <FieldRow label="Model ID" hint="Use the exact model ID from the selected provider.">
+                <Input aria-label="Netgain AI model ID" value={ai.assistantModel} onChange={e => setAi({ ...ai, assistantModel: e.target.value })} />
               </FieldRow>
-              <FieldRow label="Gemini API Key" hint="Google AI">
-                <SecretField id="gemini" value={ai.geminiKey} onChange={v => setAi({ ...ai, geminiKey: v })} placeholder="AIza..." showKey={showKey} setShowKey={setShowKey} revealedValue={revealedSecrets.gemini} revealing={revealingKey.gemini} onReveal={handleRevealSecret} />
+              <FieldRow label="Free-only mode" hint="Applies to OpenRouter: openrouter/free or an eligible :free model. Never falls back to paid models.">
+                <Switch aria-label="Free-only mode" checked={ai.assistantFreeOnly} onCheckedChange={v => setAi({ ...ai, assistantFreeOnly: v })} />
               </FieldRow>
+              {ai.assistantProvider === 'custom' && <FieldRow label="Custom provider base URL" hint="Must match a public HTTPS endpoint approved in server deployment configuration.">
+                <Input aria-label="Custom provider base URL" type="url" placeholder="https://provider.example/v1" value={ai.assistantCustomBaseUrl}
+                  onChange={e => setAi({ ...ai, assistantCustomBaseUrl: e.target.value })} />
+              </FieldRow>}
+              {([
+                ['assistantMaxOutputTokens', 'Output token limit', 64, 4096],
+                ['assistantTimeoutMs', 'Request timeout (ms)', 1000, 60000],
+                ['assistantDailyRequests', 'Daily requests per staff account', 1, 500],
+                ['assistantMonthlyRequests', 'Monthly requests per staff account', 1, 5000],
+              ] as const).map(([field, label, min, max]) => (
+                <FieldRow key={field} label={label} hint={`Between ${min} and ${max}.`}>
+                  <Input aria-label={label} type="number" min={min} max={max} step={1} value={ai[field]}
+                    onChange={e => setAi({ ...ai, [field]: e.target.value })} />
+                </FieldRow>
+              ))}
+              <p className="text-xs text-muted-foreground">This preview supports text only. Voice, attachments, and business actions are not enabled here.</p>
+              <Separator />
+              {([
+                ['claude', 'claudeKey', 'Claude API Key'],
+                ['openai', 'openaiKey', 'OpenAI API Key'],
+                ['gemini', 'geminiKey', 'Gemini API Key'],
+                ['openrouter', 'openrouterKey', 'OpenRouter API Key'],
+                ['custom', 'customProviderKey', 'Custom Provider API Key'],
+              ] as const).map(([id, field, label]) => (
+                <FieldRow key={field} label={label} hint={isMaskedInput(ai[field]) ? 'Saved. Enter a replacement to change it.' : 'Not configured.'}>
+                  <Input id={id} aria-label={label} type="password" autoComplete="new-password" data-lpignore="true" data-1p-ignore="true"
+                    value={isMaskedInput(ai[field]) ? '' : ai[field]} placeholder={isMaskedInput(ai[field]) ? 'Enter replacement key' : 'Enter API key'}
+                    onChange={v => setAi(current => ({ ...current, [field]: v.target.value }))} />
+                </FieldRow>
+              ))}
               <Separator />
               <FieldRow label="Providers Catalog" hint="Open the dedicated AI Providers status & model directory">
                 <Button asChild variant="outline" size="sm" className="text-xs">
