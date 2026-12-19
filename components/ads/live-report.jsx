@@ -3,6 +3,7 @@
 import {useEffect, useState} from 'react'
 import {Button} from '@/components/ui/button'
 import {Download, Loader2} from '@/components/ui/icons'
+import {ReportFields} from './report-fields'
 import {expandDashboard} from '@/lib/ads/unified/dashboard.mjs'
 import {adsFetch, saveReportFile, UnifiedShowcase} from './unified-showcase'
 
@@ -13,6 +14,7 @@ export function LiveReport({reportId, clientView=false, Dashboard, reportTitle='
   const [response, setResponse] = useState(null)
   const [exportError, setExportError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [showFields, setShowFields] = useState(false)
   const url = '/api/ads/showcase?' + new URLSearchParams({id:reportId,viewer:clientView?'client':'admin',sheet})
   const key = url+'#'+attempt
   const model = response?.key === key ? response.model : null
@@ -47,9 +49,16 @@ export function LiveReport({reportId, clientView=false, Dashboard, reportTitle='
       <Loader2 className="size-4 animate-spin"/> Loading report…
     </div>
   const {dashboard:d, title, data} = model
-  if(!d)return <UnifiedShowcase reportId={reportId} clientView={clientView} reportOnly reportTitle={title||reportTitle} downloadUrl={downloadUrl}/>
+  if(!d)return <>
+    <UnifiedShowcase reportId={reportId} clientView={clientView} reportOnly reportTitle={title||reportTitle} downloadUrl={downloadUrl}/>
+    <details className="mt-4 rounded-xl border border-border p-3" onToggle={event=>setShowFields(event.currentTarget.open)}>
+      <summary className="cursor-pointer font-medium">All Fields</summary>
+      {showFields&&<ReportFields reportId={reportId} clientView={clientView} request={adsFetch}/>}
+    </details>
+  </>
   return <Dashboard key={d.selected.i} reportTitle={title||reportTitle} reportData={data}
         platformLabel={d.platform} downloadUrl={downloadUrl}
+        sourceFields={<ReportFields reportId={reportId} clientView={clientView} sheet={d.selected.i} request={adsFetch}/>}
         sheetPicker={d.options.length>1 && <label className="flex min-w-0 max-w-full flex-col gap-1 text-[11px] font-semibold text-muted-foreground">
           Worksheet
           <select className="h-8 max-w-full rounded-full border bg-background px-3 text-xs text-foreground" value={d.selected.i}

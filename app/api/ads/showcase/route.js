@@ -11,6 +11,7 @@ import { day, fingerprint, ingest, readSheets } from '@/lib/ads/unified/import.m
 import { scope, visible } from '@/lib/ads/unified/scope.mjs'
 import { archive, workbook, paper } from '@/lib/ads/unified/export.mjs'
 import { plan } from '@/lib/ads/unified/model.mjs'
+import { sourceFields } from '@/lib/ads/unified/source-fields.mjs'
 import { render, renderSections } from '@/lib/ads/unified/view.mjs'
 
 export const dynamic='force-dynamic'
@@ -126,9 +127,10 @@ async function serve(request,edit){
     if(q.from&&day(q.from)!==q.from||q.to&&day(q.to)!==q.to||q.from&&q.to&&q.from>q.to)return fail('Check the date range.')
     const single=!edit&&!q.export&&q.dashboard==='1'
     const worksheetExport=!edit&&q.export==='analysis'
+    const fieldsOnly=!edit&&!q.export&&q.fieldsOnly==='1'
     const reportOnly=!edit&&q.reportOnly==='1'
     if(reportOnly&&q.export&&q.export!=='xlsx')return fail('Invalid export format.')
-    const columns=single||reportOnly||worksheetExport?'id,client_id,status,published_to_client,report_name,file_name,platform,period_start,period_end,created_at,currency,parsed_data,updated_at,storage_path':
+    const columns=single||reportOnly||worksheetExport||fieldsOnly?'id,client_id,status,published_to_client,report_name,file_name,platform,period_start,period_end,created_at,currency,parsed_data,updated_at,storage_path':
       'id,client_id,status,published_to_client,client:crm_clients(name,business)'
     let anchor=db.from('ads_reports').select(columns).eq('id',q.id).eq('status','active')
     if(client)anchor=anchor.eq('client_id',auth.session.clientId).eq('published_to_client',true)
@@ -136,6 +138,20 @@ async function serve(request,edit){
     if(anchorError)throw anchorError
     const clientId=client?auth.session.clientId:record?.client_id
     if(!clientId||!visible(record,clientId,client))return fail('Report unavailable.',404)
+    if(fieldsOnly){
+      const saved=legacy(record)
+      const {buffer}=await getReportFileBuffer(record.storage_path)
+      if(!buffer||saved.fingerprint&&fingerprint(buffer)!==saved.fingerprint)return fail('The original file is unavailable. Use the saved field list or upload the original again.',409)
+      const XLSX=await import('xlsx')
+      const tables=readSheets(buffer,saved.name,XLSX)
+      let doc=saved
+      if(saved.sheets[0]?.sheet==='Legacy import'){
+        try{doc=ingest(buffer,saved.name,{platform:record.platform,currency:record.currency,start:record.period_start,end:record.period_end},XLSX)}
+        catch{doc={sheets:[]}}
+      }
+      const view=sourceFields(tables,doc,q)
+      return view?Response.json(view,{headers}):fail('This worksheet or column is unavailable.',404)
+    }
     if(single){
       const data=dashboard(legacy(record),q.sheet)
       if(!data)return Response.json({dashboard:null,title:record.report_name||record.file_name},{headers})
