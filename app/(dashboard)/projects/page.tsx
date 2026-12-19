@@ -1402,10 +1402,8 @@ function CampaignStrategyPageContent() {
         notes
       })
       const { data } = await supabase.from('project_activity_timeline').select('*').eq('project_id', projectId).order('created_at', { ascending: false })
-      if (detailProjectIdRef.current === projectId) {
-        setWorkspaceTimeline(data || [])
-        setExecutionTimeline(data || [])
-      }
+      setWorkspaceTimeline(data || [])
+      setExecutionTimeline(data || [])
     } catch (e) {
       console.error(e)
     }
@@ -1851,7 +1849,7 @@ function CampaignStrategyPageContent() {
     const clientName = (detailProject.client || '').trim().toLowerCase()
     return perfReports.filter(r => {
       if (viewRoleMode === 'client' && !r.published_to_client) return false
-      if (clientId && r.client_id === clientId) return true
+      if (clientId) return r.client_id === clientId
       if (r.client_id === detailProject.client) return true
       if (r.client?.name && r.client.name.trim().toLowerCase() === clientName) return true
       if (r.client?.business && r.client.business.trim().toLowerCase() === clientName) return true
@@ -1866,6 +1864,8 @@ function CampaignStrategyPageContent() {
     }
     return perfReports
   }, [perfReports, clientMatchedReports, perfReportScope])
+
+  const isClientReportPreview = viewRoleMode === 'client'
 
   const fetchPerfReports = async (opts?: { showErrorToast?: boolean; keepReport?: AdsReportRecord | null }) => {
     const request = ++perfRequestRef.current
@@ -2157,7 +2157,7 @@ function CampaignStrategyPageContent() {
 
   const handleUpdateReportVisibility = async (projectId: string, reportId: string, reportTitle: string, visibility: string) => {
     try {
-      await supabase.from('project_reports').update({ visibility }).eq('id', reportId)
+      requireSavedRow(await supabase.from('project_reports').update({ visibility }).eq('id', reportId).eq('project_id', projectId).select('id').maybeSingle())
       toast({ title: 'Report visibility updated' })
       fetchProjectWorkspaceData(projectId, { silent: true })
       await logWorkspaceActivity(projectId, 'Report Visibility Updated', `Set visibility of report "${reportTitle}" to ${visibility}`)
@@ -2168,7 +2168,7 @@ function CampaignStrategyPageContent() {
 
   const handleUpdateLinkVisibility = async (projectId: string, linkId: string, linkTitle: string, visibility: string) => {
     try {
-      await supabase.from('project_links').update({ visibility }).eq('id', linkId)
+      requireSavedRow(await supabase.from('project_links').update({ visibility }).eq('id', linkId).eq('project_id', projectId).select('id').maybeSingle())
       toast({ title: 'Link visibility updated' })
       fetchProjectWorkspaceData(projectId, { silent: true })
       await logWorkspaceActivity(projectId, 'Link Visibility Updated', `Set visibility of link "${linkTitle}" to ${visibility}`)
@@ -2847,7 +2847,7 @@ function CampaignStrategyPageContent() {
                   onValueChange={(val) => {
                     if (val === 'admin') { setViewRoleMode('admin'); setActiveTab('overview') }
                     else if (val === 'employee') { setViewRoleMode('employee'); setActiveTab('workspace-employee') }
-                    else if (val === 'client') { setViewRoleMode('client'); setActiveTab('workspace-client-portal') }
+                    else if (val === 'client') { setViewRoleMode('client'); setActiveTab('workspace-client-portal'); setSelectedPerfReport(null); setShowSampleMode(false) }
                   }}
                   aria-label="Role view"
                   className={workspaceStyles.roleOptions}
@@ -3551,7 +3551,7 @@ function CampaignStrategyPageContent() {
                       </ToggleGroupItem>
                     </ToggleGroup>
 
-                    {projectReportsTab === 'performance' && !selectedPerfReport && !showSampleMode && (
+                    {projectReportsTab === 'performance' && !isClientReportPreview && !selectedPerfReport && !showSampleMode && (
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <Button
                           variant="outline"
@@ -3576,7 +3576,29 @@ function CampaignStrategyPageContent() {
                   </div>
 
                   {/* ── SUB-VIEW 1: PERFORMANCE SHOWCASE ── */}
-                  {projectReportsTab === 'performance' && (
+                  {projectReportsTab === 'performance' && isClientReportPreview && (
+                    <section aria-label="Published performance reports" className="space-y-4">
+                      {selectedPerfReport && clientMatchedReports.some(report => report.id === selectedPerfReport.id) ? (
+                        <>
+                          <Button variant="outline" size="sm" onClick={() => setSelectedPerfReport(null)}>
+                            <ArrowLeft className="size-4" /> Back to Reports
+                          </Button>
+                          <AdsDashboard reportData={selectedPerfReport.parsed_data} reportId={selectedPerfReport.id}
+                            reportTitle={selectedPerfReport.report_name} downloadUrl={`/api/ads/reports/${selectedPerfReport.id}/download`} />
+                        </>
+                      ) : loadingPerfReports ? <p role="status" className="text-sm text-muted-foreground">Loading reports…</p>
+                        : perfReportsError ? <p role="alert" className="text-sm text-destructive">Reports could not be loaded.</p>
+                        : clientMatchedReports.length ? <ul className="grid gap-3 sm:grid-cols-2">
+                          {clientMatchedReports.map(report => (
+                            <li key={report.id} className="min-w-0">
+                              <Button variant="outline" className="h-auto min-h-11 w-full justify-start whitespace-normal break-words text-left"
+                                onClick={() => setSelectedPerfReport(report)}>{report.report_name}</Button>
+                            </li>
+                          ))}
+                        </ul> : <p className="text-sm text-muted-foreground">No published performance reports yet.</p>}
+                    </section>
+                  )}
+                  {projectReportsTab === 'performance' && !isClientReportPreview && (
                     <div className="space-y-4">
                       {selectedPerfReport ? (
                         <div className="space-y-4">
@@ -3970,7 +3992,8 @@ function CampaignStrategyPageContent() {
                                               variant="ghost"
                                               size="icon"
                                               onClick={() => setDeletePerfTarget(r)}
-                                              title="Delete Report"
+                                              title="Archive Report"
+                                              aria-label="Archive Report"
                                               className="h-7 w-7 text-muted-foreground hover:text-destructive"
                                             >
                                               <Trash2 className="h-3.5 w-3.5 text-destructive" />
@@ -3993,7 +4016,7 @@ function CampaignStrategyPageContent() {
                   {projectReportsTab === 'manual' && (
                     <div className="space-y-4">
                       {/* Upload Reports form */}
-                      <Card className="bg-card border-border p-4 space-y-3">
+                      {!isClientReportPreview && <Card className="bg-card border-border p-4 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">Upload Audit / Manual Excel & PDF Report</h4>
                           <Button
@@ -4068,7 +4091,7 @@ function CampaignStrategyPageContent() {
                             </Button>
                           </div>
                         </div>
-                      </Card>
+                      </Card>}
 
                       {/* Reports List */}
                       <div className="border border-border rounded-xl overflow-hidden bg-card">
