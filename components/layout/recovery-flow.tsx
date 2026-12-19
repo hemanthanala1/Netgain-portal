@@ -71,10 +71,9 @@ export function RequestPasswordRecovery({ portal }: {portal: RecoveryPortal}) {
     setNotice('')
     try {
       const auth = createRecoveryAuth(portal)
-      const { error } = await auth.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo })
-      if (error && (error.status === 0 || (error.status ?? 0) >= 500)) {
-        setNotice('The reset service is temporarily unavailable. Please try again shortly.')
-      } else setSent(true)
+      // Keep the response indistinguishable for known, unknown, and throttled addresses.
+      await auth.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo })
+      setSent(true)
     } catch {
       setNotice('Could not request a link. Enable browser storage and try again.')
     } finally {
