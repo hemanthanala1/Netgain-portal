@@ -1,7 +1,7 @@
 'use client'
 
-import { UnifiedShowcase } from './unified-showcase'
-import { useState, useMemo } from 'react'
+import { LiveReport } from './live-report'
+import { useState, useMemo, useId } from 'react'
 import { downloadAuthorizedFile } from '@/lib/download-helper'
 import { useToast } from '@/hooks/use-toast'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -20,7 +20,6 @@ import {
 } from '@/components/ui/select'
 import {
   Download,
-  AlertTriangle,
   RotateCcw,
   Search,
   Filter,
@@ -149,19 +148,22 @@ function buildCampaignGroups(
 
 export function AdsDashboard(props: AdsDashboardProps) {
   if (props.reportId && !props.isSample) {
-    return <UnifiedShowcase key={props.reportId} reportId={props.reportId} clientView={props.clientView} />
+    return <LiveReport key={props.reportId} reportId={props.reportId} clientView={props.clientView}
+      reportTitle={props.reportTitle} Dashboard={PerformanceDashboard} />
   }
-  return <SampleDashboard {...props} />
+  return <PerformanceDashboard {...props} />
 }
 
-function SampleDashboard({
+function PerformanceDashboard({
   reportData,
   reportTitle,
   clientName,
-  reportId,
+  actions,
+  platformLabel,
+  sheetPicker,
   downloadUrl,
   isSample = false
-}: AdsDashboardProps) {
+}: AdsDashboardProps & { actions?: React.ReactNode; platformLabel?: string; sheetPicker?: React.ReactNode }) {
   const { toast } = useToast()
   const [downloadingRaw, setDownloadingRaw] = useState(false)
   // Navigation & active view state
@@ -198,10 +200,10 @@ function SampleDashboard({
   ) // -1 desc, 1 asc
 
   // Audience Heat Metric State
-  const [heatMetric, setHeatMetric] = useState<HeatMetric>('res')
+  const [heatMetric, setHeatMetric] = useState<HeatMetric>(getEfficiencyMetric(reportData.has) ? 'res' : 'spend')
 
-  const currency = reportData.currency || '\u20B9'
-  const target: TargetRange = { min: targetMin, max: targetMax }
+  const currency = reportData.currency ?? '\u20B9'
+  const target = useMemo<TargetRange>(() => ({ min: targetMin, max: targetMax }), [targetMin, targetMax])
 
   // Unique dimension values
   const campaigns = useMemo(() => {
@@ -238,8 +240,8 @@ function SampleDashboard({
     const last = dl[dl.length - 1]
 
     const addDays = (iso: string, n: number) => {
-      const d = new Date(iso + 'T00:00:00')
-      d.setDate(d.getDate() + n)
+      const d = new Date(iso + 'T00:00:00Z')
+      d.setUTCDate(d.getUTCDate() + n)
       return d.toISOString().split('T')[0]
     }
 
@@ -271,7 +273,7 @@ function SampleDashboard({
       if (selectedAge !== 'all' && r.age !== selectedAge) return false
       if (selectedGender !== 'all' && r.gender !== selectedGender) return false
       if (from && r.date && r.date < from) return false
-      if (to && r.date && r.date > to) return false
+      if (to && (r.dateEnd || r.date) > to) return false
       return true
     })
   }, [reportData.rows, selectedCampaign, selectedAge, selectedGender, rangeBounds])
@@ -307,7 +309,7 @@ function SampleDashboard({
   // Reporting period text
   const periodSubtitle = useMemo(() => {
     const ds = filteredRows.map((r) => r.date).filter(Boolean).sort()
-    if (!ds.length) return `${formatters.int(filteredRows.length)} rows`
+    if (!ds.length) return filteredRows.length ? 'Date unavailable' : 'No matching dates'
     const de = filteredRows.map((r) => r.dateEnd).filter(Boolean).sort()
     const a = ds[0]
     let b = de.length ? de[de.length - 1] : ds[ds.length - 1]
@@ -355,7 +357,7 @@ function SampleDashboard({
       return v.toFixed(2)
     }
     const csvRows = grouped.map((g) => [
-      levelDef.name(g.first),
+      levelDef.name(g.first).replace(/^(?=\s*[=+@-])/, "'"),
       g.spend.toFixed(2),
       Math.round(g.impr),
       Math.round(g.reach),
@@ -363,11 +365,11 @@ function SampleDashboard({
       g.ctr != null ? g.ctr.toFixed(2) : '',
       fmtCsvDec(g.cpc),
       fmtCsvDec(g.cpm),
-      Math.round(g.leads),
+      g.leads,
       fmtCsvDec(g.cpl),
-      Math.round(g.results),
+      g.results,
       fmtCsvDec(g.cpr),
-      Math.round(g.purchases),
+      g.purchases,
       g.roas != null ? g.roas.toFixed(2) : ''
     ])
     const csvContent = [
@@ -386,21 +388,11 @@ function SampleDashboard({
     toast({ title: 'CSV Exported', description: `Exported ${grouped.length} ${levelDef.label.toLowerCase()} row(s).` })
   }
 
-  // Stale check
-  const [mountNowMs] = useState(() => Date.now())
-  const staleDaysAgo = useMemo(() => {
-    if (isSample || !reportData.dateList.length) return 0
-    const latest = reportData.rows.map((r) => r.dateEnd || r.date).filter(Boolean).sort().pop()
-    if (!latest) return 0
-    const diff = Math.round((mountNowMs - new Date(latest + 'T00:00:00').getTime()) / 86400000)
-    return diff >= 2 ? diff : 0
-  }, [isSample, reportData, mountNowMs])
-
   return (
     <div className="space-y-6">
       {/* ── Top Header ── */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-border/60 pb-5">
-        <div>
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-5">
+        <div className="min-w-0 flex-1 basis-72 [overflow-wrap:anywhere]">
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-2xl md:text-3xl font-black tracking-tight text-foreground">
               {reportTitle || (clientName ? `Performance Report: ${clientName}` : 'Performance Report Showcase')}
@@ -415,7 +407,7 @@ function SampleDashboard({
               </Badge>
             )}
             <Badge variant="secondary" className="text-xs font-medium">
-              Performance Showcase
+              {platformLabel || 'Performance Showcase'}
             </Badge>
           </div>
           <p className="text-xs md:text-sm text-muted-foreground mt-1 flex items-center gap-1.5 font-medium">
@@ -424,7 +416,8 @@ function SampleDashboard({
         </div>
 
         {/* Top actions */}
-        <div className="flex items-center gap-2.5 flex-wrap">
+        <div className="flex max-w-full min-w-0 flex-col items-start gap-2.5 lg:items-end">
+          <div className="flex max-w-full flex-wrap items-center gap-2 lg:justify-end">
           {filteredRows.length > 0 && (
             <Button
               variant="outline"
@@ -458,19 +451,21 @@ function SampleDashboard({
             </Button>
           )}
 
+          {actions}
+          </div>
           {/* Navigation View Switcher */}
           <ToggleGroup
             type="single"
             value={activeView}
             onValueChange={(v) => { if (v) setActiveView(v as any) }}
-            className="inline-flex rounded-lg border border-border bg-muted/40 p-1 text-xs gap-0.5"
+            className="inline-flex h-auto w-fit max-w-full flex-wrap rounded-lg border border-border bg-muted/40 p-1 text-xs gap-0.5"
           >
             <ToggleGroupItem value="overview" size="sm" className="h-7 px-3 text-xs font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm">
               Overview
             </ToggleGroupItem>
-            <ToggleGroupItem value="audience" size="sm" className="h-7 px-3 text-xs font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm">
+            {(isSample || reportData.dim.age || reportData.dim.gender) && <ToggleGroupItem value="audience" size="sm" className="h-7 px-3 text-xs font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm">
               Audience
-            </ToggleGroupItem>
+            </ToggleGroupItem>}
             <ToggleGroupItem value="table" size="sm" className="h-7 px-3 text-xs font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm">
               {reportData.dim.campaign || reportData.dim.adset || reportData.dim.ad ? 'Campaigns & Ads' : 'Daily Breakdown'}
             </ToggleGroupItem>
@@ -481,7 +476,7 @@ function SampleDashboard({
         </div>
       </div>
 
-      {/* ── Banners (Sample or Stale Data) ── */}
+      {/* ── Demo only ── */}
       {isSample && (
         <div className="flex items-center gap-3 p-3.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-200 text-xs">
           <Info className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -491,25 +486,17 @@ function SampleDashboard({
         </div>
       )}
 
-      {staleDaysAgo > 0 && !isSample && (
-        <div className="flex items-center gap-3 p-3.5 rounded-xl border border-red-500/30 bg-red-500/10 text-red-900 dark:text-red-200 text-xs">
-          <AlertTriangle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
-          <span className="flex-1 font-medium">
-            The latest date in this export was {staleDaysAgo} days ago. Refresh this report with an updated export to keep figures current.
-          </span>
-        </div>
-      )}
-
       {/* ── Filters Bar ── */}
       <Card className="border-border bg-card/60 backdrop-blur-sm shadow-sm">
         <CardContent className="p-3.5">
           <div className="flex flex-wrap items-end gap-3">
+            {sheetPicker}
             {/* Time frame */}
             {reportData.dateList.length > 1 ? (
               <div className="space-y-1">
                 <Label className="text-[11px] text-muted-foreground font-semibold">Time Frame</Label>
                 <Select value={selectedRange} onValueChange={setSelectedRange}>
-                  <SelectTrigger className="h-8 text-xs w-[140px] bg-background">
+                  <SelectTrigger className="h-8 rounded-full text-xs w-[140px] bg-background">
                     <SelectValue placeholder="All dates" />
                   </SelectTrigger>
                   <SelectContent>
@@ -532,23 +519,25 @@ function SampleDashboard({
 
             {/* Custom Date Inputs */}
             {selectedRange === 'custom' && (
-              <div className="flex items-center gap-2">
+              <div className="grid max-w-full grid-cols-2 gap-2 [&>div]:min-w-0">
                 <div className="space-y-1">
                   <Label className="text-[11px] text-muted-foreground font-semibold">From</Label>
                   <Input
                     type="date"
+                    aria-label="Start date" max={dateTo || undefined}
                     value={dateFrom}
                     onChange={(e) => setDateFrom(e.target.value)}
-                    className="h-8 text-xs w-[125px] bg-background"
+                    className="h-8 min-w-0 w-full max-w-[125px] bg-background text-xs"
                   />
                 </div>
                 <div className="space-y-1">
                   <Label className="text-[11px] text-muted-foreground font-semibold">To</Label>
                   <Input
                     type="date"
+                    aria-label="End date" min={dateFrom || undefined}
                     value={dateTo}
                     onChange={(e) => setDateTo(e.target.value)}
-                    className="h-8 text-xs w-[125px] bg-background"
+                    className="h-8 min-w-0 w-full max-w-[125px] bg-background text-xs"
                   />
                 </div>
               </div>
@@ -559,7 +548,7 @@ function SampleDashboard({
               <div className="space-y-1">
                 <Label className="text-[11px] text-muted-foreground font-semibold">Campaign</Label>
                 <Select value={selectedCampaign} onValueChange={setSelectedCampaign}>
-                  <SelectTrigger className="h-8 text-xs max-w-[200px] bg-background truncate">
+                  <SelectTrigger className="h-8 rounded-full text-xs max-w-[200px] bg-background truncate">
                     <SelectValue placeholder="All campaigns" />
                   </SelectTrigger>
                   <SelectContent className="max-h-60">
@@ -579,7 +568,7 @@ function SampleDashboard({
               <div className="space-y-1">
                 <Label className="text-[11px] text-muted-foreground font-semibold">Age</Label>
                 <Select value={selectedAge} onValueChange={setSelectedAge}>
-                  <SelectTrigger className="h-8 text-xs w-[110px] bg-background">
+                  <SelectTrigger className="h-8 rounded-full text-xs w-[110px] bg-background">
                     <SelectValue placeholder="All ages" />
                   </SelectTrigger>
                   <SelectContent>
@@ -599,7 +588,7 @@ function SampleDashboard({
               <div className="space-y-1">
                 <Label className="text-[11px] text-muted-foreground font-semibold">Gender</Label>
                 <Select value={selectedGender} onValueChange={setSelectedGender}>
-                  <SelectTrigger className="h-8 text-xs w-[110px] bg-background capitalize">
+                  <SelectTrigger className="h-8 rounded-full text-xs w-[110px] bg-background capitalize">
                     <SelectValue placeholder="All genders" />
                   </SelectTrigger>
                   <SelectContent>
@@ -626,7 +615,7 @@ function SampleDashboard({
                   <div className="flex items-center gap-1">
                     <Input
                       type="number"
-                      placeholder="min"
+                      aria-label="Minimum target cost" min="0" step="any" placeholder="min"
                       value={targetMin}
                       onChange={(e) => setTargetMin(e.target.value)}
                       className="h-8 text-xs w-[70px] bg-background"
@@ -634,7 +623,7 @@ function SampleDashboard({
                     <span className="text-xs text-muted-foreground">–</span>
                     <Input
                       type="number"
-                      placeholder="max"
+                      aria-label="Maximum target cost" min="0" step="any" placeholder="max"
                       value={targetMax}
                       onChange={(e) => setTargetMax(e.target.value)}
                       className="h-8 text-xs w-[70px] bg-background"
@@ -747,7 +736,7 @@ function OverviewSection({
   target: TargetRange
   currency: string
 }) {
-  const [trendMetric, setTrendMetric] = useState<'clicks' | 'impr' | 'results'>('clicks')
+  const [trendMetric, setTrendMetric] = useState<'clicks' | 'impr' | 'results'>(has.hasClicks ? 'clicks' : has.impr ? 'impr' : 'results')
   const lvl: GroupLevel | null = dim.campaign
     ? 'campaign'
     : dim.adset
@@ -826,7 +815,7 @@ function OverviewSection({
       {funnelStages.length >= 2 && (
         <Card className="border-border bg-card shadow-sm overflow-hidden">
           <CardHeader className="pb-2">
-            <CardTitle className="text-base font-bold flex items-center justify-between">
+            <CardTitle className="text-base font-bold flex flex-wrap gap-2 items-center justify-between">
               <span>Performance Conversion Funnel</span>
               <span className="text-xs font-normal text-muted-foreground">
                 {funnelStages.map((s) => s.label).join(' → ')}
@@ -847,8 +836,8 @@ function OverviewSection({
         {has.spend && (
           <KPICard
             label="Amount Spent"
-            value={formatters.inr(filteredTotal.spend, currency)}
-            sub="Total advertising budget"
+            value={formatters.inr2(filteredTotal.spend, currency)}
+            sub="Total ad spend"
           />
         )}
         {has.leads && (
@@ -856,12 +845,12 @@ function OverviewSection({
             <KPICard
               label="Leads"
               value={formatters.int(filteredTotal.leads)}
-              sub="Captured form leads"
+              sub="Reported leads"
             />
             <KPICard
               label="Cost Per Lead"
               value={formatters.inr2(filteredTotal.cpl, currency)}
-              sub="Budget / leads"
+              sub="Spend / leads"
               targetClass={getTargetClass(
                 filteredTotal.cpl,
                 filteredTotal.cpl,
@@ -881,7 +870,7 @@ function OverviewSection({
             <KPICard
               label="Cost Per Result"
               value={formatters.inr2(filteredTotal.cpr, currency)}
-              sub="Budget / results"
+              sub="Spend / results"
               targetClass={getTargetClass(
                 filteredTotal.cpr,
                 filteredTotal.cpr,
@@ -901,7 +890,7 @@ function OverviewSection({
             <KPICard
               label="Cost Per Purchase"
               value={formatters.inr2(filteredTotal.cpp, currency)}
-              sub="Budget / purchases"
+              sub="Spend / purchases"
             />
           </>
         )}
@@ -924,7 +913,7 @@ function OverviewSection({
           <KPICard
             label="Reach"
             value={formatters.int(filteredTotal.reach)}
-            sub="Unique people who saw ads"
+            sub="Reported reach across rows"
           />
         )}
         {filteredTotal.freq != null && (
@@ -1211,10 +1200,9 @@ function OverviewSection({
                         : 'border-l-blue-500 bg-blue-500/5 text-foreground'
                     }`}
                   >
-                    <div
-                      dangerouslySetInnerHTML={{ __html: ins.html }}
-                      className="[&>b]:font-bold"
-                    />
+                    {String(ins.html).split(/<\/?b>/).map((part, i) =>
+                      i % 2 ? <strong key={i}>{part}</strong> : part
+                    )}
                   </li>
                 ))}
               </ul>
@@ -1338,7 +1326,7 @@ function AudienceSection({
             type="single"
             value={heatMetric}
             onValueChange={(v) => { if (v) onHeatMetricChange(v as any) }}
-            className="inline-flex rounded-lg border border-border bg-muted/40 p-1 text-xs gap-0.5"
+            className="inline-flex h-auto w-fit max-w-full flex-wrap rounded-lg border border-border bg-muted/40 p-1 text-xs gap-0.5"
           >
             {has.spend && (
               <ToggleGroupItem value="spend" size="sm" className="h-7 px-2.5 text-xs font-semibold data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm">
@@ -1572,7 +1560,7 @@ function CampaignsTableSection({
   // Columns definition based on active source measures
   const cols = useMemo(() => {
     const c: { k: string; label: string; fmt: (v: any) => string }[] = []
-    if (has.spend) c.push({ k: 'spend', label: 'Spent', fmt: (v) => formatters.inr(v, currency) })
+    if (has.spend) c.push({ k: 'spend', label: 'Spent', fmt: (v) => formatters.inr2(v, currency) })
     if (has.impr) c.push({ k: 'impr', label: 'Impressions', fmt: formatters.int })
     if (has.reach) c.push({ k: 'reach', label: 'Reach', fmt: formatters.int })
     if (has.reach && has.impr) c.push({ k: 'freq', label: 'Frequency', fmt: formatters.dec })
@@ -1614,7 +1602,7 @@ function CampaignsTableSection({
             type="single"
             value={safeLevel}
             onValueChange={(v) => { if (v) onGroupLevelChange(v as any) }}
-            className="inline-flex rounded-lg border border-border bg-muted/40 p-1 text-xs gap-0.5"
+            className="inline-flex h-auto w-fit max-w-full flex-wrap rounded-lg border border-border bg-muted/40 p-1 text-xs gap-0.5"
           >
             {availableLevels.map((lvl) => (
               <ToggleGroupItem
@@ -1746,6 +1734,30 @@ function CampaignsTableSection({
    ========================================================================= */
 
 function AllFieldsSection({ reportData }: { reportData: ParsedAdsReportData }) {
+  const { mapping, legacy } = reportData as ParsedAdsReportData & { mapping?: [string, string][]; legacy?: boolean }
+  if (mapping) return (
+    <Card className="overflow-hidden border-border bg-card shadow-sm">
+      <CardHeader>
+        <CardTitle className="text-base">All Fields</CardTitle>
+        <CardDescription className="text-xs">
+          {legacy ? 'Fields available in this saved report.' : 'Column mapping for the selected worksheet.'}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Table className="text-xs">
+          <TableHeader><TableRow>
+            <TableHead>{legacy ? 'Saved field' : 'Column in export'}</TableHead>
+            <TableHead>Report field</TableHead>
+          </TableRow></TableHeader>
+          <TableBody>
+            {mapping.map(([field, label], i) => (
+              <TableRow key={i}><TableCell>{field}</TableCell><TableCell>{label}</TableCell></TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  )
   const groups: Record<string, typeof META_FIELDS> = {}
   META_FIELDS.forEach((f) => {
     if (!groups[f.g]) groups[f.g] = []
@@ -1853,6 +1865,7 @@ function AllFieldsSection({ reportData }: { reportData: ParsedAdsReportData }) {
    ========================================================================= */
 
 function FunnelSvg({ stages, currency }: { stages: FunnelStage[]; currency: string }) {
+  const gradient = useId()
   const n = stages.length
   if (n < 2) return null
 
@@ -1886,7 +1899,7 @@ function FunnelSvg({ stages, currency }: { stages: FunnelStage[]; currency: stri
           aria-label="Conversion Funnel Ribbon"
         >
           <defs>
-            <linearGradient id="funnelGrad" x1="0" x2="1" y1="0" y2="0">
+            <linearGradient id={gradient} x1="0" x2="1" y1="0" y2="0">
               <stop offset="0%" stopColor="#14472C" />
               <stop offset="65%" stopColor="#2F8A55" />
               <stop offset="100%" stopColor="#C79A1E" />
@@ -1926,7 +1939,7 @@ function FunnelSvg({ stages, currency }: { stages: FunnelStage[]; currency: stri
           ))}
 
           {/* Ribbon Path */}
-          <path d={d} fill="url(#funnelGrad)" opacity={0.92} />
+          <path d={d} fill={`url(#${gradient})`} opacity={0.92} />
 
           {/* Cost and Step Conversion Rates */}
           {stages.map((s, j) => (
@@ -2038,7 +2051,7 @@ function KPICard({
       <CardContent className="p-3.5">
         <p className="text-[11px] text-muted-foreground font-semibold tracking-tight">{label}</p>
         <p
-          className={`text-xl sm:text-2xl font-black tracking-tight mt-1 truncate ${
+          className={`text-lg sm:text-2xl font-black tracking-tight mt-1 [overflow-wrap:anywhere] ${
             targetClass === 'good'
               ? 'text-emerald-600 dark:text-emerald-400'
               : targetClass === 'bad'
@@ -2052,7 +2065,7 @@ function KPICard({
         >
           {value}
         </p>
-        {sub && <p className="text-[10px] text-muted-foreground mt-0.5 truncate">{sub}</p>}
+        {sub && <p className="text-[10px] text-muted-foreground mt-0.5">{sub}</p>}
       </CardContent>
     </Card>
   )

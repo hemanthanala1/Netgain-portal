@@ -17,12 +17,19 @@ export async function adsFetch(url,init={},client=false) {
   if(!res.ok)throw Error((await res.json().catch(()=>null))?.error||'Unable to complete request. Please retry.')
   return res
 }
-export function UnifiedShowcase({reportId,clientView=false,compact=false}){
+export async function saveReportFile(url,clientView,type){
+  const res=await adsFetch(url,{},clientView)
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(await res.blob())
+  a.download=decodeURIComponent(res.headers.get('Content-Disposition')?.split("''")[1]||'Netgain.'+type)
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+export function UnifiedShowcase({reportId,clientView=false,compact=false,initialSheet=''}){
   const content=useRef(null)
   const [navigation,setNavigation]=useState({query:{},tab:'Overview'})
   const {query:q,tab}=navigation
   const [single,setSingle]=useState(true)
-  const [sheet,setSheet]=useState('')
+  const [sheet,setSheet]=useState(initialSheet)
   const [model,setModel]=useState(null),[revision,refresh]=useState(0)
   const [strategy,setStrategy]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState('')
   const [status,setStatus]=useState('')
@@ -42,11 +49,7 @@ export function UnifiedShowcase({reportId,clientView=false,compact=false}){
   async function download(type,id=''){
     setError('');setBusy('Preparing '+type.toUpperCase())
     try{
-      const res=await adsFetch(endpoint+'&export='+type+'&raw='+encodeURIComponent(id),{},clientView)
-      const a=document.createElement('a')
-      a.href=URL.createObjectURL(await res.blob())
-      a.download=decodeURIComponent(res.headers.get('Content-Disposition')?.split("''")[1]||'Netgain.'+type)
-      a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+      await saveReportFile(endpoint+'&export='+type+'&raw='+encodeURIComponent(id),clientView,type)
     }catch(e){setError(e.message)}finally{setBusy('')}
   }
   async function save(approve){

@@ -47,7 +47,7 @@ export const formatters = {
   },
   inr2: (v: number | null, cur: string = '\u20B9') =>
     v == null ? '\u2013' : `${cur}${formatAdaptiveDecimal(v)}`,
-  int: (v: number | null) => (v == null ? '\u2013' : nf0.format(Math.round(v))),
+  int: (v: number | null) => (v == null ? '\u2013' : Number.isInteger(v) ? nf0.format(v) : nf2.format(v)),
   pct: (v: number | null) => (v == null ? '\u2013' : `${nf2.format(v)}%`),
   dec: (v: number | null) => (v == null ? '\u2013' : nf2.format(v)),
   x: (v: number | null) => (v == null ? '\u2013' : `${nf2.format(v)}x`),
@@ -114,7 +114,7 @@ export function aggregateRows(
   })
 
   const sp = a.spend > 0
-  const cost = (count: number) => (sp && count > 0 ? a.spend / count : null)
+  const cost = (count: number) => (has?.spend !== false && count > 0 ? a.spend / count : null)
 
   const clicksLink = has?.clicksLink ? a.clicksLink : 0
   const clicksOut = has?.clicksOut ? a.clicksOut : 0
@@ -129,7 +129,7 @@ export function aggregateRows(
 
   a.ctr = a.clicks != null && a.impr > 0 ? (a.clicks / a.impr) * 100 : null
   a.cpc = a.clicks != null ? cost(a.clicks) : null
-  a.cpm = a.impr > 0 && sp ? (a.spend / a.impr) * 1000 : null
+  a.cpm = a.impr > 0 && has?.spend !== false ? (a.spend / a.impr) * 1000 : null
   a.cpl = a.leads > 0 ? cost(a.leads) : null
   a.cpr = a.results > 0 ? cost(a.results) : null
   a.cpp = a.purchases > 0 ? cost(a.purchases) : null

@@ -95,6 +95,13 @@ test('API authentication, publication, scoped downloads, draft visibility and ca
   single.parsed_data=ingest(campaign,single.file_name,{platform:'meta'},xlsx)
   reports.push(single)
   const path='id=campaign&viewer=client'
+  for (const id of ['private','foreign','inactive']) {
+    assert.equal((await call('id='+id+'&viewer=client&dashboard=1')).status,404)
+  }
+  const selected=await (await call(path+'&dashboard=1')).json()
+  assert.equal(selected.dashboard.values.length,1)
+  assert.equal(selected.dashboard.selected.canExport,true)
+  assert(!/private.csv|foreign.csv|public.csv|storage_path|parsed_data/.test(JSON.stringify(selected)))
   const data=await (await call(path+'&sections=1')).json()
   assert.equal(data.analysis.totals.results,2)
   assert.equal(data.analysis.totals.spend,20)
@@ -107,6 +114,7 @@ test('API authentication, publication, scoped downloads, draft visibility and ca
   assert.equal(file.Sheets['Executive Summary'].B14.v,data.analysis.totals.cpr)
   assert.equal(file.Sheets['Raw Data'].A3,undefined)
   single.published_to_client=false
+  assert.equal((await call(path+'&dashboard=1')).status,404)
   assert.equal((await call(path+'&export=analysis')).status,404)
   assert.equal((await call('id=foreign&viewer=client&export=analysis')).status,404)
   assert(state.audits.length>1)

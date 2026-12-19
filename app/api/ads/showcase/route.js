@@ -1,3 +1,4 @@
+import { dashboard } from '@/lib/ads/unified/dashboard.mjs'
 import { analyzeSheet } from '@/lib/ads/unified/analyzer.mjs'
 import { analysisWorkbook } from '@/lib/ads/unified/analysis-xlsx.mjs'
 import { brief } from '@/lib/ads/unified/pdf.mjs'
@@ -123,11 +124,20 @@ async function serve(request,edit){
     if(client?!auth.session?.clientId:!auth.user)return fail('Sign in required.',401)
     if(!db)return fail('Reporting unavailable.',503)
     if(q.from&&day(q.from)!==q.from||q.to&&day(q.to)!==q.to||q.from&&q.to&&q.from>q.to)return fail('Check the date range.')
-    let anchor=db.from('ads_reports').select('id,client_id,status,published_to_client,client:crm_clients(name,business)').eq('id',q.id).eq('status','active')
+    const single=!edit&&!q.export&&q.dashboard==='1'
+    const columns=single?'id,client_id,status,published_to_client,report_name,file_name,platform,period_start,period_end,created_at,currency,parsed_data':
+      'id,client_id,status,published_to_client,client:crm_clients(name,business)'
+    let anchor=db.from('ads_reports').select(columns).eq('id',q.id).eq('status','active')
     if(client)anchor=anchor.eq('client_id',auth.session.clientId).eq('published_to_client',true)
     const {data:record}=await anchor.maybeSingle()
     const clientId=client?auth.session.clientId:record?.client_id
     if(!clientId||!visible(record,clientId,client))return fail('Report unavailable.',404)
+    if(single){
+      const data=dashboard(legacy(record),q.sheet)
+      if(!data)return Response.json({dashboard:null},{headers})
+      if(Buffer.byteLength(JSON.stringify(data))>3900000)return Response.json({dashboard:null},{headers})
+      return Response.json({dashboard:data,title:record.report_name||record.file_name},{headers})
+    }
     const {records,documents}=await load(clientId,client)
     const anchorIndex=records.findIndex(r=>r.id===q.id)
     if(anchorIndex<0)return fail('Report unavailable.',404)
