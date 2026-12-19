@@ -42,7 +42,10 @@ const config: Config = {
   		}
   	},
   	extend: {
-      textColor: readableText,
+      textColor: {
+        ...readableText,
+        primary: { DEFAULT: 'hsl(var(--primary-ink) / <alpha-value>)' },
+      },
   		colors: {
   			border: 'hsl(var(--border))',
   			input: 'hsl(var(--input))',

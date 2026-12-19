@@ -1,6 +1,6 @@
 import {loadStoredTemplates,saveStoredTemplates} from '@/lib/document-templates/store'
 import {invalidateServerCachePrefix} from '@/lib/server-cache'
-import { settingsError } from '@/lib/workspace-settings'
+import { mergeCompanySettings, settingsError } from '@/lib/workspace-settings'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import fs from 'fs'
@@ -183,7 +183,7 @@ export async function POST(request: NextRequest) {
       existingComm=existingData?.comm||{}
       existingAi=existingData?.ai||{}
       existingPayment=existingData?.payment||{}
-      company={...existingData?.company,...company}
+      company=mergeCompanySettings(existingData?.company, company)
       bank={...existingData?.bank,...bank}
       founder={...existingData?.founder,...founder}
       docs={...existingData?.docs,...docs}
@@ -321,7 +321,7 @@ export async function POST(request: NextRequest) {
     const savedAt = new Date().toISOString()
     const merged = { 
       ...existing, 
-      company, 
+      company: mergeCompanySettings(existing.company, company),
       founder, 
       bank, 
       comm: processedComm, 

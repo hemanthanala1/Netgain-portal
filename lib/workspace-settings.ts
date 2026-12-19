@@ -27,9 +27,6 @@ export function paymentError(p:Section) {
 }
 
 export function settingsError({company:c={},docs:d={},payment:p={},storage:s={},ai={}}:Section) {
-  for(const field of ['primaryColor','secondaryColor','accentColor']) {
-    if(c[field] && !/^#[\da-f]{6}$/i.test(c[field])) return 'Brand colors need a six-digit hex value.'
-  }
   if (c.calBookingUrl) {
     try { if (new URL(c.calBookingUrl).protocol!=='https:') throw Error() }
     catch {return 'Enter a valid HTTPS booking URL.'}
@@ -82,16 +79,10 @@ export function auditCsv(rows:Section[]) {
   }).join(',')).join('\r\n')
 }
 
-export function brandTokens(company:Section) {
-  function hsl(color:string) {
-    if(!/^#[a-f0-9]{6}$/i.test(color)) return
-    const [r,g,b]=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255)
-    const hi=Math.max(r,g,b),lo=Math.min(r,g,b),delta=hi-lo,l=(hi+lo)/2
-    const h=!delta?0:hi===r?(g-b)/delta:hi===g?(b-r)/delta+2:(r-g)/delta+4
-    const s=delta?delta/(1-Math.abs(2*l-1)):0
-    const lum=[r,g,b].reduce((v,x,i)=>v+[.2126,.7152,.0722][i]*(x<=.04045?x/12.92:((x+.055)/1.055)**2.4),0)
-    return {css:Math.round((h*60+360)%360)+' '+Math.round(s*100)+'% '+Math.round(l*100)+'%',text:lum>.179?'0 0% 0%':'0 0% 100%'}
-  }
-  const primary=hsl(company.primaryColor), slate=hsl(company.secondaryColor)
-  return {primary,slate}
+// Keep previously saved colors for PDF rendering, but do not accept edits to
+// the retired workspace palette when a client saves company settings.
+export function mergeCompanySettings(existing: Section = {}, incoming: Section = {}) {
+  const editable = { ...incoming }
+  for (const key of ['primaryColor', 'secondaryColor', 'accentColor']) delete editable[key]
+  return { ...existing, ...editable }
 }
