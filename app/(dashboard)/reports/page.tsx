@@ -1,7 +1,7 @@
 'use client'
 import { useState, useEffect, useMemo, useRef, Suspense } from 'react'
 import Link from 'next/link'
-import { useSearchParams } from 'next/navigation'
+import { useSearchParams, useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -40,6 +40,7 @@ import { usePermissions } from '@/hooks/use-permissions'
 import { useCRMClients } from '@/hooks/use-crm-clients'
 import { UploadReportModal } from '@/components/ads/upload-report-modal'
 import type { AdsReportRecord } from '@/lib/ads/types'
+import { networks } from '@/lib/ads/unified/fields.mjs'
 import { formatters } from '@/lib/ads/aggregator'
 
 import {
@@ -85,6 +86,7 @@ function ReportHeader({ title, description, onExport }: { title: string; descrip
 
 function ReportsPageContent() {
   const searchParams = useSearchParams()
+  const router = useRouter()
   const urlTabParam = searchParams.get('tab')
   const [tabOverride, setTabOverride] = useState<{ param: string | null; value: string } | null>(null)
   const activeTab = tabOverride && tabOverride.param === urlTabParam ? tabOverride.value : (urlTabParam || 'revenue')
@@ -499,7 +501,7 @@ function ReportsPageContent() {
               onClick={() => loadPerformanceReports({ showErrorToast: true })}>
               <RefreshCw className={loadingPerf ? 'animate-spin' : ''} />
             </Button>
-            {canManageAds && <Button variant="outline" size="sm" onClick={() => setShowUploadModal(true)}><Upload />New report</Button>}
+            {canManageAds && <Button variant="outline" size="sm" onClick={() => setShowUploadModal(true)}><Upload />Analyze ad report</Button>}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
@@ -1094,9 +1096,7 @@ function ReportsPageContent() {
                     value: c.id, label: c.business ? c.name + ' (' + c.business + ')' : c.name,
                   })) },
                   { key: 'platform', label: 'Platform', options: [
-                    { label: 'Meta Ads', value: 'meta' }, { label: 'Google Ads', value: 'google' },
-                    { label: 'ChatGPT Ads', value: 'chatgpt' }, { label: 'LinkedIn Ads', value: 'linkedin' },
-                    { label: 'X Ads', value: 'x' }, { label: 'JioHotstar Ads', value: 'jiohotstar' },
+                    ...Object.entries(networks).map(([value, network]) => ({ value, label: network.name })),
                     { label: 'Mixed', value: 'mixed' },
                   ] },
                 ]}
@@ -1188,13 +1188,14 @@ function ReportsPageContent() {
         open={showUploadModal}
         onOpenChange={value=>{setShowUploadModal(value); if(!value)setReplaceSource(null)}}
         defaultClientId={perfClientFilter !== 'all' ? perfClientFilter : ''}
-        onSuccess={async (newReport) => {
+        onSuccess={async (newReport, single) => {
           if (newReport) {
             setPerfReports(prev => [newReport, ...prev.filter(r => r.id !== newReport.id && r.id !== replaceSource?.id)])
           }
           const { invalidateCache } = await import('@/lib/data-cache')
           invalidateCache('reports_perf')
-          loadPerformanceReports({ keepReport: newReport })
+          if (single && newReport?.id) router.push('/reports/' + encodeURIComponent(newReport.id))
+          else loadPerformanceReports({ keepReport: newReport })
         }}
       />
 

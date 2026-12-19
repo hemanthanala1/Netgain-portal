@@ -72,6 +72,8 @@ test('Reordered Google and LinkedIn exports, optional breakdowns, no conversions
   assert.equal(parse(google,'google').rows[0].m.videoViews,27)
   assert.equal(w.SheetNames.length,4)
   const linkedin='Creative name,Campaign name,Campaign group name,Start date,End date,Total spent (local currency),Currency,Clicks,Impressions,Leads\nAd,Trial,Group,2026-01-01,2026-01-05,50,EUR,10,100,2'
+  const fractional=verify(google.replace('0,2026','1.5,2026'),'source.csv','google')
+  assert.equal(fractional.a.totals.cpr,16)
   const l=verify(linkedin,'export.csv','linkedin').a
   assert.equal(l.sign,'€');assert.equal(l.sets.ad[0].name,'Ad');assert.equal(l.sets.group[0].name,'Group')
 })
@@ -97,3 +99,10 @@ for(const [i,spend,leads,cost] of [[0,41205.39,132,31578.24],[1,9563.80,28,7379.
     assert.equal(a.totals.results,leads);assert.equal(+a.primary.spend.toFixed(2),cost)
   })
 }
+
+if(process.env.ADS_FIXTURES)test('Unedited Google keyword CSV matches the export',()=>{
+  const {a}=verify(fs.readFileSync(process.env.ADS_FIXTURES+'/Search keyword.csv'),'Search keyword.csv','google')
+  assert.equal(+a.totals.spend.toFixed(2),1541.36)
+  assert.equal(a.totals.clicks,52)
+  assert.equal(a.totals.results,0)
+})

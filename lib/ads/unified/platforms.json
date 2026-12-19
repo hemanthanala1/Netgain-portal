@@ -24,12 +24,12 @@
   "networks":{
     "meta":{
       "name":"Meta Ads","names":["Meta","Facebook","Instagram"],
-      "signals":["Ad set name","Ad set ID","Reporting starts","ThruPlays","Publisher platform","CTR (all)","CPC (cost per link click)"],
+      "signals":[["Amount spent","Link clicks"],"Ad set name","Ad set ID","Reporting starts","ThruPlays","Publisher platform","CTR (all)","CPC (cost per link click)"],
       "aliases":{"campaign_name":["Campaign name"],"adset_name":["Adset name"],"amount_spent":["Amount spent"],"link_clicks":["Link clicks"],"linkCtr":["CTR (link click-through rate)"],"linkCpc":["CPC (cost per link click)"],"allCtr":["CTR (all)"],"conversions":["Conversions"]}
     },
     "google":{
       "name":"Google Ads","names":["Google","AdWords"],
-      "signals":["Search keyword","Auction insights","Audience segment","Click type","Search term","Ad group","Quality score","Asset group","Avg. CPC","Impr.","Conv. rate","Cost / conv."],
+      "signals":[["Cost","Clicks","Conversions"],"Search keyword","Auction insights","Audience segment","Click type","Search term","Ad group","Quality score","Asset group","Avg. CPC","Impr.","Conv. rate","Cost / conv."],
       "aliases":{"campaign_name":["Campaign"],"adset_name":["Ad group"],"amount_spent":["Cost"],"clicks":["Clicks"],"conversions":["Conversions","Conv."],"cpa":["Cost / conv."],"videoViews":["Views"],"impressions":["Impr."],"cpc":["Avg. CPC"]}
     },
     "linkedin":{

@@ -13,7 +13,7 @@ import {platforms} from '@/lib/ads/unified/fields.mjs'
 interface Props {
   open:boolean
   onOpenChange:(open:boolean)=>void
-  onSuccess:(report:any)=>void
+  onSuccess:(report:any,single:boolean)=>void
   replaceReport?:{id:string;name:string;clientId:string}|null
   defaultClientId?:string
 }
@@ -85,14 +85,14 @@ function Queue({onOpenChange,onSuccess,replaceReport:replace,defaultClientId}:Pr
     }
     try{
       await Promise.all([worker(),worker()])
-      if(saved.length)await onSuccess(saved[saved.length-1])
+      if(saved.length)await onSuccess(saved[saved.length-1],queue.length===1)
       if(save&&saved.length===queue.length)onOpenChange(false)
     }finally{working(false)}
   }
   const pending=items.filter(i=>i.status!=='Imported')
   const ready=pending.filter(i=>i.status==='Ready')
   return <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl" onEscapeKeyDown={e=>{if(busy)e.preventDefault()}} onInteractOutside={e=>{if(busy)e.preventDefault()}}>
-    <DialogHeader><DialogTitle>{replace?'Replace source':'Import advertising reports'}</DialogTitle>
+    <DialogHeader><DialogTitle>{replace?'Replace source':'Ad Report Analyzer'}</DialogTitle>
       <DialogDescription>CSV, TSV, TXT, XLS, XLSX or XLSM · Up to 50 MB and 50,000 records per file. All matching worksheets are checked.</DialogDescription></DialogHeader>
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="text-xs">Client<select className={selector} value={client} disabled={!!replace||busy||pending.length!==items.length} onChange={e=>setClient(e.target.value)}>
