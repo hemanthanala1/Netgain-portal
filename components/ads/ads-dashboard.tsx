@@ -159,9 +159,10 @@ function PerformanceDashboard({
   actions,
   platformLabel,
   sheetPicker,
+  sourceFields,
   downloadUrl,
   isSample = false
-}: AdsDashboardProps & { actions?: React.ReactNode; platformLabel?: string; sheetPicker?: React.ReactNode }) {
+}: AdsDashboardProps & { actions?: React.ReactNode; platformLabel?: string; sheetPicker?: React.ReactNode; sourceFields?: React.ReactNode }) {
   const { toast } = useToast()
   const [downloadingRaw, setDownloadingRaw] = useState(false)
   // Navigation & active view state
@@ -693,7 +694,13 @@ function PerformanceDashboard({
           currency={currency}
         />
       ) : (
-        <AllFieldsSection reportData={reportData} />
+        <div className="space-y-3">
+          {sourceFields}
+          {sourceFields ? <details className="rounded-xl border p-3">
+            <summary className="cursor-pointer font-medium">Saved column mapping</summary>
+            <AllFieldsSection reportData={reportData} />
+          </details> : <AllFieldsSection reportData={reportData} />}
+        </div>
       )}
     </div>
   )

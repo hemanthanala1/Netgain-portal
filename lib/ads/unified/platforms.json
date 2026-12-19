@@ -29,7 +29,7 @@
     },
     "google":{
       "name":"Google Ads","names":["Google","AdWords"],
-      "signals":[["Cost","Clicks","Conversions"],"Search keyword","Auction insights","Audience segment","Click type","Search term","Ad group","Quality score","Asset group","Avg. CPC","Impr.","Conv. rate","Cost / conv."],
+      "signals":["Search keyword","Auction insights","Audience segment","Click type","Search term","Ad group","Quality score","Asset group","Impr.","Conv. rate","Cost / conv."],
       "aliases":{"campaign_name":["Campaign"],"adset_name":["Ad group"],"amount_spent":["Cost"],"clicks":["Clicks"],"conversions":["Conversions","Conv."],"cpa":["Cost / conv."],"videoViews":["Views"],"impressions":["Impr."],"cpc":["Avg. CPC"]}
     },
     "linkedin":{

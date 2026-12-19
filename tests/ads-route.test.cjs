@@ -114,6 +114,13 @@ test('API authentication, publication, scoped downloads, draft visibility and ca
   assert.equal(selected.dashboard.values.length,1)
   assert.equal(selected.dashboard.selected.canExport,true)
   assert(!/private.csv|foreign.csv|public.csv|storage_path|parsed_data/.test(JSON.stringify(selected)))
+  const fieldRequest='&fieldsOnly=1&column=4'
+  const originalField=await (await call(path+fieldRequest)).json()
+  assert.equal(originalField.columns[4].title,'Link clicks')
+  assert.equal(originalField.rows[0].value,'12')
+  assert.equal((await call(path+'&fieldsOnly=1&column=999')).status,404)
+  assert.equal((await call('id=foreign&viewer=client'+fieldRequest)).status,404)
+  assert.equal((await call('id=private&viewer=client'+fieldRequest)).status,404)
   const data=await (await call(path+'&sections=1')).json()
   assert.equal(data.analysis.totals.results,2)
   assert.equal(data.analysis.totals.spend,20)
