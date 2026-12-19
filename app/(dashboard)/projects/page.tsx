@@ -1098,6 +1098,8 @@ function CampaignStrategyPageContent() {
   useEffect(() => {
     detailProjectIdRef.current = detailProject?.id || null
   }, [detailProject?.id])
+  const workspaceRequestRef = useRef(0)
+  const perfRequestRef = useRef(0)
   const workspaceRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Requirements Request Form States
@@ -1223,7 +1225,9 @@ function CampaignStrategyPageContent() {
   const fetchPerfReportsRef = useRef<(opts?: { showErrorToast?: boolean; keepReport?: AdsReportRecord | null }) => Promise<void> | void>(() => {})
 
   const fetchProjectWorkspaceData = async (projectId: string, options: { silent?: boolean } = {}) => {
-    if (!isSupabaseConfigured()) return
+    if (!isSupabaseConfigured() || detailProjectIdRef.current !== projectId) return
+    const request = ++workspaceRequestRef.current
+    const isCurrent = () => detailProjectIdRef.current === projectId && request === workspaceRequestRef.current
     if (!options.silent) setLoadingWorkspace(true)
     try {
       const [
@@ -1260,6 +1264,15 @@ function CampaignStrategyPageContent() {
         milestone_title: w.milestone_id ? (milestoneMap.get(w.milestone_id) || 'General') : (w.milestone_title || 'General')
       }))
 
+      let submissions = []
+      if (reqList.length) {
+        const { data } = await supabase.from('project_requirement_submissions').select('*')
+          .in('requirement_id', reqList.map((row: { id: string }) => row.id))
+          .order('submitted_at', { ascending: false })
+        submissions = data || []
+      }
+      if (!isCurrent()) return
+      setWorkspaceSubmissions(submissions)
       setWorkspaceRequirements(reqList)
       setWorkspaceFiles(files.data || [])
       setWorkspaceLinks(links.data || [])
@@ -1275,18 +1288,6 @@ function CampaignStrategyPageContent() {
         void fetchPerfReportsRef.current()
       }
 
-      if (reqList.length > 0) {
-        const reqIds = reqList.map((r: any) => r.id)
-        const { data: subs } = await supabase
-          .from('project_requirement_submissions')
-          .select('*')
-          .in('requirement_id', reqIds)
-          .order('submitted_at', { ascending: false })
-        setWorkspaceSubmissions(subs || [])
-      } else {
-        setWorkspaceSubmissions([])
-      }
-
       // Populate Realtime Execution Data from Database
       setExecutionMilestones(milestonesList)
       setExecutionTasks(hydratedTasks)
@@ -1296,6 +1297,7 @@ function CampaignStrategyPageContent() {
 
       setCachedData(`workspace_${projectId}`, {
         workspaceRequirements: reqList,
+        workspaceSubmissions: submissions,
         workspaceFiles: files.data || [],
         workspaceLinks: links.data || [],
         workspaceReports: liveReports,
@@ -1314,11 +1316,12 @@ function CampaignStrategyPageContent() {
     } catch (e) {
       console.error('Error fetching workspace data:', e)
     } finally {
-      if (!options.silent) setLoadingWorkspace(false)
+      if (isCurrent()) setLoadingWorkspace(false)
     }
   }
 
   const scheduleWorkspaceRefresh = (projectId: string) => {
+    if (detailProjectIdRef.current !== projectId) return
     if (workspaceRefreshTimerRef.current) {
       clearTimeout(workspaceRefreshTimerRef.current)
     }
@@ -1399,8 +1402,10 @@ function CampaignStrategyPageContent() {
         notes
       })
       const { data } = await supabase.from('project_activity_timeline').select('*').eq('project_id', projectId).order('created_at', { ascending: false })
-      setWorkspaceTimeline(data || [])
-      setExecutionTimeline(data || [])
+      if (detailProjectIdRef.current === projectId) {
+        setWorkspaceTimeline(data || [])
+        setExecutionTimeline(data || [])
+      }
     } catch (e) {
       console.error(e)
     }
@@ -1863,6 +1868,7 @@ function CampaignStrategyPageContent() {
   }, [perfReports, clientMatchedReports, perfReportScope])
 
   const fetchPerfReports = async (opts?: { showErrorToast?: boolean; keepReport?: AdsReportRecord | null }) => {
+    const request = ++perfRequestRef.current
     setLoadingPerfReports(true)
     try {
       const session = (await supabase.auth.getSession()).data.session
@@ -1876,6 +1882,7 @@ function CampaignStrategyPageContent() {
         cache: 'no-store'
       })
       const data = await res.json().catch(() => ({}))
+      if (request !== perfRequestRef.current) return
       if (res.ok) {
         const fetched: AdsReportRecord[] = Array.isArray(data.reports)
           ? Array.from(new Map((data.reports as AdsReportRecord[]).map(report => [report.id, report])).values())
@@ -1896,6 +1903,7 @@ function CampaignStrategyPageContent() {
         }
       }
     } catch (e: any) {
+      if (request !== perfRequestRef.current) return
       const msg = e?.message || 'Network error while fetching performance reports'
       setPerfReportsError(msg)
       console.error('Failed to fetch performance reports:', e)
@@ -1903,7 +1911,7 @@ function CampaignStrategyPageContent() {
         toast({ title: 'Sync Failed', description: msg, variant: 'destructive' })
       }
     } finally {
-      setLoadingPerfReports(false)
+      if (request === perfRequestRef.current) setLoadingPerfReports(false)
     }
   }
   useEffect(() => {
@@ -1934,9 +1942,7 @@ function CampaignStrategyPageContent() {
 
       setPerfReports(prev => prev.map(r => r.id === reportId ? { ...r, published_to_client: nextPublished } : r))
       invalidateCache('reports_perf')
-      if (selectedPerfReport && selectedPerfReport.id === reportId) {
-        setSelectedPerfReport(prev => prev ? { ...prev, published_to_client: nextPublished } : null)
-      }
+      setSelectedPerfReport(prev => prev?.id === reportId ? { ...prev, published_to_client: nextPublished } : prev)
     } catch (err: any) {
       toast({
         title: 'Update Failed',
@@ -1964,24 +1970,22 @@ function CampaignStrategyPageContent() {
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to delete report')
+        throw new Error(data.error || 'Failed to archive report')
       }
 
       deletedPerfIdsRef.current.add(targetId)
       toast({
-        title: '🗑️ Report Deleted',
-        description: `Successfully deleted ${targetName}`
+        title: 'Report archived',
+        description: `“${targetName}” is no longer visible to clients.`
       })
 
       setPerfReports(prev => prev.filter(r => r.id !== targetId))
       invalidateCache('reports_perf')
-      if (selectedPerfReport?.id === targetId) {
-        setSelectedPerfReport(null)
-      }
+      setSelectedPerfReport(prev => prev?.id === targetId ? null : prev)
       setDeletePerfTarget(null)
     } catch (err: any) {
       toast({
-        title: 'Delete Failed',
+        title: 'Archive failed',
         description: err.message,
         variant: 'destructive'
       })
@@ -1995,10 +1999,11 @@ function CampaignStrategyPageContent() {
     setDeletingManualReport(true)
     try {
       if (isSupabaseConfigured()) {
-        const { error } = await supabase.from('project_reports').delete().eq('id', reportId).eq('project_id', detailProject.id)
+        const { data, error } = await supabase.from('project_reports').delete().eq('id', reportId).eq('project_id', detailProject.id).select('id')
         if (error) throw error
+        if (!data?.length) throw new Error('The report was not deleted. Reload the workspace and try again.')
       }
-      setWorkspaceReports(prev => prev.filter(r => r.id !== reportId))
+      if (detailProjectIdRef.current === detailProject.id) setWorkspaceReports(prev => prev.filter(r => r.id !== reportId))
       if (detailProject) {
         const cached = getCachedData<any>(`workspace_${detailProject.id}`)
         if (cached) setCachedData(`workspace_${detailProject.id}`, { ...cached, workspaceReports: (cached.workspaceReports || []).filter((r: any) => r.id !== reportId) })
@@ -2546,19 +2551,30 @@ function CampaignStrategyPageContent() {
 
   const handleDelete = async () => {
     if (!deleteId) return
-    if (isSupabaseConfigured()) { await supabase.from('projects').delete().eq('id', deleteId) }
-    const updatedList = projects.filter(p => p.id !== deleteId)
-    setProjects(updatedList); setCachedData('projects', updatedList); invalidateCache('dashboard')
-    setDeleteId(null); toast({ title: 'Strategy Deleted' })
+    try {
+      if (isSupabaseConfigured()) {
+        const { data, error } = await supabase.from('projects').delete().eq('id', deleteId).select('id')
+        if (error) throw error
+        if (!data?.length) throw new Error('The project was not deleted. Reload the project list and try again.')
+      }
+      const updatedList = projects.filter(p => p.id !== deleteId)
+      setProjects(updatedList); setCachedData('projects', updatedList); invalidateCache('dashboard')
+      setDeleteId(null); toast({ title: 'Project deleted' })
+    } catch (error) {
+      toast({ title: 'Project could not be deleted', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' })
+    }
   }
 
 
   const openDetail = (p: Project, section?: 'workspace-reports') => {
+    detailProjectIdRef.current = p.id
+    ++workspaceRequestRef.current
     setDetailProject(p)
     if (p.businessDetails) setForm(p.businessDetails)
     setGeneratedPrompt(p.prompt || '')
     
     if (section) {
+      setProjectReportsTab('performance')
       if (viewRoleMode === 'employee') setViewRoleMode('admin')
       setActiveTab(section)
     } else if (viewRoleMode === 'client') {
@@ -2572,6 +2588,7 @@ function CampaignStrategyPageContent() {
     const cachedWorkspace = getCachedData<any>(`workspace_${p.id}`)
     if (cachedWorkspace) {
       setWorkspaceRequirements(cachedWorkspace.workspaceRequirements || [])
+      setWorkspaceSubmissions(cachedWorkspace.workspaceSubmissions || [])
       setWorkspaceFiles(cachedWorkspace.workspaceFiles || [])
       setWorkspaceLinks(cachedWorkspace.workspaceLinks || [])
       setWorkspaceReports(cachedWorkspace.workspaceReports || [])
@@ -2587,7 +2604,15 @@ function CampaignStrategyPageContent() {
       setExecutionAnnouncements(cachedWorkspace.executionAnnouncements || [])
       setLoadingWorkspace(false)
     } else {
-      // Clear prior project execution states
+      // Never show the previous project's data while this project loads.
+      setWorkspaceRequirements([])
+      setWorkspaceSubmissions([])
+      setWorkspaceFiles([])
+      setWorkspaceLinks([])
+      setWorkspaceReports([])
+      setWorkspaceTimeline([])
+      setWorkspaceApprovals([])
+      setLoadingWorkspace(isSupabaseConfigured())
       setExecutionMilestones([])
       setExecutionTasks([])
       setExecutionWorkLogs([])
@@ -2803,7 +2828,7 @@ function CampaignStrategyPageContent() {
       {/* Detail Dialog */}
 
       {/* ── DETAIL DIALOG ──────────────────────────────────────────────── */}
-      <Dialog open={!!detailProject} onOpenChange={open => { if (!open) { setDetailProject(null); setGeneratedPrompt('') } }}>
+      <Dialog open={!!detailProject} onOpenChange={open => { if (!open) { detailProjectIdRef.current = null; ++workspaceRequestRef.current; setDetailProject(null); setGeneratedPrompt('') } }}>
         <DialogContent className={workspaceStyles.workspaceDialog} aria-describedby={undefined}>
           <DialogHeader className={workspaceStyles.workspaceHeader}>
             <DialogTitle className="flex min-w-0 items-center gap-2 font-semibold leading-snug tracking-tight">
@@ -2812,6 +2837,7 @@ function CampaignStrategyPageContent() {
             </DialogTitle>
           </DialogHeader>
           <div ref={workspaceBody} className={workspaceStyles.workspaceBody}>
+            {loadingWorkspace && <span className="sr-only" role="status">Loading project workspace…</span>}
             <div className={workspaceStyles.roleBar}>
               <div className={workspaceStyles.roleControl}>
                 <span className="text-xs font-semibold text-muted-foreground">Role view</span>
@@ -3623,7 +3649,7 @@ function CampaignStrategyPageContent() {
                                 <span>Replace</span>
                               </Button>
 
-                              {/* Delete report */}
+                              {/* Archive report */}
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -3631,7 +3657,7 @@ function CampaignStrategyPageContent() {
                                 className="h-8 text-xs border-destructive/30 text-destructive hover:bg-destructive/10 gap-1.5"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
-                                <span>Delete</span>
+                                <span>Archive</span>
                               </Button>
                             </div>
                           </div>
@@ -5139,6 +5165,7 @@ function CampaignStrategyPageContent() {
         onSuccess={(newReport) => {
           if (newReport) {
             setPerfReportsError(null)
+            if (replacePerfTarget?.id && replacePerfTarget.id !== newReport.id) deletedPerfIdsRef.current.add(replacePerfTarget.id)
             setPerfReports(prev => [newReport, ...prev.filter(r => r.id !== newReport.id && r.id !== replacePerfTarget?.id)])
             const assignedToCurrentClient =
               (matchedClient?.id && newReport.client_id === matchedClient.id) ||
@@ -5152,9 +5179,7 @@ function CampaignStrategyPageContent() {
             }
           }
           fetchPerfReports({ keepReport: newReport })
-          if (replacePerfTarget && selectedPerfReport && selectedPerfReport.id === replacePerfTarget.id) {
-            setSelectedPerfReport(newReport || null)
-          }
+          if (replacePerfTarget) setSelectedPerfReport(prev => prev?.id === replacePerfTarget.id ? (newReport || null) : prev)
         }}
       />
 

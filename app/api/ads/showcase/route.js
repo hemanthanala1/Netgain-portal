@@ -125,31 +125,56 @@ async function serve(request,edit){
     if(!db)return fail('Reporting unavailable.',503)
     if(q.from&&day(q.from)!==q.from||q.to&&day(q.to)!==q.to||q.from&&q.to&&q.from>q.to)return fail('Check the date range.')
     const single=!edit&&!q.export&&q.dashboard==='1'
-    const columns=single?'id,client_id,status,published_to_client,report_name,file_name,platform,period_start,period_end,created_at,currency,parsed_data':
+    const worksheetExport=!edit&&q.export==='analysis'
+    const reportOnly=!edit&&q.reportOnly==='1'
+    if(reportOnly&&q.export&&q.export!=='xlsx')return fail('Invalid export format.')
+    const columns=single||reportOnly||worksheetExport?'id,client_id,status,published_to_client,report_name,file_name,platform,period_start,period_end,created_at,currency,parsed_data,updated_at,storage_path':
       'id,client_id,status,published_to_client,client:crm_clients(name,business)'
     let anchor=db.from('ads_reports').select(columns).eq('id',q.id).eq('status','active')
     if(client)anchor=anchor.eq('client_id',auth.session.clientId).eq('published_to_client',true)
-    const {data:record}=await anchor.maybeSingle()
+    const {data:record,error:anchorError}=await anchor.maybeSingle()
+    if(anchorError)throw anchorError
     const clientId=client?auth.session.clientId:record?.client_id
     if(!clientId||!visible(record,clientId,client))return fail('Report unavailable.',404)
     if(single){
       const data=dashboard(legacy(record),q.sheet)
-      if(!data)return Response.json({dashboard:null},{headers})
-      if(Buffer.byteLength(JSON.stringify(data))>3900000)return Response.json({dashboard:null},{headers})
+      if(!data)return Response.json({dashboard:null,title:record.report_name||record.file_name},{headers})
+      if(Buffer.byteLength(JSON.stringify(data))>3900000)return Response.json({dashboard:null,title:record.report_name||record.file_name},{headers})
       return Response.json({dashboard:data,title:record.report_name||record.file_name},{headers})
     }
-    const {records,documents}=await load(clientId,client)
-    const anchorIndex=records.findIndex(r=>r.id===q.id)
-    if(anchorIndex<0)return fail('Report unavailable.',404)
-    const source=records[anchorIndex],doc=documents[anchorIndex]
-    if(!edit&&q.export==='analysis'){
-      const result=await sourceAnalysis(doc,source,q,true)
+    // A single-report fallback must never blend other uploads for the same client.
+    if(reportOnly){
+      const doc=legacy(record)
+      const selectedSheet=q.sheet==null||q.sheet===''?null:Number(q.sheet)
+      if(selectedSheet!==null&&(!Number.isInteger(selectedSheet)||!doc.sheets[selectedSheet]))return fail('Worksheet unavailable.',404)
+      const selected=selectedSheet===null?doc:{...doc,rows:doc.rows.filter(row=>row.sheet===selectedSheet)}
+      const d=analyze([selected],q)
+      d.client=record.report_name||record.file_name
+      if(!q.export){
+        return Response.json({...renderSections(d,q,client,true),title:d.client,
+          names:d.sources.map(source=>source.name)}, {headers})
+      }
+      if(!d.sources.length)return fail('No rows match these filters.')
+      const bytes=workbook(d)
+      await recordAdsAudit('report_downloaded',q.id,clientId,{format:'xlsx',ids:[q.id]},auth.user||{id:clientId})
+      return new Response(new Blob([bytes]).stream(),{headers:{...headers,
+        'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition':"attachment; filename*=UTF-8''Netgain-Analyzed-"+d.from+'-'+d.to+'.xlsx'}})
+    }
+    if(worksheetExport){
+      let result
+      try{result=await sourceAnalysis(legacy(record),record,q,true)}
+      catch{return fail('The original worksheet is unavailable. Re-upload the original to export it.',409)}
       if(!result)return fail('Choose a campaign export with a single currency and platform.')
       const {a,bytes}=result
       await recordAdsAudit('report_downloaded',q.id,clientId,{format:'analysis',ids:[q.id],sheet:a.index},auth.user||{id:clientId})
       return new Response(new Blob([bytes]).stream(),{headers:{...headers,'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'Content-Disposition':"attachment; filename*=UTF-8''Netgain-Analyzed-"+a.from+'-'+a.to+'.xlsx'}})
     }
+    const {records,documents}=await load(clientId,client)
+    const anchorIndex=records.findIndex(r=>r.id===q.id)
+    if(anchorIndex<0)return fail('Report unavailable.',404)
+    const source=records[anchorIndex],doc=documents[anchorIndex]
     const d=summary(documents,records,q,clientId,client)
     d.client=record.client?.business||record.client?.name||'Campaigns'
     const {key,filters,ids,complete}=scope(d,q,documents)

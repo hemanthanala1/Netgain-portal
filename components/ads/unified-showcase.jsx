@@ -21,31 +21,37 @@ export async function saveReportFile(url,clientView,type){
   const res=await adsFetch(url,{},clientView)
   const a=document.createElement('a')
   a.href=URL.createObjectURL(await res.blob())
-  a.download=decodeURIComponent(res.headers.get('Content-Disposition')?.split("''")[1]||'Netgain.'+type)
+  const header=res.headers.get('Content-Disposition')||''
+  const filename=header.match(/filename\*=UTF-8''([^;]+)/i)?.[1]||header.match(/filename="?([^";]+)"?/i)?.[1]||'Netgain.'+type
+  try{a.download=decodeURIComponent(filename)}catch{a.download=filename}
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
-export function UnifiedShowcase({reportId,clientView=false,compact=false,initialSheet=''}){
+export function UnifiedShowcase({reportId,clientView=false,compact=false,initialSheet='',reportOnly=false,reportTitle='',downloadUrl=''}){
   const content=useRef(null)
   const [navigation,setNavigation]=useState({query:{},tab:'Overview'})
   const {query:q,tab}=navigation
   const [single,setSingle]=useState(true)
   const [sheet,setSheet]=useState(initialSheet)
-  const [model,setModel]=useState(null),[revision,refresh]=useState(0)
-  const [strategy,setStrategy]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState('')
+  const [response,setResponse]=useState(null),[revision,refresh]=useState(0)
+  const [strategy,setStrategy]=useState(''),[action,setBusy]=useState(''),[actionError,setError]=useState('')
   const [status,setStatus]=useState('')
-  const analyzing=single&&!!model?.analysis
-  const endpoint='/api/ads/showcase?'+new URLSearchParams({...q,sheet,id:reportId,sections:compact?'0':'1',compact:compact?'1':'0',viewer:clientView?'client':'admin'})
-  const reload=useCallback(()=>refresh(v=>v+1),[])
+  const tabs=reportOnly?reportTabs.slice(0,4):reportTabs
+  const endpoint='/api/ads/showcase?'+new URLSearchParams({...q,sheet,id:reportId,sections:compact?'0':'1',compact:compact?'1':'0',...(reportOnly?{reportOnly:'1'}:{}),viewer:clientView?'client':'admin'})
+  const key=endpoint+'#'+revision
+  const loading=response?.key!==key
+  const model=loading?null:response?.model
+  const busy=action||(loading?'Loading report':'')
+  const error=actionError||(!loading?response.error:'')
+  const analyzing=!reportOnly&&single&&!!model?.analysis
+  const reload=useCallback(()=>{setError('');refresh(v=>v+1)},[])
   useEffect(()=>{
     const controller=new AbortController()
-    setError('');setBusy('Loading report')
     adsFetch(endpoint,{signal:controller.signal},clientView).then(r=>r.json()).then(data=>{
       if(controller.signal.aborted)return
-      setModel(data);setStrategy(data.strategy)
-    }).catch(e=>{if(!controller.signal.aborted){setModel(null);setError(e.message)}})
-      .finally(()=>{if(!controller.signal.aborted)setBusy('')})
+      setResponse({key,model:data});setStrategy(data.strategy)
+    }).catch(e=>{if(!controller.signal.aborted)setResponse({key,error:e.message})})
     return ()=>controller.abort()
-  },[endpoint,revision,clientView])
+  },[endpoint,key,clientView])
   async function download(type,id=''){
     setError('');setBusy('Preparing '+type.toUpperCase())
     try{
@@ -72,7 +78,7 @@ export function UnifiedShowcase({reportId,clientView=false,compact=false,initial
     if(key==='tab')setSingle(value==='Analyzer')
     if(key==='tab'&&value==='Analyzer')return
     if(key!=='tab'&&strategy!==model.strategy&&!window.confirm('Discard unsaved strategy edits?'))return
-    setStatus('');setNavigation(old=>navigateReport(old,key,value))
+    setStatus('');setError('');setNavigation(old=>navigateReport(old,key,value))
   }
   // Native listener also covers selects inserted as server-rendered markup.
   useEffect(()=>{
@@ -86,9 +92,15 @@ export function UnifiedShowcase({reportId,clientView=false,compact=false,initial
   </div>
   return <div className="ar" aria-busy={!!busy}>
     <div className="flex items-center justify-between gap-3 flex-wrap">
-      <h2 className="text-xl font-semibold">{model?.client}</h2>
+      <h2 className="min-w-0 break-words text-xl font-semibold">{reportOnly?(model?.title||reportTitle):model?.client}</h2>
       <div className="ar-tools">
-        {analyzing?<Button disabled={!!busy} onClick={()=>download('analysis')}><Download className="size-4"/>Download Analyzed Report</Button>:['zip','xlsx','pdf'].map((type,i)=><Button key={type} variant="outline" size="sm"
+        {reportOnly?<>{downloadUrl&&<Button size="sm" variant="outline" disabled={!!busy} onClick={async()=>{
+          setError('');setBusy('Downloading original')
+          try{await saveReportFile(downloadUrl,clientView,'xlsx')}catch(e){setError(e.message)}finally{setBusy('')}
+        }}><Download className="size-4"/>Download Raw</Button>}
+          <Button size="sm" disabled={!!busy||!model?.names.length} onClick={()=>download('xlsx')}>
+            <Download className="size-4"/>Download Analyzed Report
+          </Button></>:analyzing?<Button disabled={!!busy} onClick={()=>download('analysis')}><Download className="size-4"/>Download Analyzed Report</Button>:['zip','xlsx','pdf'].map((type,i)=><Button key={type} variant="outline" size="sm"
           disabled={!!busy||!model?.names.length||(!i&&!model.complete)}
           title={!i&&!model?.complete?'Clear filters to download entire originals':undefined}
           onClick={()=>download(type)}><Download className="size-4"/>{['Raw files · ZIP','Combined Excel','PDF summary'][i]}</Button>)}
@@ -106,7 +118,7 @@ export function UnifiedShowcase({reportId,clientView=false,compact=false,initial
       }} ref={content}>
         {!analyzing&&<div dangerouslySetInnerHTML={{__html:model.controls}}/>}
         <nav aria-label="Report sections">
-          {(model.analysis?['Analyzer',...reportTabs]:reportTabs).map(name=><button type="button" key={name} data-k="tab" data-v={name}
+          {(model.analysis&&!reportOnly?['Analyzer',...tabs]:tabs).map(name=><button type="button" key={name} data-k="tab" data-v={name}
             aria-pressed={name===(analyzing?'Analyzer':tab)}>{name}</button>)}
         </nav>
         {model.analysisError&&<p role="alert">{model.analysisError}</p>}

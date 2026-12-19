@@ -30,7 +30,6 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
-  Sparkles,
   Info,
   Calendar,
   Eye,
@@ -65,7 +64,6 @@ import {
   buildFunnelStages,
   compareDimensionLabels,
   formatters,
-  generateInsights,
   getEfficiencyMetric,
   getTargetClass,
   groupRowsBy,
@@ -290,21 +288,12 @@ function PerformanceDashboard({
 
   // Funnel stages
   const funnelStages = useMemo(() => {
-    return buildFunnelStages(filteredTotal, reportData.has)
+    // An ad platform's generic results can represent unrelated events (e.g. reach).
+    // Only compare link clicks with impressions; keep outcomes as separate KPIs.
+    return reportData.has.clicksLink && (filteredTotal.clicks ?? 0) <= filteredTotal.impr
+      ? buildFunnelStages(filteredTotal, { ...reportData.has, results: false, leads: false, purchases: false, lpv: false })
+      : []
   }, [filteredTotal, reportData.has])
-
-  // Rule-based insights
-  const insights = useMemo(() => {
-    return generateInsights(
-      filteredRows,
-      filteredTotal,
-      eff,
-      reportData.dim,
-      reportData.has,
-      target,
-      currency
-    )
-  }, [filteredRows, filteredTotal, eff, reportData.dim, reportData.has, target, currency])
 
   // Reporting period text
   const periodSubtitle = useMemo(() => {
@@ -665,7 +654,6 @@ function PerformanceDashboard({
           dim={reportData.dim}
           eff={eff}
           funnelStages={funnelStages}
-          insights={insights}
           target={target}
           currency={currency}
         />
@@ -722,7 +710,6 @@ function OverviewSection({
   dim,
   eff,
   funnelStages,
-  insights,
   target,
   currency
 }: {
@@ -732,7 +719,6 @@ function OverviewSection({
   dim: any
   eff: EfficiencyMetric | null
   funnelStages: FunnelStage[]
-  insights: any[]
   target: TargetRange
   currency: string
 }) {
@@ -816,13 +802,13 @@ function OverviewSection({
         <Card className="border-border bg-card shadow-sm overflow-hidden">
           <CardHeader className="pb-2">
             <CardTitle className="text-base font-bold flex flex-wrap gap-2 items-center justify-between">
-              <span>Performance Conversion Funnel</span>
+              <span>Impressions to Link Clicks</span>
               <span className="text-xs font-normal text-muted-foreground">
                 {funnelStages.map((s) => s.label).join(' → ')}
               </span>
             </CardTitle>
             <CardDescription className="text-xs">
-              Compare volume, cost and conversion rates at each stage.
+              Compare reported impressions, link clicks and click-through rate.
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-2">
@@ -1118,10 +1104,10 @@ function OverviewSection({
         </Card>
       )}
 
-      {/* ── Two Column Bottom Section: Budget Breakdown & Rule Insights ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      {/* Budget breakdown */}
+      <div className="grid grid-cols-1 gap-6">
         {/* Budget by Campaign / Day */}
-        <Card className="lg:col-span-7 border-border bg-card shadow-sm">
+        <Card className="border-border bg-card shadow-sm">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-bold flex items-center justify-between">
               <span>{lvl === 'date' ? 'Top Spend Days' : `Budget by ${activeDef ? activeDef.label : 'Campaign'}`}</span>
@@ -1170,48 +1156,7 @@ function OverviewSection({
           </CardContent>
         </Card>
 
-        {/* Rule-Based Insights */}
-        <Card className="lg:col-span-5 border-border bg-card shadow-sm">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-bold flex items-center gap-2 text-foreground">
-              <Sparkles className="h-4 w-4 text-amber-500" /> What the Numbers Say
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Automated heuristics derived from source spend and conversion patterns.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="pt-1">
-            {insights.length === 0 ? (
-              <p className="text-xs text-muted-foreground py-6 text-center">
-                No major outliers found in the current filtered slice.
-              </p>
-            ) : (
-              <ul className="space-y-3">
-                {insights.map((ins, idx) => (
-                  <li
-                    key={idx}
-                    className={`p-3 rounded-lg text-xs leading-relaxed border-l-4 ${
-                      ins.type === 'bad'
-                        ? 'border-l-red-500 bg-red-500/5 text-foreground'
-                        : ins.type === 'warn'
-                        ? 'border-l-amber-500 bg-amber-500/5 text-foreground'
-                        : ins.type === 'good'
-                        ? 'border-l-emerald-500 bg-emerald-500/5 text-foreground'
-                        : 'border-l-blue-500 bg-blue-500/5 text-foreground'
-                    }`}
-                  >
-                    {String(ins.html).split(/<\/?b>/).map((part, i) =>
-                      i % 2 ? <strong key={i}>{part}</strong> : part
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="text-[10px] text-muted-foreground mt-4 pt-3 border-t border-border/50">
-              Groups representing under 2% to 5% of spend are excluded to avoid statistical anomalies.
-            </p>
-          </CardContent>
-        </Card>
+
       </div>
     </div>
   )
