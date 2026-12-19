@@ -127,3 +127,13 @@
 @container (max-width:300px){
  .ar .ar-filters{grid-template-columns:minmax(0,1fr)}
 }
+.ar .ana-legend,.ar .ana-legend span,.ana-bar{display:flex;align-items:center;gap:8px}
+.ar .ana-legend{gap:16px;flex-wrap:wrap;font-size:12px;margin:8px 0 14px}
+.ana-legend i{width:9px;height:9px;border-radius:50%}
+.ana-row{padding:10px 0;border-top:1px solid var(--line);font-size:13px}
+.ana-bar>div{flex:1;background:var(--soft);height:7px;border-radius:6px}
+.ana-bar i{height:100%;border-radius:inherit;display:block}
+.ana-bar span{min-width:100px;text-align:right;font-size:12px}
+.ana-s0{background:var(--accentInk)}
+.ana-s1{background:#798ee8}
+.ar .ar-tools b{overflow-wrap:anywhere}

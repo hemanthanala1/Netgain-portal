@@ -1,0 +1,55 @@
+{
+  "fields": {
+    "campaign_name":["campaign","Campaign name","Campaign"],
+    "adset_name":["group","Ad set name","Ad set","Ad group","Ad group name"],
+    "ad_name":["ad","Ad name","Ad"],
+    "age":["age","Age","Age group","Age bracket"],
+    "gender":["gender","Gender","Sex"],
+    "reach":["reach","Reach","Unique users"],
+    "impressions":["impressions","Impressions","Impr."],
+    "frequency":["frequency","Frequency","Avg. impr. freq. per user"],
+    "result_type":["indicator","Result type","Result indicator","Conversion action type"],
+    "results":["results","Results"],
+    "amount_spent":["spend","Amount spent","Cost","Spend","Total spent","Ad spend"],
+    "cost_per_result":["cpr","Cost per result"],
+    "link_clicks":["linkClicks","Link clicks"],
+    "ctr":["ctr","CTR","Click-through rate"],
+    "cpc":["cpc","CPC","Average CPC"],
+    "cpm":["cpm","CPM","Average CPM"],
+    "cost_per_result_specific":["cpl","Cost per lead"],
+    "reporting_start":["start","Reporting starts","Reporting start","Start date"],
+    "reporting_end":["end","Reporting ends","Reporting end","End date"]
+  },
+  "required":["campaign_name","amount_spent"],
+  "networks":{
+    "meta":{
+      "name":"Meta Ads","names":["Meta","Facebook","Instagram"],
+      "signals":["Ad set name","Ad set ID","Reporting starts","ThruPlays","Publisher platform","CTR (all)","CPC (cost per link click)"],
+      "aliases":{"campaign_name":["Campaign name"],"adset_name":["Adset name"],"amount_spent":["Amount spent"],"link_clicks":["Link clicks"],"linkCtr":["CTR (link click-through rate)"],"linkCpc":["CPC (cost per link click)"],"allCtr":["CTR (all)"],"conversions":["Conversions"]}
+    },
+    "google":{
+      "name":"Google Ads","names":["Google","AdWords"],
+      "signals":["Search keyword","Auction insights","Audience segment","Click type","Search term","Ad group","Quality score","Asset group","Avg. CPC","Impr.","Conv. rate","Cost / conv."],
+      "aliases":{"campaign_name":["Campaign"],"adset_name":["Ad group"],"amount_spent":["Cost"],"clicks":["Clicks"],"conversions":["Conversions","Conv."],"cpa":["Cost / conv."],"videoViews":["Views"],"impressions":["Impr."],"cpc":["Avg. CPC"]}
+    },
+    "linkedin":{
+      "name":"LinkedIn Ads","names":["LinkedIn"],
+      "signals":["Campaign group name","Job function","Job seniority","Audience penetration","Lead gen form","Total spent (local currency)","Creative name","LinkedIn clicks"],
+      "aliases":{"campaign_name":["Campaign name"],"adset_name":["Campaign group name"],"ad_name":["Creative name"],"amount_spent":["Total spent","Total spent (local currency)","Cost in local currency"],"clicks":["Clicks"],"company":["Company"],"leads":["Leads","Lead gen form submissions"],"ctr":["Click through rate"],"date":["Start date (in UTC)"]}
+    },
+    "chatgpt":{
+      "name":"ChatGPT Ads","names":["ChatGPT","OpenAI"],"provisional":true,
+      "signals":["Order created sales","Ad event time","Conversion event time"],
+      "aliases":{"amount_spent":["Total spend"],"adset_name":["Ad group name"],"orders":["Orders created"]}
+    },
+    "x":{
+      "name":"X Ads","names":["Twitter","X"],"signals":["Promoted post","Billed engagements","Reposts","Promoted tweet ID"],
+      "aliases":{"post":["Promoted tweet ID"],"ad_name":["Promoted tweet","Post text"],"link_clicks":["URL clicks"],"amount_spent":["Billed charge"]}
+    },
+    "jiohotstar":{
+      "name":"JioHotstar Ads","names":["JioHotstar","Hotstar","Jio Cinema"],"provisional":true,
+      "signals":["JioHotstar","Hotstar","Jio Cinema"],
+      "aliases":{"publisher":["Platform"],"ad_name":["Creative title"],"amount_spent":["Media cost"],"impressions":["Delivered impressions"]}
+    }
+  }
+}

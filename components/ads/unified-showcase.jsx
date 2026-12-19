@@ -5,6 +5,7 @@ import {resolvePortalAuth} from '@/lib/download-helper'
 import {Button} from '@/components/ui/button'
 import {Download,Loader2} from '@/components/ui/icons'
 import {navigateReport,reportTabs} from '@/lib/ads/unified/view.mjs'
+import {SourceAnalysis} from './source-analysis'
 import './showcase.css'
 
 export async function adsFetch(url,init={},client=false) {
@@ -20,10 +21,13 @@ export function UnifiedShowcase({reportId,clientView=false,compact=false}){
   const content=useRef(null)
   const [navigation,setNavigation]=useState({query:{},tab:'Overview'})
   const {query:q,tab}=navigation
+  const [single,setSingle]=useState(true)
+  const [sheet,setSheet]=useState('')
   const [model,setModel]=useState(null),[revision,refresh]=useState(0)
   const [strategy,setStrategy]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState('')
   const [status,setStatus]=useState('')
-  const endpoint='/api/ads/showcase?'+new URLSearchParams({...q,id:reportId,sections:compact?'0':'1',compact:compact?'1':'0',viewer:clientView?'client':'admin'})
+  const analyzing=single&&!!model?.analysis
+  const endpoint='/api/ads/showcase?'+new URLSearchParams({...q,sheet,id:reportId,sections:compact?'0':'1',compact:compact?'1':'0',viewer:clientView?'client':'admin'})
   const reload=useCallback(()=>refresh(v=>v+1),[])
   useEffect(()=>{
     const controller=new AbortController()
@@ -62,6 +66,8 @@ export function UnifiedShowcase({reportId,clientView=false,compact=false}){
       return
     }
     if(key==='raw')return download('raw',value)
+    if(key==='tab')setSingle(value==='Analyzer')
+    if(key==='tab'&&value==='Analyzer')return
     if(key!=='tab'&&strategy!==model.strategy&&!window.confirm('Discard unsaved strategy edits?'))return
     setStatus('');setNavigation(old=>navigateReport(old,key,value))
   }
@@ -79,10 +85,10 @@ export function UnifiedShowcase({reportId,clientView=false,compact=false}){
     <div className="flex items-center justify-between gap-3 flex-wrap">
       <h2 className="text-xl font-semibold">{model?.client}</h2>
       <div className="ar-tools">
-        {['zip','xlsx','pdf'].map((type,i)=><Button key={type} variant="outline" size="sm"
+        {analyzing?<Button disabled={!!busy} onClick={()=>download('analysis')}><Download className="size-4"/>Download Analyzed Report</Button>:['zip','xlsx','pdf'].map((type,i)=><Button key={type} variant="outline" size="sm"
           disabled={!!busy||!model?.names.length||(!i&&!model.complete)}
           title={!i&&!model?.complete?'Clear filters to download entire originals':undefined}
-          onClick={()=>download(type)}><Download className="size-4"/>{['Raw files · ZIP','Analysed Excel','PDF summary'][i]}</Button>)}
+          onClick={()=>download(type)}><Download className="size-4"/>{['Raw files · ZIP','Combined Excel','PDF summary'][i]}</Button>)}
       </div>
     </div>
     {busy&&<p role="status"><Loader2 className="inline size-4 animate-spin"/> {busy}…</p>}
@@ -95,14 +101,17 @@ export function UnifiedShowcase({reportId,clientView=false,compact=false}){
         const el=e.target.closest('button[data-k]')
         if(el)update(el.dataset.k,el.dataset.v)
       }} ref={content}>
-        <div dangerouslySetInnerHTML={{__html:model.controls}}/>
+        {!analyzing&&<div dangerouslySetInnerHTML={{__html:model.controls}}/>}
         <nav aria-label="Report sections">
-          {reportTabs.map(name=><button type="button" key={name} data-k="tab" data-v={name}
-            aria-pressed={name===tab}>{name}</button>)}
+          {(model.analysis?['Analyzer',...reportTabs]:reportTabs).map(name=><button type="button" key={name} data-k="tab" data-v={name}
+            aria-pressed={name===(analyzing?'Analyzer':tab)}>{name}</button>)}
         </nav>
-        <div key={tab} dangerouslySetInnerHTML={{__html:model.panels[tab]}}/>
+        {model.analysisError&&<p role="alert">{model.analysisError}</p>}
+        {analyzing?<SourceAnalysis key={model.analysis.file+model.analysis.index} a={model.analysis}
+          onSheet={value=>{if(strategy===model.strategy||window.confirm('Discard unsaved strategy edits?'))setSheet(value)}}/>:
+          <div key={tab} dangerouslySetInnerHTML={{__html:model.panels[tab]}}/>}
       </div>
-      {model.canPublish&&!clientView&&tab==='Insights'&&model.names.length>0&&<section className="ar-panel">
+      {!analyzing&&model.canPublish&&!clientView&&tab==='Insights'&&model.names.length>0&&<section className="ar-panel">
         <h3>Next period strategy</h3>
         <p>{model.approved?'Approved plan':'Draft for review'} · Publishing makes every selected original available to this client.</p>
         <textarea aria-label="Next period strategy" rows={10} maxLength={6000} value={strategy} onChange={e=>setStrategy(e.target.value)}/>

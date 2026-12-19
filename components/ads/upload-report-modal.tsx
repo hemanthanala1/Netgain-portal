@@ -97,9 +97,9 @@ function Queue({onOpenChange,onSuccess,replaceReport:replace,defaultClientId}:Pr
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="text-xs">Client<select className={selector} value={client} disabled={!!replace||busy||pending.length!==items.length} onChange={e=>setClient(e.target.value)}>
         <option value="">Choose client</option>{clients.map(c=><option key={c.id} value={c.id}>{c.name} {c.business}</option>)}</select></label>
-      <label className="text-xs">Platform for new files<select className={selector} disabled={busy} value={platform} onChange={e=>choose(e.target.value)}>{choices}</select></label>
+      <label className="text-xs">Ad platform<select className={selector} disabled={busy} value={platform} onChange={e=>choose(e.target.value)}>{choices}</select></label>
     </div>
-    <UploadPicker label="Choose files" description="Drop exports here to review" spreadsheet fullWidth busy={busy} busyLabel="Processing files…" count={items.length}
+    <UploadPicker label="Choose files" description="Upload an original Ads Manager CSV or Excel file" spreadsheet fullWidth busy={busy} busyLabel="Processing files…" count={items.length}
       multiple={!replace} accept=".csv,.tsv,.txt,.xls,.xlsx,.xlsm" onPick={files=>{
         const added=files.slice(0,replace?1:undefined).map(file=>({file,id:crypto.randomUUID(),status:'Queued',params:{platform,reportName:replace?.name||file.name}}))
         set(old=>replace?added:[...old,...added]);void run(added)
@@ -120,7 +120,7 @@ function Queue({onOpenChange,onSuccess,replaceReport:replace,defaultClientId}:Pr
             {input('reportName','Report name')}
             <label>Platform<select className={selector} value={item.params.platform} onChange={e=>edit(item,'platform',e.target.value)}>{choices}</select></label>
             {input('account','Account override')}{input('timezone','Time zone override')}
-            {input('start','Missing start','date')}{input('end','Missing end','date')}
+            {(!p||p.missing.includes('period'))&&<>{input('start','Missing start','date')}{input('end','Missing end','date')}</>}
             {input('currency','Currency code')}
             <label>Date order<select className={selector} value={item.params.order||''} onChange={e=>edit(item,'order',e.target.value)}><option value="">Automatic</option><option value="dmy">Day first</option><option value="mdy">Month first</option></select></label>
           </div>

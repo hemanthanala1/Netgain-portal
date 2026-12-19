@@ -1,10 +1,12 @@
+import { analyzeSheet } from '@/lib/ads/unified/analyzer.mjs'
+import { analysisWorkbook } from '@/lib/ads/unified/analysis-xlsx.mjs'
 import { brief } from '@/lib/ads/unified/pdf.mjs'
 import { readFile } from 'node:fs/promises'
 import { authenticateClientRequest, authenticateStaffRequest, supabaseAdmin as db } from '@/lib/ads/server-guard'
 import { getReportFileBuffer } from '@/lib/ads/storage'
 import { recordAdsAudit } from '@/lib/ads/report-store'
 import { analyze, legacy } from '@/lib/ads/unified/analytics.mjs'
-import { day, fingerprint } from '@/lib/ads/unified/import.mjs'
+import { day, fingerprint, ingest, readSheets } from '@/lib/ads/unified/import.mjs'
 import { scope, visible } from '@/lib/ads/unified/scope.mjs'
 import { archive, workbook, paper } from '@/lib/ads/unified/export.mjs'
 import { plan } from '@/lib/ads/unified/model.mjs'
@@ -30,7 +32,7 @@ function summary(documents,records,q,clientId,client){
 async function load(clientId,client){
   const records=[]
   for(let start=0;;start+=200){
-    let req=db.from('ads_reports').select('id,client_id,created_at,updated_at,status,published_to_client,file_name,file_size_bytes,storage_path')
+    let req=db.from('ads_reports').select('id,client_id,created_at,updated_at,status,published_to_client,report_name,file_name,file_size_bytes,storage_path')
       .eq('client_id',clientId).eq('status','active').order('id')
     if(client)req=req.eq('published_to_client',true)
     const {data,error}=await req.range(start,start+199)
@@ -81,6 +83,36 @@ async function pdf(d){
     return await page.pdf({format:'A4',printBackground:true,preferCSSPageSize:true})
   }finally{await browser.close()}
 }
+// Analyze only the file opened by the viewer. The combined tabs intentionally
+// have a wider scope and must never determine the rows in a single-source XLSX.
+async function sourceAnalysis(doc,record,q,download){
+  let bytes,source=doc
+  const historical=doc.sheets[0]?.sheet==='Legacy import'
+  if(historical||download){
+    const file=await getReportFileBuffer(record.storage_path)
+    bytes=file.buffer
+    if(!bytes||doc.fingerprint&&fingerprint(bytes)!==doc.fingerprint)throw Error('Original unavailable')
+  }
+  if(historical){
+    const XLSX=await import('xlsx')
+    const currency=doc.rows[0]?.currency
+    source=ingest(bytes,doc.name,{platform:doc.platform,currency:/^[A-Z]{3}$/.test(currency)?currency:''},XLSX)
+    if(source.missing.length)return null
+  }
+  const options=source.sheets.flatMap((s,i)=>{
+    const keys=new Set(s.cols.map(c=>c.id))
+    return keys.has('campaign')&&keys.has('spend')&&!s.cols.some(c=>c.date)?[{i,name:s.sheet}]:[]
+  })
+  const selected=q.sheet?options.find(x=>x.i===Number(q.sheet)):options[0]
+  if(!selected)return null
+  const a=analyzeSheet(source,selected.i)
+  if(!a)return null
+  if(!download)return {...a,options,findings:a.findings.map(f=>f.text)}
+  const XLSX=await import('xlsx')
+  const table=readSheets(bytes,doc.name,XLSX,true).find(([name])=>name===selected.name)?.[1]
+  if(!table||!source.sheets[selected.i].header)throw Error('Missing source sheet')
+  return {a,bytes:analysisWorkbook(a,source,table,record.report_name||doc.name)}
+}
 async function serve(request,edit){
   try{
     const q=Object.fromEntries(new URL(request.url).searchParams)
@@ -97,6 +129,17 @@ async function serve(request,edit){
     const clientId=client?auth.session.clientId:record?.client_id
     if(!clientId||!visible(record,clientId,client))return fail('Report unavailable.',404)
     const {records,documents}=await load(clientId,client)
+    const anchorIndex=records.findIndex(r=>r.id===q.id)
+    if(anchorIndex<0)return fail('Report unavailable.',404)
+    const source=records[anchorIndex],doc=documents[anchorIndex]
+    if(!edit&&q.export==='analysis'){
+      const result=await sourceAnalysis(doc,source,q,true)
+      if(!result)return fail('Choose a campaign export with a single currency and platform.')
+      const {a,bytes}=result
+      await recordAdsAudit('report_downloaded',q.id,clientId,{format:'analysis',ids:[q.id],sheet:a.index},auth.user||{id:clientId})
+      return new Response(new Blob([bytes]).stream(),{headers:{...headers,'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition':"attachment; filename*=UTF-8''Netgain-Analyzed-"+a.from+'-'+a.to+'.xlsx'}})
+    }
     const d=summary(documents,records,q,clientId,client)
     d.client=record.client?.business||record.client?.name||'Campaigns'
     const {key,filters,ids,complete}=scope(d,q,documents)
@@ -126,7 +169,12 @@ async function serve(request,edit){
     if(!q.export){
       // Send only rendered, authorized panels. Keep raw rows on the server.
       const view=q.sections==='1'&&q.compact!=='1'?renderSections(d,q,client):{html:render(d,q,client)}
-      return Response.json({...view,canPublish:!client&&auth.user.permissions.some(p=>['all','ads','ads:create'].includes(p)),
+      let analysis=null,analysisError=''
+      if(view.panels){
+        try{analysis=await sourceAnalysis(doc,source,q,false)}
+        catch{analysisError='Could not read this original. Check the source or replace it with a fresh export.'}
+      }
+      return Response.json({...view,analysis,analysisError,canPublish:!client&&auth.user.permissions.some(p=>['all','ads','ads:create'].includes(p)),
         scope:key,complete,strategy:d.strategy,approved:latest?.approved,names:d.sources.map(s=>s.name),client:d.client},{headers})
     }
     if(!ids.length)return fail('No sources selected.')

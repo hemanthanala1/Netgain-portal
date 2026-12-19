@@ -4,7 +4,9 @@ const assert=require('node:assert/strict')
 const {registerHooks}=require('node:module')
 const {pathToFileURL}=require('node:url')
 const {resolve}=require('node:path')
-const {fingerprint}=require('../lib/ads/unified/import.mjs')
+const {ingest,fingerprint}=require('../lib/ads/unified/import.mjs')
+const xlsx=require(process.env.ADS_XLSX||'xlsx')
+const campaign=Buffer.from('Campaign name,Ad set name,Amount spent (INR),Impressions,Link clicks,Results,Result type,Reporting starts,Reporting ends\nLaunch,A,20,300,12,2,Leads,2026-08-04,2026-08-11')
 const state={user:'founder',client:'A',audits:[],editions:[]}
 function report(id,client,publish,amount){
   const body=Buffer.from('bytes '+id)
@@ -33,15 +35,16 @@ const db={
 }
 const denied={errorResponse:Response.json({error:'denied'},{status:403})}
 globalThis.__adsMocks={
- supabaseAdmin:db,
+ xlsx,supabaseAdmin:db,
  authenticateClientRequest:async()=>state.client?{session:{clientId:state.client}}:denied,
  authenticateStaffRequest:async(_,perm)=>state.user==='founder'||state.user==='reader'&&perm==='ads:read'?{user:{id:state.user,permissions:state.user==='reader'?['ads:read']:['all']}}:denied,
  recordAdsAudit:async(...args)=>state.audits.push(args),
- getReportFileBuffer:async id=>({buffer:Buffer.from('bytes '+id)})
+ getReportFileBuffer:async id=>({buffer:id==='campaign'?campaign:Buffer.from('bytes '+id)})
 }
 test('API authentication, publication, scoped downloads, draft visibility and cache invalidation',{skip:!registerHooks},async()=>{
  const hooks=registerHooks({
   resolve(spec,ctx,next){
+    if(spec==='xlsx')return {url:'data:text/javascript,export const {read,utils}=globalThis.__adsMocks.xlsx',shortCircuit:true}
     if(spec.startsWith('@/lib/ads/unified/'))return {url:pathToFileURL(resolve(__dirname,'..',spec.slice(2))).href,shortCircuit:true}
     if(spec.startsWith('@/lib/ads/'))return {url:'data:text/javascript,export const {authenticateClientRequest,authenticateStaffRequest,supabaseAdmin,getReportFileBuffer,recordAdsAudit}=globalThis.__adsMocks',shortCircuit:true}
     return next(spec,ctx)
@@ -88,6 +91,24 @@ test('API authentication, publication, scoped downloads, draft visibility and ca
   assert(!JSON.stringify(updatedTabs).includes('private.csv'))
   assert.equal((await (await call(user)).json()).names.length,1)
   assert.equal((await call(user+'&export=raw&raw=private')).status,403)
+  const single=report('campaign','A',true,20)
+  single.parsed_data=ingest(campaign,single.file_name,{platform:'meta'},xlsx)
+  reports.push(single)
+  const path='id=campaign&viewer=client'
+  const data=await (await call(path+'&sections=1')).json()
+  assert.equal(data.analysis.totals.results,2)
+  assert.equal(data.analysis.totals.spend,20)
+  const response=await call(path+'&export=analysis')
+  assert.equal(response.status,200)
+  assert.match(response.headers.get('content-disposition'),/2026-08-04-2026-08-11/)
+  const file=xlsx.read(Buffer.from(await response.arrayBuffer()),{type:'buffer'})
+  assert.equal(file.Sheets['Raw Data'].A2.v,'Launch')
+  assert.equal(file.Sheets['Executive Summary'].B6.v,data.analysis.totals.spend)
+  assert.equal(file.Sheets['Executive Summary'].B14.v,data.analysis.totals.cpr)
+  assert.equal(file.Sheets['Raw Data'].A3,undefined)
+  single.published_to_client=false
+  assert.equal((await call(path+'&export=analysis')).status,404)
+  assert.equal((await call('id=foreign&viewer=client&export=analysis')).status,404)
   assert(state.audits.length>1)
  }finally{hooks.deregister();delete globalThis.__adsMocks}
 })
