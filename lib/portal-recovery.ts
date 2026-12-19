@@ -56,5 +56,6 @@ export function createRecoveryAuth(portal: RecoveryPortal) {
 
 export async function exchangeRecoveryCode(auth: ReturnType<typeof createRecoveryAuth>, code: string) {
   const { data, error } = await auth.auth.exchangeCodeForSession(code)
-  return !error && data.redirectType === 'recovery' && !!data.session
+  // The auth SDK returns this marker for recovery PKCE but omits it from AuthTokenResponse.
+  return !error && 'redirectType' in data && data.redirectType === 'recovery' && !!data.session
 }
