@@ -957,7 +957,6 @@ function CampaignStrategyPageContent() {
     }
   ], [viewRoleMode])
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
-  const [realtimeConnected, setRealtimeConnected] = useState(false)
 
   const [projectTypes, setProjectTypes] = useState<string[]>([
     'Web Development', 'Mobile App', 'Digital Marketing', 'Brand Identity', 
@@ -2281,9 +2280,7 @@ function CampaignStrategyPageContent() {
     const channel = supabase
       .channel('admin-projects-realtime')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, () => reloadProjects())
-      .subscribe((status) => {
-        setRealtimeConnected(status === 'SUBSCRIBED')
-      })
+      .subscribe()
 
     return () => {
       supabase.removeChannel(channel)
@@ -2666,15 +2663,9 @@ function CampaignStrategyPageContent() {
           variant: 'gold'
         }}
         secondaryActions={
-          <div className="flex items-center gap-2">
-            <span className={`inline-flex items-center gap-1 text-[9px] px-2 py-0.5 rounded-full font-semibold border ${realtimeConnected ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25' : 'bg-muted/60 text-muted-foreground border-border'}`}>
-              <span className={`h-1.5 w-1.5 rounded-full ${realtimeConnected ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground'}`} />
-              {realtimeConnected ? 'Live' : 'Connecting...'}
-            </span>
-            <Button variant="outline" size="sm" onClick={() => setShowManageTypes(true)} className="gap-1.5 border-border hover:bg-muted hover:text-foreground text-muted-foreground">
-              <Settings className="h-4 w-4 text-primary dark:text-orchid" /> Project Types
-            </Button>
-          </div>
+          <Button variant="outline" size="sm" onClick={() => setShowManageTypes(true)} className="gap-1.5 border-border hover:bg-muted hover:text-foreground text-muted-foreground">
+            <Settings className="h-4 w-4 text-primary dark:text-orchid" /> Project Types
+          </Button>
         }
       />
 
@@ -2953,9 +2944,9 @@ function CampaignStrategyPageContent() {
                           <p className="text-[10px] text-muted-foreground uppercase">
                             {budgetSummary.mode === 'recurring_monthly' ? 'Recurring Project Budget' : 'Fixed Project Budget'}
                           </p>
-                          <p className="text-base font-bold text-primary dark:text-orchid mt-0.5 truncate tabular-nums-lining">{projBudget > 0 ? formatCurrency(projBudget) : 'Not set'}</p>
+                          <p className="text-base font-bold text-card-foreground dark:text-orchid mt-0.5 break-words tabular-nums-lining">{projBudget > 0 ? formatCurrency(projBudget) : 'Not set'}</p>
                           {budgetSummary.mode === 'recurring_monthly' && (
-                            <p className="text-[10px] text-muted-foreground mt-0.5 truncate tabular-nums-lining">
+                            <p className="text-xs leading-snug text-muted-foreground mt-0.5 tabular-nums-lining">
                               {budgetSummary.activeMonthEntry
                                 ? `${formatMonthKeyLabel(budgetSummary.activeMonthEntry.month)}: ${formatCurrency(budgetSummary.activeMonthEntry.budget)}/mo`
                                 : 'Recurring monthly'}
@@ -2994,7 +2985,7 @@ function CampaignStrategyPageContent() {
 
                     {/* Cross-module quick links */}
                     <div className="flex flex-wrap gap-2 pt-1">
-                      <a href={`/documents/invoices?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-primary/25 bg-primary/5 text-primary dark:text-orchid hover:bg-primary/10 transition-colors font-medium">
+                      <a href={`/documents/invoices?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-orchid/30 bg-orchid/5 text-orchid hover:bg-orchid/10 transition-colors font-medium">
                         <ExternalLink className="h-2.5 w-2.5" />View Invoices
                       </a>
                       <a href={`/meetings?client=${encodeURIComponent(detailProject.client)}`} className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1.5 rounded-lg border border-sky-500/25 bg-sky-500/5 text-sky-700 dark:text-sky-400 hover:bg-sky-500/15 transition-colors font-medium">
