@@ -59,3 +59,11 @@ Baseline: `hemanthanala1/Netgain-portal` commit `3c483bbbd99f5bf6cdba275f44a3581
 2. Add a preview-only prospect/client action (required name plus email and deliberate lifecycle). Real save requires service extraction and canonical status/uniqueness reconciliation. Validate duplicate candidate behavior, permission mismatch, target ID, normalized exact-email collision and retry replay before enabling writes.
 3. Prefer internal note or private project draft over integration mutation. High-risk writes require actor-bound exact approved payload, reauth/revalidation, one-time expiration/consumption and actual workflow receipts. Never provide password or link credentials to the language model. CRM invite and operational metadata can remain human-operated until safe provider and DB staging is verified.
 4. Run controlled staging and compare installed policies with checked-in schema before production; this repository-only audit does not confirm any live RLS, provider setup, credentials, real records or behavior.
+
+## Prospect approval preview update
+
+| Capability | Status | Authority and effects |
+|---|---|---|
+| Private prospect proposal | Implemented for isolated staging | Active staff with CRM read and create can review normalized prospect fields. The private draft is owned by the actor; no canonical CRM record is saved. |
+| Exact-payload approval and rejection | Implemented for isolated staging | Actor and immutable revision are checked, pending proposals expire after 30 minutes, and retries cannot apply a second decision. Approval checks for a matching visible CRM email and marks only the private proposal. |
+| Canonical CRM client creation, linked client access and sending | Not implemented in Netgain AI | Original authorized manual workflows remain unchanged. |

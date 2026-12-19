@@ -21,3 +21,11 @@ Status: gated implementation preview. Production is unchanged. Do not enable aga
 - [OpenAI Chat API](https://developers.openai.com/api/reference/resources/chat)
 - [Gemini streaming](https://ai.google.dev/api/generate-content)
 - [Claude streaming](https://platform.claude.com/docs/en/build-with-claude/streaming)
+
+## Private prospect approval prototype
+
+Apply supabase/netgain_ai_prospect_proposals.sql to the isolated staging database after the foundation migration. Set NETGAIN_AI_PROSPECT_PREVIEW=true and set NETGAIN_AI_PROSPECT_STAGING_URL to the exact URL of the separately provisioned staging Supabase project (no trailing slash required). Keep this off anywhere that shares production data. Production-target Vercel deployments explicitly refuse the prototype even if flags are set.
+
+From AI Hub → Prospect approvals, stage a synthetic name/email and optional business/note. The exact proposal is owned by its creator and expires after 30 minutes. Edits create a different proposal; approval only approves the shown private draft. It does not write to CRM, send a message, contact an AI provider, issue a credential or change customer state. The original CRM workflow stays the only way to save a CRM record.
+
+Test with two independent authorized staff accounts and one without CRM create access. Verify that another staff user cannot read or resolve the proposal, a different revision cannot be approved, duplicate retries do not create another draft or reapply a decision, and a pending draft with an existing CRM email cannot be approved. A matching email is checked against the signed-in actor's canonical CRM visibility at approval time; it is not a guarantee against global duplicates or a substitute for future CRM write constraints. No test should use live identities.
