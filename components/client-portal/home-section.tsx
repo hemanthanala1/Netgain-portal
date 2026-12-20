@@ -1,5 +1,6 @@
 'use client'
 
+import { clientNotificationModule } from '@/lib/client-audit'
 import { clientInvoicePaymentState, documentStatus, documentStatusLabel } from '@/lib/document-status'
 import { useState } from 'react'
 import {
@@ -566,7 +567,7 @@ export function HomeSection({
             by: n.type === 'support' ? 'Support Desk' : 'Netgain Team',
             date: n.created_at,
             comment: n.message,
-            module: 'Support',
+            module: clientNotificationModule(n),
           })),
         ]
           .filter((entry) => auditFilterModule === 'All' || entry.module === auditFilterModule)
@@ -702,6 +703,7 @@ export function HomeSection({
                         type="button"
                         variant={auditFilterModule === mod ? 'default' : 'outline'}
                         onClick={() => setAuditFilterModule(mod)}
+                        aria-pressed={auditFilterModule === mod}
                         className={cn(
                           'h-6 px-2.5 text-[11px] rounded-md shrink-0 shadow-none',
                           auditFilterModule === mod ? 'bg-primary text-primary-foreground' : 'bg-card text-muted-foreground border-border hover:text-foreground'
@@ -716,7 +718,7 @@ export function HomeSection({
                   {combinedAuditEntries.length === 0 ? (
                     <div className="text-center text-muted-foreground text-xs py-10">No audit activity recorded for {auditFilterModule}.</div>
                   ) : (
-                    <UniversalTimeline entries={combinedAuditEntries.slice(0, 15)} compact />
+                    <UniversalTimeline entries={combinedAuditEntries} compact />
                   )}
                 </CardContent>
               </Card>

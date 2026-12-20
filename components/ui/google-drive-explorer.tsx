@@ -58,6 +58,8 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
     folderName?: string
     verified?: boolean
     error?: string
+    driveAccessible?: boolean
+    disabled?: boolean
     googleConnected?: boolean
     googleConnectionState?: 'connected' | 'reconnect' | 'disconnected' | 'unavailable'
     googleEmail?: string | null
@@ -80,6 +82,9 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
   // Modals / Actions State
   const [createFolderOpen, setCreateFolderOpen] = useState(false)
   const [newFolderName, setNewFolderName] = useState('')
+  const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false)
+  const [workspaceFolderName, setWorkspaceFolderName] = useState('')
+  const [includeTemplateSubfolders, setIncludeTemplateSubfolders] = useState(false)
   
   const [renameOpen, setRenameOpen] = useState(false)
   const [activeItem, setActiveItem] = useState<FileItem | null>(null)
@@ -195,13 +200,16 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
       const { isClient, data } = await requestProjectFiles(async signal => {
         const { isClient } = await resolveSessionAndToken()
         signal.throwIfAborted()
-        let query = supabase
-          .from('project_files')
-          .select('*')
-          .eq('project_id', projectId)
-          .order('uploaded_at', { ascending: false })
-        if (isClient) query = query.eq('visibility', 'Published to Client')
-        const { data, error } = await query.abortSignal(signal)
+        if (isClient) {
+          const response = await fetch('/api/client/workspace', { credentials: 'include', cache: 'no-store', signal })
+          const result = await response.json()
+          if (!response.ok || result.project_files?.error || !Array.isArray(result.project_files?.data)) {
+            throw new Error('Could not load portal files.')
+          }
+          return { isClient, data: result.project_files.data.filter((file: { project_id?: string }) => file.project_id === projectId) }
+        }
+        const { data, error } = await supabase.from('project_files').select('*')
+          .eq('project_id', projectId).order('uploaded_at', { ascending: false }).abortSignal(signal)
         if (error) throw error
         return { isClient, data }
       })
@@ -352,6 +360,10 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
       if (!active) return
       setBreadcrumbs([])
       setCurrentFolderId('root')
+      setWorkspace(null)
+      setDriveFiles([])
+      setInternalFiles([])
+      setDashboardInfo(null)
       void fetchInternalFiles()
       void fetchWorkspaceStatus()
     })
@@ -364,6 +376,7 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
     const timer = window.setInterval(refresh, 30_000)
     return () => {
       active = false
+      internalRequest.current++
       workspaceRequest.current++
       internalRequest.current++
       fileRequest.current++
@@ -422,7 +435,7 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
   const canUploadDrive=adminSettings?.enableGoogleDrive!==false && (!isClientSession || adminSettings?.enableClientUpload===true)
   // Setup Default Upload Destination from Admin Settings & Workspace Connection
   useEffect(() => {
-    const canAutoProvisionDrive = Boolean(adminSettings?.autoCreateFolder && workspace?.googleConnected && (!isClientSession || workspace?.connectionOwnedByUser))
+    const canAutoProvisionDrive = Boolean(adminSettings?.autoCreateFolder && workspace?.driveAccessible && (!isClientSession || workspace?.connectionOwnedByUser))
     const canUseDrive = canUploadDrive && Boolean((workspace?.linked && workspace.verified) || canAutoProvisionDrive)
     const desired = adminSettings?.defaultLocation === 'google-drive' && canUseDrive ? 'google-drive' : null
     if (desired || !canUseDrive || adminSettings?.defaultLocation === 'internal') {
@@ -436,10 +449,11 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
         active = false
       }
     }
-  }, [canUploadDrive, adminSettings, workspace?.linked, workspace?.verified, workspace?.googleConnected, workspace?.connectionOwnedByUser, isClientSession])
+  }, [canUploadDrive, adminSettings, workspace?.linked, workspace?.verified, workspace?.driveAccessible, workspace?.connectionOwnedByUser, isClientSession])
 
   // Handle Workspace Folder Creation (and Structure Template)
-  const handleCreateWorkspace = async (selectDriveAfterCreate = false) => {
+  const handleCreateWorkspace = async () => {
+    if (!workspaceFolderName.trim()) return
     setActioning(true)
     try {
       const { token } = await resolveSessionAndToken()
@@ -453,7 +467,8 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
         body: JSON.stringify({
           action: 'create-workspace-folder',
           projectId,
-          folderName: `${projectTitle} Workspace`
+          folderName: workspaceFolderName.trim(),
+          includeTemplateSubfolders
         })
       })
 
@@ -461,7 +476,7 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
       if (res.ok && data.success) {
         toast({ title: 'Workspace created!', description: `Created Google Drive workspace folder for project: ${projectTitle}` })
         await fetchWorkspaceStatus()
-        if (selectDriveAfterCreate) setUploadDestination('google-drive')
+        setCreateWorkspaceOpen(false)
       } else {
         toast({ title: 'Workspace Creation Failed', description: data.error || 'OAuth connection may be invalid.', variant: 'destructive' })
       }
@@ -616,6 +631,8 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
         setRenameOpen(false)
         setActiveItem(null)
         setRenameName('')
+        setBreadcrumbs(items => items.map(item => item.id === activeItem.id ? { ...item, name: renameName.trim() } : item))
+        await fetchWorkspaceStatus(true)
         await fetchFiles()
       } else {
         toast({ title: 'Rename Failed', description: data.error || 'Connection error', variant: 'destructive' })
@@ -847,7 +864,7 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
       const { token, userName } = await resolveSessionAndToken()
 
       if (uploadDestination === 'google-drive') {
-        if (!workspace?.googleConnected) {
+        if (!workspace?.driveAccessible) {
           toast({ title: 'Google Drive is not connected', description: 'Reconnect Drive or select Portal Storage.', variant: 'destructive' })
           return
         }
@@ -1118,11 +1135,18 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
   return (
     <div className="space-y-6">
       
+      {workspace?.driveAccessible && !workspace.connectionOwnedByUser && (
+        <Card className="border-border bg-card p-4">
+          <p className="text-sm font-semibold">Shared project Drive</p>
+          <p className="mt-1 text-sm text-muted-foreground">These folders are linked to this project through the folder owner’s Google account. This does not connect your own Google account.</p>
+        </Card>
+      )}
+
       {/* ── CONNECTION HEADER BANNER (Admin only) ── */}
-      {workspace && !workspace.googleConnected && (
+      {workspace && !workspace.driveAccessible && (
         <Card className="border-border p-4">
           <p className="text-sm font-semibold text-foreground">
-            {workspace.googleConnectionState === 'unavailable' ? 'Couldn’t verify Google Drive'
+            {workspace.disabled ? 'Google Drive is disabled in workspace settings' : workspace.googleConnectionState === 'unavailable' ? 'Couldn’t verify Google Drive'
               : workspace.googleConnectionState === 'reconnect' ? 'Google Drive needs to be reconnected'
                 : 'Google Drive is disconnected'}
           </p>
@@ -1155,23 +1179,23 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
         </Card>
       )}
 
-      {!isClientSession && workspace?.googleConnected && !workspace.linked ? (
+      {!isClientSession && workspace?.driveAccessible && !workspace.linked ? (
         <Card className="flex min-w-0 flex-wrap items-start justify-between gap-3 border-gold/25 bg-gold/5 p-3.5 sm:p-5">
           <div className="flex items-start gap-4">
             <div className="h-10 w-10 rounded-lg bg-gold/15 flex items-center justify-center text-gold shrink-0 mt-0.5"><Cloud className="h-5 w-5 animate-pulse" /></div>
             <div className="space-y-1">
               <h3 className="font-semibold text-foreground text-sm flex items-center gap-1.5">
-                {workspace?.googleConnected ? 'Google Drive Workspace Ready' : 'Connect Google Drive in Settings'}
+                {workspace?.driveAccessible ? 'Google Drive Workspace Ready' : 'Connect Google Drive in Settings'}
               </h3>
               <p className="text-xs text-muted-foreground max-w-xl">
-                {workspace?.googleConnected
-                  ? `Connected as ${workspace.googleEmail || 'Google Drive'}. Create or link a folder below if automatic provisioning did not complete yet.`
-                  : 'Connect your Google Drive account once in Settings → Storage Providers and project Drive folders will be created automatically.'}
+                {workspace?.driveAccessible
+                  ? `Connected as ${workspace.googleEmail || 'Google Drive'}. Choose an existing folder or create a new one. Opening this page does not create folders.`
+                  : 'Connect your Google Drive account once in Settings → Storage Providers and then choose whether to create or link a project folder.'}
               </p>
             </div>
           </div>
           <div className="flex w-full min-w-0 flex-wrap gap-2 sm:w-auto [&>button]:h-auto [&>button]:min-h-10 [&>button]:min-w-0 [&>button]:flex-1 [&>button]:whitespace-normal">
-            {!workspace?.googleConnected ? (
+            {!workspace?.driveAccessible ? (
               <Button variant="gold" size="sm" asChild className="text-xs w-full sm:w-auto font-bold gap-1">
                 <NextLink href="/settings?tab=storage">
                   <Settings className="h-3.5 w-3.5" />
@@ -1181,7 +1205,7 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
             ) : (
               <>
                 <Button variant="outline" size="sm" onClick={() => setLinkOpen(true)} className="text-xs w-full sm:w-auto border-gold/30 hover:bg-gold/10">Link Existing Folder</Button>
-                <Button variant="gold" size="sm" onClick={() => { void handleCreateWorkspace() }} disabled={actioning} className="text-xs w-full sm:w-auto font-bold gap-1">
+                <Button variant="gold" size="sm" onClick={() => { setWorkspaceFolderName(`${projectTitle} Workspace`); setCreateWorkspaceOpen(true) }} disabled={actioning} className="text-xs w-full sm:w-auto font-bold gap-1">
                   {actioning ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
                   Create Workspace
                 </Button>
@@ -1189,7 +1213,7 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
             )}
           </div>
         </Card>
-      ) : !isClientSession && workspace?.googleConnected && workspace.linked && !workspace.verified ? (
+      ) : !isClientSession && workspace?.driveAccessible && workspace.linked && !workspace.verified ? (
         <Card className="border-red-500/25 bg-red-500/5 p-4">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -1217,7 +1241,7 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
         const activeLinkedFolders = (workspace?.folders || []).filter((f: any) => f.verified)
         if (!workspace?.linked || !workspace.verified || activeLinkedFolders.length === 0) return null
         return (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className={`grid grid-cols-1 sm:grid-cols-2 ${workspace.connectionOwnedByUser ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4`}>
             <Card className="bg-card/40 border-border p-4 space-y-1 flex flex-col justify-between">
               <div>
                 <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Workspace Files</p>
@@ -1229,11 +1253,12 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
               <div>
                 <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Drive Workspace Size</p>
                 <p className="text-2xl font-bold text-foreground mt-0.5">
-                  {dashboardInfo?.totalSize != null ? `${(dashboardInfo.totalSize / (1024 * 1024)).toFixed(2)} MB` : '0.00 MB'}
+                  {dashboardInfo?.totalSize != null ? `${(dashboardInfo.totalSize / (1024 * 1024)).toFixed(2)} MB` : '—'}
                 </p>
               </div>
-              <p className="text-[10px] text-muted-foreground">Combined folder assets</p>
+              <p className="text-[10px] text-muted-foreground">Files directly inside the primary linked folder</p>
             </Card>
+            {workspace.connectionOwnedByUser && (
             <Card className="bg-card/40 border-border p-4 space-y-1 flex flex-col justify-between">
               <div>
                 <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Storage Usage</p>
@@ -1242,9 +1267,10 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
                 </p>
               </div>
               <p className="text-[10px] text-muted-foreground">
-                {dashboardInfo?.storageQuotaLimit ? `Of ${(dashboardInfo.storageQuotaLimit / (1024 * 1024 * 1024)).toFixed(0)} GB Google limit` : 'Connected Google Drive'}
+                {dashboardInfo?.storageQuotaTotal ? `Of ${(dashboardInfo.storageQuotaTotal / (1024 * 1024 * 1024)).toFixed(0)} GB Google limit` : 'Your connected Google account'}
               </p>
             </Card>
+            )}
             <Card className="bg-card/40 border-border p-4 space-y-1 flex flex-col justify-between">
               <div>
                 <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Linked Drive Folders</p>
@@ -1525,6 +1551,7 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
                         <div className="flex items-center justify-end gap-1.5">
                           {file.provider === 'google-drive' ? (
                             <>
+                              {!isClientSession && file.isFolder && <Button variant="ghost" size="sm" onClick={() => { setActiveItem(file); setRenameName(file.name); setRenameOpen(true) }}><Edit2 className="h-3.5 w-3.5" />Rename</Button>}
                               {canManageSharing && (
                                 <Button
                                   variant="ghost"
@@ -1729,6 +1756,17 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
       </Dialog>
 
       {/* Rename Modal */}
+      <Dialog open={createWorkspaceOpen} onOpenChange={setCreateWorkspaceOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Create workspace folder</DialogTitle><DialogDescription>Create a folder in the connected Google Drive and link it to this project.</DialogDescription></DialogHeader>
+          <div className="space-y-4 py-3">
+            <div className="space-y-2"><Label htmlFor="workspace-folder-name">Folder name</Label><Input id="workspace-folder-name" maxLength={255} value={workspaceFolderName} onChange={event => setWorkspaceFolderName(event.target.value)} /></div>
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={includeTemplateSubfolders} onChange={event => setIncludeTemplateSubfolders(event.target.checked)} />Add the standard project subfolders</label>
+            <p className="text-xs text-muted-foreground">You can rename the folder later. Choose Cancel to keep this project without a Drive folder.</p>
+          </div>
+          <DialogFooter><Button variant="outline" onClick={() => setCreateWorkspaceOpen(false)}>Cancel</Button><Button onClick={handleCreateWorkspace} disabled={actioning || !workspaceFolderName.trim()}>{actioning ? 'Creating…' : 'Create folder'}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
         <DialogContent className="max-w-xs">
           <DialogHeader>
@@ -1894,12 +1932,12 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
                   <SelectItem value="internal">Netgain Internal Storage</SelectItem>
                   <SelectItem
                     value="google-drive"
-                    disabled={!canUploadDrive || !(workspace?.linked && workspace.verified) && !(adminSettings?.autoCreateFolder && workspace?.googleConnected && (!isClientSession || workspace?.connectionOwnedByUser))}
+                    disabled={!canUploadDrive || !(workspace?.linked && workspace.verified) && !(adminSettings?.autoCreateFolder && workspace?.driveAccessible && (!isClientSession || workspace?.connectionOwnedByUser))}
                   >
                     Google Drive Workspace
                     {workspace?.linked && workspace.verified
                       ? ''
-                      : workspace?.googleConnected && (!isClientSession || workspace?.connectionOwnedByUser)
+                      : workspace?.driveAccessible && (!isClientSession || workspace?.connectionOwnedByUser)
                         ? ' (Auto-creates folder)'
                         : ' (Not connected)'}
                   </SelectItem>
@@ -1907,7 +1945,7 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
               </Select>
             </div>
 
-            {workspace && !workspace.linked && !workspace.googleConnected && (
+            {workspace && !workspace.linked && !workspace.driveAccessible && (
               <div className="rounded-lg border border-border bg-muted/30 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <p className="text-[11px] text-muted-foreground">
                   {isClientSession
@@ -1932,7 +1970,7 @@ function ProjectFileExplorer({ projectId, projectTitle, clientName, adminSetting
               </div>
             )}
 
-            {workspace && !workspace.linked && workspace.googleConnected && isClientSession && !workspace.connectionOwnedByUser && (
+            {workspace && !workspace.linked && workspace.driveAccessible && isClientSession && !workspace.connectionOwnedByUser && (
               <div className="rounded-lg border border-border bg-muted/30 p-3">
                 <p className="text-[11px] text-muted-foreground">
                   This project&apos;s Google Drive folder has not been provisioned yet. Ask your project team to open the Files tab or create the workspace folder.

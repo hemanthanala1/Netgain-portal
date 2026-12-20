@@ -255,7 +255,7 @@ export function ProjectsWorkspaceSection({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="workspace-title">Projects</h1>
-            <p className="text-sm text-muted-foreground mt-1">Check progress, deadlines and who to contact.</p>
+            <p className="text-sm text-muted-foreground mt-1">Your delivery plan, shared files and next steps in one place.</p>
           </div>
           {projects.length > 1 && (
             <Select value={selectedProjectId || ''} onValueChange={id => onNavigate('projects', { project: id })}>
@@ -276,7 +276,7 @@ export function ProjectsWorkspaceSection({
         ) : (() => {
           const proj = linkedProjectParam ? projects.find(p => p.id === linkedProjectParam) : projects.find(p => p.id === selectedProjectId) || projects[0]
           if (!proj) return <p role="status">This project is unavailable in your portal.</p>
-          const projMilestones = workspaceMilestones.filter(m => m.project_id === proj.id)
+          const projMilestones = workspaceMilestones.filter(m => m.project_id === proj.id).sort((a, b) => (a.order_index || 0) - (b.order_index || 0))
           const projTasks = workspaceTasks.filter(t => t.project_id === proj.id)
           const projTimeline = workspaceTimeline.filter(t => t.project_id === proj.id)
           const projFiles = [...workspaceFiles.filter(f => f.project_id === proj.id), ...workspaceLinks.filter(l => l.project_id === proj.id)]
@@ -285,6 +285,14 @@ export function ProjectsWorkspaceSection({
             ? calculateProjectProgress(projTasks, projMilestones)
             : (proj.progress || 0)
           const budget = getProjectBudgetSummary(proj)
+          const pendingApprovals = workspaceApprovals.filter(a => a.project_id === proj.id && a.status === 'Pending')
+          const pendingRequirements = workspaceRequirements.filter(r => r.project_id === proj.id && ['pending', 'needs revision'].includes((r.status || '').toLowerCase()))
+          const completedMilestones = projMilestones.filter(m => getMilestoneProgressPct(m, projTasks) === 100).length
+          const nextMilestone = projMilestones.find(m => getMilestoneProgressPct(m, projTasks) < 100)
+          const upcomingTask = projTasks.filter(t => t.status !== 'Completed' && (t.progress || 0) < 100)
+            .sort((a, b) => (a.due_date ? new Date(a.due_date).getTime() : Infinity) - (b.due_date ? new Date(b.due_date).getTime() : Infinity))[0]
+          const hasProgress = projTasks.length > 0 || projMilestones.length > 0 || proj.progress != null
+          const workspaceReady = !workspaceState.loading && !workspaceState.error
           const hasUpdates = projAnnouncements.length > 0 || projTimeline.length > 0
           const views = [
             { id: 'overview', label: 'Overview' },
@@ -296,11 +304,12 @@ export function ProjectsWorkspaceSection({
 
           return (
             <div className="space-y-5">
-              <Card className="space-y-4 p-4 sm:p-5">
+              <Card className="overflow-hidden border-border bg-card shadow-sm">
+                <div className="space-y-5 border-t-4 border-t-primary bg-gradient-to-br from-primary/5 via-card to-card p-5 sm:p-7">
                 <div className="grid items-center gap-4 sm:grid-cols-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{proj.title}</h2>
+                      <h2 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{proj.title}</h2>
                       {proj.status && <Badge variant="secondary" className={cn('capitalize',
                         proj.status.toLowerCase() === 'active' && 'bg-orchid-soft text-orchid')}>{proj.status}</Badge>}
                     </div>
@@ -311,9 +320,10 @@ export function ProjectsWorkspaceSection({
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-sm">
                       <span className="text-muted-foreground">Overall progress</span>
-                      <span className="font-semibold tabular-nums text-orchid">{overallProgress}%</span>
+                      <span className="text-xl font-semibold tabular-nums text-primary">{workspaceReady && hasProgress ? `${overallProgress}%` : '—'}</span>
                     </div>
-                    <Progress aria-label="Overall progress" value={overallProgress} className="bg-muted" />
+                    <Progress aria-label="Overall progress" value={workspaceReady && hasProgress ? overallProgress : 0} className="h-2.5 bg-muted" />
+                    <p className="text-xs text-muted-foreground">{!workspaceReady ? 'Progress is not available yet.' : hasProgress ? `${completedMilestones} of ${projMilestones.length} milestones complete` : 'The team has not published progress yet.'}</p>
                   </div>
                 </div>
                 <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(140px,100%),1fr))] gap-3 border-t pt-4 text-sm font-medium [overflow-wrap:anywhere] [&_dt]:mb-1 [&_dt]:text-xs [&_dt]:font-normal [&_dt]:text-muted-foreground">
@@ -332,9 +342,10 @@ export function ProjectsWorkspaceSection({
                     </div>
                   )}
                 </dl>
+                </div>
               </Card>
 
-              <div role="group" aria-label="Project views" className="segments flex-wrap">
+              <div role="group" aria-label="Project views" className="segments flex-wrap rounded-xl border border-border bg-card p-1.5">
                 {views.map(view => (
                   <button key={view.id} type="button" className="segment" aria-pressed={clientProjectTab === view.id}
                     onClick={() => setClientProjectTab(view.id)}>
@@ -348,14 +359,34 @@ export function ProjectsWorkspaceSection({
               ) : (
                 <>
                   {clientProjectTab === 'overview' && (
-                    <div className="space-y-4">
+                    <div className="space-y-5">
+                      <div className="grid gap-4 lg:grid-cols-3">
+                        <Card className="space-y-4 p-5 lg:col-span-2">
+                          <div className="flex items-center gap-2 text-sm font-semibold"><CheckCircle2 className="h-4 w-4 text-primary" />Next steps</div>
+                          {!workspaceReady ? <p className="text-sm text-muted-foreground">Refresh workspace details to see your next steps.</p> : (
+                            <>
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div className="min-w-0"><p className="font-semibold">{pendingApprovals.length ? 'Your review is needed' : pendingRequirements.length ? 'Information needed from you' : nextMilestone ? nextMilestone.title : 'You’re all caught up'}</p>
+                                  <p className="mt-1 text-sm text-muted-foreground">{pendingApprovals.length ? `${pendingApprovals.length} deliverable${pendingApprovals.length === 1 ? '' : 's'} awaiting your approval.` : pendingRequirements.length ? `${pendingRequirements.length} request${pendingRequirements.length === 1 ? '' : 's'} ready for your response.` : nextMilestone ? 'The next open milestone in your delivery plan.' : 'No pending approvals or information requests.'}</p>
+                                </div>
+                                {pendingApprovals.length > 0 ? <Button onClick={() => onNavigate('workspace-approvals', { project: proj.id })}>Review approvals</Button> : pendingRequirements.length > 0 ? <Button onClick={() => onNavigate('workspace-reqs', { project: proj.id })}>View requests</Button> : nextMilestone ? <Button variant="outline" onClick={() => setClientProjectTab('milestones')}>View milestone</Button> : null}
+                              </div>
+                              {upcomingTask && <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm"><span className="min-w-0 break-words">Your next task: <strong>{upcomingTask.title}</strong></span><span className="text-muted-foreground">{upcomingTask.due_date ? `Due ${formatDate(upcomingTask.due_date)}` : 'No due date set'}</span></div>}
+                            </>
+                          )}
+                        </Card>
+                        <Card className="flex flex-col justify-between gap-4 p-5">
+                          <div><p className="text-sm font-semibold">Project resources</p><p className="mt-1 text-sm text-muted-foreground">{projFiles.length} shared files and links</p></div>
+                          <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => onNavigate('workspace-files', { project: proj.id })}><FolderOpen className="h-4 w-4" />Open files</Button><Button variant="outline" onClick={() => onNavigate('support')}>Contact team</Button></div>
+                        </Card>
+                      </div>
                       <div className={cn("grid min-w-0 grid-cols-1 gap-4", hasUpdates && "lg:grid-cols-2")}>
                         <div className="min-w-0 space-y-3">
-                          <h3 className="font-semibold">Milestones</h3>
+                          <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Delivery milestones</h3><span className="text-xs text-muted-foreground">{completedMilestones}/{projMilestones.length} complete</span></div>
                           {projMilestones.length === 0 ? (
-                            <p className="text-xs text-muted-foreground italic">No milestones added yet.</p>
+                            <div className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">Your team will publish the delivery plan here. You can still open files or contact the team above.</div>
                           ) : (
-                            <div className={cn("grid gap-3", !hasUpdates && "grid-cols-[repeat(auto-fit,minmax(min(240px,100%),1fr))]")}>
+                            <div className={cn("grid gap-3", !hasUpdates && "sm:grid-cols-2")}>
                               {projMilestones.map((m: any) => {
                                 const pct = getMilestoneProgressPct(m, projTasks)
                                 return (
