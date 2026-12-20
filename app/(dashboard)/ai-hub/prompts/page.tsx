@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import {
   BookOpen, Search, Plus, Copy, Download, Edit, Trash2, Archive,
@@ -20,13 +20,28 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { useUser } from '@/components/user-provider'
 import { EmptyState } from '@/components/ui/empty-state'
 import type { Prompt } from '@/lib/ai-types'
-import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
+import { PageLoadState } from '@/components/ui/page-load-state'
+import { withPortalLoadDeadline } from '@/lib/portal-load'
+import { AI_PROMPT_LIBRARY_STATUS } from '@/lib/ai-prompt-scope'
+import { setCachedData, invalidateCache } from '@/lib/data-cache'
+import { requireSavedRow } from '@/lib/confirmed-write'
 import { PageHeader } from '@/components/ui/page-header'
 import { usePermissions } from '@/hooks/use-permissions'
 
+function promptCategories(value: unknown): string[] {
+  if (!Array.isArray(value)) return [...PROMPT_CATEGORIES]
+  const stored = value.filter((label: unknown): label is string => typeof label === 'string' && label.trim().length > 0)
+  return [...new Set([...stored, 'Custom'])]
+}
+
 export default function PromptLibraryPage() {
   const [prompts, setPrompts] = useState<Prompt[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>("loading")
+  const [attempt, setAttempt] = useState(0)
+  const [categorySettingsAvailable, setCategorySettingsAvailable] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const mutation = useRef(false)
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [showCreate, setShowCreate] = useState(false)
@@ -34,7 +49,7 @@ export default function PromptLibraryPage() {
   const [previewPrompt, setPreviewPrompt] = useState<Prompt | null>(null)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [categories, setCategories] = useState<string[]>(['Marketing', 'PRD', 'SEO', 'Proposal', 'Sales', 'Website Audit', 'AI Automation', 'Custom'])
+  const [categories, setCategories] = useState<string[]>([...PROMPT_CATEGORIES])
   const [showManageCategories, setShowManageCategories] = useState(false)
   const [newCategoryName, setNewCategoryName] = useState('')
   const { toast } = useToast()
@@ -46,123 +61,174 @@ export default function PromptLibraryPage() {
 
   useEffect(() => {
     let active = true
-    const cached = getCachedData<Prompt[]>('ai_prompts')
-
-    async function load() {
-      if (!cached && active) setLoading(true)
-      if (isSupabaseConfigured()) {
-        try {
-          const { data, error } = await supabase.from('ai_prompts').select('*').eq('status', 'active').order('created_at', { ascending: false })
-          if (active && !error && data) { setPrompts(data as Prompt[]); setCachedData('ai_prompts', data) }
-
-          // Fetch custom categories
-          const { data: settings } = await supabase.from('company_settings').select('docs').limit(1).maybeSingle()
-          if (active && settings?.docs?.promptCategories) {
-            setCategories(settings.docs.promptCategories)
-          }
-        } catch { /* tables may not exist */ }
+    async function loadPrompts() {
+      try {
+        if (!isSupabaseConfigured()) throw new Error('Prompt Library data source unavailable')
+        const { data, error } = await withPortalLoadDeadline(signal =>
+          supabase.from('ai_prompts').select('*').eq('status', AI_PROMPT_LIBRARY_STATUS).order('created_at', { ascending: false }).abortSignal(signal)
+        )
+        if (!active) return
+        if (error || !data) throw error || new Error('Prompt Library data unavailable')
+        setPrompts(data as Prompt[])
+        setCachedData('ai_prompts', data)
+        setLoadState('ready')
+      } catch {
+        if (active) setLoadState('error')
       }
-      if (active) setLoading(false)
+    }
+    async function loadCategories() {
+      if (!isSupabaseConfigured()) return
+      try {
+        const { data, error } = await withPortalLoadDeadline(signal =>
+          supabase.from('company_settings').select('docs').order('updated_at', { ascending: false }).limit(1).abortSignal(signal).maybeSingle()
+        )
+        if (!active || error || !data) return
+        setCategories(promptCategories(data.docs?.promptCategories))
+        setCategorySettingsAvailable(true)
+      } catch { /* Stored prompts remain usable without custom category settings. */ }
     }
 
-    queueMicrotask(() => {
-      if (!active) return
-      if (cached) { setPrompts(cached); setLoading(false) }
-      void load()
-    })
+    void loadPrompts()
+    void loadCategories()
     return () => { active = false }
+  }, [attempt])
+
+  useEffect(() => () => {
+    if (copyTimer.current !== null) clearTimeout(copyTimer.current)
   }, [])
 
-  const saveCategories = async (updatedCats: string[]) => {
-    setCategories(updatedCats)
-    if (isSupabaseConfigured()) {
-      try {
-        const { data: exist } = await supabase.from('company_settings').select('id, docs').limit(1).maybeSingle()
-        if (exist) {
-          const updatedDocs = { ...exist.docs, promptCategories: updatedCats }
-          await supabase.from('company_settings').update({ docs: updatedDocs }).eq('id', exist.id)
-        } else {
-          await supabase.from('company_settings').insert([{ docs: { promptCategories: updatedCats } }])
-        }
-        invalidateCache('admin_settings_bundle')
-        invalidateCache('company_settings_shared')
-      } catch (err) {
-        console.error('Failed to save categories to db:', err)
-      }
+  const runMutation = async (failureTitle: string, operation: () => Promise<void>) => {
+    if (mutation.current || !isFounder) return
+    mutation.current = true
+    setBusy(true)
+    try {
+      if (!isSupabaseConfigured()) throw new Error('Prompt Library storage is unavailable.')
+      await operation()
+    } catch (error) {
+      toast({
+        title: failureTitle,
+        description: error instanceof Error ? error.message : 'Refresh the library and try again.',
+        variant: 'destructive',
+      })
+    } finally {
+      mutation.current = false
+      setBusy(false)
     }
+  }
+
+  const saveCategories = async (edit: (currentCategories: string[]) => string[]) => {
+    const current = requireSavedRow<{ id: string; docs: Record<string, unknown> | null; updated_at: string | null }>(await supabase.from('company_settings')
+      .select('id, docs, updated_at').order('updated_at', { ascending: false }).limit(1).maybeSingle())
+    if (!current) throw new Error('No workspace settings row is available.')
+    const updatedCats = edit(promptCategories(current.docs?.promptCategories))
+    const mutation = supabase.from('company_settings')
+      .update({ docs: { ...current.docs, promptCategories: updatedCats } }).eq('id', current.id)
+    const compare = current.updated_at == null ? mutation.is('updated_at', null) : mutation.eq('updated_at', current.updated_at)
+    const result = await compare.select('id').maybeSingle()
+    if (!result.data && !result.error) throw new Error('Settings changed while you were editing. Reload the library and try again.')
+    requireSavedRow(result)
+    setCategories(updatedCats)
+    invalidateCache('admin_settings_bundle')
+    invalidateCache('company_settings_shared')
   }
 
   const handleAddCategory = () => {
-    if (!newCategoryName.trim()) return
-    if (categories.includes(newCategoryName.trim())) {
+    const label = newCategoryName.trim()
+    if (!label) return
+    if (categories.some(category => category.toLowerCase() === label.toLowerCase())) {
       toast({ title: 'Category already exists', variant: 'destructive' })
       return
     }
-    const updated = [...categories, newCategoryName.trim()]
-    saveCategories(updated)
-    setNewCategoryName('')
-    toast({ title: 'Category Added' })
+    void runMutation('Could not add category', async () => {
+      await saveCategories(current => {
+        if (current.some(category => category.toLowerCase() === label.toLowerCase())) throw new Error('Category already exists.')
+        return [...current, label]
+      })
+      setNewCategoryName('')
+      toast({ title: 'Category Added' })
+    })
   }
 
-  const handleDeleteCategory = (catToDelete: string) => {
-    if (catToDelete === 'Custom') {
-      toast({ title: 'Cannot delete "Custom" category', variant: 'destructive' })
+  const handleDeleteCategory = (label: string) => {
+    if (label === 'Custom') return
+    if (prompts.some(prompt => prompt.category === label)) {
+      toast({ title: 'Category is in use', description: 'Move its active prompts to another category first.', variant: 'destructive' })
       return
     }
-    const updated = categories.filter(c => c !== catToDelete)
-    saveCategories(updated)
-    toast({ title: 'Category Deleted' })
+    void runMutation('Could not remove category', async () => {
+      await saveCategories(current => current.filter(category => category !== label))
+      if (categoryFilter === label) setCategoryFilter('all')
+      toast({ title: 'Category Removed' })
+    })
   }
 
-  const filtered = prompts.filter(p => {
-    const matchesSearch = p.title.toLowerCase().includes(search.toLowerCase()) || p.description?.toLowerCase().includes(search.toLowerCase())
-    const matchesCategory = categoryFilter === 'all' || p.category === categoryFilter
-    return matchesSearch && matchesCategory
+  const query = search.trim().toLowerCase()
+  const filtered = prompts.filter(prompt => {
+    const matchesSearch = [prompt.title, prompt.description, ...(prompt.tags || [])].some(text => text?.toLowerCase().includes(query))
+    return matchesSearch && (categoryFilter === 'all' || prompt.category === categoryFilter)
   })
-
-  const handleCreate = async () => {
-    if (!form.title || !form.content) return
-    const id = `prompt-${Date.now()}`
-    const newPrompt: Prompt = {
-      id, title: form.title, description: form.description, category: form.category as any,
-      content: form.content, tags: form.tags ? form.tags.split(',').map(t => t.trim()) : [],
-      current_version: 1, status: 'active', created_by: user?.name || '',
-      created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-    }
-    if (isSupabaseConfigured()) {
-      const { error } = await supabase.from('ai_prompts').insert([newPrompt])
-      if (error) { toast({ title: 'Error', description: error.message, variant: 'destructive' }); return }
-    }
-    const updated = [newPrompt, ...prompts]
-    setPrompts(updated); setCachedData('ai_prompts', updated); setShowCreate(false)
-    setForm({ title: '', description: '', category: 'Custom', content: '', tags: '' })
-    toast({ title: 'Prompt Created!', description: `"${form.title}" added to the library.` })
+  const formCategories = [...new Set([...categories, ...(editPrompt?.category ? [editPrompt.category] : [])])]
+  const formValid = Boolean(form.title.trim() && form.content.trim())
+  const fields = () => ({
+    title: form.title.trim(),
+    description: form.description.trim(),
+    category: form.category as Prompt['category'],
+    content: form.content,
+    tags: form.tags.split(',').map(tag => tag.trim()).filter(Boolean),
+    updated_at: new Date().toISOString(),
+  })
+  const updateList = (next: Prompt[]) => {
+    setPrompts(next)
+    setCachedData('ai_prompts', next)
   }
 
-  const handleEdit = async () => {
-    if (!editPrompt) return
-    const updated: Prompt = { ...editPrompt, title: form.title, description: form.description, category: form.category as any, content: form.content, tags: form.tags ? form.tags.split(',').map(t => t.trim()) : editPrompt.tags, updated_at: new Date().toISOString() }
-    if (isSupabaseConfigured()) {
-      await supabase.from('ai_prompts').update({ title: form.title, description: form.description, category: form.category, content: form.content, tags: updated.tags, updated_at: updated.updated_at }).eq('id', editPrompt.id)
-    }
-    const list = prompts.map(p => p.id === editPrompt.id ? updated : p)
-    setPrompts(list); setCachedData('ai_prompts', list); setEditPrompt(null)
-    toast({ title: 'Prompt Updated' })
+  const handleCreate = () => {
+    if (!formValid) return
+    void runMutation('Could not create prompt', async () => {
+      const values = fields()
+      const saved = requireSavedRow(await supabase.from('ai_prompts').insert({
+        ...values, id: `prompt-${crypto.randomUUID()}`, current_version: 1, status: AI_PROMPT_LIBRARY_STATUS,
+        created_by: user?.name || '', created_at: values.updated_at,
+      }).select('*').single()) as Prompt
+      updateList([saved, ...prompts])
+      setShowCreate(false)
+      setForm({ title: '', description: '', category: 'Custom', content: '', tags: '' })
+      toast({ title: 'Prompt Created!', description: `"${saved.title}" added to the library.` })
+    })
   }
 
-  const handleDelete = async () => {
+  const handleEdit = () => {
+    if (!editPrompt || !formValid) return
+    void runMutation('Could not update prompt', async () => {
+      const saved = requireSavedRow(await supabase.from('ai_prompts').update(fields())
+        .eq('id', editPrompt.id).eq('status', AI_PROMPT_LIBRARY_STATUS).select('*').maybeSingle()) as Prompt
+      updateList(prompts.map(prompt => prompt.id === saved.id ? saved : prompt))
+      setEditPrompt(null)
+      toast({ title: 'Prompt Updated' })
+    })
+  }
+
+  const handleDelete = () => {
     if (!deleteId) return
-    if (isSupabaseConfigured()) { await supabase.from('ai_prompts').update({ status: 'archived' }).eq('id', deleteId) }
-    const updated = prompts.filter(p => p.id !== deleteId)
-    setPrompts(updated); setCachedData('ai_prompts', updated); setDeleteId(null)
-    toast({ title: 'Prompt Archived' })
+    void runMutation('Could not archive prompt', async () => {
+      requireSavedRow(await supabase.from('ai_prompts').update({ status: 'archived', updated_at: new Date().toISOString() })
+        .eq('id', deleteId).eq('status', AI_PROMPT_LIBRARY_STATUS).select('id').maybeSingle())
+      updateList(prompts.filter(prompt => prompt.id !== deleteId))
+      setDeleteId(null)
+      toast({ title: 'Prompt Archived' })
+    })
   }
 
   const handleCopy = async (prompt: Prompt) => {
-    await copyToClipboard(prompt.content)
-    setCopiedId(prompt.id)
-    setTimeout(() => setCopiedId(null), 2000)
-    toast({ title: 'Copied to Clipboard' })
+    try {
+      if (!await copyToClipboard(prompt.content)) throw new Error('Clipboard unavailable')
+      if (copyTimer.current !== null) clearTimeout(copyTimer.current)
+      setCopiedId(prompt.id)
+      copyTimer.current = setTimeout(() => setCopiedId(null), 2000)
+      toast({ title: 'Copied to Clipboard' })
+    } catch {
+      toast({ title: 'Could not copy', description: 'Open Preview to select and copy the prompt manually.', variant: 'destructive' })
+    }
   }
 
   const getCategoryColor = (cat: string) => {
@@ -188,19 +254,22 @@ export default function PromptLibraryPage() {
           { label: 'AI Studio', href: '/ai-hub' },
           { label: 'Prompt Library' }
         ]}
-        primaryAction={isFounder ? {
+        primaryAction={isFounder && loadState === 'ready' ? {
           label: 'Create Prompt',
-          onClick: () => setShowCreate(true),
+          onClick: () => { setForm({ title: '', description: '', content: '', category: 'Custom', tags: '' }); setShowCreate(true) },
           icon: Plus,
           variant: 'gold'
         } : undefined}
-        secondaryActions={isFounder ? (
+        secondaryActions={isFounder && loadState === 'ready' && categorySettingsAvailable ? (
           <Button variant="outline" size="sm" onClick={() => setShowManageCategories(true)} className="h-9 gap-1.5">
             Manage Categories
           </Button>
         ) : undefined}
       />
 
+      {loadState !== 'ready' ? (
+        <PageLoadState label="prompts" failed={loadState === 'error'} onRetry={() => { setCategorySettingsAvailable(false); setLoadState('loading'); setAttempt(n => n + 1) }} />
+      ) : <>
       {/* Category Pills */}
       <div className="flex flex-wrap gap-2">
         <Button
@@ -212,7 +281,7 @@ export default function PromptLibraryPage() {
         >
           All ({prompts.length})
         </Button>
-        {categories.map(cat => {
+        {Array.from(new Set([...categories, ...prompts.map(p => p.category)])).map(cat => {
           const count = prompts.filter(p => p.category === cat).length
           return (
             <Button
@@ -242,7 +311,7 @@ export default function PromptLibraryPage() {
           description={isFounder ? 'Create your first reusable system prompt template.' : 'No prompts are available in the repository yet.'}
           action={isFounder ? {
             label: "Create Prompt",
-            onClick: () => { setForm({ title: '', description: '', content: '', category: 'General', tags: '' }); setShowCreate(true) },
+            onClick: () => { setForm({ title: '', description: '', content: '', category: 'Custom', tags: '' }); setShowCreate(true) },
             icon: Plus
           } : undefined}
         />
@@ -297,10 +366,10 @@ export default function PromptLibraryPage() {
                   </Button>
                   {isFounder && (
                     <>
-                      <Button variant="ghost" size="icon" aria-label="Edit" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => { setForm({ title: prompt.title, description: prompt.description, category: prompt.category, content: prompt.content, tags: prompt.tags?.join(', ') || '' }); setEditPrompt(prompt) }} title="Edit">
+                      <Button variant="ghost" size="icon" aria-label="Edit" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => { setForm({ title: prompt.title, description: prompt.description ?? '', category: prompt.category || 'Custom', content: prompt.content, tags: prompt.tags?.join(', ') || '' }); setEditPrompt(prompt) }} title="Edit">
                         <Edit className="h-3.5 w-3.5" />
                       </Button>
-                      <Button variant="ghost" size="icon" aria-label="Delete" className="h-7 w-7 text-red-400 hover:text-red-400" onClick={() => setDeleteId(prompt.id)} title="Delete">
+                      <Button variant="ghost" size="icon" aria-label="Archive" className="h-7 w-7 text-red-400 hover:text-red-400" onClick={() => setDeleteId(prompt.id)} title="Archive">
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     </>
@@ -312,15 +381,18 @@ export default function PromptLibraryPage() {
         </div>
       )}
 
+      </>}
+
       {/* Create Dialog */}
-      <Dialog open={showCreate} onOpenChange={setShowCreate}>
+
+      <Dialog open={showCreate} onOpenChange={open => !busy && setShowCreate(open)}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Create New Prompt</DialogTitle></DialogHeader>
           <div className="space-y-4 py-2">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="col-span-1 sm:col-span-2 space-y-1"><Label>Prompt Title *</Label><Input placeholder="e.g. Marketing Strategy Generator" value={form.title} onChange={e => setForm({...form, title: e.target.value})} /></div>
               <div className="col-span-1 sm:col-span-2 space-y-1"><Label>Description</Label><Input placeholder="Brief description of what this prompt does" value={form.description} onChange={e => setForm({...form, description: e.target.value})} /></div>
-              <div className="space-y-1"><Label>Category</Label><Select value={form.category} onValueChange={v => setForm({...form, category: v})}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{categories.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select></div>
+              <div className="space-y-1"><Label>Category</Label><Select value={form.category} onValueChange={v => setForm({...form, category: v})}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{formCategories.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select></div>
               <div className="space-y-1"><Label>Tags (comma separated)</Label><Input placeholder="marketing, strategy, seo" value={form.tags} onChange={e => setForm({...form, tags: e.target.value})} /></div>
             </div>
             <div className="space-y-1">
@@ -328,19 +400,19 @@ export default function PromptLibraryPage() {
               <Textarea className="min-h-[200px] font-mono text-xs resize-y" placeholder="Write your prompt here. Use markdown formatting for structure..." value={form.content} onChange={e => setForm({...form, content: e.target.value})} />
             </div>
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setShowCreate(false)}>Cancel</Button><Button variant="gold" onClick={handleCreate} disabled={!form.title || !form.content}>Create Prompt</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" disabled={busy} onClick={() => setShowCreate(false)}>Cancel</Button><Button variant="gold" onClick={handleCreate} disabled={busy || !formValid}>{busy ? 'Saving…' : 'Create Prompt'}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 
       {/* Edit Dialog */}
-      <Dialog open={!!editPrompt} onOpenChange={open => !open && setEditPrompt(null)}>
+      <Dialog open={!!editPrompt} onOpenChange={open => !busy && !open && setEditPrompt(null)}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Edit Prompt</DialogTitle></DialogHeader>
           <div className="space-y-4 py-2">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="col-span-1 sm:col-span-2 space-y-1"><Label>Prompt Title *</Label><Input value={form.title} onChange={e => setForm({...form, title: e.target.value})} /></div>
               <div className="col-span-1 sm:col-span-2 space-y-1"><Label>Description</Label><Input value={form.description} onChange={e => setForm({...form, description: e.target.value})} /></div>
-              <div className="space-y-1"><Label>Category</Label><Select value={form.category} onValueChange={v => setForm({...form, category: v})}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{categories.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select></div>
+              <div className="space-y-1"><Label>Category</Label><Select value={form.category} onValueChange={v => setForm({...form, category: v})}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{formCategories.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select></div>
               <div className="space-y-1"><Label>Tags</Label><Input value={form.tags} onChange={e => setForm({...form, tags: e.target.value})} /></div>
             </div>
             <div className="space-y-1">
@@ -348,7 +420,7 @@ export default function PromptLibraryPage() {
               <Textarea className="min-h-[200px] font-mono text-xs resize-y" value={form.content} onChange={e => setForm({...form, content: e.target.value})} />
             </div>
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setEditPrompt(null)}>Cancel</Button><Button variant="gold" onClick={handleEdit}>Save Changes</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" disabled={busy} onClick={() => setEditPrompt(null)}>Cancel</Button><Button variant="gold" onClick={handleEdit} disabled={busy || !formValid}>{busy ? 'Saving…' : 'Save Changes'}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -372,20 +444,20 @@ export default function PromptLibraryPage() {
       </Dialog>
 
       {/* Delete Confirmation */}
-      <AlertDialog open={!!deleteId} onOpenChange={open => !open && setDeleteId(null)}>
+      <AlertDialog open={!!deleteId} onOpenChange={open => !busy && !open && setDeleteId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Archive Prompt?</AlertDialogTitle>
-            <AlertDialogDescription>This will archive the prompt. It can be restored later by an admin.</AlertDialogDescription>
+            <AlertDialogDescription>This removes the prompt from the active library without deleting its record.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction className="bg-destructive hover:bg-destructive/90 text-destructive-foreground" onClick={handleDelete}>Archive</AlertDialogAction>
+            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <Button variant="destructive" disabled={busy} onClick={handleDelete}>{busy ? 'Archiving…' : 'Archive'}</Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
       {/* Manage Categories Dialog */}
-      <Dialog open={showManageCategories} onOpenChange={setShowManageCategories}>
+      <Dialog open={showManageCategories} onOpenChange={open => !busy && setShowManageCategories(open)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Manage Prompt Categories</DialogTitle>
@@ -394,10 +466,13 @@ export default function PromptLibraryPage() {
             <div className="flex gap-2">
               <Input
                 placeholder="New Category Name"
+                aria-label="New category name"
+                maxLength={80}
+                disabled={busy}
                 value={newCategoryName}
                 onChange={e => setNewCategoryName(e.target.value)}
               />
-              <Button variant="gold" size="sm" onClick={handleAddCategory}>
+              <Button variant="gold" size="sm" disabled={busy || !newCategoryName.trim()} onClick={handleAddCategory}>
                 Add
               </Button>
             </div>
@@ -411,7 +486,7 @@ export default function PromptLibraryPage() {
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7 text-red-400 hover:text-red-400"
-                      onClick={() => handleDeleteCategory(cat)}
+                      disabled={busy} onClick={() => handleDeleteCategory(cat)}
                       title="Delete Category"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -422,7 +497,7 @@ export default function PromptLibraryPage() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowManageCategories(false)}>Close</Button>
+            <Button variant="outline" disabled={busy} onClick={() => setShowManageCategories(false)}>Close</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
