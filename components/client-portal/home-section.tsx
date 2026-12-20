@@ -3,31 +3,20 @@
 import { clientInvoicePaymentState, documentStatus, documentStatusLabel } from '@/lib/document-status'
 import { useState } from 'react'
 import {
-  BarChart3, Calendar, ChevronRight, Clock,
+  Calendar, ChevronRight, Clock,
   Coins, History, LayoutDashboard,
-  Target, TrendingUp,
+  Target,
 } from '@/components/ui/icons'
 import { ActionTile } from '@/components/ui/action-tile'
 import { Badge } from '@/components/ui/badge'
 import { BreakdownTableCard } from '@/components/ui/breakdown-table-card'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { HeroKpiStrip } from '@/components/ui/hero-kpi-strip'
 import { Progress } from '@/components/ui/progress'
 import { DonutDistributionCard, StackedBarCard } from '@/components/ui/reference-charts'
 import { FilterRibbon, ReferencePageHeader, UnderlineTabs } from '@/components/ui/reference-header'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { UniversalTimeline } from '@/components/ui/version-timeline'
-import { UnifiedShowcase } from '@/components/ads/unified-showcase'
-
-function display(value: number | null | undefined, key: string, currency = '') {
-  if (value == null || !Number.isFinite(value)) return '—'
-  const code = currency === '₹' ? 'INR' : currency
-  if (key === 'spend' && /^[A-Z]{3}$/.test(code)) {
-    return value.toLocaleString('en-IN', { style: 'currency', currency: code, maximumFractionDigits: 2, minimumFractionDigits: 0 })
-  }
-  return value.toLocaleString('en-IN', { maximumFractionDigits: 2 })
-}
 import { getClientProjectValueSummary } from '@/lib/client-project-value'
 import { calculateProjectProgress } from '@/lib/project-execution-types'
 import { cn, formatCurrency, formatDate } from '@/lib/utils'
@@ -49,7 +38,6 @@ interface HomeSectionProps {
     activeProjects: number
     latestNotifications: number
   }
-  adsReports: any[]
   workspaceApprovals: any[]
   workspaceRequirements: any[]
   workspaceMilestones: any[]
@@ -61,7 +49,6 @@ interface HomeSectionProps {
   clientSupportTickets: ClientNotification[]
   onNavigate: (tab: string, target?: ClientNavigationTarget) => void
   onOpenDoc: (doc: ClientDoc) => void
-  onViewAdsReport: (reportId: string) => Promise<void>
   onOpenAuditReports: () => void
 }
 
@@ -72,7 +59,6 @@ export function HomeSection({
   hasSectionErrors,
   onRetrySections,
   statsSummary,
-  adsReports,
   workspaceApprovals,
   workspaceRequirements,
   workspaceMilestones,
@@ -88,7 +74,6 @@ export function HomeSection({
 }: HomeSectionProps) {
   const [overviewSubTab, setOverviewSubTab] = useState<string>('summary')
   const [compareBillingOverlay, setCompareBillingOverlay] = useState<boolean>(true)
-  const [biChartMode, setBiChartMode] = useState<'pipeline' | 'campaigns'>('pipeline')
   const [auditFilterModule, setAuditFilterModule] = useState<'All' | 'Documents' | 'Projects' | 'Meetings' | 'Support'>('All')
 
   const invoiceDocs = docs.filter(d => d.type === 'Invoice')
@@ -183,12 +168,6 @@ export function HomeSection({
         onChange={setOverviewSubTab}
         tabs={[
           { id: 'summary', label: 'Summary', icon: <LayoutDashboard className="h-3.5 w-3.5" /> },
-          {
-            id: 'analytics',
-            label: 'Analytics',
-            icon: <BarChart3 className="h-3.5 w-3.5" />,
-            count: adsReports.length + projects.length > 0 ? adsReports.length + projects.length : undefined,
-          },
           { id: 'operations', label: 'Updates', icon: <History className="h-3.5 w-3.5" /> },
         ]}
       />
@@ -300,224 +279,6 @@ export function HomeSection({
           />
         </div>
       )}
-
-      {overviewSubTab === 'analytics' && (() => {
-        const docTypesOrder: Array<'Quotation' | 'SOW' | 'Agreement' | 'Invoice'> = ['Quotation', 'SOW', 'Agreement', 'Invoice']
-        const pipelineByType = docTypesOrder.map((t) => {
-          const items = docs.filter((d) => d.type === t)
-          const settled = items
-            .filter((d) => ['paid', 'signed', 'completed', 'approved'].includes(d.status.toLowerCase()))
-            .reduce((s, d) => s + documentContribution(d), 0)
-          const open = items
-            .filter((d) => !['paid', 'signed', 'completed', 'approved'].includes(d.status.toLowerCase()))
-            .reduce((s, d) => s + documentContribution(d), 0)
-          return {
-            label: t === 'SOW' ? 'SOW' : `${t}s`,
-            primary: settled,
-            secondary: open,
-            displayValue: settled > 0 ? formatCurrency(settled) : `${items.length} doc(s)`,
-            tooltipDetail: `${items.length} total ${t.toLowerCase()}(s)`,
-          }
-        })
-
-        const campaigns = adsReports.filter(r => r.summary_metrics?.spend != null && ['₹', 'INR'].includes(r.currency))
-        const campaignBarPoints = campaigns.slice(0, 6).map((r) => {
-          const sm = r.summary_metrics || {}
-          const spend = Number(sm.spend || 0)
-          const clicks = display(sm.clicks, 'clicks')
-          return {
-            label: (r.report_name || 'Campaign').slice(0, 12),
-            primary: spend,
-            secondary: 0,
-            displayValue: formatCurrency(spend),
-            tooltipDetail: `${clicks} clicks · ${display(sm.results ?? sm.leads, 'results')} results`,
-          }
-        })
-
-        const activeBiMode = biChartMode === 'campaigns' && campaigns.length > 0 ? 'campaigns' : 'pipeline'
-        const docCategoryColors = ['#10B981', '#FA6528', '#27272A', '#E03E36']
-        const docCategorySlices = docTypesOrder
-          .map((t, idx) => {
-            const typeDocs = docs.filter((d) => d.type === t)
-            const val = typeDocs.reduce((s, d) => s + documentContribution(d), 0)
-            return {
-              name: t === 'SOW' ? 'Scope of Work' : `${t}s`,
-              value: val,
-              displayValue: formatCurrency(val),
-              color: docCategoryColors[idx % docCategoryColors.length],
-            }
-          })
-          .filter((s) => s.value > 0)
-
-        const totalMilestonesCount = workspaceMilestones.length
-        const completedMilestonesCount = workspaceMilestones.filter((m) => m.status === 'Completed').length
-        const totalTasksCount = workspaceTasks.length
-        const completedTasksCount = workspaceTasks.filter((t) => t.status === 'Completed' || (t.progress || 0) >= 100).length
-        const taskCompletionRate = totalTasksCount > 0 ? Math.round((completedTasksCount / totalTasksCount) * 100) : 0
-        const totalProjBudget = projects.reduce((s, p) => s + (Number(p.budget) || 0), 0)
-        const totalProjSpent = projects.reduce((s, p) => s + (Number(p.spent) || 0), 0)
-
-        const projectDeliveryRows = projects.map((proj, idx) => {
-          const pMils = workspaceMilestones.filter((m) => m.project_id === proj.id)
-          const pTs = workspaceTasks.filter((t) => t.project_id === proj.id)
-          const pct = pTs.length > 0 || pMils.length > 0 ? calculateProjectProgress(pTs, pMils) : (proj.progress || 0)
-          const doneMils = pMils.filter((m) => m.status === 'Completed').length
-          const colors = ['#10B981', '#FA6528', '#27272A', '#E03E36']
-          return {
-            id: proj.id,
-            name: proj.title,
-            subtitle: `${proj.pm || 'Netgain Team'} · ${proj.status}`,
-            badgeColor: colors[idx % colors.length],
-            countBadge: pMils.length > 0 ? `${doneMils}/${pMils.length} M` : undefined,
-            primaryMetric: `${pTs.length} task(s)`,
-            sharePct: pct,
-            secondaryMetric: Number(proj.budget) > 0 ? formatCurrency(Number(proj.budget)) : `${pct}% done`,
-            onClick: () => { onNavigate('projects', { project: proj.id }) },
-            actions: [{ label: 'Open Project Workspace', onClick: () => { onNavigate('projects', { project: proj.id }) } }],
-          }
-        })
-
-        return (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <StackedBarCard
-                className="lg:col-span-8"
-                title={activeBiMode === 'campaigns' ? 'Ad spend by source file (INR)' : 'Project value by document type'}
-                subtitle={
-                  activeBiMode === 'campaigns'
-                    ? 'File totals may overlap. See Reports for combined spend.'
-                    : `${formatCurrency(totalPaidAmount + totalPendingAmount)} invoiced across ${docs.filter(d => d.type === 'Invoice').length} invoices`
-                }
-                primaryLabel={activeBiMode === 'campaigns' ? 'Ad Spend' : 'Accepted / Settled'}
-                secondaryLabel="Under review"
-                data={activeBiMode === 'campaigns' ? campaignBarPoints : pipelineByType}
-                valueFormatter={(v) => formatCurrency(v)}
-                rightSlot={
-                  campaigns.length > 0 ? (
-                    <Select value={biChartMode} onValueChange={(v) => setBiChartMode(v as 'pipeline' | 'campaigns')}>
-                      <SelectTrigger className="h-7 w-36 text-[11px] border-border bg-card shadow-none"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="pipeline">By Document Type</SelectItem>
-                        <SelectItem value="campaigns">By source file</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  ) : undefined
-                }
-              />
-
-              <DonutDistributionCard
-                className="lg:col-span-4"
-                title="Project value by document type"
-                centerValue={formatCurrency(totalProjectValue)}
-                centerLabel="Project value"
-                slices={docCategorySlices}
-              />
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-              <Card className="border-border bg-card shadow-none rounded-xl h-full flex flex-col justify-between">
-                <CardHeader className="px-5 pt-4 pb-2 flex flex-row items-center justify-between gap-2">
-                  <div>
-                    <CardTitle className="text-[14px] font-semibold text-foreground flex items-center gap-2">
-                      <Target className="h-4 w-4 text-orchid" />
-                      Campaign & Marketing BI
-                    </CardTitle>
-                    <CardDescription className="text-[11px]">
-                      Live metrics aggregated from published performance reports
-                    </CardDescription>
-                  </div>
-                  <Button type="button" variant="outline" onClick={() => onNavigate('workspace-reports')} className="shrink-0">
-                    Full Showcase
-                  </Button>
-                </CardHeader>
-                <CardContent className="px-5 pb-5 pt-2 flex-1 flex flex-col justify-center">
-                  {adsReports.length === 0 ? (
-                    <div className="py-8 text-center border border-dashed border-border rounded-xl space-y-1.5">
-                      <BarChart3 className="h-6 w-6 text-muted-foreground mx-auto" />
-                      <p className="text-xs font-medium text-foreground">No campaign reports published yet</p>
-                      <p className="text-[11px] text-muted-foreground">Published ad reports will appear here automatically.</p>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <UnifiedShowcase key={adsReports[0].id} reportId={adsReports[0].id} clientView compact />
-                      <div className="divide-y divide-border/70 border border-border/70 rounded-lg">
-                        {adsReports.slice(0, 3).map((rep) => {
-                          const sm = rep.summary_metrics || {}
-                          return (
-                            <div
-                              key={rep.id}
-                              onClick={() => onNavigate('workspace-reports')}
-                              className="px-3 py-2 flex items-center justify-between gap-2 hover:bg-muted/50 cursor-pointer text-xs"
-                            >
-                              <div className="min-w-0">
-                                <p className="font-medium text-foreground truncate">{rep.report_name}</p>
-                                <p className="text-[10.5px] text-muted-foreground">{rep.platform || 'Ads'} · {display(sm.clicks, 'clicks')} clicks</p>
-                              </div>
-                              <span className="font-semibold tabular-nums-lining text-foreground shrink-0">{display(sm.spend, 'spend', rep.currency)}</span>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card className="border-border bg-card shadow-none rounded-xl h-full flex flex-col justify-between">
-                <CardHeader className="px-5 pt-4 pb-2 flex flex-row items-center justify-between gap-2">
-                  <div>
-                    <CardTitle className="text-[14px] font-semibold text-foreground flex items-center gap-2">
-                      <TrendingUp className="h-4 w-4 text-lime-text" />
-                      Delivery & Milestone Velocity
-                    </CardTitle>
-                    <CardDescription className="text-[11px]">Execution progress across your active projects and tasks</CardDescription>
-                  </div>
-                  <Button type="button" variant="outline" onClick={() => onNavigate('workspace-tasks')} className="shrink-0">
-                    Task Board
-                  </Button>
-                </CardHeader>
-                <CardContent className="px-5 pb-5 pt-2 flex-1 flex flex-col justify-between gap-4">
-                  <div className="grid grid-cols-3 gap-2.5">
-                    <div className="p-2.5 rounded-lg bg-muted/60 border border-border/70">
-                      <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Milestones</p>
-                      <p className="text-sm font-semibold text-foreground tabular-nums-lining mt-1">{completedMilestonesCount}/{totalMilestonesCount}</p>
-                    </div>
-                    <div className="p-2.5 rounded-lg bg-muted/60 border border-border/70">
-                      <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Tasks Done</p>
-                      <p className="text-sm font-semibold text-foreground tabular-nums-lining mt-1">{completedTasksCount}/{totalTasksCount} ({taskCompletionRate}%)</p>
-                    </div>
-                    <div className="p-2.5 rounded-lg bg-muted/60 border border-border/70">
-                      <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Reports</p>
-                      <p className="text-sm font-semibold text-foreground tabular-nums-lining mt-1">{workspaceReports.filter((r) => r.visibility === 'Published to Client').length}</p>
-                    </div>
-                  </div>
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-muted-foreground font-medium">Overall Task Completion</span>
-                      <span className="font-semibold text-foreground tabular-nums-lining">{taskCompletionRate}%</span>
-                    </div>
-                    <Progress value={taskCompletionRate} className="h-2" />
-                    {totalProjBudget > 0 && (
-                      <div className="pt-1 flex items-center justify-between text-[11px] text-muted-foreground tabular-nums-lining">
-                        <span>Tracked Project Budget: <strong className="text-foreground">{formatCurrency(totalProjBudget)}</strong></span>
-                        <span>Utilized: <strong className="text-foreground">{formatCurrency(totalProjSpent)}</strong></span>
-                      </div>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-
-            <BreakdownTableCard
-              title="Project delivery & budget breakdown"
-              colHeaders={['Project · Stage', 'Tasks', 'Completion', 'Budget / Status']}
-              rows={projectDeliveryRows}
-              emptyMessage="No projects assigned to this workspace yet."
-              rightSlot={<Button variant="outline" onClick={() => onNavigate('projects')}>Open Workspaces</Button>}
-            />
-          </div>
-        )
-      })()}
 
       {overviewSubTab === 'operations' && (() => {
         const pendingProjectApprovals = workspaceApprovals.filter((a) => a.status === 'Pending')
