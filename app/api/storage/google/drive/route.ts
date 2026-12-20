@@ -254,21 +254,6 @@ async function verifyAndPruneProjectDriveMappings(
   return { activeFolders, removedCount: prune ? removedMappings.length : 0 }
 }
 
-async function hasRecentWorkspaceUnlink(projectId: string): Promise<boolean> {
-  try {
-    const { data: logs } = await supabaseAdmin
-      .from('google_activity_logs')
-      .select('action')
-      .eq('project_id', projectId)
-      .in('action', ['workspace_linked', 'workspace_created', 'workspace_unlinked'])
-      .order('created_at', { ascending: false })
-      .limit(1)
-    return Boolean(logs && logs.length > 0 && logs[0].action === 'workspace_unlinked')
-  } catch {
-    return false
-  }
-}
-
 async function createAndLinkProjectWorkspace({
   client,
   connectionUserId,
@@ -517,7 +502,7 @@ export async function GET(request: NextRequest) {
 
       const workspaceResponse = (folders: VerifiedMappingFolder[], removedCount = 0) =>
         NextResponse.json({
-          ...summarizeWorkspaceDrive(folders, Boolean(accessToken), Boolean(connRow)),
+          ...summarizeWorkspaceDrive(folders, Boolean(accessToken), Boolean(connRow), connectionOwnedByUser),
           googleEmail: connectionOwnedByUser && accessToken ? connRow?.google_email || null : null,
           connectionOwnedByUser,
           cleanedDeletedFolder: removedCount > 0,
@@ -528,39 +513,7 @@ export async function GET(request: NextRequest) {
         return workspaceResponse(activeFolders, removedCount)
       }
 
-      // Automatically provision project workspace once Google Drive is connected (Staff Settings or Client's own Company Profile connection)
-      const canAutoProvision = config.autoCreateFolder===true && !checkOnly && Boolean(accessToken) && connectionOwnedByUser
-      if (canAutoProvision && !(await hasRecentWorkspaceUnlink(projectId))) {
-        try {
-          const [{ data: projRow }, { data: settingsRow }] = await Promise.all([
-            supabaseAdmin.from('projects').select('id, title').eq('id', projectId).maybeSingle(),
-            supabaseAdmin.from('company_settings').select('storage').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
-          ])
-          if (projRow) {
-            const storageCfg = (settingsRow?.storage || {}) as Record<string, any>
-            const includeTemplateSubfolders = storageCfg.autoCreateFolder !== false
-            await createAndLinkProjectWorkspace({
-              client,
-              connectionUserId,
-              user,
-              projectId,
-              folderName: `${projRow.title || 'Project'} Workspace`,
-              includeTemplateSubfolders,
-            })
-            const refreshed = await supabaseAdmin
-              .from('project_drive_mapping')
-              .select('*')
-              .eq('project_id', projectId)
-            if (!refreshed.error && refreshed.data && refreshed.data.length > 0) {
-              const { activeFolders } = await verifyAndPruneProjectDriveMappings(projectId, refreshed.data, accessToken, user)
-              if (activeFolders.length > 0) return workspaceResponse(activeFolders)
-            }
-          }
-        } catch (autoErr) {
-          console.warn('[Google Drive Workspace] Auto-provision skipped:', autoErr)
-        }
-      }
-
+      // Reading a workspace must never create a Drive folder.
       return workspaceResponse([])
     }
 
@@ -628,7 +581,9 @@ export async function GET(request: NextRequest) {
         if (staleRows && staleRows.length > 0) {
           await pruneStaleDriveMappings(projectId, staleRows, user)
         }
-        const { used, total } = await client.getStorageUsage().catch(() => ({ used: 0, total: 0 }))
+        const { used, total } = connectionUserId === user.id
+          ? await client.getStorageUsage().catch(() => ({ used: null, total: null }))
+          : { used: null, total: null }
         return NextResponse.json({
           fileCount: 0,
           folderCount: 0,
@@ -657,7 +612,9 @@ export async function GET(request: NextRequest) {
       const totalSize = files.reduce((acc, f) => acc + (Number(f.size) || 0), 0)
 
       // Fetch recent connection usage quota
-      const { used, total } = await client.getStorageUsage()
+      const { used, total } = connectionUserId === user.id
+        ? await client.getStorageUsage()
+        : { used: null, total: null }
 
       // Fetch connection logs
       const { data: logs } = await supabaseAdmin
@@ -910,10 +867,20 @@ export async function POST(request: NextRequest) {
 
     // B2. RENAME FILE/FOLDER
     if (action === 'rename') {
-      const { fileId, name, projectId } = body
+      const { fileId, projectId } = body
+      const name = typeof body.name === 'string' ? body.name.trim() : ''
+      if (name.length > 255) return NextResponse.json({ error: 'Folder name must be 255 characters or fewer.' }, { status: 400 })
       if (!fileId || !name) return NextResponse.json({ error: 'File ID and name required' }, { status: 400 })
 
+      if (projectId && !(await isProjectWorkspaceItem(client, projectId, fileId))) {
+        return NextResponse.json({ error: 'Item is outside this project workspace.' }, { status: 403 })
+      }
       const updated = await client.renameFile(fileId, name)
+      if (projectId) {
+        const { error } = await supabaseAdmin.from('project_drive_mapping')
+          .update({ folder_name: updated.name }).eq('project_id', projectId).eq('folder_id', fileId)
+        if (error) throw new Error('Folder renamed in Drive, but its saved label could not be updated. Refresh to retrieve the current name.')
+      }
 
       // Update cache
       await supabaseAdmin.from('google_files_metadata')
@@ -1241,7 +1208,9 @@ export async function POST(request: NextRequest) {
 
     // B9. CREATE WORKSPACE FOLDER AND DEFAULT STRUCTURE TEMPLATE
     if (action === 'create-workspace-folder') {
-      const { projectId, folderName } = body
+      const { projectId } = body
+      const folderName = typeof body.folderName === 'string' ? body.folderName.trim() : ''
+      if (folderName.length > 255) return NextResponse.json({ error: 'Folder name must be 255 characters or fewer.' }, { status: 400 })
       if (!projectId || !folderName) {
         return NextResponse.json({ error: 'Project ID and folder name required' }, { status: 400 })
       }
@@ -1252,7 +1221,7 @@ export async function POST(request: NextRequest) {
         user,
         projectId,
         folderName,
-        includeTemplateSubfolders: true,
+        includeTemplateSubfolders: body.includeTemplateSubfolders === true,
       })
 
       return NextResponse.json({ success: true, folderId: result.folderId })

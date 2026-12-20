@@ -15,12 +15,13 @@ const clientId = 'demo-client'
 const alternateId = 'unrelated-staff'
 const folder = { id: 'mapping-1', project_id: workspaceId, folder_id: 'demo-folder', folder_name: 'Demo', linked_by: ownerId }
 
-function fixture({ folders = [folder], connections = [ownerId], healthStatus = 200, folderStatus = 200 } = {}) {
+function fixture({ folders = [folder], connections = [ownerId], healthStatus = 200, folderStatus = 200, config = {} } = {}) {
   const accessUsers = []
   const providerCalls = []
   const dbWrites = []
   const response = {}
   const rows = {
+    company_settings: [{ storage: config }],
     projects: [{ id: workspaceId, client_id: 'demo-crm-tenant' }],
     project_drive_mapping: folders,
     google_connections: connections.map(user_id => ({ user_id, google_email: user_id + '@example.test' })),
@@ -37,12 +38,25 @@ function fixture({ folders = [folder], connections = [ownerId], healthStatus = 2
       maybeSingle() { return Promise.resolve({ data: results[0] ?? null, error: null }) },
       then(resolve) { return Promise.resolve({ data: results, error: null }).then(resolve) },
       delete() { dbWrites.push(table); return this },
+      update(value) { dbWrites.push({ table, value }); return this },
+      insert(value) { dbWrites.push({ table, value }); return this },
+      upsert(value) { dbWrites.push({ table, value }); return this },
     }
     return query
   }
 
   class FakeDrive {
     constructor(userId) { this.userId = userId }
+    async createFolder(name, parentId) {
+      providerCalls.push({ action: 'create', name, parentId })
+      return { id: 'new-folder', name, mimeType: 'application/vnd.google-apps.folder' }
+    }
+    async renameFile(id, name) {
+      providerCalls.push({ action: 'rename', id, name })
+      return { id, name, mimeType: 'application/vnd.google-apps.folder' }
+    }
+    async listFiles() { return [] }
+    async getStorageUsage() { throw new Error('Shared viewers must not request owner quota') }
     async getValidAccessToken() {
       accessUsers.push(this.userId)
       if (!connections.includes(this.userId)) throw new Error('Google account not connected')
@@ -73,12 +87,28 @@ function fixture({ folders = [folder], connections = [ownerId], healthStatus = 2
     return Response.json({ name: 'Dummy project folder', mimeType: 'application/vnd.google-apps.folder' }, { status })
   }
   new Function('exports', 'require', 'fetch', outputText)(response, id => deps[id], fakeFetch)
-  const status = token => response.GET({
+  const status = (token, checkOnly = true, action = 'workspace-status') => response.GET({
     method: 'GET',
     headers: new Headers({ authorization: token }),
-    nextUrl: new URL('https://portal.example.test/api/storage/google/drive?action=workspace-status&checkOnly=1&projectId=' + workspaceId),
+    nextUrl: new URL(`https://portal.example.test/api/storage/google/drive?action=${action}&checkOnly=${checkOnly ? '1' : '0'}&folderId=${folder.folder_id}&projectId=${workspaceId}`),
   })
-  return { status, providerCalls, accessUsers, dbWrites }
+  const post = (body, token = 'Bearer staff') => response.POST({
+    method: 'POST', headers: new Headers({ authorization: token, 'content-type': 'application/json' }),
+    nextUrl: new URL('https://portal.example.test/api/storage/google/drive'),
+    json: async () => ({ projectId: workspaceId, ...body }),
+  })
+  const upload = () => response.POST({
+    method: 'POST', headers: new Headers({ authorization: 'Bearer staff', 'content-type': 'multipart/form-data; boundary=demo' }),
+    nextUrl: new URL('https://portal.example.test/api/storage/google/drive'),
+    formData: async () => {
+      const form = new FormData()
+      form.set('projectId', workspaceId)
+      form.set('folderId', 'root')
+      form.set('file', new File(['demo'], 'demo.txt', { type: 'text/plain' }))
+      return form
+    },
+  })
+  return { status, post, upload, providerCalls, accessUsers, dbWrites }
 }
 
 test('disconnect hides Drive for both views without falling back to another account or deleting the saved mapping', async () => {
@@ -101,7 +131,8 @@ test('reconnecting the saved owner restores the same folder for both views', asy
   const f = fixture()
   for (const viewer of ['Bearer staff', 'Bearer client:me']) {
     const data = await (await f.status(viewer)).json()
-    assert.equal(data.googleConnected, true)
+    assert.equal(data.googleConnected, viewer === 'Bearer staff')
+    assert.equal(data.driveAccessible, true)
     assert.equal(data.verified, true)
     assert.equal(data.folderId, folder.folder_id)
     if (viewer.startsWith('Bearer client:')) assert.equal(data.googleEmail, null)
@@ -123,7 +154,8 @@ test('a folder inaccessible to the connected account remains mapped without bein
   const f = fixture({ folderStatus: 404 })
   const data = await (await f.status('Bearer client:me')).json()
   assert.equal(data.linked, true)
-  assert.equal(data.googleConnected, true)
+  assert.equal(data.googleConnected, false)
+  assert.equal(data.driveAccessible, true)
   assert.equal(data.verified, false)
   assert.equal(data.folderId, undefined)
   assert.deepEqual(f.dbWrites, [])
@@ -142,5 +174,63 @@ test('background status checks don’t create folders and cannot read another cl
 test('a temporary provider outage is not presented as a successful or disconnected check', async () => {
   const f = fixture({ healthStatus: 503 })
   assert.equal((await f.status('Bearer staff')).status, 503)
+  assert.deepEqual(f.dbWrites, [])
+})
+
+
+test('opening a workspace never creates folders even with auto-create enabled', async () => {
+  for (const autoCreateFolder of [false, true]) {
+    const f = fixture({ folders: [], config: { autoCreateFolder } })
+    const data = await (await f.status('Bearer staff', false)).json()
+    assert.equal(data.linked, false)
+    assert.deepEqual(f.dbWrites, [])
+    assert.deepEqual(f.providerCalls, ['/drive/v3/about'])
+  }
+})
+
+test('manual workspace creation honors its name and optional subfolders with auto-create off', async () => {
+  for (const includeTemplateSubfolders of [false, true]) {
+    const f = fixture({ folders: [], config: { autoCreateFolder: false } })
+    const result = await f.post({ action: 'create-workspace-folder', folderName: '  Client assets  ', includeTemplateSubfolders })
+    assert.equal(result.status, 200)
+    const created = f.providerCalls.filter(call => call.action === 'create')
+    assert.equal(created.length, includeTemplateSubfolders ? 10 : 1)
+    assert.equal(created[0].name, 'Client assets')
+    assert.equal(created[0].parentId, 'root')
+  }
+})
+
+test('renaming a linked folder updates the saved project label', async () => {
+  const f = fixture()
+  const result = await f.post({ action: 'rename', fileId: folder.folder_id, name: '  New project name  ' })
+  assert.equal(result.status, 200)
+  assert.ok(f.dbWrites.some(write => write.table === 'project_drive_mapping' && write.value.folder_name === 'New project name'))
+})
+
+test('clients cannot create or rename workspace folders', async () => {
+  const f = fixture()
+  for (const action of ['create-workspace-folder', 'rename']) {
+    const result = await f.post({ action, folderName: 'Unauthorized', fileId: folder.folder_id, name: 'Unauthorized' }, 'Bearer client:me')
+    assert.equal(result.status, 401)
+  }
+  assert.deepEqual(f.providerCalls, [])
+  assert.deepEqual(f.dbWrites, [])
+})
+
+test('shared project dashboard never exposes the folder owner account quota', async () => {
+  const f = fixture()
+  const result = await f.status('Bearer client:me', true, 'dashboard')
+  assert.equal(result.status, 200)
+  const data = await result.json()
+  assert.equal(data.storageQuotaUsed, null)
+  assert.equal(data.storageQuotaTotal, null)
+})
+
+
+test('upload cannot implicitly create a root folder with automatic creation disabled', async () => {
+  const f = fixture({ folders: [], config: { autoCreateFolder: false } })
+  const result = await f.upload()
+  assert.equal(result.status, 403)
+  assert.deepEqual(f.providerCalls, [])
   assert.deepEqual(f.dbWrites, [])
 })

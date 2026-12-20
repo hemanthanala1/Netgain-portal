@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
 import './globals.css'
 import { ThemeProvider } from '@/components/theme-provider'
+import { PwaProvider } from '@/components/pwa/pwa-provider'
 import { Toaster } from '@/components/ui/sonner'
 
 const geist = Geist({
@@ -20,6 +21,10 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#f4f7f5' },
+    { media: '(prefers-color-scheme: dark)', color: '#0a0b0b' },
+  ],
 }
 
 export const metadata: Metadata = {
@@ -29,14 +34,25 @@ export const metadata: Metadata = {
     default: 'Netgain Portal',
     template: '%s — Netgain Portal',
   },
-  description: 'Netgain Portal is an all-in-one business operating platform for managing clients, quotations, invoices, projects, CRM, marketing, automation, and business operations.',
-  keywords: ['Netgain Portal', 'business operating platform', 'client portal', 'CRM', 'invoices', 'project management', 'Netgain Studio'],
+  description: 'Netgain Portal is the client workspace for tracking projects, reviewing quotations and agreements, paying invoices, and collaborating with Netgain Studio.',
+  keywords: ['Netgain Portal', 'client portal', 'project tracking', 'invoices', 'quotations', 'Netgain Studio'],
   authors: [{ name: 'Netgain Studio', url: 'https://netgainstudio.com' }],
   creator: 'Netgain Studio',
   publisher: 'Netgain Studio',
   icons: {
-    icon: '/favicon.ico',
-    apple: '/logo.png',
+    icon: [
+      { url: '/favicon.ico' },
+      { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: [
+      { url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
+    ],
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'default',
+    title: 'Netgain Portal',
   },
   manifest: '/manifest.json',
   verification: {
@@ -73,8 +89,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       {/* Extensions such as Grammarly add attributes to body before hydration. */}
       <body className="font-sans antialiased" suppressHydrationWarning>
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} disableTransitionOnChange>
-          {children}
-          <Toaster richColors closeButton position="bottom-right" />
+          <PwaProvider>
+            {children}
+            <Toaster richColors closeButton position="bottom-right" />
+          </PwaProvider>
         </ThemeProvider>
       </body>
     </html>
