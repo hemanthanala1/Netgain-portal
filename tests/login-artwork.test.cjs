@@ -23,7 +23,10 @@ test('the login background is served signed out without opening staff pages', ()
   for (const clientCookie of [false, true]) {
     assert.equal(exports.proxy(request('/netgain-landscape.webp', clientCookie)).kind, 'next')
     assert.equal(exports.proxy(request('/dashboard', clientCookie)).kind, 'redirect')
+    assert.equal(exports.proxy(request('/', clientCookie)).kind, 'next')
   }
+  assert.equal(exports.proxy(request('/?source=pwa', false)).kind, 'next')
+  assert.deepEqual(exports.proxy(request('/?source=pwa', true)), { kind: 'redirect', path: '/client/dashboard' })
   const asset = fs.readFileSync('public/netgain-landscape.webp')
   assert.equal(asset.toString('ascii', 0, 4), 'RIFF')
   assert.equal(asset.toString('ascii', 8, 12), 'WEBP')

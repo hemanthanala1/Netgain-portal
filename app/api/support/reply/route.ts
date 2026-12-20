@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { authenticateStaffRequest, supabaseAdmin } from '@/lib/ads/server-guard'
+import { dispatchPendingPushJobs } from '@/lib/push-dispatch'
 export async function POST(request: NextRequest) {
   const { user, errorResponse } = await authenticateStaffRequest(request, 'support:update')
   if (!user) return errorResponse!
@@ -13,6 +14,7 @@ export async function POST(request: NextRequest) {
       p_action: 'reply', p_wait: body.requestClientReply === true
     })
     if (error) return NextResponse.json({ error: error.code === 'P0001' ? error.message : 'Unable to save reply' }, { status: error.code === 'P0001' ? 409 : 503 })
+    after(() => { void dispatchPendingPushJobs().catch(err => console.warn('[support/reply] push dispatch failed:', err)) })
     return NextResponse.json({ success: true, ...data }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch { return NextResponse.json({ error: 'Unable to save reply' }, { status: 503 }) }
 }

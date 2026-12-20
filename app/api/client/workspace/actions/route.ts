@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { authenticateClientRequest, supabaseAdmin } from '@/lib/ads/server-guard'
+import { dispatchPendingPushJobs } from '@/lib/push-dispatch'
 
 export async function POST(request: NextRequest) {
   const { session, errorResponse } = await authenticateClientRequest(request)
@@ -20,6 +21,7 @@ export async function POST(request: NextRequest) {
       }).eq('id', record.id).eq('project_id', record.project_id).eq('status', 'Pending').select('id')
       if (error) throw error
       if (!data?.length) return fail('This approval has already been decided. Refresh to see its status.', 409)
+      after(() => { void dispatchPendingPushJobs().catch(err => console.warn('[workspace/actions] push dispatch failed:', err)) })
       return NextResponse.json({ success: true }, { headers })
     }
     const text = typeof body.text === 'string' ? body.text.trim() : ''
@@ -44,6 +46,7 @@ export async function POST(request: NextRequest) {
     })
     if (result.error?.code === 'P0001') return fail('This requirement is no longer accepting submissions. Refresh its status.', 409)
     if (result.error) throw result.error
+    after(() => { void dispatchPendingPushJobs().catch(err => console.warn('[workspace/actions] push dispatch failed:', err)) })
     return NextResponse.json({ success: true }, { headers })
   } catch { return fail('Unable to save this action. Please try again.', 503) }
 }

@@ -1,10 +1,11 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
 import { authenticateClientRequest, authenticateStaffRequest } from '@/lib/ads/server-guard'
 import { normalizeDocumentStatus } from '@/lib/document-status'
 import { requireSavedRow } from '@/lib/confirmed-write'
 import { isClientVisibleDocument, resolveDocumentToken } from '@/lib/document-access'
+import { dispatchPendingPushJobs } from '@/lib/push-dispatch'
 
 let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -390,6 +391,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: `Invalid action: ${action}` }, { status: 400 })
     }
 
+    after(() => { void dispatchPendingPushJobs().catch(err => console.warn('[document-actions] push dispatch failed:', err)) })
     return NextResponse.json({ success: true })
   } catch (err: any) {
     console.error('[DOCUMENT ACTIONS API]', err)

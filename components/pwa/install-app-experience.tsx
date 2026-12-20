@@ -1,10 +1,9 @@
 'use client'
 
-import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import {
-  Check, CheckCircle2, Copy, Download, ExternalLink, Loader2, Share2, Smartphone,
+  Check, CheckCircle2, Copy, Download, Loader2, Share2, Smartphone,
 } from '@/components/ui/icons'
 import { Button } from '@/components/ui/button'
 import {
@@ -321,7 +320,6 @@ export function InstallAppButton({
 export function MobileInstallHubCard() {
   const { canPrompt, isInstalled, platform, triggerInstall } = usePwaInstall()
   const [activeOs, setActiveOs] = useState<'android' | 'ios'>('android')
-  const [copied, setCopied] = useState(false)
   const [hubInstalling, setHubInstalling] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
 
@@ -349,17 +347,6 @@ export function MobileInstallHubCard() {
       }
     } finally {
       setHubInstalling(false)
-    }
-  }
-
-  const handleCopyLink = async () => {
-    const url = typeof window !== 'undefined' ? window.location.origin : PORTAL_FALLBACK_URL
-    try {
-      await navigator.clipboard.writeText(url)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      setCopied(false)
     }
   }
 
@@ -395,38 +382,28 @@ export function MobileInstallHubCard() {
           </button>
         </div>
 
-        <div className="flex flex-1 flex-col justify-between rounded-2xl border border-border bg-card p-5 sm:p-6">
+        <div className="flex flex-1 flex-col justify-center rounded-2xl border border-border bg-card p-5 sm:p-6">
           <PlatformSteps guide={activeOs} />
 
-          <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-border pt-4">
-            {isInstalled ? (
-              <span className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-orchid/30 bg-orchid-soft/70 px-4 text-sm font-semibold text-orchid">
-                <CheckCircle2 size={17} /> Installed on this device
-              </span>
-            ) : canPrompt && platform !== 'desktop' ? (
-              <Button
-                type="button"
-                className="min-h-[44px] rounded-xl gap-2 px-5 bg-foreground text-background hover:bg-orchid hover:text-white dark:hover:text-background"
-                disabled={hubInstalling}
-                onClick={() => void handleInstallAction()}
-              >
-                {hubInstalling ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
-                {hubInstalling ? 'Opening…' : 'Download to this device'}
-              </Button>
-            ) : (
-              <Button type="button" variant="outline" className="min-h-[44px] rounded-xl gap-2 px-4" onClick={handleCopyLink}>
-                {copied ? <Check size={16} /> : <Copy size={16} />}
-                {copied ? 'Portal URL copied' : 'Copy portal link for phone'}
-              </Button>
-            )}
-            <Link
-              href="/client/login"
-              prefetch={false}
-              className="inline-flex min-h-[44px] items-center gap-1.5 px-3 text-sm font-semibold text-orchid hover:underline"
-            >
-              Open client sign-in <ExternalLink size={14} />
-            </Link>
-          </div>
+          {(isInstalled || (canPrompt && platform !== 'desktop')) && (
+            <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-border pt-4">
+              {isInstalled ? (
+                <span className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-orchid/30 bg-orchid-soft/70 px-4 text-sm font-semibold text-orchid">
+                  <CheckCircle2 size={17} /> Installed on this device
+                </span>
+              ) : (
+                <Button
+                  type="button"
+                  className="min-h-[44px] rounded-xl gap-2 px-5 bg-foreground text-background hover:bg-orchid hover:text-white dark:hover:text-background"
+                  disabled={hubInstalling}
+                  onClick={() => void handleInstallAction()}
+                >
+                  {hubInstalling ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+                  {hubInstalling ? 'Opening…' : 'Download to this device'}
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

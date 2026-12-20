@@ -45,6 +45,11 @@ export function proxy(request: NextRequest) {
   }
   // 1. Allow public static assets and public landing pages
   if (PUBLIC_EXACT.includes(pathname) || PUBLIC_PREFIXES.some(p => pathname.startsWith(p))) {
+    // When launched from a phone's home screen (?source=pwa), take already-signed-in
+    // clients straight into their dashboard so the app feels persistently logged in.
+    if (pathname === '/' && request.nextUrl.searchParams.get('source') === 'pwa' && request.cookies.get('nbos_client_token')?.value) {
+      return NextResponse.redirect(new URL('/client/dashboard', request.url))
+    }
     // Explicitly opening staff login switches out of the client portal.
     // The HttpOnly client cookie must be cleared server-side so it cannot
     // redirect the newly authenticated staff user back to the client portal.

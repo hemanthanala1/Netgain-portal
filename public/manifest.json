@@ -3,7 +3,7 @@
   "name": "Netgain Portal",
   "short_name": "Netgain",
   "description": "Track project milestones, review quotations and agreements, pay invoices, and message Netgain Studio right from your phone.",
-  "start_url": "/",
+  "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
