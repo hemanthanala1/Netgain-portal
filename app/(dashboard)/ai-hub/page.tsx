@@ -45,11 +45,10 @@ export default function AIHubPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="AI Hub"
+        title="AI Studio"
         description="Central AI workspace — skills, prompts, knowledge base, and document generation engines."
         breadcrumbs={[
-          { label: 'AI Studio' },
-          { label: 'AI Hub Dashboard' }
+          { label: 'AI Studio' }
         ]}
       />
 
@@ -67,7 +66,7 @@ export default function AIHubPage() {
           <ActionTile kind="spark" title="Skills" detail="Download skills for Claude" href="/ai-hub/skills" />
           <ActionTile kind="chat" title="Prompts" detail="Find and reuse prompts" href="/ai-hub/prompts" />
           <ActionTile kind="folder" title="Knowledge base" detail="Brand guides, files and templates" href="/ai-hub/knowledge" />
-          <ActionTile kind="settings" title="AI providers" detail="Manage your connections" href="/settings?tab=ai" />
+          <ActionTile kind="settings" title="AI providers" detail="Check your drafting connections" href="/ai-hub/providers" />
         </div>
       </section>
       <section>

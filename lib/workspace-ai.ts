@@ -1,3 +1,5 @@
+import { studioDraftModel } from './ai-studio-provider'
+
 export async function draftWithProvider(provider:string,key:string,prompt:string) {
   const headers:Record<string,string>={'Content-Type':'application/json'}
   let url:string,body:Record<string,unknown>
@@ -5,14 +7,14 @@ export async function draftWithProvider(provider:string,key:string,prompt:string
   if(provider==='openai') {
     url='https://api.openai.com/v1/chat/completions'
     headers.Authorization='Bearer '+key
-    body={model:process.env.OPENAI_DRAFT_MODEL||'gpt-4.1-mini',messages,max_completion_tokens:800}
+    body={model:studioDraftModel('openai'),messages,max_completion_tokens:800}
   } else if(provider==='claude') {
     url='https://api.anthropic.com/v1/messages'
     headers['x-api-key']=key
     headers['anthropic-version']='2023-06-01'
-    body={model:process.env.CLAUDE_DRAFT_MODEL||'claude-haiku-4-5',messages,max_tokens:800}
+    body={model:studioDraftModel('claude'),messages,max_tokens:800}
   } else if(provider==='gemini') {
-    url='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(process.env.GEMINI_DRAFT_MODEL||'gemini-3.5-flash')+':generateContent'
+    url='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(studioDraftModel('gemini'))+':generateContent'
     headers['x-goog-api-key']=key
     body={contents:[{parts:[{text:prompt}]}]}
   } else throw Error('Select a drafting provider in Settings.')

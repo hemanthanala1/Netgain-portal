@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -22,13 +22,20 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { useUser } from '@/components/user-provider'
 import { EmptyState } from '@/components/ui/empty-state'
 import type { Skill, SkillVersion } from '@/lib/ai-types'
-import { getCachedData, setCachedData, invalidateCache } from '@/lib/data-cache'
+import { setCachedData, invalidateCache } from '@/lib/data-cache'
 import { PageHeader } from '@/components/ui/page-header'
+import { PageLoadState } from '@/components/ui/page-load-state'
+import { withPortalLoadDeadline } from '@/lib/portal-load'
 import { usePermissions } from '@/hooks/use-permissions'
 
 export default function SkillsLibraryPage() {
   const [skills, setSkills] = useState<Skill[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [savingOrganization, setSavingOrganization] = useState(false)
+  const organizationWrite = useRef(false)
+  const [deleting, setDeleting] = useState(false)
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [showCreate, setShowCreate] = useState(false)
@@ -36,6 +43,9 @@ export default function SkillsLibraryPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [historySkill, setHistorySkill] = useState<Skill | null>(null)
   const [versions, setVersions] = useState<SkillVersion[]>([])
+  const [versionLoading, setVersionLoading] = useState(false)
+  const [versionFailed, setVersionFailed] = useState(false)
+  const versionRequest = useRef(0)
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([])
   const [newVersion, setNewVersion] = useState('')
   const [editReleaseNotes, setEditReleaseNotes] = useState('')
@@ -54,75 +64,87 @@ export default function SkillsLibraryPage() {
 
   useEffect(() => {
     let active = true
-    const cached = getCachedData<Skill[]>('ai_skills')
-
     async function load() {
-      if (!cached && active) setLoading(true)
-      if (isSupabaseConfigured()) {
-        try {
-          const { data, error } = await supabase.from('ai_skills').select('*').order('created_at', { ascending: false })
-          if (active && !error && data) {
-            setSkills(data as Skill[])
-            setCachedData('ai_skills', data)
-          }
-
-          // Fetch custom categories
-          const { data: settings } = await supabase.from('company_settings').select('docs').limit(1).maybeSingle()
-          if (active && settings?.docs?.skillCategories) {
-            setCategories(settings.docs.skillCategories)
-          }
-        } catch { /* tables may not exist */ }
-      }
-      if (active) setLoading(false)
-    }
-
-    queueMicrotask(() => {
       if (!active) return
-      if (cached) { setSkills(cached); setLoading(false) }
-      void load()
-    })
-    return () => { active = false }
-  }, [])
-
-  const saveCategories = async (updatedCats: string[]) => {
-    setCategories(updatedCats)
-    if (isSupabaseConfigured()) {
-      try {
-        const { data: exist } = await supabase.from('company_settings').select('id, docs').limit(1).maybeSingle()
-        if (exist) {
-          const updatedDocs = { ...exist.docs, skillCategories: updatedCats }
-          await supabase.from('company_settings').update({ docs: updatedDocs }).eq('id', exist.id)
-        } else {
-          await supabase.from('company_settings').insert([{ docs: { skillCategories: updatedCats } }])
-        }
-        invalidateCache('admin_settings_bundle')
-        invalidateCache('company_settings_shared')
-      } catch (err) {
-        console.error('Failed to save categories to db:', err)
+      setLoading(true)
+      setLoadFailed(false)
+      if (!isSupabaseConfigured()) {
+        setLoadFailed(true)
+        setLoading(false)
+        return
       }
+      void withPortalLoadDeadline(signal =>
+        supabase.from('company_settings').select('docs').order('updated_at', { ascending: false }).limit(1).abortSignal(signal).maybeSingle()
+      ).then(({ data, error }) => {
+        const values = data?.docs?.skillCategories
+        if (active && !error && Array.isArray(values)) {
+          setCategories(values.filter((value: unknown): value is string => typeof value === 'string' && Boolean(value.trim())))
+        }
+      }).catch(() => { /* File library remains available with built-in categories. */ })
+      try {
+        const { data, error } = await withPortalLoadDeadline(signal => supabase.from('ai_skills').select('*').order('created_at', { ascending: false }).abortSignal(signal))
+        if (error || !data) throw new Error('Library read failed.')
+        if (active) {
+          setSkills(data as Skill[])
+          setCachedData('ai_skills', data)
+        }
+      } catch {
+        if (active) setLoadFailed(true)
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    queueMicrotask(() => { void load() })
+    return () => { active = false }
+  }, [loadAttempt])
+
+  const saveCategories = async (updated: string[]) => {
+    if (!isFounder || !isSupabaseConfigured() || organizationWrite.current) return false
+    organizationWrite.current = true
+    setSavingOrganization(true)
+    try {
+      const { data: settings, error: readError } = await supabase.from('company_settings').select('id, docs')
+        .order('updated_at', { ascending: false }).limit(1).maybeSingle()
+      if (readError || !settings) throw new Error('Workspace settings are unavailable.')
+      const { data: row, error } = await supabase.from('company_settings')
+        .update({ docs: { ...settings.docs, skillCategories: updated } }).eq('id', settings.id).select('id').maybeSingle()
+      if (error || !row) throw new Error('Workspace settings update was not confirmed.')
+      setCategories(updated)
+      invalidateCache('admin_settings_bundle')
+      invalidateCache('company_settings_shared')
+      return true
+    } catch {
+      toast({ title: 'Could not save categories', description: 'Your changes were not confirmed. Check your settings access and try again.', variant: 'destructive' })
+      return false
+    } finally {
+      organizationWrite.current = false
+      setSavingOrganization(false)
     }
   }
 
-  const handleAddCategory = () => {
-    if (!newCategoryName.trim()) return
-    if (categories.includes(newCategoryName.trim())) {
+  const handleAddCategory = async () => {
+    const name = newCategoryName.trim()
+    if (!name) return
+    if (categories.some(value => value.toLowerCase() === name.toLowerCase())) {
       toast({ title: 'Category already exists', variant: 'destructive' })
       return
     }
-    const updated = [...categories, newCategoryName.trim()]
-    saveCategories(updated)
-    setNewCategoryName('')
-    toast({ title: 'Category Added' })
+    if (await saveCategories([...categories, name])) {
+      setNewCategoryName('')
+      toast({ title: 'Category added' })
+    }
   }
 
-  const handleDeleteCategory = (catToDelete: string) => {
-    if (catToDelete === 'Custom') {
-      toast({ title: 'Cannot delete "Custom" category', variant: 'destructive' })
+  const handleDeleteCategory = async (name: string) => {
+    if (name === 'Custom') return
+    if (skills.some(item => item.category === name)) {
+      toast({ title: 'Move existing items first', description: 'This category still contains items.', variant: 'destructive' })
       return
     }
-    const updated = categories.filter(c => c !== catToDelete)
-    saveCategories(updated)
-    toast({ title: 'Category Deleted' })
+    if (await saveCategories(categories.filter(value => value !== name))) {
+      if (categoryFilter === name) setCategoryFilter('all')
+      toast({ title: 'Category removed' })
+    }
   }
 
   const filtered = skills.filter(s => {
@@ -134,8 +156,10 @@ export default function SkillsLibraryPage() {
   const readFileAsDataURL = (file: File): Promise<string> => {
     return new Promise((resolve, reject) => {
       const reader = new FileReader()
-      reader.onload = () => resolve(reader.result as string)
-      reader.onerror = () => reject(reader.error)
+      reader.onload = () => typeof reader.result === 'string' && reader.result.startsWith('data:')
+        ? resolve(reader.result) : reject(new Error('Could not read the selected file.'))
+      reader.onerror = () => reject(new Error('Could not read the selected file.'))
+      reader.onabort = () => reject(new Error('Reading the selected file was canceled.'))
       reader.readAsDataURL(file)
     })
   }
@@ -155,165 +179,115 @@ export default function SkillsLibraryPage() {
   }
 
   const handleCreate = async () => {
-    if (!form.name && uploadedFiles.length === 0) {
-      toast({ title: 'Skill Name or file is required', variant: 'destructive' })
-      return
-    }
-
+    if (loading || !isFounder || !isSupabaseConfigured() || (!form.name.trim() && !uploadedFiles.length)) return
     setLoading(true)
     try {
-      const newSkills: Skill[] = []
-      
-      if (uploadedFiles.length === 0) {
-        const id = `skill-${Date.now()}`
-        const newSkill: Skill = {
-          id,
-          name: form.name,
-          description: form.description,
-          category: form.category as any,
-          current_version: '1.0.0',
-          compatible_ai: form.compatible_ai,
-          compatible_version: form.compatible_version,
-          file_name: '',
-          file_size: 0,
-          file_url: '',
-          downloads: 0,
-          status: 'active',
-          created_by: user?.name || '',
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        }
-
-        if (isSupabaseConfigured()) {
-          const { error } = await supabase.from('ai_skills').insert([newSkill])
-          if (error) throw error
-          
-          await supabase.from('ai_skill_versions').insert([{
-            id: `sv-${Date.now()}`,
-            skill_id: id,
-            version: '1.0.0',
-            release_notes: form.release_notes || 'Initial release',
-            file_name: '',
-            file_size: 0,
-            file_url: '',
-            status: 'active',
-            created_by: user?.name || ''
-          }])
-        }
-        newSkills.push(newSkill)
-      } else {
-        for (let i = 0; i < uploadedFiles.length; i++) {
-          const file = uploadedFiles[i]
-          const id = `skill-${Date.now()}-${i}`
-          
-          let fileUrl = ''
-          try {
-            fileUrl = await readFileAsDataURL(file)
-          } catch (err) {
-            console.error('Failed to read file', err)
-          }
-
-          const newSkill: Skill = {
-            id,
-            name: uploadedFiles.length === 1 ? form.name || file.name.replace(/\.skill$/, '') : `${form.name || 'Skill'} - ${file.name.replace(/\.skill$/, '')}`,
-            description: form.description,
-            category: form.category as any,
-            current_version: '1.0.0',
-            compatible_ai: form.compatible_ai,
-            compatible_version: form.compatible_version,
-            file_name: file.name,
-            file_size: file.size,
-            file_url: fileUrl,
-            downloads: 0,
-            status: 'active',
-            created_by: user?.name || '',
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          }
-
-          if (isSupabaseConfigured()) {
-            const { error } = await supabase.from('ai_skills').insert([newSkill])
-            if (error) throw error
-            
-            await supabase.from('ai_skill_versions').insert([{
-              id: `sv-${Date.now()}-${i}`,
-              skill_id: id,
-              version: '1.0.0',
-              release_notes: form.release_notes || 'Initial release',
-              file_name: file.name,
-              file_size: file.size,
-              file_url: fileUrl,
-              status: 'active',
-              created_by: user?.name || ''
-            }])
-          }
-          newSkills.push(newSkill)
-        }
-      }
-
+      const files = uploadedFiles.length ? uploadedFiles : [undefined]
+      const newSkills: Skill[] = await Promise.all(files.map(async (file, index) => ({
+        id: `skill-${Date.now()}-${index}`,
+        name: files.length === 1 ? form.name.trim() || file?.name.replace(/\.skill$/i, '') || '' : `${form.name.trim() || 'Skill'} - ${file?.name.replace(/\.skill$/i, '')}`,
+        description: form.description,
+        category: form.category as Skill['category'],
+        current_version: '1.0.0',
+        compatible_ai: form.compatible_ai,
+        compatible_version: form.compatible_version,
+        file_name: file?.name ?? '',
+        file_size: file?.size ?? 0,
+        file_url: file ? await readFileAsDataURL(file) : '',
+        downloads: 0,
+        status: 'active',
+        created_by: user?.name || '',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })))
+      const { error } = await supabase.from('ai_skills').insert(newSkills)
+      if (error) throw new Error('Skill creation was not confirmed.')
+      let historySaved = false
+      try {
+        const result = await supabase.from('ai_skill_versions').insert(newSkills.map(skill => ({
+          id: `sv-${skill.id}`, skill_id: skill.id, version: '1.0.0',
+          release_notes: form.release_notes || 'Initial release',
+          file_name: skill.file_name, file_size: skill.file_size, file_url: skill.file_url,
+          status: 'active', created_by: user?.name || '',
+        })))
+        historySaved = !result.error
+      } catch { /* The skills were confirmed even if history could not be written. */ }
       const updated = [...newSkills, ...skills]
       setSkills(updated)
       setCachedData('ai_skills', updated)
       setShowCreate(false)
       setUploadedFiles([])
       setForm({ name: '', description: '', category: 'Custom', compatible_ai: 'Claude', compatible_version: 'Claude 3.5+', release_notes: '' })
-      toast({ title: `${newSkills.length} skill(s) published successfully!` })
-    } catch (err: any) {
-      toast({ title: 'Publish Failed', description: err.message, variant: 'destructive' })
+      if (historySaved) toast({ title: `${newSkills.length} skill(s) published` })
+      else toast({ title: 'Skills published; version history not confirmed', description: 'The skills are in the library. Do not publish them again to recover history.', variant: 'destructive' })
+    } catch (error) {
+      toast({ title: 'Could not publish skills', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' })
     } finally {
       setLoading(false)
     }
   }
 
   const handleDelete = async () => {
-    if (!deleteId) return
-    if (isSupabaseConfigured()) {
-      await supabase.from('ai_skills').delete().eq('id', deleteId)
+    if (!deleteId || deleting || !isFounder || !isSupabaseConfigured()) return
+    setDeleting(true)
+    try {
+      const { data, error } = await supabase.from('ai_skills').delete().eq('id', deleteId).select('id').maybeSingle()
+      if (error || !data) throw new Error('Deletion was not confirmed.')
+      const updated = skills.filter(item => item.id !== deleteId)
+      setSkills(updated)
+      setCachedData('ai_skills', updated)
+      setDeleteId(null)
+      toast({ title: 'Skill removed' })
+    } catch {
+      toast({ title: 'Could not remove skill', description: 'Nothing was removed from this view. Try again or reload to verify.', variant: 'destructive' })
+    } finally {
+      setDeleting(false)
     }
-    const updated = skills.filter(s => s.id !== deleteId)
-    setSkills(updated)
-    setCachedData('ai_skills', updated)
-    setDeleteId(null)
-    toast({ title: 'Skill Deleted' })
   }
 
-  const handleDownload = async (skill: Skill) => {
-    const nextDownloads = (skill.downloads || 0) + 1
-    // Increment download count
-    const updated = skills.map(s => s.id === skill.id ? { ...s, downloads: nextDownloads } : s)
-    setSkills(updated)
-    setCachedData('ai_skills', updated)
-    if (isSupabaseConfigured()) {
-      try {
-        await supabase.from('ai_skills').update({ downloads: nextDownloads }).eq('id', skill.id)
-      } catch (err) {
-        console.error('Failed to update downloads count:', err)
+  const handleDownload = async (skill: Pick<Skill, 'id' | 'name' | 'file_url' | 'file_name' | 'downloads'>) => {
+    if (!skill.file_url || !/^(?:https?:\/\/|data:[^,]*;base64,)/i.test(skill.file_url)) {
+      toast({ title: 'Download unavailable', description: 'No downloadable file is attached to this skill version.', variant: 'destructive' })
+      return
+    }
+    const link = document.createElement('a')
+    link.href = skill.file_url
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    link.download = skill.file_name || `${skill.name}.skill`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    toast({ title: 'Download requested', description: skill.file_name || `${skill.name}.skill` })
+    if (!skill.id || !isSupabaseConfigured()) return
+    const downloads = (skill.downloads || 0) + 1
+    try {
+      const { data, error } = await supabase.from('ai_skills').update({ downloads }).eq('id', skill.id)
+        .eq('downloads', skill.downloads || 0).select('id').maybeSingle()
+      if (!error && data) {
+        const updated = skills.map(item => item.id === skill.id ? { ...item, downloads } : item)
+        setSkills(updated)
+        setCachedData('ai_skills', updated)
       }
-    }
-    
-    // Trigger real download in browser
-    if (skill.file_url) {
-      const link = document.createElement('a')
-      link.href = skill.file_url
-      link.download = skill.file_name || `${skill.name}.skill`
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      toast({ title: 'Download Started', description: `Downloading ${skill.file_name || skill.name + '.skill'}` })
-    } else {
-      toast({ 
-        title: 'Download Failed', 
-        description: 'No file associated with this skill.', 
-        variant: 'destructive' 
-      })
-    }
+    } catch { /* Counting is optional; don't interrupt the download. */ }
   }
 
   const loadVersions = async (skill: Skill) => {
+    const request = ++versionRequest.current
     setHistorySkill(skill)
-    if (isSupabaseConfigured()) {
-      const { data } = await supabase.from('ai_skill_versions').select('*').eq('skill_id', skill.id).order('created_at', { ascending: false })
-      setVersions((data as SkillVersion[]) || [])
+    setVersions([])
+    setVersionFailed(false)
+    setVersionLoading(true)
+    try {
+      if (!isSupabaseConfigured()) throw new Error('Version history is unavailable.')
+      const { data, error } = await withPortalLoadDeadline(signal =>
+        supabase.from('ai_skill_versions').select('*').eq('skill_id', skill.id).order('created_at', { ascending: false }).abortSignal(signal))
+      if (error || !data) throw new Error('Version history could not be loaded.')
+      if (request === versionRequest.current) setVersions(data as SkillVersion[])
+    } catch {
+      if (request === versionRequest.current) setVersionFailed(true)
+    } finally {
+      if (request === versionRequest.current) setVersionLoading(false)
     }
   }
 
@@ -336,13 +310,13 @@ export default function SkillsLibraryPage() {
           { label: 'AI Studio', href: '/ai-hub' },
           { label: 'Skills Library' }
         ]}
-        primaryAction={isFounder ? {
+        primaryAction={isFounder && !loading && !loadFailed ? {
           label: 'Upload Skill',
           onClick: () => setShowCreate(true),
           icon: Plus,
           variant: 'gold'
         } : undefined}
-        secondaryActions={isFounder ? (
+        secondaryActions={isFounder && !loading && !loadFailed ? (
           <Button variant="outline" size="sm" onClick={() => setShowManageCategories(true)} className="h-9 gap-1.5">
             Manage Categories
           </Button>
@@ -368,7 +342,7 @@ export default function SkillsLibraryPage() {
       </div>
 
       {/* Skills Grid */}
-      {loading ? (
+      {loadFailed ? <PageLoadState label="skills" failed onRetry={() => setLoadAttempt(n => n + 1)} /> : loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {[1,2,3].map(i => (
             <Card key={i} className="ai-card"><CardContent className="p-5 space-y-3">
@@ -385,7 +359,7 @@ export default function SkillsLibraryPage() {
           description={isFounder ? 'Upload your first Claude Skill to configure AI capabilities.' : 'No custom AI skills have been published yet.'}
           action={isFounder ? {
             label: "Create Skill",
-            onClick: () => { setForm({ name: '', description: '', category: 'General', compatible_ai: 'Claude 3.5 Sonnet', compatible_version: '1.0', release_notes: '' }); setUploadedFiles([]); setShowCreate(true) },
+            onClick: () => { setForm({ name: '', description: '', category: 'Custom', compatible_ai: 'Claude 3.5 Sonnet', compatible_version: '1.0', release_notes: '' }); setUploadedFiles([]); setShowCreate(true) },
             icon: Plus
           } : undefined}
         />
@@ -425,7 +399,7 @@ export default function SkillsLibraryPage() {
 
                 {/* Actions */}
                 <div className="flex items-center gap-2 pt-3 border-t border-border">
-                  <Button variant="gold" size="sm" className="flex-1 h-8 text-xs gap-1.5" onClick={() => handleDownload(skill)}>
+                  <Button variant="gold" size="sm" className="flex-1 h-8 text-xs gap-1.5" onClick={() => handleDownload(skill)} disabled={!skill.file_url} title={skill.file_url ? "Download skill" : "No file attached"}>
                     <Download className="h-3 w-3" />Download
                   </Button>
                   <Button variant="ghost" size="icon" aria-label="Version History" className="h-8 w-8 text-muted-foreground hover:text-foreground" onClick={() => loadVersions(skill)} title="Version History">
@@ -546,7 +520,7 @@ export default function SkillsLibraryPage() {
           <DialogFooter>
             <Button variant="outline" onClick={() => { setEditSkill(null); setUploadedFiles([]); }}>Cancel</Button>
             <Button variant="gold" disabled={loading} onClick={async () => {
-              if (!editSkill) return
+              if (!editSkill || loading || !form.name.trim() || !isFounder || !isSupabaseConfigured()) return
               setLoading(true)
               try {
 
@@ -557,19 +531,16 @@ export default function SkillsLibraryPage() {
                 const isNewFile = uploadedFiles.length > 0
 
                 if (isNewFile) {
-                  try {
-                    fileUrl = await readFileAsDataURL(uploadedFiles[0])
-                    fileName = uploadedFiles[0].name
-                    fileSize = uploadedFiles[0].size
-                    currentVersion = newVersion || getNextVersion(editSkill.current_version)
-                  } catch (err) {
-                    console.error('Failed to read file', err)
-                  }
+                  fileUrl = await readFileAsDataURL(uploadedFiles[0])
+                  fileName = uploadedFiles[0].name
+                  fileSize = uploadedFiles[0].size
+                  currentVersion = newVersion.trim() || getNextVersion(editSkill.current_version)
+                  if (currentVersion === editSkill.current_version) throw new Error('Choose a different version number for the new file.')
                 }
 
                 const updated: Skill = {
                   ...editSkill,
-                  name: form.name,
+                  name: form.name.trim(),
                   description: form.description,
                   category: form.category as any,
                   compatible_ai: form.compatible_ai,
@@ -581,44 +552,29 @@ export default function SkillsLibraryPage() {
                   updated_at: new Date().toISOString()
                 }
 
-                if (isSupabaseConfigured()) {
+                const { data, error } = await supabase.from('ai_skills').update({
+                  name: updated.name,
+                  description: updated.description,
+                  category: updated.category,
+                  compatible_ai: updated.compatible_ai,
+                  compatible_version: updated.compatible_version,
+                  current_version: currentVersion,
+                  file_name: fileName,
+                  file_size: fileSize,
+                  file_url: fileUrl,
+                  updated_at: updated.updated_at,
+                }).eq('id', editSkill.id).select('id').maybeSingle()
+                if (error || !data) throw new Error('The edit was not confirmed.')
+                let historySaved = !isNewFile
+                if (isNewFile) {
                   try {
-                    const { error } = await supabase.from('ai_skills').update({
-                      name: form.name,
-                      description: form.description,
-                      category: form.category,
-                      compatible_ai: form.compatible_ai,
-                      compatible_version: form.compatible_version,
-                      current_version: currentVersion,
-                      file_name: fileName,
-                      file_size: fileSize,
-                      file_url: fileUrl,
-                      updated_at: new Date().toISOString()
-                    }).eq('id', editSkill.id)
-
-                    if (error) {
-                      toast({ title: 'Error updating skill', description: error.message, variant: 'destructive' })
-                      return
-                    }
-
-                    if (isNewFile) {
-                      // Create new version in version history
-                      await supabase.from('ai_skill_versions').insert([{
-                        id: `sv-${Date.now()}`,
-                        skill_id: editSkill.id,
-                        version: currentVersion,
-                        release_notes: editReleaseNotes || 'Updated version',
-                        file_name: fileName,
-                        file_size: fileSize,
-                        file_url: fileUrl,
-                        status: 'active',
-                        created_by: user?.name || ''
-                      }])
-                    }
-                  } catch (e: any) {
-                    toast({ title: 'Database Error', description: e.message, variant: 'destructive' })
-                    return
-                  }
+                    const result = await supabase.from('ai_skill_versions').insert([{
+                      id: `sv-${Date.now()}`, skill_id: editSkill.id, version: currentVersion,
+                      release_notes: editReleaseNotes || 'Updated version', file_name: fileName,
+                      file_size: fileSize, file_url: fileUrl, status: 'active', created_by: user?.name || '',
+                    }])
+                    historySaved = !result.error
+                  } catch { /* The current skill edit was confirmed. */ }
                 }
 
                 const updatedList = skills.map(s => s.id === editSkill.id ? updated : s)
@@ -628,7 +584,10 @@ export default function SkillsLibraryPage() {
                 setUploadedFiles([])
                 setNewVersion('')
                 setEditReleaseNotes('')
-                toast({ title: 'Skill Updated successfully' })
+                if (historySaved) toast({ title: 'Skill updated' })
+                else toast({ title: 'Skill updated; version history not confirmed', variant: 'destructive' })
+              } catch (error) {
+                toast({ title: 'Could not update skill', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' })
               } finally {
                 setLoading(false)
               }
@@ -638,35 +597,28 @@ export default function SkillsLibraryPage() {
       </Dialog>
 
       {/* Version History Dialog */}
-      <Dialog open={!!historySkill} onOpenChange={open => !open && setHistorySkill(null)}>
+      <Dialog open={!!historySkill} onOpenChange={open => { if (!open) { versionRequest.current++; setHistorySkill(null) } }}>
         <DialogContent className="max-w-lg">
           <DialogHeader className="border-b border-white/10 pb-3">
             <DialogTitle>Version History — {historySkill?.name}</DialogTitle>
             <p className="text-xs text-muted-foreground mt-1">Current version: v{historySkill?.current_version}</p>
           </DialogHeader>
           <div className="py-4 max-h-[50vh] overflow-y-auto">
-            <VersionTimeline
+            {versionLoading || versionFailed ? <PageLoadState label="version history" failed={versionFailed} onRetry={() => { if (historySkill) void loadVersions(historySkill) }} /> : <VersionTimeline
               versions={versions.map(v => ({ 
                 version: v.version, 
                 date: v.created_at, 
                 action: v.release_notes || 'Version released', 
                 by: v.created_by, 
-                canDownload: true,
-                meta: v
+                canDownload: Boolean(v.file_url)
               }))}
-              onDownload={(v: any) => {
-                const versionMeta = v.meta
-                if (versionMeta) {
-                  handleDownload({
-                    name: historySkill?.name || 'Skill',
-                    file_name: versionMeta.file_name,
-                    file_url: versionMeta.file_url,
-                    downloads: historySkill?.downloads || 0
-                  } as any)
-                }
+              onDownload={version => {
+                const meta = versions.find(item => item.version === version.version)
+                const skill = skills.find(item => item.id === historySkill?.id)
+                if (meta?.file_url && skill) void handleDownload({ ...skill, file_name: meta.file_name, file_url: meta.file_url })
               }}
-            />
-            {versions.length === 0 && (
+            />}
+            {!versionLoading && !versionFailed && versions.length === 0 && (
               <p className="text-sm text-muted-foreground text-center py-4">No version history available</p>
             )}
           </div>
@@ -682,7 +634,7 @@ export default function SkillsLibraryPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction className="bg-destructive hover:bg-destructive/90 text-destructive-foreground" onClick={handleDelete}>Delete Skill</AlertDialogAction>
+            <AlertDialogAction className="bg-destructive hover:bg-destructive/90 text-destructive-foreground" disabled={deleting} onClick={event => { event.preventDefault(); void handleDelete() }}>Delete Skill</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -699,7 +651,7 @@ export default function SkillsLibraryPage() {
                 value={newCategoryName}
                 onChange={e => setNewCategoryName(e.target.value)}
               />
-              <Button variant="gold" size="sm" onClick={handleAddCategory}>
+              <Button variant="gold" size="sm" disabled={savingOrganization} onClick={handleAddCategory}>
                 Add
               </Button>
             </div>
@@ -713,7 +665,7 @@ export default function SkillsLibraryPage() {
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7 text-red-400 hover:text-red-400"
-                      onClick={() => handleDeleteCategory(cat)}
+                      disabled={savingOrganization} onClick={() => handleDeleteCategory(cat)}
                       title="Delete Category"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
