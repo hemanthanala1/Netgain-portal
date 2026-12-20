@@ -56,12 +56,16 @@ test('a temporary CRM profile error is not translated into signed-out status', a
   assert.equal((await GET({})).status, 403)
 })
 
-test('manifest lists real icon dimensions and only static push assets are public', () => {
+test('manifest lists real icon dimensions and only static push/PWA assets are public', () => {
   const manifest = JSON.parse(fs.readFileSync('public/manifest.json', 'utf8'))
+  const proxy = fs.readFileSync('proxy.ts', 'utf8')
+  const sw = fs.readFileSync('public/sw.js', 'utf8')
   assert.equal(manifest.display, 'standalone')
+  assert.match(sw, /addEventListener\('fetch'/)
   for (const icon of manifest.icons) {
     const bytes = fs.readFileSync('public' + icon.src)
     assert.equal(bytes.readUInt32BE(16) + 'x' + bytes.readUInt32BE(20), icon.sizes)
+    assert.ok(proxy.includes(`'${icon.src}'`), `missing public icon allowlist in proxy.ts: ${icon.src}`)
   }
 })
 

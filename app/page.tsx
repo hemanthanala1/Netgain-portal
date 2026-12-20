@@ -154,12 +154,12 @@ function WorkspacePreview() {
               </div>
 
               <div className={styles.phoneAlert}>
-                <span className={styles.phoneAlertIcon}>
-                  <BellRing size={12} aria-hidden="true" />
-                </span>
-                <div>
-                  <strong>Invoice #INV-204 ready for review</strong>
-                  <span>Tap to view PDF &amp; pay</span>
+                <div className={styles.phoneAlertIcon}>
+                  <BellRing size={14} aria-hidden="true" />
+                </div>
+                <div className={styles.phoneAlertText}>
+                  <strong>Invoice #INV-204</strong>
+                  <small>Ready to view &amp; pay</small>
                 </div>
               </div>
 
@@ -173,7 +173,7 @@ function WorkspacePreview() {
                 </div>
                 <div className={styles.phoneMeta}>
                   <span>Phase: Design</span>
-                  <span>2 items pending</span>
+                  <span>2 pending</span>
                 </div>
               </div>
 
@@ -244,7 +244,7 @@ export default function Homepage() {
             </div>
             <div className={styles.access}>
               <Smartphone size={14} aria-hidden="true" />
-              <span>Works on iOS, Android &amp; desktop browsers · Direct client access</span>
+              <span>iOS, Android &amp; desktop · Direct client access</span>
             </div>
           </div>
           <WorkspacePreview />

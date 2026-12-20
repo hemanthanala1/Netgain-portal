@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import {
@@ -39,7 +40,7 @@ export function PortalQrCode({ size = 148 }: { size?: number }) {
   }, [size])
 
   return (
-    <div className="inline-flex flex-col items-center gap-2 rounded-xl border border-border bg-white p-2.5 shadow-sm">
+    <div className="inline-flex flex-col items-center gap-2 rounded-xl border border-border dark:border-white/20 bg-white p-2.5 shadow-sm">
       {dataUrl ? (
         <img
           src={dataUrl}
@@ -66,21 +67,21 @@ function PlatformSteps({ guide }: { guide: 'ios' | 'android' }) {
     return (
       <ol className="space-y-3 text-sm">
         <li className="flex items-start gap-3">
-          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/10 font-mono text-xs font-semibold text-primary">1</span>
+          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-orchid-soft font-mono text-xs font-semibold text-orchid">1</span>
           <div>
             <p className="font-medium text-foreground">Open in Safari on iPhone or iPad</p>
             <p className="text-xs text-muted-foreground mt-0.5">Visit <span className="font-mono text-foreground">erp.netgainstudio.com</span> in Safari.</p>
           </div>
         </li>
         <li className="flex items-start gap-3">
-          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/10 font-mono text-xs font-semibold text-primary">2</span>
+          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-orchid-soft font-mono text-xs font-semibold text-orchid">2</span>
           <div>
-            <p className="font-medium text-foreground inline-flex items-center gap-1.5">Tap the Share button <Share2 size={14} className="text-primary" /></p>
+            <p className="font-medium text-foreground inline-flex items-center gap-1.5">Tap the Share button <Share2 size={14} className="text-orchid" /></p>
             <p className="text-xs text-muted-foreground mt-0.5">Located in Safari&apos;s bottom or top toolbar.</p>
           </div>
         </li>
         <li className="flex items-start gap-3">
-          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/10 font-mono text-xs font-semibold text-primary">3</span>
+          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-orchid-soft font-mono text-xs font-semibold text-orchid">3</span>
           <div>
             <p className="font-medium text-foreground">Tap &ldquo;Add to Home Screen&rdquo;</p>
             <p className="text-xs text-muted-foreground mt-0.5">Confirm &ldquo;Add&rdquo; — Netgain Portal opens full-screen like a native app with push alerts.</p>
@@ -93,21 +94,21 @@ function PlatformSteps({ guide }: { guide: 'ios' | 'android' }) {
   return (
     <ol className="space-y-3 text-sm">
       <li className="flex items-start gap-3">
-        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/10 font-mono text-xs font-semibold text-primary">1</span>
+        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-orchid-soft font-mono text-xs font-semibold text-orchid">1</span>
         <div>
           <p className="font-medium text-foreground">Open in Chrome or Edge on Android</p>
           <p className="text-xs text-muted-foreground mt-0.5">Visit <span className="font-mono text-foreground">erp.netgainstudio.com</span> on your phone.</p>
         </div>
       </li>
       <li className="flex items-start gap-3">
-        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/10 font-mono text-xs font-semibold text-primary">2</span>
+        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-orchid-soft font-mono text-xs font-semibold text-orchid">2</span>
         <div>
           <p className="font-medium text-foreground">Tap &ldquo;Install App&rdquo; or browser menu (&#8942;)</p>
           <p className="text-xs text-muted-foreground mt-0.5">Select &ldquo;Install app&rdquo; or &ldquo;Add to Home screen&rdquo;.</p>
         </div>
       </li>
       <li className="flex items-start gap-3">
-        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/10 font-mono text-xs font-semibold text-primary">3</span>
+        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-orchid-soft font-mono text-xs font-semibold text-orchid">3</span>
         <div>
           <p className="font-medium text-foreground">Launch from your app drawer</p>
           <p className="text-xs text-muted-foreground mt-0.5">Runs standalone with instant document, invoice, and meeting notifications.</p>
@@ -124,9 +125,11 @@ export function InstallAppModal({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const { canPrompt, isInstalled, installing, platform, triggerInstall } = usePwaInstall()
+  const { canPrompt, isInstalled, platform, triggerInstall } = usePwaInstall()
   const [selectedGuide, setSelectedGuide] = useState<'ios' | 'android'>('android')
   const [copied, setCopied] = useState(false)
+  const [modalInstalling, setModalInstalling] = useState(false)
+  const [promptUnavailable, setPromptUnavailable] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -151,22 +154,35 @@ export function InstallAppModal({
     }
   }
 
+  const handleModalInstall = async () => {
+    setModalInstalling(true)
+    setPromptUnavailable(false)
+    try {
+      const outcome = await triggerInstall()
+      if (outcome === 'unavailable') {
+        setPromptUnavailable(true)
+      }
+    } finally {
+      setModalInstalling(false)
+    }
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md [&>button]:size-11 [&>button]:right-1.5 [&>button]:top-1.5">
         <DialogHeader>
           <div className="mb-1 inline-flex w-fit items-center gap-2 rounded-full border border-border bg-muted/60 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             <Smartphone size={13} /> Mobile App Setup
           </div>
           <DialogTitle>Download Netgain Portal to your phone</DialogTitle>
           <DialogDescription>
-            Install directly from your browser — no App Store or Play Store download needed.
+            Install directly from your mobile browser or scan the QR code below.
           </DialogDescription>
         </DialogHeader>
 
         {isInstalled ? (
-          <div className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm">
-            <CheckCircle2 size={20} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <div className="flex items-center gap-3 rounded-xl border border-orchid/30 bg-orchid-soft/70 p-4 text-sm">
+            <CheckCircle2 size={20} className="shrink-0 text-orchid" />
             <div>
               <p className="font-semibold text-foreground">App installed on this device</p>
               <p className="text-xs text-muted-foreground mt-0.5">Open Netgain Portal from your home screen anytime.</p>
@@ -174,18 +190,19 @@ export function InstallAppModal({
           </div>
         ) : (
           <div className="space-y-4">
-            {canPrompt && (
-              <div className="rounded-xl border border-primary/25 bg-primary/5 p-3.5">
-                <p className="text-xs font-medium text-foreground mb-2.5">Your browser supports one-tap installation:</p>
-                <Button
-                  type="button"
-                  className="w-full h-11 rounded-xl gap-2"
-                  disabled={installing}
-                  onClick={() => void triggerInstall()}
-                >
-                  {installing ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
-                  {installing ? 'Preparing install…' : 'Install Netgain Portal now'}
-                </Button>
+            {platform === 'desktop' && (
+              <div className="flex items-center gap-4 rounded-xl border border-border bg-muted/30 p-3.5">
+                <PortalQrCode size={96} />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <p className="text-xs font-semibold text-foreground">Scan with your phone camera</p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Opens Netgain Portal on your phone so you can install it to your home screen.
+                  </p>
+                  <Button type="button" variant="outline" className="min-h-[44px] h-11 gap-1.5 px-3.5 text-xs" onClick={handleCopy}>
+                    {copied ? <Check size={14} /> : <Copy size={14} />}
+                    {copied ? 'Link copied' : 'Copy portal link'}
+                  </Button>
+                </div>
               </div>
             )}
 
@@ -193,7 +210,7 @@ export function InstallAppModal({
               <button
                 type="button"
                 onClick={() => setSelectedGuide('android')}
-                className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors ${
+                className={`min-h-[44px] rounded-lg text-xs font-semibold transition-colors ${
                   selectedGuide === 'android'
                     ? 'bg-card text-foreground shadow-sm'
                     : 'text-muted-foreground hover:text-foreground'
@@ -204,7 +221,7 @@ export function InstallAppModal({
               <button
                 type="button"
                 onClick={() => setSelectedGuide('ios')}
-                className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors ${
+                className={`min-h-[44px] rounded-lg text-xs font-semibold transition-colors ${
                   selectedGuide === 'ios'
                     ? 'bg-card text-foreground shadow-sm'
                     : 'text-muted-foreground hover:text-foreground'
@@ -216,19 +233,31 @@ export function InstallAppModal({
 
             <PlatformSteps guide={selectedGuide} />
 
-            {platform === 'desktop' && (
-              <div className="flex items-center gap-4 rounded-xl border border-border bg-muted/30 p-3.5">
-                <PortalQrCode size={92} />
-                <div className="min-w-0 flex-1 space-y-2">
-                  <p className="text-xs font-semibold text-foreground">On your computer?</p>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    Point your phone camera at this QR code to open and install on mobile.
+            {canPrompt && (
+              <div className="rounded-xl border border-orchid/25 bg-orchid-soft/50 p-3.5">
+                <p className="text-xs font-medium text-foreground mb-2.5">
+                  {platform === 'desktop'
+                    ? 'Or install on this computer as well:'
+                    : 'Your browser supports one-tap installation:'}
+                </p>
+                <Button
+                  type="button"
+                  className="w-full min-h-[44px] h-11 rounded-xl gap-2 bg-foreground text-background hover:bg-orchid hover:text-white dark:hover:text-background"
+                  disabled={modalInstalling}
+                  onClick={() => void handleModalInstall()}
+                >
+                  {modalInstalling ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+                  {modalInstalling
+                    ? 'Opening prompt…'
+                    : platform === 'desktop'
+                      ? 'Install on this computer'
+                      : 'Install Netgain Portal now'}
+                </Button>
+                {promptUnavailable && (
+                  <p className="mt-2 text-[11px] text-muted-foreground">
+                    Browser prompt wasn&apos;t completed — follow the steps above or scan the QR code on your phone.
                   </p>
-                  <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={handleCopy}>
-                    {copied ? <Check size={13} /> : <Copy size={13} />}
-                    {copied ? 'Link copied' : 'Copy portal link'}
-                  </Button>
-                </div>
+                )}
               </div>
             )}
           </div>
@@ -247,15 +276,24 @@ export function InstallAppButton({
   label?: string
   installedLabel?: string
 }) {
-  const { canPrompt, isInstalled, installing, triggerInstall } = usePwaInstall()
+  const { canPrompt, isInstalled, platform, triggerInstall } = usePwaInstall()
   const [modalOpen, setModalOpen] = useState(false)
+  const [buttonInstalling, setButtonInstalling] = useState(false)
 
   const handleClick = async () => {
-    if (canPrompt) {
-      const outcome = await triggerInstall()
-      if (outcome !== 'unavailable') return
+    if (platform === 'desktop' || !canPrompt) {
+      setModalOpen(true)
+      return
     }
-    setModalOpen(true)
+    setButtonInstalling(true)
+    try {
+      const outcome = await triggerInstall()
+      if (outcome === 'unavailable') {
+        setModalOpen(true)
+      }
+    } finally {
+      setButtonInstalling(false)
+    }
   }
 
   return (
@@ -263,17 +301,17 @@ export function InstallAppButton({
       <button
         type="button"
         onClick={() => void handleClick()}
-        disabled={installing}
+        disabled={buttonInstalling}
         className={className}
       >
-        {installing ? (
+        {buttonInstalling ? (
           <Loader2 size={17} className="animate-spin" aria-hidden="true" />
         ) : isInstalled ? (
           <CheckCircle2 size={17} aria-hidden="true" />
         ) : (
           <Smartphone size={17} aria-hidden="true" />
         )}
-        <span>{installing ? 'Installing…' : isInstalled ? installedLabel : label}</span>
+        <span>{buttonInstalling ? 'Opening…' : isInstalled ? installedLabel : label}</span>
       </button>
       <InstallAppModal open={modalOpen} onOpenChange={setModalOpen} />
     </>
@@ -281,9 +319,11 @@ export function InstallAppButton({
 }
 
 export function MobileInstallHubCard() {
-  const { canPrompt, isInstalled, installing, platform, triggerInstall } = usePwaInstall()
+  const { canPrompt, isInstalled, platform, triggerInstall } = usePwaInstall()
   const [activeOs, setActiveOs] = useState<'android' | 'ios'>('android')
   const [copied, setCopied] = useState(false)
+  const [hubInstalling, setHubInstalling] = useState(false)
+  const [modalOpen, setModalOpen] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -297,8 +337,18 @@ export function MobileInstallHubCard() {
   }, [platform])
 
   const handleInstallAction = async () => {
-    if (canPrompt) {
-      await triggerInstall()
+    if (platform === 'desktop' || !canPrompt) {
+      setModalOpen(true)
+      return
+    }
+    setHubInstalling(true)
+    try {
+      const outcome = await triggerInstall()
+      if (outcome === 'unavailable') {
+        setModalOpen(true)
+      }
+    } finally {
+      setHubInstalling(false)
     }
   }
 
@@ -314,15 +364,15 @@ export function MobileInstallHubCard() {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr] items-center">
-      <div className="space-y-5">
-        <div className="inline-flex rounded-xl border border-border bg-muted/60 p-1" role="tablist" aria-label="Choose phone type">
+    <div className="grid gap-6 lg:gap-10 lg:grid-cols-[1.15fr_0.85fr] items-stretch">
+      <div className="flex flex-col gap-4 min-w-0">
+        <div className="inline-flex w-fit rounded-xl border border-border bg-muted/60 p-1" role="tablist" aria-label="Choose phone type">
           <button
             type="button"
             role="tab"
             aria-selected={activeOs === 'android'}
             onClick={() => setActiveOs('android')}
-            className={`min-h-[40px] rounded-lg px-4 text-xs font-semibold transition-all ${
+            className={`min-h-[44px] rounded-lg px-4 text-xs font-semibold transition-all ${
               activeOs === 'android'
                 ? 'bg-card text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
@@ -335,7 +385,7 @@ export function MobileInstallHubCard() {
             role="tab"
             aria-selected={activeOs === 'ios'}
             onClick={() => setActiveOs('ios')}
-            className={`min-h-[40px] rounded-lg px-4 text-xs font-semibold transition-all ${
+            className={`min-h-[44px] rounded-lg px-4 text-xs font-semibold transition-all ${
               activeOs === 'ios'
                 ? 'bg-card text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
@@ -345,18 +395,23 @@ export function MobileInstallHubCard() {
           </button>
         </div>
 
-        <div className="rounded-2xl border border-border bg-card p-5 sm:p-6">
+        <div className="flex flex-1 flex-col justify-between rounded-2xl border border-border bg-card p-5 sm:p-6">
           <PlatformSteps guide={activeOs} />
 
           <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-border pt-4">
             {isInstalled ? (
-              <span className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+              <span className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-orchid/30 bg-orchid-soft/70 px-4 text-sm font-semibold text-orchid">
                 <CheckCircle2 size={17} /> Installed on this device
               </span>
-            ) : canPrompt ? (
-              <Button type="button" className="min-h-[44px] rounded-xl gap-2 px-5" disabled={installing} onClick={() => void handleInstallAction()}>
-                {installing ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
-                {installing ? 'Installing…' : 'Download to this device'}
+            ) : canPrompt && platform !== 'desktop' ? (
+              <Button
+                type="button"
+                className="min-h-[44px] rounded-xl gap-2 px-5 bg-foreground text-background hover:bg-orchid hover:text-white dark:hover:text-background"
+                disabled={hubInstalling}
+                onClick={() => void handleInstallAction()}
+              >
+                {hubInstalling ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+                {hubInstalling ? 'Opening…' : 'Download to this device'}
               </Button>
             ) : (
               <Button type="button" variant="outline" className="min-h-[44px] rounded-xl gap-2 px-4" onClick={handleCopyLink}>
@@ -364,27 +419,30 @@ export function MobileInstallHubCard() {
                 {copied ? 'Portal URL copied' : 'Copy portal link for phone'}
               </Button>
             )}
-            <a
+            <Link
               href="/client/login"
-              className="inline-flex min-h-[44px] items-center gap-1.5 px-3 text-sm font-semibold text-primary hover:underline"
+              prefetch={false}
+              className="inline-flex min-h-[44px] items-center gap-1.5 px-3 text-sm font-semibold text-orchid hover:underline"
             >
               Open client sign-in <ExternalLink size={14} />
-            </a>
+            </Link>
           </div>
         </div>
       </div>
 
-      <div className="flex flex-col items-center justify-center rounded-2xl border border-border bg-card p-6 text-center">
+      <div className="flex h-full flex-col items-center justify-center rounded-2xl border border-border bg-card p-6 text-center">
         <PortalQrCode size={156} />
         <p className="mt-4 text-sm font-semibold tracking-tight text-foreground">Scan with your phone camera</p>
         <p className="mt-1 max-w-[28ch] text-xs leading-relaxed text-muted-foreground">
           Opens Netgain Portal directly in your mobile browser — tap &ldquo;Install&rdquo; or &ldquo;Add to Home Screen&rdquo; to keep it on your phone.
         </p>
         <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/50 px-3 py-1 font-mono text-[11px] text-muted-foreground">
-          <span className="size-1.5 rounded-full bg-emerald-500" />
-          Works on iOS &amp; Android · No app store required
+          <span className="size-1.5 rounded-full bg-lime-brand" />
+          Instant browser install · iOS &amp; Android
         </span>
       </div>
+
+      <InstallAppModal open={modalOpen} onOpenChange={setModalOpen} />
     </div>
   )
 }

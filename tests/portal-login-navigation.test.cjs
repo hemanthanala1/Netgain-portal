@@ -85,10 +85,10 @@ test('both sign-in pages use the fresh cookie-aware navigation, with no dashboar
   }
 })
 
-test('public landing page links to dedicated client and staff sign-in without handling credentials', () => {
+test('public landing page links only to client sign-in without staff login or credential handling', () => {
   const code = fs.readFileSync('app/page.tsx', 'utf8')
-  for (const href of ['/client/login', '/login']) {
-    assert.ok(code.includes(`href="${href}" prefetch={false}`), `missing sign-in link: ${href}`)
-  }
+  assert.ok(code.includes('href="/client/login" prefetch={false}'), 'missing client sign-in link: /client/login')
+  assert.doesNotMatch(code, /href=["']\/login["']/)
+  assert.doesNotMatch(code, /staff sign-in|staff login|team sign-in|team members/i)
   assert.doesNotMatch(code, /signInWithPassword|openPortalDashboard|\/api\/client\/login|<form\b/)
 })

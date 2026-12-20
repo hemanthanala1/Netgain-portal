@@ -26,6 +26,8 @@ const PwaContext = createContext<PwaContextValue>({
   triggerInstall: async () => 'unavailable',
 })
 
+const INSTALL_CHOICE_TIMEOUT_MS = 15000
+
 function detectPlatform(): PwaPlatform {
   if (typeof navigator === 'undefined') return 'desktop'
   const ua = navigator.userAgent || ''
@@ -92,9 +94,16 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   const triggerInstall = useCallback(async (): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
     if (!deferredPrompt) return 'unavailable'
     setInstalling(true)
+    let timeoutId: ReturnType<typeof setTimeout> | undefined
     try {
       await deferredPrompt.prompt()
-      const choice = await deferredPrompt.userChoice
+      const choice = await Promise.race([
+        deferredPrompt.userChoice,
+        new Promise<null>((resolve) => {
+          timeoutId = setTimeout(() => resolve(null), INSTALL_CHOICE_TIMEOUT_MS)
+        }),
+      ])
+      if (!choice) return 'unavailable'
       if (choice.outcome === 'accepted') {
         setIsInstalled(true)
         setDeferredPrompt(null)
@@ -103,6 +112,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     } catch {
       return 'unavailable'
     } finally {
+      if (timeoutId) clearTimeout(timeoutId)
       setInstalling(false)
     }
   }, [deferredPrompt])

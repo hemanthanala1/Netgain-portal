@@ -64,7 +64,7 @@ export const metadata: Metadata = {
     url: 'https://erp.netgainstudio.com',
     siteName: 'Netgain Portal',
     title: 'Netgain Portal',
-    description: 'Netgain Portal is an all-in-one business operating platform for managing clients, quotations, invoices, projects, CRM, marketing, automation, and business operations.',
+    description: 'Netgain Portal is the client workspace for tracking projects, reviewing quotations and agreements, paying invoices, and collaborating with Netgain Studio.',
     images: [
       {
         url: '/logo.png',
@@ -77,7 +77,7 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary',
     title: 'Netgain Portal',
-    description: 'Netgain Portal is an all-in-one business operating platform for managing clients, quotations, invoices, projects, CRM, and operations.',
+    description: 'Netgain Portal is the client workspace for tracking projects, reviewing quotations and agreements, paying invoices, and collaborating with Netgain Studio.',
     images: ['/logo.png'],
     creator: '@netgainstudio',
   },
