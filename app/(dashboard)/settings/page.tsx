@@ -2544,12 +2544,12 @@ function SettingsPageContent() {
                   </SelectContent>
                 </Select>
               </FieldRow>
-              <FieldRow label="Auto Create Project Folder" hint="Automatically generate Drive folder structure when linking new projects">
+              <FieldRow label="Auto Create Project Folder" hint="Allow uploads to create a project folder when none is linked. Opening a workspace never creates a folder.">
                 <Select value={storage.autoCreateFolder ? 'true' : 'false'} onValueChange={(v) => setStorage({ ...storage, autoCreateFolder: v === 'true' })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="true">Enabled (Generate default subfolders)</SelectItem>
-                    <SelectItem value="false">Disabled (Link empty folder)</SelectItem>
+                    <SelectItem value="true">Enabled (Create on first upload)</SelectItem>
+                    <SelectItem value="false">Disabled (Create or link manually)</SelectItem>
                   </SelectContent>
                 </Select>
               </FieldRow>
