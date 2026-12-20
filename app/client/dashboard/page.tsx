@@ -1143,7 +1143,6 @@ function ClientDashboardContent() {
                 hasSectionErrors={homeSectionHasErrors}
                 onRetrySections={() => void refreshAllSections(true)}
                 statsSummary={statsSummary}
-                adsReports={adsReports}
                 workspaceApprovals={workspaceApprovals}
                 workspaceRequirements={workspaceRequirements}
                 workspaceMilestones={workspaceMilestones}
@@ -1155,7 +1154,6 @@ function ClientDashboardContent() {
                 clientSupportTickets={clientSupportTickets}
                 onNavigate={setActiveTab}
                 onOpenDoc={openDoc}
-                onViewAdsReport={handleViewAdsReport}
                 onOpenAuditReports={() => { setClientReportsTab('audits'); setActiveTab('workspace-reports') }}
               />
             )}
