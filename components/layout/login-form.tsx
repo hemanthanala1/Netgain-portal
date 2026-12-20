@@ -1,6 +1,8 @@
 'use client'
 
-import { useState, useRef } from 'react'
+import { useEffect, useState, useRef } from 'react'
+import Link from 'next/link'
+import { recoveryIsEnabled, recoveryPaths } from '@/lib/portal-recovery'
 import { useTheme } from 'next-themes'
 import { Eye, EyeOff, Loader2, Moon, Sun, Mail } from '@/components/ui/icons'
 import { Button } from '@/components/ui/button'
@@ -21,6 +23,11 @@ export function LoginForm({ client, loading, email, password, setEmail, setPassw
   const { resolvedTheme, setTheme } = useTheme()
   const [showPassword, setShowPassword] = useState(false)
   const passwordInput = useRef<HTMLInputElement>(null)
+  const [showRecovery, setShowRecovery] = useState(false)
+  useEffect(() => {
+    const enabled = recoveryIsEnabled(window.location.origin)
+    queueMicrotask(() => setShowRecovery(enabled))
+  }, [])
 
   // Changing the input type can reset the cursor while the user is typing.
   function togglePassword() {
@@ -92,6 +99,9 @@ export function LoginForm({ client, loading, email, password, setEmail, setPassw
                 </Button>
               </div>
             </div>
+            {showRecovery && <div className="flex justify-end">
+              <Link href={recoveryPaths(client ? 'client' : 'staff').request} className="text-sm font-medium text-orchid underline underline-offset-4">Forgot password?</Link>
+            </div>}
             <Button type="submit" disabled={loading} className="h-11 w-full rounded-xl text-sm">
               {loading ? <><Loader2 className="animate-spin" />Signing in…</> : 'Sign in'}
             </Button>
