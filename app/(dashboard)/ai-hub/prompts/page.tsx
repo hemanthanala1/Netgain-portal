@@ -119,6 +119,7 @@ export default function PromptLibraryPage() {
   const saveCategories = async (edit: (currentCategories: string[]) => string[]) => {
     const current = requireSavedRow(await supabase.from('company_settings')
       .select('id, docs, updated_at').order('updated_at', { ascending: false }).limit(1).maybeSingle())
+    if (!current) throw new Error('No workspace settings row is available.')
     const updatedCats = edit(promptCategories(current.docs?.promptCategories))
     const mutation = supabase.from('company_settings')
       .update({ docs: { ...current.docs, promptCategories: updatedCats } }).eq('id', current.id)
